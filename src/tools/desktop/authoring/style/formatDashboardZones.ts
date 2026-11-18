@@ -1,8 +1,9 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
 import { DOMParser, Element as XmlElement, Node as XmlNode } from '@xmldom/xmldom';
-import { Ok } from 'ts-results-es';
+import { Ok, Result } from 'ts-results-es';
 import { z } from 'zod';
 
+import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
 import { resolveItemByNameOrId } from '../../../../desktop/externalApi/toolUtils.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import { withApplyLock } from '../../../../desktop/wrappers/applyMutex.js';
@@ -10,18 +11,29 @@ import { sourceSha256 } from '../../../../desktop/wrappers/cacheFingerprint.js';
 import { pollReadback } from '../../../../desktop/wrappers/pollReadback.js';
 import { decodeXmlEntities } from '../../../../desktop/xmlElement.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
-import { ArgsValidationError, XmlModificationError } from '../../../../errors/mcpToolError.js';
+import {
+  ArgsValidationError,
+  McpToolError,
+  XmlModificationError,
+} from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 
-const scopeSchema = z.enum(['all', 'containers', 'zoneIds']);
+export const scopeSchema = z.enum(['all', 'containers', 'zoneIds']);
+export const cornerRadiusSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(100)
+  .describe('Radius in pixels, from 0 to 100.');
+export const zoneIdsSchema = z.array(z.string().trim().min(1).max(255)).min(1).max(64).optional();
 const paramsSchema = {
   session: sessionParam(),
   dashboardId: objectIdParam('dashboard'),
-  cornerRadius: z.number().int().min(0).max(100).describe('Radius in pixels, from 0 to 100.'),
+  cornerRadius: cornerRadiusSchema,
   scope: scopeSchema.describe('Zones to format.'),
-  zoneIds: z.array(z.string().trim().min(1).max(255)).min(1).max(64).optional(),
+  zoneIds: zoneIdsSchema,
 };
 
 export type DashboardZoneFormatRequest = {
@@ -33,7 +45,7 @@ export type DashboardZoneFormatRequest = {
 export type FormatDashboardZonesDocumentResult =
   { ok: true; xml: string; targetZoneIds: string[] } | { ok: false; message: string };
 
-type ZoneFormatReceipt = {
+export type ZoneFormatReceipt = {
   dashboardId: string;
   dashboardName: string;
   cornerRadius: number;
@@ -72,20 +84,38 @@ export const getFormatDashboardZonesTool = (
           const sessionResult = resolveSession(session);
           if (sessionResult.isErr()) return sessionResult.error.toErr();
           const executor = await extra.getExecutor(sessionResult.value);
-          const listed = await executor.listDashboards(extra.signal);
-          if (listed.isErr()) return new DesktopCommandExecutionError(listed.error).toErr();
-          const resolved = resolveItemByNameOrId(
-            'Dashboard',
+          return await applyDashboardZoneFormat({
+            executor,
             dashboardId,
-            listed.value.dashboards ?? [],
-          );
+            request: { cornerRadius, scope, zoneIds },
+            signal: extra.signal,
+          });
+        },
+      });
+    },
+  });
+  return tool;
+};
+
+export async function applyDashboardZoneFormat({
+  executor,
+  dashboardId,
+  request: { cornerRadius, scope, zoneIds },
+  signal,
+}: {
+  executor: ExternalApiToolExecutor;
+  dashboardId: string;
+  request: DashboardZoneFormatRequest;
+  signal: AbortSignal;
+}): Promise<Result<ZoneFormatReceipt, McpToolError>> {
+  const listed = await executor.listDashboards(signal);
+  if (listed.isErr()) return new DesktopCommandExecutionError(listed.error).toErr();
+  const resolved = resolveItemByNameOrId('Dashboard', dashboardId, listed.value.dashboards ?? []);
           if (resolved.isErr()) return resolved.error.toErr();
 
-          const document = await executor.getDashboardDocument(resolved.value.id, extra.signal);
+  const document = await executor.getDashboardDocument(resolved.value.id, signal);
           if (document.isErr()) return new DesktopCommandExecutionError(document.error).toErr();
-          const versionError = unsupportedCornerRadiusVersionMessage(
-            document.value.applicationVersion,
-          );
+  const versionError = unsupportedCornerRadiusVersionMessage(document.value.applicationVersion);
           if (versionError !== undefined) {
             return new XmlModificationError(versionError).toErr();
           }
@@ -99,7 +129,7 @@ export const getFormatDashboardZonesTool = (
           if (formatted.xml !== document.value.xml) {
             const sourceHash = sourceSha256(document.value.xml);
             const applied = await withApplyLock(async () => {
-              const latest = await executor.getDashboardDocument(resolved.value.id, extra.signal);
+      const latest = await executor.getDashboardDocument(resolved.value.id, signal);
               if (latest.isErr()) return { kind: 'error' as const, error: latest.error };
               const latestVersionError = unsupportedCornerRadiusVersionMessage(
                 latest.value.applicationVersion,
@@ -113,25 +143,22 @@ export const getFormatDashboardZonesTool = (
               const result = await executor.applyDashboardDocument(
                 resolved.value.id,
                 formatted.xml,
-                extra.signal,
+        signal,
               );
               if (result.isErr()) return { kind: 'error' as const, error: result.error };
               const warnings = result.value.warnings ?? [];
               if (warnings.length > 0) return { kind: 'warnings' as const, warnings };
 
               const readback = await pollReadback({
-                read: async () =>
-                  await executor.getDashboardDocument(resolved.value.id, extra.signal),
+        read: async () => await executor.getDashboardDocument(resolved.value.id, signal),
                 settled: ({ xml }) =>
                   hasExactCornerRadius(xml, formatted.targetZoneIds, cornerRadius) &&
                   hasSameDashboardStructure(xml, formatted.xml) &&
                   hasSameDashboardContent(xml, formatted.xml, formatted.targetZoneIds),
-                signal: extra.signal,
+        signal: signal,
               });
               if (!readback.ok) return { kind: 'error' as const, error: readback.error };
-              return readback.settled
-                ? { kind: 'verified' as const }
-                : { kind: 'unsettled' as const };
+      return readback.settled ? { kind: 'verified' as const } : { kind: 'unsettled' as const };
             });
             if (applied.kind === 'error') {
               return new DesktopCommandExecutionError(applied.error).toErr();
@@ -163,12 +190,7 @@ export const getFormatDashboardZonesTool = (
             zoneIds: formatted.targetZoneIds,
             verified: true,
           });
-        },
-      });
-    },
-  });
-  return tool;
-};
+}
 
 export function formatDashboardZonesDocument(
   dashboardXml: string,
