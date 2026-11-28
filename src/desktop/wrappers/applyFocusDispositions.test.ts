@@ -128,7 +128,7 @@ function filesCallingASeam(): string[] {
     .map(String)
     .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
     .filter((file) => SEAM_CALL_RE.test(readFileSync(join(REPO_ROOT, 'src', file), 'utf-8')))
-    .map((file) => `src/${file}`)
+    .map((file) => `src/${file.replaceAll('\\', '/')}`)
     .sort();
 }
 

@@ -23,7 +23,9 @@ import { getListJobsTool } from './jobs/listJobs.js';
 import { getInspectKnowledgeContextTool } from './knowledge/inspectKnowledgeContext.js';
 import { getManageKnowledgeContextTool } from './knowledge/manageKnowledgeContext.js';
 import { getQueryKnowledgeContextTool } from './knowledge/queryKnowledgeContext.js';
+import { getEditPrepFlowTool } from './prepAuthoring/editPrepFlow.js';
 import { getGeneratePrepFlowTool } from './prepAuthoring/generatePrepFlow.js';
+import { getInspectPrepFlowTool } from './prepAuthoring/inspectPrepFlow.js';
 import { getPreparePrepFlowEditTool } from './prepAuthoring/preparePrepFlowEdit.js';
 import { getValidatePrepCalculationTool } from './prepAuthoring/validatePrepCalculation.js';
 import { getListProjectsTool } from './projects/listProjects.js';
@@ -59,6 +61,8 @@ import { getRequestWorkbookUploadTool } from './workbooks/requestWorkbookUpload.
 
 export const webToolFactories = [
   getPreparePrepFlowEditTool,
+  getInspectPrepFlowTool,
+  getEditPrepFlowTool,
   getGeneratePrepFlowTool,
   getValidatePrepCalculationTool,
   getGetDatasourceMetadataTool,

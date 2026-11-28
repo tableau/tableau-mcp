@@ -8,6 +8,12 @@ import { ArgsValidationError } from '../../../errors/mcpToolError.js';
 import { getDirname } from '../../../utils/getDirname.js';
 import { flowCalculationDiagnosticSchema } from './flowCalculationDiagnostics.js';
 import { MAX_PREP_CALCULATION_DIAGNOSTICS } from './prepCalculationLanguage.js';
+import {
+  MAX_PREP_REQUIREMENT_DIAGNOSTICS,
+  prepRequirementDiagnosticSchema,
+  prepRequirementSummarySchema,
+} from './prepRequirementSchema.js';
+import { MAX_PREVIEW_DIAGNOSTICS, previewDiagnosticSchema } from './previewDiagnostics.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const engineSummarySchema = z.object({
@@ -19,7 +25,7 @@ const resultSchema = z.object({
   ok: z.boolean(),
   valid: z.boolean().optional(),
   code: z.string().max(80).optional(),
-  yaml: z
+  document: z
     .string()
     .max(1024 * 1024)
     .optional(),
@@ -53,9 +59,15 @@ const resultSchema = z.object({
   attachmentCount: z.number().int().min(0).optional(),
   errorCount: z.number().int().min(0).optional(),
   errors: z.array(z.string().max(256)).max(20).optional(),
+  diagnostics: z.array(previewDiagnosticSchema).max(MAX_PREVIEW_DIAGNOSTICS).optional(),
   calculationDiagnostics: z
     .array(flowCalculationDiagnosticSchema)
     .max(MAX_PREP_CALCULATION_DIAGNOSTICS)
+    .optional(),
+  requirementSummary: prepRequirementSummarySchema.optional(),
+  requirementDiagnostics: z
+    .array(prepRequirementDiagnosticSchema)
+    .max(MAX_PREP_REQUIREMENT_DIAGNOSTICS)
     .optional(),
   canvasPalette: z
     .array(z.string().regex(/^#[0-9A-F]{6}$/))
@@ -153,6 +165,8 @@ export async function runPrepEngine(
               'Provider-specific database settings and custom SQL are outside this workflow.',
             NUMERIC_PRECISION_UNSUPPORTED:
               'A numeric value cannot round-trip exactly through the supported compiler. Generation stopped.',
+            INVALID_PREP_REQUIREMENTS:
+              'The prepared Prep requirements could not be read. Prepare a new project.',
             WORKSPACE_PROJECT_LIMIT:
               'The workspace reached its prepared-project limit. Retain wanted outputs and clean only owned cache projects, or select a new workspace.',
           };

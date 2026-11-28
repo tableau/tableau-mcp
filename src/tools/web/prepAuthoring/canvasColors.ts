@@ -1,4 +1,4 @@
-import { isObject, Json, Obj, object } from './compactYaml.js';
+import { isObject, Json, Obj, object } from './jsonRuntime.js';
 
 // Native Prep node colors used by the flow canvas.
 export const nativeCanvasColors = [

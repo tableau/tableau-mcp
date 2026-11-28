@@ -5,9 +5,9 @@ const ROOT = join(__dirname, '../..');
 const SRC = join(ROOT, 'src');
 
 function pullRequestPaths(): string[] {
-  const lines = readFileSync(join(ROOT, '.github/workflows/upload-binaries.yml'), 'utf-8').split(
-    '\n',
-  );
+  const lines = readFileSync(join(ROOT, '.github/workflows/upload-binaries.yml'), 'utf-8')
+    .replaceAll('\r\n', '\n')
+    .split('\n');
   const start = lines.findIndex((line) => /^ {4}paths:/.test(line));
   const paths: string[] = [];
   for (const line of lines.slice(start + 1)) {

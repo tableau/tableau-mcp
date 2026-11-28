@@ -1,5 +1,7 @@
 export const webToolNames = [
   'prepare-prep-flow-edit',
+  'inspect-prep-flow',
+  'edit-prep-flow',
   'generate-prep-flow',
   'validate-prep-calculation',
   'list-datasources',
@@ -84,7 +86,13 @@ export const webToolGroupNames = [
 export type WebToolGroupName = (typeof webToolGroupNames)[number];
 
 export const webToolGroups = {
-  'prep-authoring': ['prepare-prep-flow-edit', 'generate-prep-flow', 'validate-prep-calculation'],
+  'prep-authoring': [
+    'prepare-prep-flow-edit',
+    'inspect-prep-flow',
+    'edit-prep-flow',
+    'generate-prep-flow',
+    'validate-prep-calculation',
+  ],
   datasource: ['list-datasources', 'get-datasource-metadata', 'query-datasource'],
   workbook: ['list-workbooks', 'get-workbook', 'download-workbook', 'move-workbook'],
   authoring: [

@@ -23,7 +23,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["format", "namespace", "flow"],
-      "x-value-evidence": {"kind": "authoring-policy", "note": "YAML project envelope after tag expansion; metadata is validated after ID/default expansion. This envelope is not a native Tableau file format"},
+      "x-value-evidence": {"kind": "authoring-policy", "note": "strict JSON project envelope after reference expansion; metadata is validated after ID/default expansion. This envelope is not a native Tableau file format"},
       "properties": {
         "format": {"const": "tableau-prep-flow/v1"},
         "namespace": {"$ref": "#/$defs/uuid"},

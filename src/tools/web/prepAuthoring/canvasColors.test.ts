@@ -1,5 +1,5 @@
 import { canvasColorErrors, defaultCanvasColor, nativeCanvasColors } from './canvasColors.js';
-import { Obj } from './compactYaml.js';
+import { Obj } from './jsonRuntime.js';
 
 function document(color: unknown): Obj {
   return {

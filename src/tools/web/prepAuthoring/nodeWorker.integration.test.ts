@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 
 import { buildPrepAuthoringWorker } from '../../../scripts/prepAuthoringAssets.js';
-import { buildFlowPackage, compileFlowYaml, newFlowYaml } from './authoringCompiler.js';
-import { object, parseJson } from './compactYaml.js';
-import { runPrepEngine } from './engineClient.js';
+import { buildFlowPackage, compileFlowJson, newFlowJson } from './authoringCompiler.js';
+import { type EngineResult, runPrepEngine } from './engineClient.js';
+import { object, parseJson } from './jsonRuntime.js';
 import { readNativeArchive } from './nativeArchive.js';
+import type { PrepRequirement } from './prepRequirementSchema.js';
 import { digest, ProjectIo } from './projectIo.js';
 
 describe('real bundled Node worker authoring integration', () => {
@@ -48,7 +49,7 @@ describe('real bundled Node worker authoring integration', () => {
         operation: 'preview',
         projectSha256: prepared.projectSha256,
         previewId: randomUUID(),
-        yaml: prepared.yaml!.replace('[Sales] * 1.1', 'ROUNDD([Sales])'),
+        document: prepared.document!.replace('[Sales] * 1.1', 'ROUNDD([Sales])'),
       },
       signal(),
       worker,
@@ -66,6 +67,187 @@ describe('real bundled Node worker authoring integration', () => {
     });
     expect(invalid.previewId).toBeUndefined();
     expect(invalid.previewSha256).toBeUndefined();
+
+    const compact = await runPrepEngine(
+      config,
+      {
+        ...base,
+        operation: 'preview',
+        projectSha256: prepared.projectSha256,
+        previewId: randomUUID(),
+        document: prepared.document!.replace('[Sales] * 1.1', 'ROUNDD([Sales])'),
+        responseFormat: 'compact',
+        requirementsJson: JSON.stringify({
+          expression: {
+            assert: 'calculation',
+            step: { id: 'calculate' },
+            column: 'SalesWithTax',
+            expression: '[Sales] * 1.1',
+          },
+          output: {
+            assert: 'node',
+            step: { id: 'output' },
+            checks: [{ path: '/hyperOutputFile', op: 'equals', value: 'different.hyper' }],
+          },
+        }),
+      },
+      signal(),
+      worker,
+    );
+    expect(compact).toMatchObject({
+      valid: false,
+      errorCount: 2,
+      requirementSummary: { total: 2, passed: 0, failed: 2, pending: 0 },
+      diagnostics: [
+        { source: 'expression', code: 'PREP_CALC_FUNCTION' },
+        { source: 'requirement', requirementId: 'output' },
+      ],
+    });
+    expect(compact.previewId).toBeUndefined();
+  });
+  it.each(['tfl', 'tflx'] as const)(
+    'requires valid formulas and Prep Alloy requirements before generating the checked %s candidate',
+    async (format) => {
+      const config = { enabled: true, workspace };
+      const common = { jobId: randomUUID(), format };
+      const prepared = await runPrepEngine(
+        config,
+        { ...common, operation: 'prepare', source: { type: 'new' } },
+        signal(),
+        worker,
+      );
+      const base = { ...common, projectSha256: prepared.projectSha256 };
+      const invalidFormula = await runPrepEngine(
+        config,
+        {
+          ...base,
+          operation: 'preview',
+          responseFormat: 'compact',
+          previewId: randomUUID(),
+          document: prepared.document!.replace('[Sales] * 1.1', 'SUM([Sales])'),
+        },
+        signal(),
+        worker,
+      );
+      expect(invalidFormula).toMatchObject({
+        valid: false,
+        errorCount: 1,
+        diagnostics: [
+          {
+            source: 'expression',
+            code: 'PREP_CALC_AGGREGATE',
+            path: '/flow/nodes/calculate/expression',
+            message: 'Use SUM inside FIXED.',
+          },
+        ],
+      });
+      expect(invalidFormula.previewId).toBeUndefined();
+      expect(invalidFormula.previewSha256).toBeUndefined();
+      const approvedExpression = '{FIXED [Region]: SUM([Sales])}';
+      const requirementsJson = JSON.stringify({
+        route: { assert: 'through', from: 'Sales', to: 'Result', via: { id: 'calculate' } },
+        expression: {
+          assert: 'calculation',
+          step: { id: 'calculate' },
+          column: 'SalesWithTax',
+          expression: approvedExpression,
+        },
+        output: {
+          assert: 'node',
+          step: { id: 'output' },
+          checks: [{ path: '/hyperOutputFile', op: 'equals', value: 'sales-output.hyper' }],
+        },
+      });
+      const request = { ...base, operation: 'preview', requirementsJson };
+      const invalid = await runPrepEngine(
+        config,
+        { ...request, previewId: randomUUID(), document: prepared.document },
+        signal(),
+        worker,
+      );
+      expect(invalid).toMatchObject({
+        valid: false,
+        requirementSummary: { total: 3, passed: 2, failed: 1, pending: 0 },
+        requirementDiagnostics: [
+          { id: 'expression', status: 'fail', path: expect.stringMatching(/\/expression$/) },
+        ],
+      });
+      expect(invalid.previewSha256).toBeUndefined();
+      const yaml = prepared.document!.replace('[Sales] * 1.1', approvedExpression);
+      const accepted = await runPrepEngine(
+        config,
+        { ...request, previewId: randomUUID(), document: yaml },
+        signal(),
+        worker,
+      );
+      expect(accepted).toMatchObject({
+        valid: true,
+        requirementSummary: { total: 3, passed: 3, failed: 0, pending: 0 },
+        requirementDiagnostics: [],
+      });
+      const generated = await runPrepEngine(
+        config,
+        {
+          ...base,
+          operation: 'generate',
+          previewId: accepted.previewId,
+          previewSha256: accepted.previewSha256,
+          documentSha256: digest(yaml),
+        },
+        signal(),
+        worker,
+      );
+      expect(digest(readFileSync(join(workspace, generated.path!)))).toBe(accepted.previewSha256);
+    },
+  );
+  it('previews more than 200 rules and reports a failure after the first 200', async () => {
+    const config = { enabled: true, workspace };
+    const common = { jobId: randomUUID(), format: 'tflx' };
+    const prepared = await runPrepEngine(
+      config,
+      { ...common, operation: 'prepare', source: { type: 'new' } },
+      signal(),
+      worker,
+    );
+    const request = {
+      ...common,
+      operation: 'preview',
+      projectSha256: prepared.projectSha256,
+      document: prepared.document,
+      responseFormat: 'compact',
+    };
+    const output = (filename: string): PrepRequirement => ({
+      assert: 'node',
+      step: { id: 'output' },
+      checks: [{ path: '/hyperOutputFile', op: 'equals', value: filename }],
+    });
+    const rule = output('sales-output.hyper');
+    const rules = Object.fromEntries(
+      Array.from({ length: 200 }, (_, index) => [`rule-${index + 1}`, rule]),
+    );
+    const preview = (filename: string): Promise<EngineResult> =>
+      runPrepEngine(
+        config,
+        {
+          ...request,
+          previewId: randomUUID(),
+          requirementsJson: JSON.stringify({ ...rules, final: output(filename) }),
+        },
+        signal(),
+        worker,
+      );
+    expect(await preview('sales-output.hyper')).toMatchObject({
+      valid: true,
+      requirementSummary: { total: 201, passed: 201, failed: 0, pending: 0 },
+    });
+    const invalid = await preview('wrong.hyper');
+    expect(invalid).toMatchObject({
+      valid: false,
+      errorCount: 1,
+      requirementSummary: { total: 201, passed: 200, failed: 1, pending: 0 },
+      diagnostics: [{ source: 'requirement', requirementId: 'final' }],
+    });
+    expect(invalid.previewId).toBeUndefined();
   });
   it.each(['new', 'local', 'download'] as const)(
     'runs complete %s/edit/preview/release without Python',
@@ -80,12 +262,12 @@ describe('real bundled Node worker authoring integration', () => {
         const io = new ProjectIo(workspace),
           project = join(workspace, 'fixture');
         io.mkdir(project, true);
-        newFlowYaml(io, project, 'tflx');
+        newFlowJson(io, project, 'tflx');
         original = buildFlowPackage(
-          compileFlowYaml(
+          compileFlowJson(
             io,
             project,
-            io.read(join(project, 'project.yml')).toString('utf8'),
+            io.read(join(project, 'project.json')).toString('utf8'),
             'tflx',
           ),
         );
@@ -101,12 +283,12 @@ describe('real bundled Node worker authoring integration', () => {
         signal(),
         worker,
       );
-      const yaml = prepared.yaml!.replace('[Sales] * 1.1', '[Sales] * 1.25');
-      expect(yaml).not.toBe(prepared.yaml);
+      const yaml = prepared.document!.replace('[Sales] * 1.1', '[Sales] * 1.25');
+      expect(yaml).not.toBe(prepared.document);
       const base = { jobId, projectSha256: prepared.projectSha256, format: 'tflx' };
       const preview = await runPrepEngine(
         config,
-        { ...base, operation: 'preview', previewId: randomUUID(), yaml },
+        { ...base, operation: 'preview', previewId: randomUUID(), document: yaml },
         signal(),
         worker,
       );
@@ -118,7 +300,7 @@ describe('real bundled Node worker authoring integration', () => {
           operation: 'generate',
           previewId: preview.previewId,
           previewSha256: preview.previewSha256,
-          yamlSha256: digest(yaml),
+          documentSha256: digest(yaml),
         },
         signal(),
         worker,
@@ -139,11 +321,11 @@ describe('real bundled Node worker authoring integration', () => {
     const io = new ProjectIo(workspace),
       project = join(workspace, 'large-fixture');
     io.mkdir(project, true);
-    newFlowYaml(io, project, 'tflx');
-    const compiled = compileFlowYaml(
+    newFlowJson(io, project, 'tflx');
+    const compiled = compileFlowJson(
       io,
       project,
-      io.read(join(project, 'project.yml')).toString('utf8'),
+      io.read(join(project, 'project.json')).toString('utf8'),
       'tflx',
     );
     const opaque = Buffer.alloc(40 * 1024 * 1024);
@@ -165,7 +347,7 @@ describe('real bundled Node worker authoring integration', () => {
     const base = { jobId, projectSha256: prepared.projectSha256, format: 'tflx' };
     const preview = await runPrepEngine(
       config,
-      { ...base, operation: 'preview', previewId: randomUUID(), yaml: prepared.yaml },
+      { ...base, operation: 'preview', previewId: randomUUID(), document: prepared.document },
       signal(),
       worker,
     );
@@ -177,7 +359,7 @@ describe('real bundled Node worker authoring integration', () => {
         operation: 'generate',
         previewId: preview.previewId,
         previewSha256: preview.previewSha256,
-        yamlSha256: digest(prepared.yaml!),
+        documentSha256: digest(prepared.document!),
       },
       signal(),
       worker,

@@ -1,4 +1,4 @@
-import { isObject, Json, normalizePythonWhitespace } from './compactYaml.js';
+import { isObject, Json, normalizePythonWhitespace } from './jsonRuntime.js';
 import { AuthoringError, MAX_ITEMS } from './projectIo.js';
 
 function pythonRegexText(value: string): string {

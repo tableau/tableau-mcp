@@ -13,7 +13,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'fs';
-import { join } from 'path';
+import { join, resolve } from 'path';
 
 import {
   type ContainedFileReadOperations,
@@ -44,7 +44,7 @@ describe('template path', () => {
   it('resolves the canonical TBM path', () => {
     vi.stubEnv('TEMPLATES_DIR', '/tmp/tableau-template-path');
     expect(getBookmarkPath('ranking-ordered-bar')).toBe(
-      '/tmp/tableau-template-path/ranking-ordered-bar.tbm',
+      resolve('/tmp/tableau-template-path', 'ranking-ordered-bar.tbm'),
     );
   });
 
@@ -257,7 +257,7 @@ describe('TBM catalog', () => {
     const root = repositoryRoot();
     const custom = join(root, 'Tableau Agent', 'templates');
     writeFileSync(join(custom, '.tbm'), BOOKMARK);
-    writeFileSync(join(custom, 'bad\\name.tbm'), BOOKMARK);
+    if (process.platform !== 'win32') writeFileSync(join(custom, 'bad\\name.tbm'), BOOKMARK);
     writeFileSync(join(custom, 'valid.tbm'), BOOKMARK);
 
     const catalog = listTemplateCatalog();
@@ -270,16 +270,20 @@ describe('TBM catalog', () => {
           provenance: 'custom',
           discoveryIssue: 'invalid-name',
         }),
-        expect.objectContaining({
-          template: 'bad\\name',
-          provenance: 'custom',
-          discoveryIssue: 'invalid-name',
-        }),
+        ...(process.platform === 'win32'
+          ? []
+          : [
+              expect.objectContaining({
+                template: 'bad\\name',
+                provenance: 'custom',
+                discoveryIssue: 'invalid-name',
+              }),
+            ]),
       ]),
     );
     expect(listTemplateNames()).toContain('valid');
     expect(listTemplateNames()).not.toContain('');
-    expect(listTemplateNames()).not.toContain('bad\\name');
+    if (process.platform !== 'win32') expect(listTemplateNames()).not.toContain('bad\\name');
   });
 
   it('keeps TEMPLATES_DIR exclusive and accepts only TBM files from it', () => {
@@ -296,7 +300,7 @@ describe('TBM catalog', () => {
     ]);
   });
 
-  it('rejects symlinks that escape a source root', () => {
+  it.skipIf(process.platform === 'win32')('rejects symlinks that escape a source root', () => {
     const root = repositoryRoot();
     const outside = temporaryDirectory('outside');
     const outsideBookmark = join(outside, 'escaped.tbm');

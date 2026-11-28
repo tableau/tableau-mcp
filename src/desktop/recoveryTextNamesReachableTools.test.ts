@@ -79,7 +79,7 @@ function reachableModules(entry: string, cache: Map<string, Set<string>>): Set<s
     for (const match of source.matchAll(/from\s+'([^']+\.js)'/g)) {
       const next = resolveSpecifier(file, match[1]);
       if (!next || seen.has(next) || next.endsWith('.test.ts')) continue;
-      if (WIRING.has(relative(SRC_ROOT, next))) continue;
+      if (WIRING.has(relative(SRC_ROOT, next).replaceAll('\\', '/'))) continue;
       queue.push(next);
     }
   }
@@ -189,7 +189,7 @@ describe('recovery text names only tools the caller actually has', () => {
       const entry = modules.get(toolName);
       if (!entry) continue;
       for (const module of reachableModules(entry, cache)) {
-        const relativePath = relative(SRC_ROOT, module);
+        const relativePath = relative(SRC_ROOT, module).replaceAll('\\', '/');
         if (WIRING.has(relativePath) || ALLOWED[relativePath]) continue;
         for (const named of toolNamesNamedInModule(module, namedMemo)) {
           if (DYNAMIC_AUTHORING_TOOL_PROFILE.has(named as never)) continue;

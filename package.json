@@ -89,7 +89,6 @@
     "express": "^5.1.0",
     "fast-levenshtein": "^3.0.0",
     "jose": "^6.0.12",
-    "js-yaml": "^4.2.0",
     "mime-types": "^3.0.2",
     "ssrfcheck": "^1.2.0",
     "ts-results-es": "^7.1.0",

@@ -87,6 +87,10 @@ function withoutStableInode(stats: Stats): Stats {
   return withInode(stats, 0);
 }
 
+function differentInode(stats: Stats): Stats {
+  return withInode(stats, stats.ino === 1 ? 2 : 1);
+}
+
 function withInode(stats: Stats, ino: number): Stats {
   const copy = Object.assign(Object.create(Object.getPrototypeOf(stats)), stats) as Stats;
   Object.defineProperty(copy, 'ino', { value: ino, configurable: true });
@@ -281,7 +285,7 @@ describe('captureWindowScreenshot', () => {
     writeFileSync(join(target, 'ScreenShot_1.png'), png(20, 10));
     const link = join(canonicalTempRoot, `tableau-capture-link-${process.pid}-${Date.now()}`);
     cleanupRoots.push(link);
-    symlinkSync(target, link, 'dir');
+    symlinkSync(target, link, directoryLinkType());
 
     const result = await captureWindowScreenshot({
       executor: executorReturning({ tempFilePath: link }),
@@ -293,19 +297,22 @@ describe('captureWindowScreenshot', () => {
     expect(lstatSync(join(target, 'ScreenShot_1.png')).isFile()).toBe(true);
   });
 
-  it('rejects a matching child symlink and does not remove its target', async () => {
-    const directory = commandDirectory();
-    const target = join(canonicalTempRoot, `tableau-secret-${process.pid}-${Date.now()}.png`);
-    cleanupRoots.push(target);
-    writeFileSync(target, png(50, 40));
-    symlinkSync(target, join(directory, 'ScreenShot_1.png'));
+  it.skipIf(process.platform === 'win32')(
+    'rejects a matching child symlink and does not remove its target',
+    async () => {
+      const directory = commandDirectory();
+      const target = join(canonicalTempRoot, `tableau-secret-${process.pid}-${Date.now()}.png`);
+      cleanupRoots.push(target);
+      writeFileSync(target, png(50, 40));
+      symlinkSync(target, join(directory, 'ScreenShot_1.png'));
 
-    const result = await captureFrom(directory);
+      const result = await captureFrom(directory);
 
-    expect(result.isErr()).toBe(true);
-    expect(lstatSync(target).isFile()).toBe(true);
-    expect(lstatSync(join(directory, 'ScreenShot_1.png')).isSymbolicLink()).toBe(true);
-  });
+      expect(result.isErr()).toBe(true);
+      expect(lstatSync(target).isFile()).toBe(true);
+      expect(lstatSync(join(directory, 'ScreenShot_1.png')).isSymbolicLink()).toBe(true);
+    },
+  );
 
   it('rejects a canonical child escape before reading or deleting it', async () => {
     const directory = commandDirectory();
@@ -430,35 +437,38 @@ describe('captureWindowScreenshot', () => {
     expect(() => lstatSync(directory)).toThrow();
   });
 
-  it('removes only validated over-count candidates while preserving foreign and symlink entries', async () => {
-    const directory = commandDirectory();
-    const realCandidates = Array.from({ length: MAX_WINDOW_SCREENSHOT_CANDIDATES }, (_, index) =>
-      join(directory, `ScreenShot_${index}.png`),
-    );
-    for (const candidate of realCandidates) writeFileSync(candidate, png(1, 1));
-    const foreign = join(directory, 'keep.txt');
-    writeFileSync(foreign, Buffer.from('keep'));
-    const target = join(canonicalTempRoot, `tableau-target-${process.pid}-${Date.now()}.png`);
-    cleanupRoots.push(target);
-    writeFileSync(target, png(2, 2));
-    const link = join(directory, `ScreenShot_${MAX_WINDOW_SCREENSHOT_CANDIDATES}.png`);
-    symlinkSync(target, link);
-    const open = vi.fn(() => {
-      throw new Error('over-count candidates must not be opened');
-    });
+  it.skipIf(process.platform === 'win32')(
+    'removes only validated over-count candidates while preserving foreign and symlink entries',
+    async () => {
+      const directory = commandDirectory();
+      const realCandidates = Array.from({ length: MAX_WINDOW_SCREENSHOT_CANDIDATES }, (_, index) =>
+        join(directory, `ScreenShot_${index}.png`),
+      );
+      for (const candidate of realCandidates) writeFileSync(candidate, png(1, 1));
+      const foreign = join(directory, 'keep.txt');
+      writeFileSync(foreign, Buffer.from('keep'));
+      const target = join(canonicalTempRoot, `tableau-target-${process.pid}-${Date.now()}.png`);
+      cleanupRoots.push(target);
+      writeFileSync(target, png(2, 2));
+      const link = join(directory, `ScreenShot_${MAX_WINDOW_SCREENSHOT_CANDIDATES}.png`);
+      symlinkSync(target, link);
+      const open = vi.fn(() => {
+        throw new Error('over-count candidates must not be opened');
+      });
 
-    const result = await captureWindowScreenshot(
-      { executor: executorReturning({ tempFilePath: directory }), signal },
-      { open },
-    );
+      const result = await captureWindowScreenshot(
+        { executor: executorReturning({ tempFilePath: directory }), signal },
+        { open },
+      );
 
-    expect(result.isErr()).toBe(true);
-    expect(open).not.toHaveBeenCalled();
-    for (const candidate of realCandidates) expect(() => lstatSync(candidate)).toThrow();
-    expect(lstatSync(foreign).isFile()).toBe(true);
-    expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(lstatSync(target).isFile()).toBe(true);
-  });
+      expect(result.isErr()).toBe(true);
+      expect(open).not.toHaveBeenCalled();
+      for (const candidate of realCandidates) expect(() => lstatSync(candidate)).toThrow();
+      expect(lstatSync(foreign).isFile()).toBe(true);
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(lstatSync(target).isFile()).toBe(true);
+    },
+  );
 
   it('rejects an aggregate byte budget breach before full reads and cleans validated files', async () => {
     const directory = commandDirectory();
@@ -638,7 +648,7 @@ describe('captureWindowScreenshot', () => {
     });
     const fstat = vi.fn((fd: number) => {
       const stats = fstatSync(fd);
-      return withInode(stats, stats.ino + 1);
+      return differentInode(stats);
     });
 
     const result = await captureWindowScreenshot(
@@ -687,7 +697,7 @@ describe('captureWindowScreenshot', () => {
     const fstat = vi.fn((fd: number) => {
       const stats = fstatSync(fd);
       fstatCalls += 1;
-      return fstatCalls === 2 ? withInode(stats, stats.ino + 1) : stats;
+      return fstatCalls === 2 ? differentInode(stats) : stats;
     });
     const read = vi.fn((fd: number) => readFileSync(fd));
 
@@ -830,3 +840,7 @@ describe('captureWindowScreenshot', () => {
     expect(lstatSync(join(nested, 'keep.txt')).isFile()).toBe(true);
   });
 });
+
+function directoryLinkType(): 'dir' | 'junction' {
+  return process.platform === 'win32' ? 'junction' : 'dir';
+}

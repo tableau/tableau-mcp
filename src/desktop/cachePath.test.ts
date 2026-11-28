@@ -111,19 +111,22 @@ describe('readContainedCacheTextFile', () => {
     expect(flags).toBe(constants.O_RDONLY | noFollow | nonBlock);
   });
 
-  it('rejects a final-component symlink that escapes the cache', () => {
-    const directory = cacheDirectory('final-symlink');
-    const outside = outsideDirectory('final-symlink');
-    const outsideFile = join(outside, 'secret.xml');
-    const candidate = join(directory, 'datasource.xml');
-    writeFileSync(outsideFile, '<outside-secret/>');
-    symlinkSync(outsideFile, candidate, 'file');
+  it.skipIf(process.platform === 'win32')(
+    'rejects a final-component symlink that escapes the cache',
+    () => {
+      const directory = cacheDirectory('final-symlink');
+      const outside = outsideDirectory('final-symlink');
+      const outsideFile = join(outside, 'secret.xml');
+      const candidate = join(directory, 'datasource.xml');
+      writeFileSync(outsideFile, '<outside-secret/>');
+      symlinkSync(outsideFile, candidate, 'file');
 
-    expect(readContainedCacheTextFile(candidate)).toMatchObject({
-      ok: false,
-      issue: 'unsafe-file',
-    });
-  });
+      expect(readContainedCacheTextFile(candidate)).toMatchObject({
+        ok: false,
+        issue: 'unsafe-file',
+      });
+    },
+  );
 
   it('rejects an intermediate-directory symlink that escapes the cache', () => {
     const directory = cacheDirectory('intermediate-symlink');
@@ -138,31 +141,32 @@ describe('readContainedCacheTextFile', () => {
     });
   });
 
-  it.each(['final', 'intermediate'] as const)(
-    'rejects a %s sidecar symlink escape without reading external contents',
-    (linkKind) => {
-      const directory = cacheDirectory(`sidecar-${linkKind}`);
-      const outside = outsideDirectory(`sidecar-${linkKind}`);
-      const outsideSidecar = join(outside, 'datasource.xml.meta.json');
-      writeFileSync(outsideSidecar, '{"source_sha256":"external-secret"}');
-      const read = vi.fn((fd: number) => readFileSync(fd));
-      const operations = defaultOperations({ read });
-      let candidate: string;
-      if (linkKind === 'final') {
-        candidate = join(directory, 'datasource.xml.meta.json');
-        symlinkSync(outsideSidecar, candidate, 'file');
-      } else {
-        symlinkSync(outside, join(directory, 'linked'), directoryLinkType());
-        candidate = join(directory, 'linked', 'datasource.xml.meta.json');
-      }
+  it.each(
+    process.platform === 'win32'
+      ? (['intermediate'] as const)
+      : (['final', 'intermediate'] as const),
+  )('rejects a %s sidecar symlink escape without reading external contents', (linkKind) => {
+    const directory = cacheDirectory(`sidecar-${linkKind}`);
+    const outside = outsideDirectory(`sidecar-${linkKind}`);
+    const outsideSidecar = join(outside, 'datasource.xml.meta.json');
+    writeFileSync(outsideSidecar, '{"source_sha256":"external-secret"}');
+    const read = vi.fn((fd: number) => readFileSync(fd));
+    const operations = defaultOperations({ read });
+    let candidate: string;
+    if (linkKind === 'final') {
+      candidate = join(directory, 'datasource.xml.meta.json');
+      symlinkSync(outsideSidecar, candidate, 'file');
+    } else {
+      symlinkSync(outside, join(directory, 'linked'), directoryLinkType());
+      candidate = join(directory, 'linked', 'datasource.xml.meta.json');
+    }
 
-      expect(readContainedCacheTextFile(candidate, operations)).toMatchObject({
-        ok: false,
-        issue: 'unsafe-file',
-      });
-      expect(read).not.toHaveBeenCalled();
-    },
-  );
+    expect(readContainedCacheTextFile(candidate, operations)).toMatchObject({
+      ok: false,
+      issue: 'unsafe-file',
+    });
+    expect(read).not.toHaveBeenCalled();
+  });
 
   it('rejects an opened/current identity mismatch without reading and closes the descriptor', () => {
     const directory = cacheDirectory('identity-mismatch');
@@ -171,7 +175,7 @@ describe('readContainedCacheTextFile', () => {
     const read = vi.fn((fd: number) => readFileSync(fd));
     const close = vi.fn((fd: number) => closeSync(fd));
     const operations = defaultOperations({
-      stat: (path) => withInode(statSync(path), statSync(path).ino + 1),
+      stat: (path) => withInode(statSync(path), statSync(path).ino === 1 ? 2 : 1),
       read,
       close,
     });
@@ -369,18 +373,29 @@ describe('writeContainedCacheTextFile', () => {
     expect(() => readFileSync(nested)).toThrow();
   });
 
-  it('rejects final and intermediate symlink escapes without changing the external target', () => {
-    const directory = cacheDirectory('symlinks');
-    const outside = outsideDirectory('symlinks');
+  it.skipIf(process.platform === 'win32')(
+    'rejects a final symlink escape without changing the external target',
+    () => {
+      const directory = cacheDirectory('final-symlink-write');
+      const outside = outsideDirectory('final-symlink-write');
+      const external = join(outside, 'external.xml');
+      writeFileSync(external, '<outside/>');
+
+      const finalLink = join(directory, 'final.xml');
+      symlinkSync(external, finalLink, 'file');
+      expect(writeContainedCacheTextFile(finalLink, '<escaped/>')).toMatchObject({
+        ok: false,
+        issue: 'unsafe-file',
+      });
+      expect(readFileSync(external, 'utf-8')).toBe('<outside/>');
+    },
+  );
+
+  it('rejects an intermediate symlink escape without changing the external target', () => {
+    const directory = cacheDirectory('intermediate-symlink-write');
+    const outside = outsideDirectory('intermediate-symlink-write');
     const external = join(outside, 'external.xml');
     writeFileSync(external, '<outside/>');
-
-    const finalLink = join(directory, 'final.xml');
-    symlinkSync(external, finalLink, 'file');
-    expect(writeContainedCacheTextFile(finalLink, '<escaped/>')).toMatchObject({
-      ok: false,
-      issue: 'unsafe-file',
-    });
 
     const linkedDirectory = join(directory, 'linked');
     symlinkSync(outside, linkedDirectory, directoryLinkType());
@@ -401,7 +416,7 @@ describe('writeContainedCacheTextFile', () => {
     const write = vi.fn((fd: number, text: string) => writeFileSync(fd, text, 'utf-8'));
     const close = vi.fn((fd: number) => closeSync(fd));
     const operations = defaultOperations({
-      stat: (path) => withInode(statSync(path), statSync(path).ino + 1),
+      stat: (path) => withInode(statSync(path), statSync(path).ino === 1 ? 2 : 1),
       truncate,
       write,
       close,
@@ -417,27 +432,30 @@ describe('writeContainedCacheTextFile', () => {
     expect(readFileSync(file, 'utf-8')).toBe('<before/>');
   });
 
-  it('rejects a final symlink before truncation when no no-follow flag is available', () => {
-    const directory = cacheDirectory('no-no-follow');
-    const outside = outsideDirectory('no-no-follow');
-    const external = join(outside, 'external.xml');
-    const candidate = join(directory, 'candidate.xml');
-    writeFileSync(external, '<outside/>');
-    symlinkSync(external, candidate, 'file');
-    const truncate = vi.fn((fd: number, length: number) => ftruncateSync(fd, length));
-    const write = vi.fn((fd: number, text: string) => writeFileSync(fd, text, 'utf-8'));
+  it.skipIf(process.platform === 'win32')(
+    'rejects a final symlink before truncation when no no-follow flag is available',
+    () => {
+      const directory = cacheDirectory('no-no-follow');
+      const outside = outsideDirectory('no-no-follow');
+      const external = join(outside, 'external.xml');
+      const candidate = join(directory, 'candidate.xml');
+      writeFileSync(external, '<outside/>');
+      symlinkSync(external, candidate, 'file');
+      const truncate = vi.fn((fd: number, length: number) => ftruncateSync(fd, length));
+      const write = vi.fn((fd: number, text: string) => writeFileSync(fd, text, 'utf-8'));
 
-    expect(
-      writeContainedCacheTextFile(
-        candidate,
-        '<escaped/>',
-        defaultOperations({ noFollowFlag: 0, truncate, write }),
-      ),
-    ).toMatchObject({ ok: false, issue: 'unsafe-file' });
-    expect(truncate).not.toHaveBeenCalled();
-    expect(write).not.toHaveBeenCalled();
-    expect(readFileSync(external, 'utf-8')).toBe('<outside/>');
-  });
+      expect(
+        writeContainedCacheTextFile(
+          candidate,
+          '<escaped/>',
+          defaultOperations({ noFollowFlag: 0, truncate, write }),
+        ),
+      ).toMatchObject({ ok: false, issue: 'unsafe-file' });
+      expect(truncate).not.toHaveBeenCalled();
+      expect(write).not.toHaveBeenCalled();
+      expect(readFileSync(external, 'utf-8')).toBe('<outside/>');
+    },
+  );
 
   it('keeps writing through the verified descriptor if the path is replaced after verification', () => {
     const directory = cacheDirectory('held-descriptor');

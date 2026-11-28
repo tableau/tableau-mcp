@@ -86,19 +86,28 @@ describe('runApplyPreamble secure contained cache read', () => {
     expect(result.unwrap()).toEqual({ xml, resolvedSession: '7', sourceHash });
   });
 
-  it('rejects final-component and intermediate-directory primary-file symlink escapes', () => {
-    const directory = cacheDirectory('primary-symlinks');
-    const outside = outsideDirectory('primary-symlinks');
-    const outsideFile = join(outside, 'outside.xml');
-    writeFileSync(outsideFile, '<outside-secret/>');
+  it.skipIf(process.platform === 'win32')(
+    'rejects a final-component primary-file symlink escape',
+    () => {
+      const directory = cacheDirectory('primary-final-symlink');
+      const outside = outsideDirectory('primary-final-symlink');
+      const outsideFile = join(outside, 'outside.xml');
+      writeFileSync(outsideFile, '<outside-secret/>');
 
-    const finalSymlink = join(directory, 'final.xml');
-    symlinkSync(outsideFile, finalSymlink);
-    const finalResult = run(finalSymlink);
-    expect(finalResult.isErr()).toBe(true);
-    expect(finalResult.unwrapErr().type).toBe('args-validation');
+      const finalSymlink = join(directory, 'final.xml');
+      symlinkSync(outsideFile, finalSymlink);
+      const finalResult = run(finalSymlink);
+      expect(finalResult.isErr()).toBe(true);
+      expect(finalResult.unwrapErr().type).toBe('args-validation');
+    },
+  );
 
-    symlinkSync(outside, join(directory, 'linked'));
+  it('rejects an intermediate-directory primary-file symlink escape', () => {
+    const directory = cacheDirectory('primary-intermediate-symlink');
+    const outside = outsideDirectory('primary-intermediate-symlink');
+    writeFileSync(join(outside, 'outside.xml'), '<outside-secret/>');
+
+    symlinkSync(outside, join(directory, 'linked'), directoryLinkType());
     const intermediateResult = run(join(directory, 'linked', 'outside.xml'));
     expect(intermediateResult.isErr()).toBe(true);
     expect(intermediateResult.unwrapErr().type).toBe('args-validation');
@@ -147,24 +156,27 @@ describe('runApplyPreamble secure contained cache read', () => {
     });
   });
 
-  it('fails open for an unsafe sidecar without consuming its external fingerprint', () => {
-    const directory = cacheDirectory('unsafe-sidecar');
-    const file = join(directory, 'datasource.xml');
-    const outside = outsideDirectory('unsafe-sidecar');
-    const outsideSidecar = join(outside, 'escaped.meta.json');
-    writeFileSync(file, '<datasource/>');
-    writeFileSync(outsideSidecar, matchingSidecar('c'.repeat(64)));
-    symlinkSync(outsideSidecar, sidecarPath(file));
+  it.skipIf(process.platform === 'win32')(
+    'fails open for an unsafe sidecar without consuming its external fingerprint',
+    () => {
+      const directory = cacheDirectory('unsafe-sidecar');
+      const file = join(directory, 'datasource.xml');
+      const outside = outsideDirectory('unsafe-sidecar');
+      const outsideSidecar = join(outside, 'escaped.meta.json');
+      writeFileSync(file, '<datasource/>');
+      writeFileSync(outsideSidecar, matchingSidecar('c'.repeat(64)));
+      symlinkSync(outsideSidecar, sidecarPath(file));
 
-    const result = run(file);
+      const result = run(file);
 
-    expect(result.isOk()).toBe(true);
-    expect(result.unwrap()).toEqual({
-      xml: '<datasource/>',
-      resolvedSession: '7',
-      sourceHash: undefined,
-    });
-  });
+      expect(result.isOk()).toBe(true);
+      expect(result.unwrap()).toEqual({
+        xml: '<datasource/>',
+        resolvedSession: '7',
+        sourceHash: undefined,
+      });
+    },
+  );
 
   it('refuses a fingerprint mismatch from safely read sidecar text', () => {
     const file = join(cacheDirectory('mismatch'), 'datasource.xml');
@@ -199,3 +211,7 @@ describe('runApplyPreamble secure contained cache read', () => {
     },
   );
 });
+
+function directoryLinkType(): 'dir' | 'junction' {
+  return process.platform === 'win32' ? 'junction' : 'dir';
+}

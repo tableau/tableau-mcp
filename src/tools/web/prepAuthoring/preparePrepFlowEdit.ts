@@ -16,10 +16,10 @@ export const getPreparePrepFlowEditTool = (server: WebMcpServer): WebTool<typeof
     name: 'prepare-prep-flow-edit',
     minRequiredRole: SiteRole.EXPLORER,
     description:
-      'Create starter YAML, prepare a local TFL/TFLX from the configured workspace, or download an authorized published Prep flow. Compact YAML uses !id for identities, !include for unchanged values/metadata and !path for allowed resources; attachments stay outside the edit context. Returns YAML and a session-bound source handle. Edit the YAML, then use generate-prep-flow to preview and release a validated new file. Provider-specific database settings, custom SQL and inline credentials are excluded. Opt-in self-hosted stdio only; no publishing or flow/expression execution.',
+      'Create starter authoring JSON, prepare a local TFL/TFLX from the configured workspace, or download an authorized published Prep flow. The server retains the strict JSON document; prepare returns only a handle, hashes, summary and resource metadata. JSON uses $id, $include and $path reference objects; displaySettings, attachments and large values stay outside the normal edit context. Optionally bind Prep Alloy requirementsJson. Use inspect-prep-flow and edit-prep-flow for partial exploration/editing, then generate-prep-flow. Provider-specific database settings, custom SQL and inline credentials are excluded. Opt-in self-hosted stdio only; no publishing or flow/expression execution.',
     paramsSchema: prepareParams,
     annotations: {
-      title: 'Prepare Prep Flow YAML',
+      title: 'Prepare Prep Flow JSON',
       readOnlyHint: false,
       destructiveHint: false,
       idempotentHint: false,
@@ -29,7 +29,11 @@ export const getPreparePrepFlowEditTool = (server: WebMcpServer): WebTool<typeof
     callback: async (args, extra): Promise<CallToolResult> =>
       await tool.logAndExecute({
         extra,
-        args,
+        args: {
+          ...args,
+          requirementsJson:
+            args.requirementsJson === undefined ? undefined : '[omitted from invocation logs]',
+        },
         callback: async () => {
           try {
             return new Ok(await preparePrepEdit(args, extra));

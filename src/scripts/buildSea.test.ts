@@ -5,6 +5,10 @@ const REPO_ROOT = path.join(__dirname, '..', '..');
 const WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'upload-binaries.yml');
 const CLEANUP_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'cleanup-releases.yml');
 
+function readUtf8Lf(file: string): string {
+  return fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
+}
+
 const UNTRUSTED_EXPRESSION =
   /\$\{\{(?:(?!\}\})[\s\S])*?\bgithub\s*(\.|\[)\s*['"]?(event|head_ref)\b/;
 
@@ -55,7 +59,7 @@ describe('release workflows', () => {
 
     expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
-      expect(hasUntrustedInterpolation(fs.readFileSync(file, 'utf8')), file).toBe(false);
+      expect(hasUntrustedInterpolation(readUtf8Lf(file)), file).toBe(false);
     }
   });
 
@@ -85,14 +89,14 @@ describe('release workflows', () => {
 
 describe('SEA release workflow', () => {
   it('uses the asset-generating SEA builder instead of the static asset-less config', () => {
-    const workflow = fs.readFileSync(WORKFLOW_PATH, 'utf8');
+    const workflow = readUtf8Lf(WORKFLOW_PATH);
 
     expect(workflow).not.toMatch(/node --experimental-sea-config sea-config\.json/);
     expect(workflow).toMatch(/npm run build:sea/);
   });
 
   it('smokes both SEA binaries and requires the desktop tool surface', () => {
-    const workflow = fs.readFileSync(WORKFLOW_PATH, 'utf8');
+    const workflow = readUtf8Lf(WORKFLOW_PATH);
 
     expect(workflow).toMatch(/npx tsx src\/scripts\/seaSmoke\.ts \.\/tableau-mcp\s/);
     expect(workflow).toMatch(
@@ -105,7 +109,7 @@ describe('SEA release workflow', () => {
   });
 
   it('builds native macOS archives and preserves each platform archive contract', () => {
-    const workflow = fs.readFileSync(WORKFLOW_PATH, 'utf8');
+    const workflow = readUtf8Lf(WORKFLOW_PATH);
 
     expect(workflow).toMatch(/runner:\s*macos-15\s+platform:\s*macos-arm64/);
     expect(workflow).toMatch(/runner:\s*macos-15-intel\s+platform:\s*macos-x64/);
@@ -119,7 +123,7 @@ describe('SEA release workflow', () => {
   });
 
   it('builds pull request artifacts without publishing or running live-auth smokes', () => {
-    const workflow = fs.readFileSync(WORKFLOW_PATH, 'utf8');
+    const workflow = readUtf8Lf(WORKFLOW_PATH);
 
     expect(workflow).toMatch(/\bpull_request:\s/);
     expect(workflow).toMatch(/release:\s+types:\s*\[published\]/);
@@ -140,7 +144,7 @@ describe('SEA release workflow', () => {
   });
 
   it('keeps the Desktop executable out of release archives', () => {
-    const workflow = fs.readFileSync(WORKFLOW_PATH, 'utf8');
+    const workflow = readUtf8Lf(WORKFLOW_PATH);
 
     expect(workflow).toMatch(
       /^env:\n {2}WITH_DESKTOP: \$\{\{ github\.event_name != 'release' && !inputs\.web_only \}\}$/m,
@@ -169,7 +173,7 @@ describe('SEA release workflow', () => {
 
 describe('release asset cleanup workflow', () => {
   it('retains TAS-consumed archives while deleting only other old-release assets', async () => {
-    const workflow = fs.readFileSync(CLEANUP_WORKFLOW_PATH, 'utf8');
+    const workflow = readUtf8Lf(CLEANUP_WORKFLOW_PATH);
     const scriptMarker = '          script: |\n';
     const scriptStart = workflow.indexOf(scriptMarker);
     expect(scriptStart).toBeGreaterThan(-1);

@@ -3,14 +3,14 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 
 import type { PackageType } from './authoringCompiler.js';
-import type { Json } from './compactYaml.js';
 import reference from './fixtures/python-parity.json';
+import type { Json } from './jsonRuntime.js';
 import { MAX_TOTAL, ProjectIo } from './projectIo.js';
 
 export type ReferenceCase = {
   id: string;
   project: string;
-  yaml: string;
+  document: string;
   format: PackageType;
   valid: boolean;
   metadataSha256?: string;
@@ -28,17 +28,10 @@ export type ReferenceManifest = {
   inlineCases: [string, boolean][];
   schemaCases: [string | null, string][];
   templateCases: [string, string][];
-  scalarCases: {
-    id: string;
-    yamlText: string;
-    valid: boolean;
-    valueSha256?: string;
-    typesSha256?: string;
-  }[];
 };
 type PublicManifest = Omit<ReferenceManifest, 'root' | 'cases' | 'zipFixtures'> & {
-  cases: (Omit<ReferenceCase, 'project' | 'yaml'> & {
-    yamlText: string;
+  cases: (Omit<ReferenceCase, 'project' | 'document'> & {
+    documentText: string;
     resources: { path: string; base64?: string; repeatByte?: number; byteLength?: number }[];
   })[];
   zipFixtures: { id: string; base64: string; hashes: Record<string, string> }[];
@@ -62,9 +55,9 @@ export function loadReferenceFixtures(): { manifest: ReferenceManifest; cleanup:
           : Buffer.alloc(resource.byteLength!, resource.repeatByte!);
       io.write(io.path(resource.path, project), data);
     }
-    const yaml = join(project, 'project.yml');
-    io.write(yaml, item.yamlText);
-    return { ...item, project, yaml };
+    const document = join(project, 'project.json');
+    io.write(document, item.documentText);
+    return { ...item, project, document };
   });
   const zipFixtures = source.zipFixtures.map((item) => {
     const path = io.path(item.id + '.tflx');

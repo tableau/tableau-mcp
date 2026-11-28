@@ -557,9 +557,9 @@ separate `tableau_mcp_event` with `event_type`, `message` (text supplied by the 
 
 ## `FLOW_READ_TOOLS_ENABLED`
 
-Optional compact YAML generation is controlled separately by `PREP_AUTHORING_ENABLED` and is
+Optional compact JSON authoring is controlled separately by `PREP_AUTHORING_ENABLED` and is
 disabled by default. It uses the existing Node.js runtime and an operator-selected local workspace;
-HTTP cannot use it. See [Native Prep YAML authoring](../../tools/flows/prep-yaml-authoring.md).
+HTTP cannot use it. See [Native Prep JSON authoring](../../tools/flows/prep-json-authoring.md).
 
 Controls the read-only Tableau Prep flow tools. They are enabled by default.
 

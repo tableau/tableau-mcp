@@ -1,18 +1,22 @@
 export const prepCalculationReference =
   'https://help.tableau.com/current/prep/en-us/prep_function_reference.htm';
+export const prepSpatialCalculationReference =
+  'https://help.tableau.com/current/prep/en-us/prep_spatial_calculations_and_joins.htm';
 export const prepCalculationVersion = '2026.3';
 
 export type CalculationLiteralType = 'number' | 'string' | 'boolean' | 'date';
+export type CalculationValueType = CalculationLiteralType | 'geometry';
 
 type Parameter = Readonly<{
   name: string;
-  literalType?: CalculationLiteralType;
+  type?: CalculationValueType;
   optional?: true;
 }>;
 
-const number = (name = 'number'): Parameter => ({ name, literalType: 'number' });
-const string = (name = 'text'): Parameter => ({ name, literalType: 'string' });
-const date: Parameter = { name: 'date', literalType: 'date' };
+const number = (name = 'number'): Parameter => ({ name, type: 'number' });
+const string = (name = 'text'): Parameter => ({ name, type: 'string' });
+const geometry = (name = 'geometry'): Parameter => ({ name, type: 'geometry' });
+const date: Parameter = { name: 'date', type: 'date' };
 const value: Parameter = { name: 'value' };
 const optional = (parameter: Parameter): Parameter => ({ ...parameter, optional: true });
 const n = number();
@@ -21,130 +25,154 @@ const datePart = string('datePart');
 const weekStart = optional(string('weekStart'));
 const pattern = string('pattern');
 const substring = string('substring');
+const units = string('units');
+
+type FunctionDefinition = readonly [resultType: CalculationValueType | undefined, ...Parameter[]];
 
 // Tableau Prep Functions Reference, with duplicate entries collapsed. DATEPART follows the
 // reference example and the function name present in Tableau Prep Builder 2026.3.1.
 const definitions = {
   Number: {
-    ABS: [n],
-    ACOS: [n],
-    ASIN: [n],
-    ATAN: [n],
-    ATAN2: [number('y'), number('x')],
-    CEILING: [n],
-    COS: [n],
-    COT: [n],
-    DIV: [number('dividend'), number('divisor')],
-    EXP: [n],
-    FLOOR: [n],
-    HEXBINX: [number('x'), number('y')],
-    HEXBINY: [number('x'), number('y')],
-    LN: [n],
-    LOG: [n, optional(number('base'))],
-    MAX: [value, optional({ name: 'other' })],
-    MIN: [value, optional({ name: 'other' })],
-    PI: [],
-    POWER: [n, number('exponent')],
-    RADIANS: [n],
-    ROUND: [n, optional(number('places'))],
-    SIGN: [n],
-    SIN: [n],
-    SQRT: [n],
-    SQUARE: [n],
-    TAN: [n],
-    ZN: [n],
+    ABS: ['number', n],
+    ACOS: ['number', n],
+    ASIN: ['number', n],
+    ATAN: ['number', n],
+    ATAN2: ['number', number('y'), number('x')],
+    CEILING: ['number', n],
+    COS: ['number', n],
+    COT: ['number', n],
+    DIV: ['number', number('dividend'), number('divisor')],
+    EXP: ['number', n],
+    FLOOR: ['number', n],
+    HEXBINX: ['number', number('x'), number('y')],
+    HEXBINY: ['number', number('x'), number('y')],
+    LN: ['number', n],
+    LOG: ['number', n, optional(number('base'))],
+    MAX: [undefined, value, optional({ name: 'other' })],
+    MIN: [undefined, value, optional({ name: 'other' })],
+    PI: ['number'],
+    POWER: ['number', n, number('exponent')],
+    RADIANS: ['number', n],
+    ROUND: ['number', n, optional(number('places'))],
+    SIGN: ['number', n],
+    SIN: ['number', n],
+    SQRT: ['number', n],
+    SQUARE: ['number', n],
+    TAN: ['number', n],
+    ZN: ['number', n],
   },
   String: {
-    ASCII: [s],
-    CHAR: [number('code')],
-    CONTAINS: [s, substring],
-    ENDSWITH: [s, substring],
-    FIND: [s, substring, optional(number('start'))],
-    FINDNTH: [s, substring, number('occurrence')],
-    ISDATE: [s],
-    LEFT: [s, number('length')],
-    LEN: [s],
-    LOWER: [s],
-    LTRIM: [s],
-    MID: [s, number('start'), optional(number('length'))],
-    PROPER: [s],
-    REGEXP_EXTRACT: [s, pattern],
-    REGEXP_EXTRACT_NTH: [s, pattern, number('index')],
-    REGEXP_MATCH: [s, pattern],
-    REGEXP_REPLACE: [s, pattern, string('replacement')],
-    REPLACE: [s, substring, string('replacement')],
-    RIGHT: [s, number('length')],
-    RTRIM: [s],
-    SPACE: [number('length')],
-    SPLIT: [s, string('delimiter'), number('token')],
-    STARTSWITH: [s, substring],
-    TRIM: [s],
-    UPPER: [s],
+    ASCII: ['number', s],
+    CHAR: ['string', number('code')],
+    CONTAINS: ['boolean', s, substring],
+    ENDSWITH: ['boolean', s, substring],
+    FIND: ['number', s, substring, optional(number('start'))],
+    FINDNTH: ['number', s, substring, number('occurrence')],
+    ISDATE: ['boolean', s],
+    LEFT: ['string', s, number('length')],
+    LEN: ['number', s],
+    LOWER: ['string', s],
+    LTRIM: ['string', s],
+    MID: ['string', s, number('start'), optional(number('length'))],
+    PROPER: ['string', s],
+    REGEXP_EXTRACT: ['string', s, pattern],
+    REGEXP_EXTRACT_NTH: ['string', s, pattern, number('index')],
+    REGEXP_MATCH: ['boolean', s, pattern],
+    REGEXP_REPLACE: ['string', s, pattern, string('replacement')],
+    REPLACE: ['string', s, substring, string('replacement')],
+    RIGHT: ['string', s, number('length')],
+    RTRIM: ['string', s],
+    SPACE: ['string', number('length')],
+    SPLIT: ['string', s, string('delimiter'), number('token')],
+    STARTSWITH: ['boolean', s, substring],
+    TRIM: ['string', s],
+    UPPER: ['string', s],
   },
   Aggregate: {
-    AVG: [n],
-    COUNT: [value],
-    COUNTD: [value],
-    MEDIAN: [n],
-    PERCENTILE: [n, number('percentile')],
-    STDEV: [n],
-    STDEVP: [n],
-    SUM: [n],
-    VAR: [n],
-    VARP: [n],
+    AVG: ['number', n],
+    COUNT: ['number', value],
+    COUNTD: ['number', value],
+    MEDIAN: ['number', n],
+    PERCENTILE: ['number', n, number('percentile')],
+    STDEV: ['number', n],
+    STDEVP: ['number', n],
+    SUM: ['number', n],
+    VAR: ['number', n],
+    VARP: ['number', n],
   },
   Conversion: {
-    DATE: [value],
-    DATETIME: [value],
-    FLOAT: [value],
-    INT: [value],
-    MAKEDATE: [number('year'), number('month'), number('day')],
-    MAKEDATETIME: [{ name: 'date' }, { name: 'time' }],
-    MAKETIME: [number('hour'), number('minute'), number('second')],
-    STR: [value],
+    DATE: ['date', value],
+    DATETIME: ['date', value],
+    FLOAT: ['number', value],
+    INT: ['number', value],
+    MAKEDATE: ['date', number('year'), number('month'), number('day')],
+    MAKEDATETIME: ['date', { name: 'date' }, { name: 'time' }],
+    MAKETIME: ['date', number('hour'), number('minute'), number('second')],
+    STR: ['string', value],
   },
   Date: {
-    DATEADD: [datePart, number('interval'), date],
-    DATEDIFF: [datePart, { ...date, name: 'start' }, { ...date, name: 'end' }, weekStart],
-    DATENAME: [datePart, date, weekStart],
-    DATEPARSE: [string('format'), s],
-    DATEPART: [datePart, date, weekStart],
-    DATETRUNC: [datePart, date, weekStart],
-    DAY: [date],
-    MONTH: [date],
-    NOW: [],
-    TODAY: [],
-    YEAR: [date],
+    DATEADD: ['date', datePart, number('interval'), date],
+    DATEDIFF: ['number', datePart, { ...date, name: 'start' }, { ...date, name: 'end' }, weekStart],
+    DATENAME: ['string', datePart, date, weekStart],
+    DATEPARSE: ['date', string('format'), s],
+    DATEPART: ['number', datePart, date, weekStart],
+    DATETRUNC: ['date', datePart, date, weekStart],
+    DAY: ['number', date],
+    MONTH: ['number', date],
+    NOW: ['date'],
+    TODAY: ['date'],
+    YEAR: ['number', date],
   },
   Logical: {
-    IFNULL: [value, { name: 'fallback' }],
+    IFNULL: [undefined, value, { name: 'fallback' }],
     IIF: [
-      { name: 'test', literalType: 'boolean' },
+      undefined,
+      { name: 'test', type: 'boolean' },
       { name: 'ifTrue' },
       { name: 'ifFalse' },
       optional({ name: 'ifUnknown' }),
     ],
-    ISNULL: [value],
+    ISNULL: ['boolean', value],
   },
   Analytic: {
-    LAST_VALUE: [value, optional({ name: 'ignoreNulls', literalType: 'boolean' })],
-    LOOKUP: [value, optional(number('offset'))],
-    NTILE: [number('tiles')],
-    RANK: [],
-    RANK_DENSE: [],
-    RANK_MODIFIED: [],
-    RANK_PERCENTILE: [],
-    ROW_NUMBER: [],
-    RUNNING_AVG: [n],
-    RUNNING_SUM: [n],
+    LAST_VALUE: [undefined, value, optional({ name: 'ignoreNulls', type: 'boolean' })],
+    // The 2026.3 Cloud engine rejects the one-argument form shown in the reference.
+    LOOKUP: [undefined, value, number('offset')],
+    NTILE: ['number', number('tiles')],
+    RANK: ['number'],
+    RANK_DENSE: ['number'],
+    RANK_MODIFIED: ['number'],
+    RANK_PERCENTILE: ['number'],
+    ROW_NUMBER: ['number'],
+    RUNNING_AVG: ['number', n],
+    RUNNING_SUM: ['number', n],
   },
-} satisfies Record<string, Record<string, readonly Parameter[]>>;
+  // Tableau Prep documents the two-geometry UNION calculation starting in 2026.3.
+  Spatial: {
+    AREA: ['number', geometry('polygon'), units],
+    BUFFER: ['geometry', geometry(), number('distance'), units],
+    DIFFERENCE: ['geometry', geometry('first'), geometry('second')],
+    DISTANCE: ['number', geometry('firstPoint'), geometry('secondPoint'), units],
+    INTERSECTION: ['geometry', geometry('first'), geometry('second')],
+    INTERSECTS: ['boolean', geometry('first'), geometry('second')],
+    LENGTH: ['number', geometry(), units],
+    MAKELINE: ['geometry', geometry('firstPoint'), geometry('secondPoint')],
+    MAKEPOINT: ['geometry', number('latitude'), number('longitude'), optional(number('SRID'))],
+    OUTLINE: ['geometry', geometry('polygon')],
+    PARSE_WKT: ['geometry', string('wkt')],
+    SHAPETYPE: ['string', geometry()],
+    SYMDIFFERENCE: ['geometry', geometry('first'), geometry('second')],
+    UNION: ['geometry', geometry('first'), geometry('second')],
+    VALIDATE: ['geometry', geometry()],
+  },
+} satisfies Record<string, Record<string, FunctionDefinition>>;
 
 export const prepCalculationFunctions = Object.entries(definitions)
   .flatMap(([category, functions]) =>
-    Object.entries<readonly Parameter[]>(functions).map(([name, parameters]) => ({
+    Object.entries<FunctionDefinition>(functions).map(([name, [resultType, ...parameters]]) => ({
       name,
       category,
+      resultType,
       parameters,
       signature: `${name}(${parameters.map(({ name, optional }) => (optional ? `[${name}]` : name)).join(', ')})`,
       minArgs: parameters.filter(({ optional }) => !optional).length,

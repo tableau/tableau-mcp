@@ -78,7 +78,11 @@ describe('cached XML callback containment', () => {
     expect(() => readFileSync(missing)).toThrow();
   });
 
-  it.each(['final', 'intermediate'] as const)(
+  it.each(
+    process.platform === 'win32'
+      ? (['intermediate'] as const)
+      : (['final', 'intermediate'] as const),
+  )(
     'rejects %s-component symlink reads and writes without changing the external target',
     async (linkKind) => {
       const external = join(outsideDir, 'external.xml');

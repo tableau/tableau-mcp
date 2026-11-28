@@ -13,6 +13,7 @@ import {
   prepCalculationFunctions,
   prepCalculationReference,
   prepCalculationVersion,
+  prepSpatialCalculationReference,
 } from './prepCalculationFunctions.js';
 import { MAX_PREP_CALCULATION_LENGTH, validatePrepCalculation } from './prepCalculationLanguage.js';
 
@@ -41,7 +42,7 @@ export const getValidatePrepCalculationTool = (
     name: 'validate-prep-calculation',
     minRequiredRole: SiteRole.EXPLORER,
     description:
-      'Check Tableau Prep 2026.3 calculated field syntax, function names, argument counts and known literal types. Returns LSP diagnostics with zero-based UTF-16 positions. Omit the expression to get the documented function names and signatures as LSP completion items, optionally filtered by prefix. Use this while editing, then preview the complete YAML with generate-prep-flow.',
+      'Check Tableau Prep 2026.3 calculated field syntax, function names, argument counts and known types. Returns LSP diagnostics with zero-based UTF-16 positions. Omit the expression to get the documented function names and signatures as LSP completion items, optionally filtered by prefix. Use this while editing, then preview the current authoring JSON revision with generate-prep-flow.',
     paramsSchema,
     annotations: {
       title: 'Validate Prep Calculation',
@@ -84,7 +85,11 @@ export const getValidatePrepCalculationTool = (
                 detail: signature,
                 data: { category, minArgs, maxArgs },
               }));
-            return new Ok({ ...catalog, completion: { isIncomplete: false, items } });
+            return new Ok({
+              ...catalog,
+              spatialReference: prepSpatialCalculationReference,
+              completion: { isIncomplete: false, items },
+            });
           } catch (error) {
             if (error instanceof McpToolError) return error.toErr();
             throw error;

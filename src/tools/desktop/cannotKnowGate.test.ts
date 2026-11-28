@@ -483,7 +483,7 @@ function auditTerminal(node: ts.Node, file: string, sourceFile: ts.SourceFile): 
 
 function auditSource(
   file: string,
-  text = readFileSync(file, 'utf-8'),
+  text = readFileSync(file, 'utf-8').replaceAll('\r\n', '\n'),
 ): {
   violations: Violation[];
   receiptAllowlist: Set<string>;
@@ -576,7 +576,7 @@ describe('cannot-know hunter gate', () => {
 
   it('does not exempt a new receipt in an allowlisted function', () => {
     const file = join(DESKTOP_ROOT, 'authoring/binder/bindTemplate.ts');
-    const source = readFileSync(file, 'utf-8');
+    const source = readFileSync(file, 'utf-8').replaceAll('\r\n', '\n');
     const mutated = source.replace(
       `function reusedSheetResult(
   remembered: AppliedSheetRecord,
@@ -601,7 +601,7 @@ describe('cannot-know hunter gate', () => {
 
   it('does not exempt a new same-named flag in an allowlisted file', () => {
     const file = join(DESKTOP_ROOT, 'authoring/binder/bindTemplate.ts');
-    const source = `${readFileSync(file, 'utf-8')}
+    const source = `${readFileSync(file, 'utf-8').replaceAll('\r\n', '\n')}
       function syntheticFlag(optionalResult?: object) {
         const applied = optionalResult !== undefined;
         return applied;

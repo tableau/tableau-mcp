@@ -288,7 +288,8 @@ describe('cache-file arguments are contained in the Desktop cache directory', ()
       throw new Error('Desktop must not be reached for an outside cache-file argument');
     });
     const extra = { ...getMockRequestHandlerExtra(), getExecutor };
-    const raw = JSON.stringify(args(target)).replaceAll(INSIDE_PLACEHOLDER, inside);
+    const escapedInside = JSON.stringify(inside).slice(1, -1);
+    const raw = JSON.stringify(args(target)).replaceAll(INSIDE_PLACEHOLDER, escapedInside);
     const result = (await (callback as (a: unknown, e: unknown) => Promise<CallToolResult>)(
       JSON.parse(raw),
       extra,

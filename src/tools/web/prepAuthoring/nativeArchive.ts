@@ -37,7 +37,10 @@ function zip64Extra(data: Buffer, offset: number, size: number): Buffer {
   }
   return result;
 }
-export function readNativeArchive(data: Buffer): Map<string, Buffer> {
+function readArchive(
+  data: Buffer,
+  selection?: { name: string; maxBytes: number },
+): Map<string, Buffer> {
   if (data.length > MAX_FILE || data.length < 22) throw new AuthoringError();
   let end = data.length - 22;
   for (; end >= Math.max(0, data.length - 65557); end--)
@@ -172,25 +175,34 @@ export function readNativeArchive(data: Buffer): Map<string, Buffer> {
     }
     ranges.push([local, start + compressed]);
     if (size > MAX_TOTAL - total) throw new AuthoringError();
+    total += size;
+    offset += 46 + nameLength + extra + comment;
+    if (selection && selection.name !== name) continue;
+    if (selection && size > selection.maxBytes) throw new AuthoringError();
     const payload = data.subarray(start, start + compressed);
     const decoded =
       method === 0
         ? Buffer.from(payload)
         : inflateRawSync(payload, { maxOutputLength: Math.max(1, size) });
     if (decoded.length !== size || crc32(decoded) !== crc) throw new AuthoringError();
-    total += size;
     if (!directory) entries.set(name, decoded);
-    offset += 46 + nameLength + extra + comment;
   }
   ranges.sort((a, b) => a[0] - b[0]);
-  if (
-    offset !== centralEnd ||
-    ranges.some((range, i) => i > 0 && range[0] < ranges[i - 1][1]) ||
-    !entries.has('flow')
-  )
+  if (offset !== centralEnd || ranges.some((range, i) => i > 0 && range[0] < ranges[i - 1][1]))
     throw new AuthoringError();
   return entries;
 }
+
+export function readNativeArchive(data: Buffer): Map<string, Buffer> {
+  const entries = readArchive(data);
+  if (!entries.has('flow')) throw new AuthoringError();
+  return entries;
+}
+
+export function readArchivePart(data: Buffer, name: string, maxBytes: number): Buffer | undefined {
+  return readArchive(data, { name, maxBytes }).get(name);
+}
+
 export function writeNativeArchive(entries: Map<string, Buffer>): Buffer {
   if (entries.size > MAX_ENTRIES) throw new AuthoringError();
   const bodies: Buffer[] = [],

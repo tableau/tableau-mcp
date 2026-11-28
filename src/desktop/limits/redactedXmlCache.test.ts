@@ -26,7 +26,7 @@ function sourceFiles(dir: string): string[] {
 describe('XML cache writes', () => {
   it('only allowlisted files name a raw cache writer', () => {
     const offenders = sourceFiles(SRC)
-      .map((file) => relative(SRC, file))
+      .map((file) => relative(SRC, file).replaceAll('\\', '/'))
       .filter((file) => !(file in ALLOWED))
       .filter((file) =>
         /\b(writeCacheTextFile|writeCacheFileArg|writeContainedCacheTextFile)\b/.test(

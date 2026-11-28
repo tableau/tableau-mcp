@@ -19,7 +19,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const MAX_FILE = 32 * 1024 * 1024;
 export const MAX_TOTAL = 64 * 1024 * 1024;
-export const MAX_YAML = 1024 * 1024;
+export const MAX_AUTHORING_DOCUMENT = 1024 * 1024;
 export const MAX_ITEMS = 100000;
 export const MAX_ENTRIES = 4096;
 export class AuthoringError extends Error {
@@ -156,7 +156,7 @@ export class ProjectIo {
     }
   }
   replacePrivate(path: string, data: string): void {
-    this.read(path, MAX_YAML);
+    this.read(path, MAX_AUTHORING_DOCUMENT);
     const temporary = join(dirname(path), '.prep-' + randomUUID());
     this.write(temporary, data);
     try {

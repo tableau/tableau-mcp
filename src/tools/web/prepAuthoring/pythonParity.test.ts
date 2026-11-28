@@ -2,22 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { buildFlowPackage, compileFlowYaml } from './authoringCompiler.js';
-import {
-  CompactYaml,
-  ensureJson,
-  isFloatField,
-  isObject,
-  Json,
-  jsonBytes,
-  object,
-  parseJson,
-} from './compactYaml.js';
+import { buildFlowPackage, compileFlowJson } from './authoringCompiler.js';
 import {
   connectionScopeHasCredentials,
   containsInlineCredential,
   credentialKind,
 } from './credentialPolicy.js';
+import { isFloatField, isObject, Json, jsonBytes, object, parseJson } from './jsonRuntime.js';
 import { SchemaValues } from './metadata.js';
 import { readNativeArchive } from './nativeArchive.js';
 import { digest, ProjectIo } from './projectIo.js';
@@ -94,8 +85,8 @@ describe('reference Python to Node differential parity', () => {
     JSON.stringify(
       manifest.cases.map((item) => ({
         ...item,
-        yaml: undefined,
-        yamlText: undefined,
+        document: undefined,
+        documentText: undefined,
         resources: undefined,
       })),
     ),
@@ -104,10 +95,10 @@ describe('reference Python to Node differential parity', () => {
     'matches full serialized metadata, attachments and validity: $id',
     (item) => {
       const io = new ProjectIo(item.project),
-        text = readFileSync(item.yaml, 'utf8');
-      let compiled: ReturnType<typeof compileFlowYaml>;
+        text = readFileSync(item.document, 'utf8');
+      let compiled: ReturnType<typeof compileFlowJson>;
       try {
-        compiled = compileFlowYaml(io, item.project, text, item.format);
+        compiled = compileFlowJson(io, item.project, text, item.format);
       } catch (error) {
         if (item.valid) throw error;
         return;
@@ -147,20 +138,6 @@ describe('reference Python to Node differential parity', () => {
       ).toEqual(item.hashes);
     },
   );
-  it.each(manifest.scalarCases)('matches reference scalar value and type: $id', (item) => {
-    let value: ReturnType<CompactYaml['load']>;
-    try {
-      value = new CompactYaml().load(item.yamlText);
-      ensureJson(value);
-      jsonBytes(value);
-    } catch (error) {
-      if (item.valid) throw error;
-      return;
-    }
-    expect(item.valid).toBe(true);
-    expect(digest(canonical(value))).toBe(item.valueSha256);
-    expect(digest(canonical(typeRecords(value)))).toBe(item.typesSha256);
-  });
   it.each(manifest.credentialCases)('matches credential classifier %s', (name, expected) => {
     expect(credentialKind(name)).toBe(expected);
   });

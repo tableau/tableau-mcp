@@ -124,7 +124,7 @@ describe('the served profile still has a working edit path with no document para
     invariant(getResult.content[0].type === 'text');
     const file = [...store.keys()].find((key) => !key.endsWith('.session'));
     invariant(file, 'get-worksheet-xml must mint a cache file the agent can address');
-    expect(getResult.content[0].text).toContain(file);
+    expect(JSON.parse(getResult.content[0].text).file).toBe(file);
 
     const readCb = await Provider.from(getReadCachedXmlTool(new DesktopMcpServer()).callback);
     const readResult = await readCb(

@@ -365,37 +365,41 @@ describe('getApplyDatasourceTool', () => {
     });
   });
 
-  it.each([
-    ['missing', () => join(cacheDirectory('missing'), 'missing.xml')],
-    [
-      'outside-cache',
-      () => {
-        const file = join(outsideDirectory('outside'), 'datasource.xml');
-        writeFileSync(file, '<datasource/>');
-        return file;
-      },
-    ],
-    [
-      'final symlink',
-      () => {
-        const outside = join(outsideDirectory('final-symlink'), 'outside.xml');
-        writeFileSync(outside, '<outside/>');
-        const candidate = join(cacheDirectory('final-symlink'), 'datasource.xml');
-        symlinkSync(outside, candidate);
-        return candidate;
-      },
-    ],
-    [
-      'intermediate symlink',
-      () => {
-        const outside = outsideDirectory('intermediate-symlink');
-        writeFileSync(join(outside, 'datasource.xml'), '<outside/>');
-        const directory = cacheDirectory('intermediate-symlink');
-        symlinkSync(outside, join(directory, 'linked'));
-        return join(directory, 'linked', 'datasource.xml');
-      },
-    ],
-  ] as const)('refuses a %s file before any Desktop call', async (_label, makeFile) => {
+  it.each(
+    (
+      [
+        ['missing', () => join(cacheDirectory('missing'), 'missing.xml')],
+        [
+          'outside-cache',
+          () => {
+            const file = join(outsideDirectory('outside'), 'datasource.xml');
+            writeFileSync(file, '<datasource/>');
+            return file;
+          },
+        ],
+        [
+          'final symlink',
+          () => {
+            const outside = join(outsideDirectory('final-symlink'), 'outside.xml');
+            writeFileSync(outside, '<outside/>');
+            const candidate = join(cacheDirectory('final-symlink'), 'datasource.xml');
+            symlinkSync(outside, candidate);
+            return candidate;
+          },
+        ],
+        [
+          'intermediate symlink',
+          () => {
+            const outside = outsideDirectory('intermediate-symlink');
+            writeFileSync(join(outside, 'datasource.xml'), '<outside/>');
+            const directory = cacheDirectory('intermediate-symlink');
+            symlinkSync(outside, join(directory, 'linked'), directoryLinkType());
+            return join(directory, 'linked', 'datasource.xml');
+          },
+        ],
+      ] as const
+    ).filter(([label]) => process.platform !== 'win32' || label !== 'final symlink'),
+  )('refuses a %s file before any Desktop call', async (_label, makeFile) => {
     const file = makeFile();
     const { result, order, executor } = await invoke({ datasourceName: 'Sales', file });
 
@@ -429,25 +433,28 @@ describe('getApplyDatasourceTool', () => {
     expect(order).toEqual(['list', 'apply:Sales%20Extract']);
   });
 
-  it('allows an unsafe sidecar without consuming its escaped fingerprint', async () => {
-    const file = datasourceFile('unsafe-sidecar');
-    const escapedSidecar = join(outsideDirectory('unsafe-sidecar'), 'escaped.meta.json');
-    writeFileSync(
-      escapedSidecar,
-      JSON.stringify({
-        session_id: '999',
-        pid: 999,
-        instanceId: 'outside-instance',
-        created_at: '2026-09-01T00:00:00Z',
-      }),
-    );
-    symlinkSync(escapedSidecar, sidecarPath(file));
+  it.skipIf(process.platform === 'win32')(
+    'allows an unsafe sidecar without consuming its escaped fingerprint',
+    async () => {
+      const file = datasourceFile('unsafe-sidecar');
+      const escapedSidecar = join(outsideDirectory('unsafe-sidecar'), 'escaped.meta.json');
+      writeFileSync(
+        escapedSidecar,
+        JSON.stringify({
+          session_id: '999',
+          pid: 999,
+          instanceId: 'outside-instance',
+          created_at: '2026-09-01T00:00:00Z',
+        }),
+      );
+      symlinkSync(escapedSidecar, sidecarPath(file));
 
-    const { result, order } = await invoke({ datasourceName: 'Sales', file });
+      const { result, order } = await invoke({ datasourceName: 'Sales', file });
 
-    expect(result.isError).toBe(false);
-    expect(order).toEqual(['list', 'apply:Sales%20Extract']);
-  });
+      expect(result.isError).toBe(false);
+      expect(order).toEqual(['list', 'apply:Sales%20Extract']);
+    },
+  );
 
   it('allows safely read but malformed sidecar content', async () => {
     const file = datasourceFile('malformed-sidecar');
@@ -637,4 +644,8 @@ describe('getApplyDatasourceTool', () => {
 function resultText(result: CallToolResult): string {
   invariant(result.content[0].type === 'text');
   return result.content[0].text;
+}
+
+function directoryLinkType(): 'dir' | 'junction' {
+  return process.platform === 'win32' ? 'junction' : 'dir';
 }

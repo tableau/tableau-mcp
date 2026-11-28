@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
+import { copyJson, jsonReference, parseFlowJson } from './authoringJson.js';
 import { defaultCanvasColor } from './canvasColors.js';
+import { calculations } from './flowCalculationDiagnostics.js';
 import {
-  CompactYaml,
   ensureJson,
   isFloatField,
   isObject,
@@ -14,9 +15,12 @@ import {
   object,
   parseJson,
   parseJsonTyped,
-} from './compactYaml.js';
+  ReferenceCodec,
+} from './jsonRuntime.js';
 import { alias, knownEntries, metadataErrors, SchemaValues, uuid } from './metadata.js';
 import { readNativeArchive, writeNativeArchive } from './nativeArchive.js';
+import { packPrepExpression } from './prepCalculationLanguage.js';
+import { pointer, PreviewInputError, type SchemaDiagnostic } from './previewDiagnostics.js';
 import {
   AuthoringError,
   entryName,
@@ -27,7 +31,13 @@ import {
 } from './projectIo.js';
 
 export type PackageType = 'tfl' | 'tflx';
-export type CompiledFlow = { document: Obj; files: Map<string, Buffer>; errors: string[] };
+export type CompiledFlow = {
+  document: Obj;
+  files: Map<string, Buffer>;
+  errors: string[];
+  diagnostics: SchemaDiagnostic[];
+  aliases: ReadonlyMap<string, string>;
+};
 const values = new SchemaValues();
 function uuid5(name: string, namespace: string): string {
   const bytes = createHash('sha1')
@@ -44,31 +54,65 @@ function setDefault(target: Obj, key: string, value: Json): void {
   if (!Object.hasOwn(target, key)) target[key] = value;
 }
 
-export function compileFlowYaml(
+export function compileFlowJson(
   io: ProjectIo,
   project: string,
   text: string,
   format: PackageType,
 ): CompiledFlow {
-  const codec = new CompactYaml(),
-    authored = codec.load(text);
+  const { authored, codec } = parseFlowJson(text);
+  return compileAuthoredFlow(io, project, text, format, authored, codec);
+}
+
+function compileAuthoredFlow(
+  io: ProjectIo,
+  project: string,
+  text: string,
+  format: PackageType,
+  authored: Obj,
+  codec: ReferenceCodec,
+): CompiledFlow {
   const properties = object(values.definition('authoringProject').properties);
-  if (
-    authored.format !== object(properties.format).const ||
-    typeof authored.namespace !== 'string' ||
-    !uuid.test(authored.namespace) ||
-    Object.keys(authored).some((key) => !Object.hasOwn(properties, key))
-  )
-    throw new AuthoringError();
+  const invalid = (path: string, code: string, message: string): never => {
+    throw new PreviewInputError({ path, code, message });
+  };
+  if (authored.format !== object(properties.format).const)
+    invalid('/format', 'SCHEMA_FORMAT', 'Use tableau-prep-flow/v1.');
+  if (typeof authored.namespace !== 'string' || !uuid.test(authored.namespace))
+    return invalid('/namespace', 'SCHEMA_NAMESPACE', 'Use a valid UUID namespace.');
+  const unknownField = Object.keys(authored).find((key) => !Object.hasOwn(properties, key));
+  if (unknownField !== undefined)
+    invalid(pointer([unknownField]), 'SCHEMA_FIELD', 'Remove the unsupported field.');
   const namespace = authored.namespace;
   const defaults =
     authored.defaults === undefined ? object(properties.defaults).default : authored.defaults;
-  if (typeof defaults !== 'boolean') throw new AuthoringError();
+  if (typeof defaults !== 'boolean') invalid('/defaults', 'SCHEMA_TYPE', 'Expected boolean.');
   let remaining = MAX_TOTAL - Buffer.byteLength(text);
   const floatIncludes = new Set<Json>();
   const resource = (name: string): string => io.path(entryName(name), project);
-  const include = (name: string): Json => {
-    const raw = io.read(resource(name), Math.min(MAX_FILE, Math.max(0, remaining)));
+  const readResource = (
+    name: string,
+    limit: number,
+    documentPath: string,
+  ): { path: string; data: Buffer } => {
+    try {
+      const path = resource(name);
+      return { path, data: io.read(path, limit) };
+    } catch (error) {
+      const unavailable =
+        error instanceof Error &&
+        'code' in error &&
+        ['UNSAFE_PROJECT', 'ENOENT', 'ENOTDIR'].includes(String(error.code));
+      if (!unavailable) throw error;
+      return invalid(
+        documentPath,
+        'RESOURCE_UNAVAILABLE',
+        'Use an available, allowed project resource.',
+      );
+    }
+  };
+  const include = (name: string, path: string): Json => {
+    const { data: raw } = readResource(name, Math.min(MAX_FILE, Math.max(0, remaining)), path);
     remaining -= raw.length;
     const parsed = parseJsonTyped(raw);
     if (parsed.float) floatIncludes.add(name);
@@ -77,7 +121,7 @@ export function compileFlowYaml(
   const idsRef = authored.ids === undefined ? undefined : codec.reference(authored.ids);
   const ids = object(
     idsRef?.kind === 'include'
-      ? include(idsRef.value)
+      ? include(idsRef.value, '/ids')
       : authored.ids === undefined
         ? {}
         : authored.ids,
@@ -97,21 +141,18 @@ export function compileFlowYaml(
     claimed.set(id, name);
     return id;
   };
-  const expand = (value: Json): Json => {
+  const expand = (value: Json, documentPath: string): Json => {
     const reference = codec.reference(value);
     if (reference?.kind === 'id') return idFor(reference.value);
     if (reference?.kind === 'include') {
-      const result = include(reference.value);
+      const result = include(reference.value, documentPath);
       if (floatIncludes.has(reference.value)) floatIncludes.add(value);
       return result;
     }
-    if (reference?.kind === 'path') {
-      const path = resource(reference.value);
-      io.read(path, MAX_TOTAL);
-      return path;
-    }
+    if (reference?.kind === 'path')
+      return readResource(reference.value, MAX_TOTAL, documentPath).path;
     if (Array.isArray(value)) {
-      const result = value.map(expand);
+      const result = value.map((item, i) => expand(item, documentPath + '/' + i));
       value.forEach((item, i) => {
         if (isFloatField(value, String(i)) || floatIncludes.has(item))
           markFloatField(result, String(i));
@@ -121,10 +162,10 @@ export function compileFlowYaml(
     if (isObject(value)) {
       const result: Obj = Object.create(null);
       for (const [key, item] of Object.entries(value)) {
-        const name = expand(key);
-        if (typeof name !== 'string' || Object.hasOwn(result, name)) throw new AuthoringError();
-        result[name] = expand(item);
-        if (isFloatField(value, key) || floatIncludes.has(item)) markFloatField(result, name);
+        const itemPath = documentPath + pointer([key]);
+        if (Object.hasOwn(result, key)) throw new AuthoringError();
+        result[key] = expand(item, itemPath);
+        if (isFloatField(value, key) || floatIncludes.has(item)) markFloatField(result, key);
       }
       return result;
     }
@@ -133,15 +174,20 @@ export function compileFlowYaml(
   const document: Obj = Object.fromEntries(
     knownEntries
       .filter((key) => Object.hasOwn(authored, key))
-      .map((key) => [key, expand(authored[key])]),
+      .map((key) => [key, expand(authored[key], '/' + key)]),
   );
   ensureJson(document);
-  const flow = object(document.flow);
-  const prepare = (graph: Obj): void => {
+  if (!isObject(document.flow)) return invalid('/flow', 'SCHEMA_TYPE', 'Expected a flow object.');
+  const flow = document.flow;
+  const prepare = (graph: Obj, path: string): void => {
+    if (!isObject(graph.nodes))
+      return invalid(path + '/nodes', 'SCHEMA_TYPE', 'Expected a node mapping.');
     const normalized: Obj = Object.create(null);
-    for (const [key, value] of Object.entries(object(graph.nodes))) {
+    for (const [key, value] of Object.entries(graph.nodes)) {
+      const nodePath = path + pointer(['nodes', claimed.get(key) ?? key]);
+      if (!isObject(value)) return invalid(nodePath, 'SCHEMA_TYPE', 'Expected a node object.');
       const id = uuid.test(key) ? key : idFor(key),
-        node = object(value);
+        node = value;
       if (Object.hasOwn(normalized, id)) throw new AuthoringError();
       setDefault(node, 'id', id);
       if (defaults) {
@@ -152,9 +198,21 @@ export function compileFlowYaml(
         if (Array.isArray(node.nextNodes))
           for (const edge of node.nextNodes) if (isObject(edge)) values.defaults(edge, 'edge');
       }
-      if (node.loomContainer !== undefined && node.loomContainer !== null)
-        prepare(object(node.loomContainer));
-      normalized[id] = node;
+      if (node.loomContainer !== undefined && node.loomContainer !== null) {
+        const containerPath = nodePath + '/loomContainer';
+        if (!isObject(node.loomContainer))
+          return invalid(containerPath, 'SCHEMA_TYPE', 'Expected a container object.');
+        prepare(node.loomContainer, containerPath);
+      }
+      if (node.nodeType === '.v2019_3_1.LoadSqlProxy' && Object.keys(node)[0] !== 'nodeType') {
+        // The Cloud importer needs the published-source node kind before its other properties.
+        const ordered: Obj = Object.assign(Object.create(null), { nodeType: node.nodeType }, node);
+        for (const key of Object.keys(node))
+          if (isFloatField(node, key)) markFloatField(ordered, key);
+        normalized[id] = ordered;
+      } else {
+        normalized[id] = node;
+      }
     }
     graph.nodes = normalized;
     if (defaults) {
@@ -174,16 +232,21 @@ export function compileFlowYaml(
       for (const key of ['majorVersion', 'minorVersion']) setDefault(graph, key, template[key]);
     }
   };
-  prepare(flow);
+  prepare(flow, '/flow');
   const connections: Obj = Object.create(null);
-  for (const [key, value] of Object.entries(
-    object(flow.connections === undefined ? {} : flow.connections),
-  )) {
+  for (const [key, value] of Object.entries(object(flow.connections ?? {}))) {
     const id = uuid.test(key) ? key : idFor(key);
     if (Object.hasOwn(connections, id)) throw new AuthoringError();
     connections[id] = object(value);
   }
-  if (Object.hasOwn(flow, 'connections')) flow.connections = connections;
+  if (isObject(flow.connections)) flow.connections = connections;
+  const dataConnections: Obj = Object.create(null);
+  for (const [key, value] of Object.entries(object(flow.dataConnections ?? {}))) {
+    const id = uuid.test(key) ? key : idFor(key);
+    if (Object.hasOwn(dataConnections, id)) throw new AuthoringError();
+    dataConnections[id] = object(value);
+  }
+  if (isObject(flow.dataConnections)) flow.dataConnections = dataConnections;
   if (defaults) {
     values.defaults(flow, 'flow');
     setDefault(flow, 'connectionIds', Object.keys(connections));
@@ -208,6 +271,23 @@ export function compileFlowYaml(
     });
     document.displaySettings = display;
   }
+  const displaySettings = object(document.displaySettings),
+    flowDisplay = isObject(displaySettings.flowDisplaySettings)
+      ? displaySettings.flowDisplaySettings
+      : undefined,
+    displayNodes =
+      flowDisplay && isObject(flowDisplay.flowNodeDisplaySettings)
+        ? flowDisplay.flowNodeDisplaySettings
+        : undefined;
+  if (flowDisplay && displayNodes) {
+    const normalized: Obj = Object.create(null);
+    for (const [key, value] of Object.entries(displayNodes)) {
+      const id = uuid.test(key) ? key : idFor(key);
+      if (Object.hasOwn(normalized, id)) throw new AuthoringError();
+      normalized[id] = value;
+    }
+    flowDisplay.flowNodeDisplaySettings = normalized;
+  }
   setDefault(document, 'maestroMetadata', values.template('maestroMetadata'));
   const manifest = object(document.maestroMetadata);
   for (const key of ['flowEntryName', 'displaySettingsEntryName']) {
@@ -216,7 +296,7 @@ export function compileFlowYaml(
     setDefault(manifest, key, expected);
   }
   manifest.isPackagedMaestroDocument = format === 'tflx';
-  const records = expand(authored.files === undefined ? [] : authored.files),
+  const records = expand(authored.files === undefined ? [] : authored.files, '/files'),
     files = new Map<string, Buffer>();
   if (!Array.isArray(records) || records.length > MAX_ENTRIES - 3) throw new AuthoringError();
   const occupied = new Set<string>(knownEntries.map((name) => name.toUpperCase().toLowerCase()));
@@ -224,7 +304,7 @@ export function compileFlowYaml(
     (size: number, value) => size + jsonBytes(value).length,
     0,
   );
-  for (const record of records) {
+  for (const [index, record] of records.entries()) {
     const item = object(record);
     if (Object.keys(item).sort().join(',') !== 'entry,source') throw new AuthoringError();
     let name = item.entry;
@@ -235,94 +315,116 @@ export function compileFlowYaml(
     if (occupied.has(key) || (format === 'tfl' && name.split('/')[0].toLowerCase() === 'data'))
       throw new AuthoringError();
     occupied.add(key);
-    const data = io.read(resource(item.source), MAX_TOTAL - total);
+    const { data } = readResource(item.source, MAX_TOTAL - total, '/files/' + index + '/source');
     files.set(name, data);
     total += data.length;
   }
   if (total > MAX_TOTAL) throw new AuthoringError();
-  return { document, files, errors: metadataErrors(document) };
+  const aliases = new Map([...claimed].map(([id, name]) => [name, id]));
+  const diagnostics: SchemaDiagnostic[] = [];
+  const errors = metadataErrors(document, diagnostics);
+  return { document, files, errors, diagnostics, aliases };
 }
 
-function writeProject(
+function writeProjectJson(
   io: ProjectIo,
   project: string,
-  codec: CompactYaml,
   authored: Obj,
   resources: Map<string, Buffer>,
 ): void {
-  const text = codec.dump(authored);
-  if (io.exists(join(project, 'project.yml')) || io.exists(join(project, 'project.resources')))
+  if (io.exists(join(project, 'project.json')) || io.exists(join(project, 'project.resources')))
     throw new AuthoringError();
   io.mkdir(join(project, 'project.resources'), true);
   for (const [name, data] of resources)
     io.write(io.path(name, join(project, 'project.resources')), data);
-  io.write(join(project, 'project.yml'), text);
+  io.write(join(project, 'project.json'), jsonBytes(authored));
 }
-export function exportFlowYaml(
-  io: ProjectIo,
-  project: string,
-  entries: Map<string, Buffer>,
-  externalizeBytes = 1024,
-): void {
-  if (externalizeBytes < 1) throw new AuthoringError();
+
+const EXTERNALIZED_VALUES_BYTES = 256;
+
+/** Export native entries to the strict JSON authoring document used by the MCP tools. */
+export function exportFlowJson(io: ProjectIo, project: string, entries: Map<string, Buffer>): void {
   const document: Obj = {};
   for (const name of knownEntries) {
     const raw = entries.get(name);
     if (raw) document[name] = parseJson(raw);
   }
   if (!Object.hasOwn(document, 'flow')) throw new AuthoringError();
-  const codec = new CompactYaml(),
-    resources = new Map<string, Buffer>(),
+  const resources = new Map<string, Buffer>(),
     ids: Obj = {},
     labels = new Map<string, string>();
-  const shorten = (value: Json, key?: string): Json => {
-    if (typeof value === 'string' && uuid.test(value)) {
-      if (!labels.has(value)) {
-        const label = 'n' + (labels.size + 1);
-        labels.set(value, label);
-        ids[label] = value;
-      }
-      return codec.ref('id', labels.get(value)!);
+  const labelFor = (value: string): string => {
+    if (!labels.has(value)) {
+      const label = 'n' + (labels.size + 1);
+      labels.set(value, label);
+      ids[label] = value;
     }
+    return labels.get(value)!;
+  };
+  const shorten = (value: Json, key?: string): Json => {
+    if (typeof value === 'string' && uuid.test(value)) return jsonReference('id', labelFor(value));
     if (
       key === 'values' &&
       (isObject(value) || Array.isArray(value)) &&
-      jsonBytes(value).length >= externalizeBytes
+      jsonBytes(value).length >= EXTERNALIZED_VALUES_BYTES
     ) {
       const name = 'values-' + (resources.size + 1) + '.json';
       resources.set(name, jsonBytes(value));
-      return codec.ref('include', 'project.resources/' + name);
+      return jsonReference('include', 'project.resources/' + name);
     }
     if (Array.isArray(value)) {
-      const result = value.map((v) => shorten(v));
-      value.forEach((_, i) => {
-        if (isFloatField(value, String(i))) markFloatField(result, String(i));
+      const result = value.map((item) => shorten(item));
+      value.forEach((_, index) => {
+        if (isFloatField(value, String(index))) markFloatField(result, String(index));
       });
       return result;
     }
     if (isObject(value)) {
       const result: Obj = Object.create(null);
-      for (const [name, v] of Object.entries(value)) {
-        const key = String(shorten(name));
-        result[key] = shorten(v, name);
-        if (isFloatField(value, name)) markFloatField(result, key);
+      for (const [name, item] of Object.entries(value)) {
+        result[name] = shorten(item, name);
+        if (isFloatField(value, name)) markFloatField(result, name);
       }
       return result;
     }
     return value;
   };
+  const flow = object(shorten(document.flow));
+  for (const key of ['nodes', 'connections', 'dataConnections']) {
+    if (!isObject(flow[key])) continue;
+    const normalized: Obj = Object.create(null);
+    for (const [name, value] of Object.entries(object(flow[key])))
+      normalized[uuid.test(name) ? labelFor(name) : name] = value;
+    flow[key] = normalized;
+  }
   const authored: Obj = {
     ...values.template('authoringProject'),
     namespace: randomUUID(),
     defaults: false,
-    ids: codec.ref('include', 'project.resources/ids.json'),
-    flow: shorten(document.flow),
+    ids: jsonReference('include', 'project.resources/ids.json'),
+    flow,
   };
   resources.set('ids.json', jsonBytes(ids));
   for (const name of ['displaySettings', 'maestroMetadata']) {
     if (!Object.hasOwn(document, name)) continue;
-    resources.set(name + '.json', jsonBytes(document[name]));
-    authored[name] = codec.ref('include', 'project.resources/' + name + '.json');
+    const resourceDocument = object(copyJson(document[name]));
+    if (name === 'displaySettings') {
+      const flowDisplay = isObject(resourceDocument.flowDisplaySettings)
+        ? resourceDocument.flowDisplaySettings
+        : undefined;
+      const displayNodes =
+        flowDisplay && isObject(flowDisplay.flowNodeDisplaySettings)
+          ? flowDisplay.flowNodeDisplaySettings
+          : undefined;
+      if (flowDisplay && displayNodes) {
+        const normalized: Obj = Object.create(null);
+        for (const [key, value] of Object.entries(displayNodes))
+          normalized[uuid.test(key) ? labelFor(key) : key] = value;
+        flowDisplay.flowNodeDisplaySettings = normalized;
+      }
+    }
+    resources.set(name + '.json', jsonBytes(resourceDocument));
+    authored[name] = jsonReference('include', 'project.resources/' + name + '.json');
   }
   authored.files = [];
   for (const [entry, data] of [...entries]
@@ -332,11 +434,11 @@ export function exportFlowYaml(
     resources.set(name, data);
     authored.files.push({ entry, source: 'project.resources/' + name });
   }
-  writeProject(io, project, codec, authored, resources);
+  writeProjectJson(io, project, authored, resources);
 }
-export function newFlowYaml(io: ProjectIo, project: string, format: PackageType): void {
-  const codec = new CompactYaml(),
-    packaged = format === 'tflx';
+
+export function newFlowJson(io: ProjectIo, project: string, format: PackageType): void {
+  const packaged = format === 'tflx';
   const csv = values.template('nodeVariants/loadCsv');
   const authored: Obj = {
     ...values.template('authoringProject'),
@@ -346,20 +448,20 @@ export function newFlowYaml(io: ProjectIo, project: string, format: PackageType)
         input: {
           ...csv,
           name: 'Sales',
-          connectionId: codec.ref('id', 'csv'),
+          connectionId: jsonReference('id', 'csv'),
           connectionAttributes: {},
           fields: [
             { name: 'Region', type: 'string', collation: null },
             { name: 'Sales', type: 'real', collation: null },
           ],
-          nextNodes: [{ ...values.template('edge'), nextNodeId: codec.ref('id', 'calculate') }],
+          nextNodes: [{ ...values.template('edge'), nextNodeId: jsonReference('id', 'calculate') }],
         },
         calculate: {
           ...values.template('nodeVariants/addColumn'),
           name: 'Tax included',
           columnName: 'SalesWithTax',
           expression: '[Sales] * 1.1',
-          nextNodes: [{ ...values.template('edge'), nextNodeId: codec.ref('id', 'output') }],
+          nextNodes: [{ ...values.template('edge'), nextNodeId: jsonReference('id', 'output') }],
         },
         output: {
           ...values.template('nodeVariants/writeToHyper'),
@@ -371,12 +473,12 @@ export function newFlowYaml(io: ProjectIo, project: string, format: PackageType)
       connections: {
         csv: {
           ...values.template('authoringCsvConnection'),
-          id: codec.ref('id', 'csv'),
+          id: jsonReference('id', 'csv'),
           name: 'sales.csv',
           isPackaged: packaged,
           connectionAttributes: {
             ...object(values.template('authoringCsvConnection').connectionAttributes),
-            filename: packaged ? 'sales.csv' : codec.ref('path', 'project.resources/sales.csv'),
+            filename: packaged ? 'sales.csv' : jsonReference('path', 'project.resources/sales.csv'),
           },
         },
       },
@@ -384,7 +486,7 @@ export function newFlowYaml(io: ProjectIo, project: string, format: PackageType)
     files: packaged
       ? [
           {
-            entry: ['Data', codec.ref('id', 'csv'), 'sales.csv'],
+            entry: ['Data', jsonReference('id', 'csv'), 'sales.csv'],
             source: 'project.resources/sales.csv',
           },
         ]
@@ -403,9 +505,6 @@ export function newFlowYaml(io: ProjectIo, project: string, format: PackageType)
     ['West', '200'],
   ];
   const bytes = Buffer.from(rows.map((row) => row.join(separator)).join('\n') + '\n');
-  // Web authoring reads color.hexCss for each saved canvas node. The reference
-  // schema permits an absent color, so supply complete display metadata only for
-  // this synthesized starter; imported display settings remain untouched.
   const display = values.template('displaySettings'),
     positions = object(object(display.flowDisplaySettings).flowNodeDisplaySettings);
   ['input', 'calculate', 'output'].forEach((name, index) => {
@@ -413,23 +512,37 @@ export function newFlowYaml(io: ProjectIo, project: string, format: PackageType)
     node.position = { x: index * 2, y: 0 };
     node.size = { width: 1, height: 1 };
     node.color = defaultCanvasColor();
-    positions[codec.ref('id', name)] = node;
+    positions[name] = node;
   });
-  authored.displaySettings = display;
-  writeProject(io, project, codec, authored, new Map([['sales.csv', bytes]]));
+  authored.displaySettings = jsonReference('include', 'project.resources/displaySettings.json');
+  writeProjectJson(
+    io,
+    project,
+    authored,
+    new Map([
+      ['sales.csv', bytes],
+      ['displaySettings.json', jsonBytes(display)],
+    ]),
+  );
 }
+
 export function buildFlowPackage(compiled: CompiledFlow): Buffer {
   if (compiled.errors.length) throw new AuthoringError();
-  const expected = new Map([
-    ...compiled.files,
-    ...Object.entries(compiled.document).map(
-      ([name, value]) => [name, jsonBytes(value)] as [string, Buffer],
-    ),
-  ]);
+  const formulaKeys = new Map<object, string>();
+  for (const { record, key } of calculations(object(compiled.document.flow).nodes, '/flow/nodes'))
+    formulaKeys.set(record, key);
+  const expected = new Map(compiled.files);
+  for (const [name, value] of Object.entries(compiled.document))
+    expected.set(
+      name,
+      jsonBytes(value, (record, key, text) =>
+        formulaKeys.get(record) === key ? packPrepExpression(text) : text,
+      ),
+    );
   const bytes = writeNativeArchive(expected),
     actual = readNativeArchive(bytes);
-  for (const [name, value] of Object.entries(compiled.document))
-    if (!jsonBytes(parseJson(actual.get(name)!)).equals(jsonBytes(value)))
+  for (const name of Object.keys(compiled.document))
+    if (!jsonBytes(parseJson(actual.get(name)!)).equals(expected.get(name)!))
       throw new AuthoringError('SOURCE_CHANGED');
   return bytes;
 }

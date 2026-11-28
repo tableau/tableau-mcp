@@ -25,19 +25,26 @@ export function mockContainedCacheReadFromFs(): void {
   });
 }
 
+function fixtureCachePath(raw: string): string {
+  const trimmed = raw.trim();
+  return trimmed.startsWith('/') || trimmed.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(trimmed)
+    ? trimmed
+    : resolve(trimmed);
+}
+
 /** Write-side and argument-helper twin of {@link mockContainedCacheReadFromFs}: the cache-file
  * argument helpers run against the mocked `fs` so legacy fixtures with fake paths keep observing
  * their reads and writes. Containment itself is covered with a real temp cache dir. */
 export function mockCacheFileArgsFromFs(): void {
   vi.mocked(cachePathModule.resolveCacheFileArg).mockImplementation((_argName, raw) =>
-    Ok(resolve(raw.trim())),
+    Ok(fixtureCachePath(raw)),
   );
   vi.mocked(cachePathModule.checkCacheFileArg).mockImplementation((_argName, raw, notFound) => {
-    const path = resolve(raw.trim());
+    const path = fixtureCachePath(raw);
     return existsSync(path) ? Ok(path) : Err(notFound?.(raw) ?? new FileNotFoundError(raw));
   });
   vi.mocked(cachePathModule.readCacheFileArg).mockImplementation((_argName, raw, notFound) => {
-    const path = resolve(raw.trim());
+    const path = fixtureCachePath(raw);
     if (!existsSync(path)) {
       return Err(notFound?.(raw) ?? new FileNotFoundError(raw));
     }
@@ -48,7 +55,7 @@ export function mockCacheFileArgsFromFs(): void {
     }
   });
   vi.mocked(cachePathModule.writeCacheFileArg).mockImplementation((argName, raw, text) => {
-    const path = resolve(raw.trim());
+    const path = fixtureCachePath(raw);
     try {
       writeFileSync(path, text, 'utf-8');
       return Ok(path);

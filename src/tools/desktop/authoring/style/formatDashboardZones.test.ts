@@ -636,8 +636,8 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
     };
     const readback = PROBE_BEFORE.replace("value='8'", "value='12'");
     const swapped = readback.replace(
-      "<format attr='border-color' value='#000000' />\n            <format attr='border-style' value='none' />",
-      "<format attr='border-style' value='none' />\n            <format attr='border-color' value='#000000' />",
+      /(<format attr='border-color' value='#000000' \/>)(\r?\n\s*)(<format attr='border-style' value='none' \/>)/,
+      '$3$2$1',
     );
     expect(swapped).not.toBe(readback);
 

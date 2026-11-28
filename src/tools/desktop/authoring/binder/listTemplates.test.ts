@@ -650,24 +650,27 @@ describe('list-templates', () => {
     ]);
   });
 
-  it('bounds malformed-name diagnostics without hiding valid templates', async () => {
-    const root = mkdtempSync(join(process.cwd(), 'tmp-list-templates-malformed-names-'));
-    temporaryRoots.push(root);
-    writeFileSync(join(root, '.tbm'), BOOKMARK);
-    for (let index = 0; index < 24; index += 1) {
-      writeFileSync(join(root, `bad\\name-${String(index).padStart(2, '0')}.tbm`), BOOKMARK);
-    }
-    writeFileSync(join(root, 'valid.tbm'), BOOKMARK);
-    vi.stubEnv('TEMPLATES_DIR', root);
+  it.skipIf(process.platform === 'win32')(
+    'bounds malformed-name diagnostics without hiding valid templates',
+    async () => {
+      const root = mkdtempSync(join(process.cwd(), 'tmp-list-templates-malformed-names-'));
+      temporaryRoots.push(root);
+      writeFileSync(join(root, '.tbm'), BOOKMARK);
+      for (let index = 0; index < 24; index += 1) {
+        writeFileSync(join(root, `bad\\name-${String(index).padStart(2, '0')}.tbm`), BOOKMARK);
+      }
+      writeFileSync(join(root, 'valid.tbm'), BOOKMARK);
+      vi.stubEnv('TEMPLATES_DIR', root);
 
-    const body = await getBody({ limit: 1 });
-    expect(body.templates.map((template: { template: string }) => template.template)).toEqual([
-      'valid',
-    ]);
-    expect(body.diagnostics).toMatchObject({ count: 25, returned: 20, truncated: true });
-    expect(body.diagnostics.templates).toHaveLength(20);
-    expect(body.diagnostics.templates[0]).toMatchObject({ issue: 'invalid-name' });
-  });
+      const body = await getBody({ limit: 1 });
+      expect(body.templates.map((template: { template: string }) => template.template)).toEqual([
+        'valid',
+      ]);
+      expect(body.diagnostics).toMatchObject({ count: 25, returned: 20, truncated: true });
+      expect(body.diagnostics.templates).toHaveLength(20);
+      expect(body.diagnostics.templates[0]).toMatchObject({ issue: 'invalid-name' });
+    },
+  );
 });
 
 type ListArgs = {

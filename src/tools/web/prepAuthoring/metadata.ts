@@ -1,7 +1,10 @@
+import type { ErrorObject } from 'ajv';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { z } from 'zod';
 
-import { isFloatField, isObject, Json, Obj, object } from './compactYaml.js';
+import { inputUnionFilters } from './inputUnionDiagnostics.js';
+import { isFloatField, isObject, Json, Obj, object } from './jsonRuntime.js';
+import { pointer, pointerSegment, type SchemaDiagnostic } from './previewDiagnostics.js';
 import { AuthoringError, MAX_ITEMS } from './projectIo.js';
 import schemaDocument from './tableau_prep_flow.schema.json';
 
@@ -140,6 +143,7 @@ const dataConnection = z
     id: text,
     connectionType: text,
     name: text,
+    baseConnectionId: text,
     connectionAttributes: attributes.nullable().optional(),
   })
   .passthrough();
@@ -229,12 +233,49 @@ const ajv = new Ajv2020({
   messages: false,
   validateFormats: false,
 });
+const {
+  nodeType: excelInputType,
+  debugModeRowLimit,
+  randomSampling,
+  samplingType,
+  groupByFields,
+} = schemaDocument.$defs.nodeVariants.loadExcel.properties;
 // Cloud downloads can contain fields:null, as already allowed by the strict model.
 // Keep the reference schema/defaults unchanged and extend only runtime validation.
 const runtimeSchema = {
   ...schemaDocument,
   $defs: {
     ...schemaDocument.$defs,
+    node: {
+      ...schemaDocument.$defs.node,
+      allOf: [
+        ...schemaDocument.$defs.node.allOf,
+        {
+          // LoadExcel already validates these fields in its node variant.
+          if: {
+            required: ['baseType', 'nodeType'],
+            properties: { baseType: { const: 'input' }, nodeType: { not: excelInputType } },
+          },
+          then: { properties: { debugModeRowLimit, randomSampling, samplingType, groupByFields } },
+        },
+        {
+          if: {
+            required: ['nodeType'],
+            properties: {
+              nodeType: {
+                enum: ['.v2022_2_1.LoadCsvInputUnion', '.v2022_2_1.LoadExcelInputUnion'],
+              },
+            },
+          },
+          then: {
+            properties: {
+              inputFileFilters: inputUnionFilters,
+              inputSheetFilters: inputUnionFilters,
+            },
+          },
+        },
+      ],
+    },
     commonNode: {
       ...schemaDocument.$defs.commonNode,
       properties: {
@@ -257,70 +298,269 @@ function schemaProjection(value: Json): unknown {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, schemaProjection(v)]));
   return value;
 }
-export function metadataErrors(document: Obj): string[] {
+export function metadataErrors(document: Obj, diagnostics?: SchemaDiagnostic[]): string[] {
   const errors: string[] = [];
-  const checkModel = (shape: z.ZodTypeAny, value: Json, prefix: string): void => {
-    const result = shape.safeParse(value);
-    if (!result.success)
-      errors.push(...result.error.issues.map((e) => prefix + '.' + e.path.join('.')));
+  const add = (original: string, path: string, code: string, message: string): void => {
+    errors.push(original);
+    diagnostics?.push({ path, code, message });
   };
-  if (!validateDocument(schemaProjection(document)))
-    errors.push(...(validateDocument.errors ?? []).map((e) => e.instancePath || '$'));
-  checkModel(documentModel, document, '$');
-  const integerVersions = (value: Obj, path: string): void => {
-    for (const key of ['majorVersion', 'minorVersion'])
-      if (isFloatField(value, key)) errors.push(path + '.' + key);
-  };
-  if (isObject(document.displaySettings))
-    integerVersions(document.displaySettings, 'displaySettings');
-  if (isObject(document.maestroMetadata))
-    integerVersions(document.maestroMetadata, 'maestroMetadata');
-  const visit = (graph: Obj, path: string): void => {
-    integerVersions(graph, path);
-    if (path !== 'flow' && !validateGraph(schemaProjection(graph)))
-      errors.push(...(validateGraph.errors ?? []).map((e) => path + e.instancePath));
-    if (path !== 'flow') checkModel(graphBase, graph, path);
-    for (const [key, value] of Object.entries(object(graph.nodes))) {
-      const node = object(value);
-      checkModel(nodeBase, node, path + '.nodes.' + key);
-      if (node.loomContainer !== undefined && node.loomContainer !== null)
-        visit(object(node.loomContainer), path + '.nodes.' + key + '.loomContainer');
+  const checkAjv = (issues: ErrorObject[], prefix: string, path: string): void => {
+    for (const e of issues) {
+      const original = prefix + e.instancePath || '$';
+      const field = path + e.instancePath;
+      switch (e.keyword) {
+        case 'required':
+          add(
+            original,
+            field + pointer([String(e.params.missingProperty)]),
+            'SCHEMA_REQUIRED',
+            'Add the required field.',
+          );
+          break;
+        case 'type':
+          add(original, field, 'SCHEMA_TYPE', `Expected ${String(e.params.type)}.`);
+          break;
+        case 'additionalProperties':
+          add(
+            original,
+            field + pointer([String(e.params.additionalProperty)]),
+            'SCHEMA_FIELD',
+            'Remove the unsupported field.',
+          );
+          break;
+        case 'if':
+        case 'anyOf':
+        case 'oneOf':
+          add(original, field, 'SCHEMA_CHOICE', 'Value does not match a supported shape.');
+          break;
+        default:
+          add(original, field, 'SCHEMA_VALUE', 'Value does not match the Prep schema.');
+      }
     }
   };
-  visit(object(document.flow), 'flow');
+  const checkModel = (shape: z.ZodTypeAny, value: Json, prefix: string, path: string): void => {
+    const result = shape.safeParse(value);
+    if (result.success) return;
+    for (const e of result.error.issues) {
+      const original = prefix + '.' + e.path.join('.');
+      const field = path + pointer(e.path);
+      if (e.code === 'invalid_type' && e.received === 'undefined')
+        add(original, field, 'SCHEMA_REQUIRED', 'Add the required field.');
+      else if (e.code === 'invalid_type')
+        add(original, field, 'SCHEMA_TYPE', `Expected ${e.expected}.`);
+      else if (e.code === 'invalid_union')
+        add(original, field, 'SCHEMA_CHOICE', 'Value does not match a supported shape.');
+      else add(original, field, 'SCHEMA_VALUE', 'Value does not match the Prep schema.');
+    }
+  };
+  if (!validateDocument(schemaProjection(document)))
+    checkAjv(validateDocument.errors ?? [], '', '');
+  checkModel(documentModel, document, '$', '');
+  const integerVersions = (value: Obj, prefix: string, path: string): void => {
+    for (const key of ['majorVersion', 'minorVersion'])
+      if (isFloatField(value, key))
+        add(prefix + '.' + key, path + '/' + key, 'SCHEMA_TYPE', 'Expected integer.');
+  };
+  if (isObject(document.displaySettings))
+    integerVersions(document.displaySettings, 'displaySettings', '/displaySettings');
+  if (isObject(document.maestroMetadata))
+    integerVersions(document.maestroMetadata, 'maestroMetadata', '/maestroMetadata');
+  const visit = (graph: Obj, prefix: string, path: string): void => {
+    integerVersions(graph, prefix, path);
+    if (path !== '/flow' && !validateGraph(schemaProjection(graph)))
+      checkAjv(validateGraph.errors ?? [], prefix, path);
+    if (path !== '/flow') checkModel(graphBase, graph, prefix, path);
+    for (const [key, value] of Object.entries(object(graph.nodes))) {
+      const node = object(value);
+      const original = prefix + '.nodes.' + key;
+      const nodePath = path + '/nodes/' + pointerSegment(key);
+      checkModel(nodeBase, node, original, nodePath);
+      if (node.loomContainer !== undefined && node.loomContainer !== null)
+        visit(object(node.loomContainer), original + '.loomContainer', nodePath + '/loomContainer');
+    }
+  };
+  visit(object(document.flow), 'flow', '/flow');
   if (errors.length) return errors;
-  const connections = object(object(document.flow).connections ?? {}),
+  const flow = object(document.flow),
+    connections = object(flow.connections ?? {}),
+    dataConnections = object(flow.dataConnections ?? {}),
     seen = new Set<string>();
-  const graphErrors = (graph: Obj, path: string): void => {
+  const graphErrors = (graph: Obj, prefix: string, path: string): void => {
     const nodes = object(graph.nodes),
       incoming = new Map(Object.keys(nodes).map((k) => [k, 0]));
-    for (const id of (graph.initialNodes ?? []) as string[])
-      if (!Object.hasOwn(nodes, id)) errors.push(path + '.initialNodes');
+    for (const [i, id] of ((graph.initialNodes ?? []) as string[]).entries())
+      if (!Object.hasOwn(nodes, id))
+        add(
+          prefix + '.initialNodes',
+          path + '/initialNodes/' + i,
+          'NODE_REFERENCE',
+          'The starting node is missing.',
+        );
     for (const [key, value] of Object.entries(nodes)) {
       const node = object(value),
-        prefix = path + '.nodes.' + key;
-      if (seen.has(key.toLowerCase())) errors.push(prefix + '.duplicateId');
+        original = prefix + '.nodes.' + key,
+        nodePath = path + '/nodes/' + pointerSegment(key);
+      if (seen.has(key.toLowerCase()))
+        add(
+          original + '.duplicateId',
+          nodePath,
+          'DUPLICATE_NODE',
+          'Node ID is used more than once.',
+        );
       seen.add(key.toLowerCase());
-      if (node.id !== key) errors.push(prefix + '.id');
+      if (node.id !== key)
+        add(original + '.id', nodePath + '/id', 'NODE_ID', 'Match the ID to the node key.');
       const connection = node.connectionId;
       if (
         connection &&
         typeof connection === 'string' &&
         !Object.hasOwn(connections, connection) &&
+        !Object.hasOwn(dataConnections, connection) &&
         !(String(node.nodeType).endsWith('.WriteToDataCloud') && !uuid.test(connection))
       )
-        errors.push(prefix + '.connectionId');
-      for (const item of (node.nextNodes ?? []) as Obj[]) {
+        add(
+          original + '.connectionId',
+          nodePath + '/connectionId',
+          'CONNECTION_REFERENCE',
+          'The referenced connection is missing.',
+        );
+      if (node.nodeType === '.v2022_4_1.LoadExcel') {
+        const query = object(dataConnections[String(connection)]);
+        const physical = object(connections[String(query.baseConnectionId ?? connection)]);
+        if (object(physical.connectionAttributes).cleaning !== 'yes') {
+          const locators = [
+            [
+              object(node.connectionAttributes)['row-locator'],
+              nodePath + '/connectionAttributes/row-locator',
+            ],
+            [
+              object(query.modifiedConnectionAttributes)['row-locator'],
+              pointer([
+                'flow',
+                'dataConnections',
+                String(connection),
+                'modifiedConnectionAttributes',
+                'row-locator',
+              ]),
+            ],
+          ] as const;
+          for (const [locator, field] of locators) {
+            if (typeof locator !== 'string') continue;
+            const rows = /^h([1-9]\d*)d([1-9]\d*)$/u.exec(locator);
+            if (!rows || Number(rows[2]) > Number(rows[1])) continue;
+            add(field, field, 'EXCEL_ROW_LOCATOR', 'Set the data start row after the header row.');
+            break;
+          }
+        }
+      }
+      const action = isObject(node.actionNode) ? node.actionNode : {};
+      const join = action.nodeType === '.v1.SimpleJoin' ? action : node;
+      if (
+        join.nodeType === '.v1.SimpleJoin' &&
+        Array.isArray(join.conditions) &&
+        join.conditions.length === 0
+      ) {
+        const nested = join === action;
+        add(
+          original + (nested ? '.actionNode.conditions' : '.conditions'),
+          nodePath + (nested ? '/actionNode/conditions' : '/conditions'),
+          'JOIN_CONDITION_REQUIRED',
+          'Add at least one join condition.',
+        );
+      }
+      if (
+        typeof action.nodeType === 'string' &&
+        action.nodeType.endsWith('.NewRows') &&
+        isObject(action.step)
+      ) {
+        const increment = action.step;
+        if (increment.stepType === 'newRowsIntStep' || increment.stepType === 'newRowsDateStep') {
+          const value = increment.step;
+          const whole =
+            typeof value === 'number' || typeof value === 'bigint' ? Number(value) : NaN;
+          if (!Number.isInteger(whole) || whole < 1 || whole > 10_000)
+            add(
+              original + '.actionNode.step.step',
+              nodePath + '/actionNode/step/step',
+              'NEW_ROWS_INCREMENT',
+              'Set an integer increment from 1 to 10,000.',
+            );
+        }
+      }
+      if (
+        typeof action.nodeType === 'string' &&
+        action.nodeType.endsWith('.UnpivotExtended') &&
+        isObject(action.unpivotGroup)
+      ) {
+        const columns = action.unpivotGroup.unpivotColumns;
+        if (Array.isArray(columns)) {
+          const counts = columns.map((column) => {
+            if (!isObject(column) || !isObject(column.columnInformation)) return;
+            const { bindingsType, manualBindings } = column.columnInformation;
+            if (
+              bindingsType === 'manual' &&
+              Array.isArray(manualBindings) &&
+              manualBindings.every((binding) => typeof binding === 'string')
+            )
+              return manualBindings.length;
+          });
+          if (counts.every((count) => count !== undefined)) {
+            const mismatch = counts.findIndex((count) => count !== counts[0]);
+            const literal = action.unpivotGroup.literalColumn;
+            if (mismatch >= 0) {
+              add(
+                original + '.actionNode.unpivotGroup.unpivotColumns.' + mismatch,
+                nodePath +
+                  pointer([
+                    'actionNode',
+                    'unpivotGroup',
+                    'unpivotColumns',
+                    mismatch,
+                    'columnInformation',
+                    'manualBindings',
+                  ]),
+                'PIVOT_GROUP_SIZE',
+                'Select the same number of fields in each pivot group.',
+              );
+            } else if (
+              counts[0] &&
+              action.usesSmartDefaults === false &&
+              isObject(literal) &&
+              Array.isArray(literal.names) &&
+              literal.names.length !== counts[0]
+            ) {
+              add(
+                original + '.actionNode.unpivotGroup.literalColumn.names',
+                nodePath + '/actionNode/unpivotGroup/literalColumn/names',
+                'PIVOT_LABEL_COUNT',
+                'Set one label for each field in the pivot group.',
+              );
+            }
+          }
+        }
+      }
+      for (const [i, item] of ((node.nextNodes ?? []) as Obj[]).entries()) {
         const target = String(item.nextNodeId);
-        if (!incoming.has(target)) errors.push(prefix + '.nextNodes');
+        if (!incoming.has(target))
+          add(
+            original + '.nextNodes',
+            nodePath + '/nextNodes/' + i + '/nextNodeId',
+            'NODE_REFERENCE',
+            'The next node is missing.',
+          );
         else incoming.set(target, incoming.get(target)! + 1);
       }
       if (isObject(node.loomContainer)) {
-        graphErrors(node.loomContainer, prefix + '.loomContainer');
+        graphErrors(node.loomContainer, original + '.loomContainer', nodePath + '/loomContainer');
         for (const direction of ['namespacesToInput', 'namespacesToOutput'])
-          for (const binding of Object.values(object(node[direction] ?? {})))
+          for (const [name, binding] of Object.entries(object(node[direction] ?? {})))
             if (!Object.hasOwn(object(node.loomContainer.nodes), String(object(binding).nodeId)))
-              errors.push(prefix + '.' + direction);
+              add(
+                original + '.' + direction,
+                nodePath + pointer([direction, name, 'nodeId']),
+                'NODE_REFERENCE',
+                'The linked container node is missing.',
+              );
       }
     }
     const queue = [...incoming].filter(([, degree]) => !degree).map(([id]) => id);
@@ -336,18 +576,49 @@ export function metadataErrors(document: Obj): string[] {
         }
       }
     }
-    if (visited !== Object.keys(nodes).length) errors.push(path + '.nodes.cycle');
+    if (visited !== Object.keys(nodes).length)
+      add(
+        prefix + '.nodes.cycle',
+        path + '/nodes',
+        'FLOW_CYCLE',
+        'Remove the cycle in the node connections.',
+      );
   };
-  graphErrors(object(document.flow), 'flow');
+  graphErrors(object(document.flow), 'flow', '/flow');
   for (const [key, value] of Object.entries(connections))
     if (object(value).id !== undefined && object(value).id !== null && object(value).id !== key)
-      errors.push('flow.connections.id');
-  const flow = object(document.flow);
-  for (const key of (flow.connectionIds ?? []) as string[])
-    if (!Object.hasOwn(connections, key)) errors.push('flow.connectionIds');
-  for (const key of (flow.dataConnectionIds ?? []) as string[])
-    if (!Object.hasOwn(object(flow.dataConnections ?? {}), key))
-      errors.push('flow.dataConnectionIds');
+      add(
+        'flow.connections.id',
+        pointer(['flow', 'connections', key, 'id']),
+        'CONNECTION_ID',
+        'Match the ID to the connection key.',
+      );
+  for (const [key, value] of Object.entries(dataConnections)) {
+    const base = object(value).baseConnectionId;
+    if (typeof base === 'string' && base && !Object.hasOwn(connections, base))
+      add(
+        'flow.dataConnections.baseConnectionId',
+        pointer(['flow', 'dataConnections', key, 'baseConnectionId']),
+        'CONNECTION_REFERENCE',
+        'The base connection is missing.',
+      );
+  }
+  for (const [i, key] of ((flow.connectionIds ?? []) as string[]).entries())
+    if (!Object.hasOwn(connections, key))
+      add(
+        'flow.connectionIds',
+        '/flow/connectionIds/' + i,
+        'CONNECTION_REFERENCE',
+        'The referenced connection is missing.',
+      );
+  for (const [i, key] of ((flow.dataConnectionIds ?? []) as string[]).entries())
+    if (!Object.hasOwn(dataConnections, key))
+      add(
+        'flow.dataConnectionIds',
+        '/flow/dataConnectionIds/' + i,
+        'CONNECTION_REFERENCE',
+        'The referenced data connection is missing.',
+      );
   return errors;
 }
 

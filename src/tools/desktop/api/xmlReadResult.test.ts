@@ -16,31 +16,34 @@ describe('finishXmlRead cache write', () => {
     }
   });
 
-  it('refuses a symlink planted at the cache path and leaves the target unchanged', () => {
-    const outside = mkdtempSync(join(tmpdir(), 'xml-read-outside-'));
-    const inside = mkdtempSync(join(getCacheDir(), 'xml-read-'));
-    temporaryPaths.push(outside, inside);
-    const target = join(outside, 'target.xml');
-    writeFileSync(target, 'original');
-    const planted = join(inside, 'workbook.xml');
-    symlinkSync(target, planted);
-    vi.spyOn(DesktopCache.prototype, 'getCacheFilePath').mockReturnValue(planted);
+  it.skipIf(process.platform === 'win32')(
+    'refuses a symlink planted at the cache path and leaves the target unchanged',
+    () => {
+      const outside = mkdtempSync(join(tmpdir(), 'xml-read-outside-'));
+      const inside = mkdtempSync(join(getCacheDir(), 'xml-read-'));
+      temporaryPaths.push(outside, inside);
+      const target = join(outside, 'target.xml');
+      writeFileSync(target, 'original');
+      const planted = join(inside, 'workbook.xml');
+      symlinkSync(target, planted);
+      vi.spyOn(DesktopCache.prototype, 'getCacheFilePath').mockReturnValue(planted);
 
-    expect(() =>
-      finishXmlRead({
-        kind: 'workbook',
-        artifactKind: 'workbook',
-        label: 'Workbook',
-        inlineKey: 'workbookXml',
-        toolName: 'get-workbook-xml',
-        applyTool: 'apply-workbook',
-        pathParam: 'workbookFile',
-        xml: '<workbook/>',
-        mode: 'file',
-        capBytes: 1_000_000,
-        resolvedSession: '7',
-      }),
-    ).toThrow(/refused to write/);
-    expect(readFileSync(target, 'utf-8')).toBe('original');
-  });
+      expect(() =>
+        finishXmlRead({
+          kind: 'workbook',
+          artifactKind: 'workbook',
+          label: 'Workbook',
+          inlineKey: 'workbookXml',
+          toolName: 'get-workbook-xml',
+          applyTool: 'apply-workbook',
+          pathParam: 'workbookFile',
+          xml: '<workbook/>',
+          mode: 'file',
+          capBytes: 1_000_000,
+          resolvedSession: '7',
+        }),
+      ).toThrow(/refused to write/);
+      expect(readFileSync(target, 'utf-8')).toBe('original');
+    },
+  );
 });

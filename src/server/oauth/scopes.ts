@@ -236,6 +236,14 @@ const toolScopeMap: Record<
     mcp: ['tableau:mcp:prep:author'],
     api: new Set(PREP_AUTHORING_READ_API_SCOPES),
   },
+  'inspect-prep-flow': {
+    mcp: ['tableau:mcp:prep:author'],
+    api: new Set(RESOURCE_ACCESS_CHECKER_FLOW_API_SCOPES),
+  },
+  'edit-prep-flow': {
+    mcp: ['tableau:mcp:prep:author'],
+    api: new Set(RESOURCE_ACCESS_CHECKER_FLOW_API_SCOPES),
+  },
   'generate-prep-flow': {
     mcp: ['tableau:mcp:prep:author'],
     api: new Set(RESOURCE_ACCESS_CHECKER_FLOW_API_SCOPES),
@@ -581,6 +589,8 @@ async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>>
   const flowReadToolsEnabled = await isFlowReadToolsEnabled(config);
   if (!prepAuthoringEnabled(config)) {
     enabledTools.delete('prepare-prep-flow-edit');
+    enabledTools.delete('inspect-prep-flow');
+    enabledTools.delete('edit-prep-flow');
     enabledTools.delete('generate-prep-flow');
     enabledTools.delete('validate-prep-calculation');
   }

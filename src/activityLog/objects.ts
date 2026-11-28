@@ -45,6 +45,8 @@ function typedIdIn(typeArg: string, idArg: string): ObjectSource {
  */
 export const activityLogObjectSources: Record<WebToolName, ObjectSource | null> = {
   'prepare-prep-flow-edit': null,
+  'inspect-prep-flow': null,
+  'edit-prep-flow': null,
   'generate-prep-flow': null,
   'validate-prep-calculation': null,
   'list-datasources': null,

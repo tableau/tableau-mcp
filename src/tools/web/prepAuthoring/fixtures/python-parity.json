@@ -1,5 +1,5 @@
 {
-  "format": "prep-python-node-parity/v1",
+  "format": "tableau-prep-json-reference/v1",
   "oracleSourceCommit": "acb9bd623866bc92818346e4a5a122e00da06ef7",
   "canonicalization": "semantic-normal-form/v1: sorted Unicode keys and decimal-normalized numeric values",
   "scopeCases": [
@@ -333,7 +333,7 @@
   "schemaCases": [
     [
       null,
-      "886d3741e03e989964383e686fba5deb25e26c75b46e56eb904da901f01cae9f"
+      "cca4fab909cb8842069c3e9e9a7a4d8055d471b6df919a86ab7b1525dbb596d2"
     ],
     [
       "flow",
@@ -394,992 +394,9 @@
       "a7aa929a00a36ef41e07481be8eb06ff456b3f348cb1c4a5cafe5671069e4f7f"
     ]
   ],
-  "scalarCases": [
-    {
-      "id": "scalar-001",
-      "yamlText": "future: \n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-002",
-      "yamlText": "future: true\n",
-      "valid": true,
-      "valueSha256": "441d8359709e5c753d9ea01a18416a141f8db52c51e46e43777110639093fbd8",
-      "typesSha256": "ba70fee029e7958bcf15feb5608216c55f5624e014432ac6343db39eec4f1ed0"
-    },
-    {
-      "id": "scalar-003",
-      "yamlText": "future: TRUE\n",
-      "valid": true,
-      "valueSha256": "441d8359709e5c753d9ea01a18416a141f8db52c51e46e43777110639093fbd8",
-      "typesSha256": "ba70fee029e7958bcf15feb5608216c55f5624e014432ac6343db39eec4f1ed0"
-    },
-    {
-      "id": "scalar-004",
-      "yamlText": "future: True\n",
-      "valid": true,
-      "valueSha256": "441d8359709e5c753d9ea01a18416a141f8db52c51e46e43777110639093fbd8",
-      "typesSha256": "ba70fee029e7958bcf15feb5608216c55f5624e014432ac6343db39eec4f1ed0"
-    },
-    {
-      "id": "scalar-005",
-      "yamlText": "future: tRuE\n",
-      "valid": true,
-      "valueSha256": "441d8359709e5c753d9ea01a18416a141f8db52c51e46e43777110639093fbd8",
-      "typesSha256": "ba70fee029e7958bcf15feb5608216c55f5624e014432ac6343db39eec4f1ed0"
-    },
-    {
-      "id": "scalar-006",
-      "yamlText": "future: false\n",
-      "valid": true,
-      "valueSha256": "8e601392ee7a369cf80887e81d2de3b5aedb279aa46df01f2d2436b6cc218348",
-      "typesSha256": "ba70fee029e7958bcf15feb5608216c55f5624e014432ac6343db39eec4f1ed0"
-    },
-    {
-      "id": "scalar-007",
-      "yamlText": "future: False\n",
-      "valid": true,
-      "valueSha256": "8e601392ee7a369cf80887e81d2de3b5aedb279aa46df01f2d2436b6cc218348",
-      "typesSha256": "ba70fee029e7958bcf15feb5608216c55f5624e014432ac6343db39eec4f1ed0"
-    },
-    {
-      "id": "scalar-008",
-      "yamlText": "future: FALSE\n",
-      "valid": true,
-      "valueSha256": "8e601392ee7a369cf80887e81d2de3b5aedb279aa46df01f2d2436b6cc218348",
-      "typesSha256": "ba70fee029e7958bcf15feb5608216c55f5624e014432ac6343db39eec4f1ed0"
-    },
-    {
-      "id": "scalar-009",
-      "yamlText": "future: fAlSe\n",
-      "valid": true,
-      "valueSha256": "8e601392ee7a369cf80887e81d2de3b5aedb279aa46df01f2d2436b6cc218348",
-      "typesSha256": "ba70fee029e7958bcf15feb5608216c55f5624e014432ac6343db39eec4f1ed0"
-    },
-    {
-      "id": "scalar-010",
-      "yamlText": "future: yes\n",
-      "valid": true,
-      "valueSha256": "ea9f6662485f76542c8f696255a49a13848a29f7be8f2ae322c0959bf4bf8494",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-011",
-      "yamlText": "future: Yes\n",
-      "valid": true,
-      "valueSha256": "a5eab7fcafe23b8440c5e25d225dd0693af2d5a8cc782f4476191f3299e9d8ea",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-012",
-      "yamlText": "future: YES\n",
-      "valid": true,
-      "valueSha256": "7c2c237c179d485f31e49eab1706f483e8c20e5f2cce29b352eba0a0dabc23f8",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-013",
-      "yamlText": "future: no\n",
-      "valid": true,
-      "valueSha256": "273f6dcd3607ba4f8a13457ae62bf977840f74c3a9c2bb2b99ee8517b0e3db3b",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-014",
-      "yamlText": "future: on\n",
-      "valid": true,
-      "valueSha256": "d2730a9c76caa9b5eaa8b8aac4a2f1c67778f18a0f00f161934c504800bccda9",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-015",
-      "yamlText": "future: off\n",
-      "valid": true,
-      "valueSha256": "255938d9c38e305e89456d91a07d9f8c474f53106b875ee7e8c2afb8d72b73d6",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-016",
-      "yamlText": "future: null\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-017",
-      "yamlText": "future: NULL\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-018",
-      "yamlText": "future: Null\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-019",
-      "yamlText": "future: nUlL\n",
-      "valid": true,
-      "valueSha256": "4b5b4350d9c1b46be5b9db423aae2d38921d45d85d0104252068e58afb9ea65c",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-020",
-      "yamlText": "future: ~\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-021",
-      "yamlText": "future: 0\n",
-      "valid": true,
-      "valueSha256": "4cf850cd179a49a6ae42b2dd9df4f797ce91fbec6e193006409f709ed96ea3cc",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-022",
-      "yamlText": "future: 00\n",
-      "valid": true,
-      "valueSha256": "4cf850cd179a49a6ae42b2dd9df4f797ce91fbec6e193006409f709ed96ea3cc",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-023",
-      "yamlText": "future: 012\n",
-      "valid": true,
-      "valueSha256": "9db1e06f76063af6b82cd417ce030e87d7c3eef9232a840ef3e2bf10f0294c7a",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-024",
-      "yamlText": "future: 08\n",
-      "valid": true,
-      "valueSha256": "575ed5073cb371c98a14935f703975542ae554afcb811345c5c3d9700445d5eb",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-025",
-      "yamlText": "future: 09\n",
-      "valid": true,
-      "valueSha256": "4c964df552eaf13181c526e93139132ecee376ff929d01ceb2f931e68ace2582",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-026",
-      "yamlText": "future: 0o12\n",
-      "valid": true,
-      "valueSha256": "a917c3205c1fb7a37baf20450af9200f86c0c66145a3d180d532a4a78cc1ea55",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-027",
-      "yamlText": "future: 0O12\n",
-      "valid": true,
-      "valueSha256": "3e95d08da8932ff97efa3dba4c76b482b376c773a03f7ab37c8b4bbfcde4a5c0",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-028",
-      "yamlText": "future: 0xFF\n",
-      "valid": true,
-      "valueSha256": "42e8b7841548932e29a242ca61c63bb1f507e619714b03016ed98512b812e94d",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-029",
-      "yamlText": "future: 0XFF\n",
-      "valid": true,
-      "valueSha256": "9cd47a4f758238671f09651e79adb5f880b4ef3de5b920cc1ce59d7cb9bcfd29",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-030",
-      "yamlText": "future: 0b10\n",
-      "valid": true,
-      "valueSha256": "0b1cf38f8ae95d4c057cda5e6a397c7d3f02e7deccf8fdfeeb6588eeb8bf59ee",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-031",
-      "yamlText": "future: 0B10\n",
-      "valid": true,
-      "valueSha256": "3358dc3f10a9d0fff78ebfe0d350574a84c74501b555e9efa16b68b5c1cbaac6",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-032",
-      "yamlText": "future: +12\n",
-      "valid": true,
-      "valueSha256": "551f623f21d541b1450ff2dbce2c2427901c1f79f4e561b1e1e6cff24c9c7dc9",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-033",
-      "yamlText": "future: -012\n",
-      "valid": true,
-      "valueSha256": "658b521bfb226ab38969b1127829355da77c9e6d5221dc086bcfb48a6bf6c612",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-034",
-      "yamlText": "future: 1:20\n",
-      "valid": true,
-      "valueSha256": "c6ba47eaada80c7bb950f2cdd17785b8a3524193e29b960ec4c65114d94059ae",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-035",
-      "yamlText": "future: 0:20\n",
-      "valid": true,
-      "valueSha256": "fbe1c3afdb468ec668880fef8b118bca82f6ab5a5b3dc044f141eda3a9fb4b3c",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-036",
-      "yamlText": "future: 1:60\n",
-      "valid": true,
-      "valueSha256": "b37a3d02d6f5e4426de6154b3e7f3185c1ff71198a3e1eda7052033a2db5c9bf",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-037",
-      "yamlText": "future: 1e3\n",
-      "valid": true,
-      "valueSha256": "3f24d8040e79a7118821b2e643f2503d46288f2a3182b6c442f60c1a3a40048d",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-038",
-      "yamlText": "future: 1e+3\n",
-      "valid": true,
-      "valueSha256": "f0d335b62c04ce9ee6889209fdbb48dd568b36e2b11bf757112665f6918fd234",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-039",
-      "yamlText": "future: 1.0e3\n",
-      "valid": true,
-      "valueSha256": "3ec302df8a190f8bb529f416b74e1d2c72a6de805c624adba6c4ef9f4476ba3c",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-040",
-      "yamlText": "future: 1.0e+3\n",
-      "valid": true,
-      "valueSha256": "b8869c1df2f384f2aec18e7d7ba847148504a359608e8d78128780b10cc41fd7",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-041",
-      "yamlText": "future: .5\n",
-      "valid": true,
-      "valueSha256": "62af4c4fa9b28f08765bfa2e2daf48d84aed7c46ca118a9b1a1ae5cd8ffa5f11",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-042",
-      "yamlText": "future: -.5\n",
-      "valid": true,
-      "valueSha256": "81e6b1212325c2797f1a18d67ec1d620f6f969b98eb3d91197d127f1d80e4fc7",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-043",
-      "yamlText": "future: 1.\n",
-      "valid": true,
-      "valueSha256": "958abf3293cfeabb818fc23a493946d3377bcb418a23404bd47eace7d3700e17",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-044",
-      "yamlText": "future: -0.0\n",
-      "valid": true,
-      "valueSha256": "4cf850cd179a49a6ae42b2dd9df4f797ce91fbec6e193006409f709ed96ea3cc",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-045",
-      "yamlText": "future: .inf\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-046",
-      "yamlText": "future: .nan\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-047",
-      "yamlText": "future: =\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-048",
-      "yamlText": "future: <<\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-049",
-      "yamlText": "future: 2026-01-01\n",
-      "valid": true,
-      "valueSha256": "faed346942f61c45b2ad2d9c12bf3c0cb3eddeff5b1618d9e3ac169c4e859bc7",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-050",
-      "yamlText": "future: ١٢\n",
-      "valid": true,
-      "valueSha256": "d854958002fd6d8fc44c7f5146167ac7d1ad7b5c4f192ba32f525028701f8cdf",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-051",
-      "yamlText": "future: 08x\n",
-      "valid": true,
-      "valueSha256": "bde67733b4d8a934553daafe08eb322bff4c0ce0f3e554f0ed9d95cecabcc2a5",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-052",
-      "yamlText": "future: [true,08,0o12,1e3]\n",
-      "valid": true,
-      "valueSha256": "33ed6e7857ff7d9d85b6e21d9ffbe0dd9e596f693697476a0ad4862b29535ec5",
-      "typesSha256": "c05d177904762e6a300375618a056a0b22e928f1dd08cbf473f30fcbeb43a6c6"
-    },
-    {
-      "id": "scalar-053",
-      "yamlText": "future: {x: 1, x: 2}\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-054",
-      "yamlText": "future: &a [*a]\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-055",
-      "yamlText": "future: !!timestamp 2026-01-01\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-056",
-      "yamlText": "future: !!set {x: null}\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-057",
-      "yamlText": "future: !!binary aGVsbG8=\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-058",
-      "yamlText": "future: !!str 08\n",
-      "valid": true,
-      "valueSha256": "575ed5073cb371c98a14935f703975542ae554afcb811345c5c3d9700445d5eb",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-059",
-      "yamlText": "future: !!str true\n",
-      "valid": true,
-      "valueSha256": "925d974339419fa1f5c2fae23be1aeddd2438e5d151ffe42e3dd88305e712ce6",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-060",
-      "yamlText": "future: !!str =\n",
-      "valid": true,
-      "valueSha256": "33e840446f2d2e5c33e4ffb9de535f0b17b978168c226b64d8c5ef7ca0a6e718",
-      "typesSha256": "400028ef69e10882d19eb76614ae27f260682be3d80cd8677b5f3b488e1e05d8"
-    },
-    {
-      "id": "scalar-061",
-      "yamlText": "future: !!int \"yes\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-062",
-      "yamlText": "future: !!int \"on\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-063",
-      "yamlText": "future: !!int \"tRuE\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-064",
-      "yamlText": "future: !!int \"false\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-065",
-      "yamlText": "future: !!int \"012\"\n",
-      "valid": true,
-      "valueSha256": "9db1e06f76063af6b82cd417ce030e87d7c3eef9232a840ef3e2bf10f0294c7a",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-066",
-      "yamlText": "future: !!int \"08\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-067",
-      "yamlText": "future: !!int \"0o12\"\n",
-      "valid": true,
-      "valueSha256": "9db1e06f76063af6b82cd417ce030e87d7c3eef9232a840ef3e2bf10f0294c7a",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-068",
-      "yamlText": "future: !!int \"0XFF\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-069",
-      "yamlText": "future: !!int \"0b0b10\"\n",
-      "valid": true,
-      "valueSha256": "0b1cf38f8ae95d4c057cda5e6a397c7d3f02e7deccf8fdfeeb6588eeb8bf59ee",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-070",
-      "yamlText": "future: !!int \"1:99\"\n",
-      "valid": true,
-      "valueSha256": "af750eccdf39be9b7fad9f82a1d9b07fd40fb1e39e37e57d3d11b5a50ba073fe",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-071",
-      "yamlText": "future: !!int \"0:20\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-072",
-      "yamlText": "future: !!int \"1e3\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-073",
-      "yamlText": "future: !!int \"1.0\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-074",
-      "yamlText": "future: !!int \" 012 \"\n",
-      "valid": true,
-      "valueSha256": "551f623f21d541b1450ff2dbce2c2427901c1f79f4e561b1e1e6cff24c9c7dc9",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-075",
-      "yamlText": "future: !!int \" -012 \"\n",
-      "valid": true,
-      "valueSha256": "48faa1c8e48553c8b3e4c3e92ada986ee92c99768f8223f92b99e52c7b1aa141",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-076",
-      "yamlText": "future: !!int \"\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-077",
-      "yamlText": "future: !!int \"١٢\"\n",
-      "valid": true,
-      "valueSha256": "551f623f21d541b1450ff2dbce2c2427901c1f79f4e561b1e1e6cff24c9c7dc9",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-078",
-      "yamlText": "future: !!int \"٠٨\"\n",
-      "valid": true,
-      "valueSha256": "a2df8a5dd09fbca282a0081ce9a7a54cb1d676c36483a1ae3cf0784bcb3e4a40",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-079",
-      "yamlText": "future: !!int \"١.٢\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-080",
-      "yamlText": "future: !!int \"0x١٢\"\n",
-      "valid": true,
-      "valueSha256": "6ac598bf8233d53d839efef51bc1f1e8d762c05d7dc9f7f7b5e2438a424eccc3",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-081",
-      "yamlText": "future: !!int \"0xFF\"\n",
-      "valid": true,
-      "valueSha256": "42e8b7841548932e29a242ca61c63bb1f507e619714b03016ed98512b812e94d",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-082",
-      "yamlText": "future: !!int \"0b10\"\n",
-      "valid": true,
-      "valueSha256": "0b1cf38f8ae95d4c057cda5e6a397c7d3f02e7deccf8fdfeeb6588eeb8bf59ee",
-      "typesSha256": "2996fc30a0164d16831974e3e87f604070209cfdee31515aaadc8f6a48843343"
-    },
-    {
-      "id": "scalar-083",
-      "yamlText": "future: !!int \"1_000.0e+3\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-084",
-      "yamlText": "future: !!int \"1.0000000000000001\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-085",
-      "yamlText": "future: !!float \"yes\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-086",
-      "yamlText": "future: !!float \"on\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-087",
-      "yamlText": "future: !!float \"tRuE\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-088",
-      "yamlText": "future: !!float \"false\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-089",
-      "yamlText": "future: !!float \"012\"\n",
-      "valid": true,
-      "valueSha256": "551f623f21d541b1450ff2dbce2c2427901c1f79f4e561b1e1e6cff24c9c7dc9",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-090",
-      "yamlText": "future: !!float \"08\"\n",
-      "valid": true,
-      "valueSha256": "a2df8a5dd09fbca282a0081ce9a7a54cb1d676c36483a1ae3cf0784bcb3e4a40",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-091",
-      "yamlText": "future: !!float \"0o12\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-092",
-      "yamlText": "future: !!float \"0XFF\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-093",
-      "yamlText": "future: !!float \"0b0b10\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-094",
-      "yamlText": "future: !!float \"1:99\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-095",
-      "yamlText": "future: !!float \"0:20\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-096",
-      "yamlText": "future: !!float \"1e3\"\n",
-      "valid": true,
-      "valueSha256": "b8869c1df2f384f2aec18e7d7ba847148504a359608e8d78128780b10cc41fd7",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-097",
-      "yamlText": "future: !!float \"1.0\"\n",
-      "valid": true,
-      "valueSha256": "958abf3293cfeabb818fc23a493946d3377bcb418a23404bd47eace7d3700e17",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-098",
-      "yamlText": "future: !!float \" 012 \"\n",
-      "valid": true,
-      "valueSha256": "551f623f21d541b1450ff2dbce2c2427901c1f79f4e561b1e1e6cff24c9c7dc9",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-099",
-      "yamlText": "future: !!float \" -012 \"\n",
-      "valid": true,
-      "valueSha256": "48faa1c8e48553c8b3e4c3e92ada986ee92c99768f8223f92b99e52c7b1aa141",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-100",
-      "yamlText": "future: !!float \"\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-101",
-      "yamlText": "future: !!float \"١٢\"\n",
-      "valid": true,
-      "valueSha256": "551f623f21d541b1450ff2dbce2c2427901c1f79f4e561b1e1e6cff24c9c7dc9",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-102",
-      "yamlText": "future: !!float \"٠٨\"\n",
-      "valid": true,
-      "valueSha256": "a2df8a5dd09fbca282a0081ce9a7a54cb1d676c36483a1ae3cf0784bcb3e4a40",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-103",
-      "yamlText": "future: !!float \"١.٢\"\n",
-      "valid": true,
-      "valueSha256": "0d312d4af07446c9d58a078aee57f904d004d598fd875f7860ea140aba8751ee",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-104",
-      "yamlText": "future: !!float \"0x١٢\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-105",
-      "yamlText": "future: !!float \"0xFF\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-106",
-      "yamlText": "future: !!float \"0b10\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-107",
-      "yamlText": "future: !!float \"1_000.0e+3\"\n",
-      "valid": true,
-      "valueSha256": "2cf7503929b736e1235d0bbe29bb74369dafc74054aae8135c7419ab64027778",
-      "typesSha256": "df721f4ff606b1ba6d5bbfc3c10852380819dcbde0a6454770e3b4e3d5d8814f"
-    },
-    {
-      "id": "scalar-108",
-      "yamlText": "future: !!float \"1.0000000000000001\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-109",
-      "yamlText": "future: !!bool \"yes\"\n",
-      "valid": true,
-      "valueSha256": "441d8359709e5c753d9ea01a18416a141f8db52c51e46e43777110639093fbd8",
-      "typesSha256": "ba70fee029e7958bcf15feb5608216c55f5624e014432ac6343db39eec4f1ed0"
-    },
-    {
-      "id": "scalar-110",
-      "yamlText": "future: !!bool \"on\"\n",
-      "valid": true,
-      "valueSha256": "441d8359709e5c753d9ea01a18416a141f8db52c51e46e43777110639093fbd8",
-      "typesSha256": "ba70fee029e7958bcf15feb5608216c55f5624e014432ac6343db39eec4f1ed0"
-    },
-    {
-      "id": "scalar-111",
-      "yamlText": "future: !!bool \"tRuE\"\n",
-      "valid": true,
-      "valueSha256": "441d8359709e5c753d9ea01a18416a141f8db52c51e46e43777110639093fbd8",
-      "typesSha256": "ba70fee029e7958bcf15feb5608216c55f5624e014432ac6343db39eec4f1ed0"
-    },
-    {
-      "id": "scalar-112",
-      "yamlText": "future: !!bool \"false\"\n",
-      "valid": true,
-      "valueSha256": "8e601392ee7a369cf80887e81d2de3b5aedb279aa46df01f2d2436b6cc218348",
-      "typesSha256": "ba70fee029e7958bcf15feb5608216c55f5624e014432ac6343db39eec4f1ed0"
-    },
-    {
-      "id": "scalar-113",
-      "yamlText": "future: !!bool \"012\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-114",
-      "yamlText": "future: !!bool \"08\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-115",
-      "yamlText": "future: !!bool \"0o12\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-116",
-      "yamlText": "future: !!bool \"0XFF\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-117",
-      "yamlText": "future: !!bool \"0b0b10\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-118",
-      "yamlText": "future: !!bool \"1:99\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-119",
-      "yamlText": "future: !!bool \"0:20\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-120",
-      "yamlText": "future: !!bool \"1e3\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-121",
-      "yamlText": "future: !!bool \"1.0\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-122",
-      "yamlText": "future: !!bool \" 012 \"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-123",
-      "yamlText": "future: !!bool \" -012 \"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-124",
-      "yamlText": "future: !!bool \"\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-125",
-      "yamlText": "future: !!bool \"١٢\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-126",
-      "yamlText": "future: !!bool \"٠٨\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-127",
-      "yamlText": "future: !!bool \"١.٢\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-128",
-      "yamlText": "future: !!bool \"0x١٢\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-129",
-      "yamlText": "future: !!bool \"0xFF\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-130",
-      "yamlText": "future: !!bool \"0b10\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-131",
-      "yamlText": "future: !!bool \"1_000.0e+3\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-132",
-      "yamlText": "future: !!bool \"1.0000000000000001\"\n",
-      "valid": false
-    },
-    {
-      "id": "scalar-133",
-      "yamlText": "future: !!null \"yes\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-134",
-      "yamlText": "future: !!null \"on\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-135",
-      "yamlText": "future: !!null \"tRuE\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-136",
-      "yamlText": "future: !!null \"false\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-137",
-      "yamlText": "future: !!null \"012\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-138",
-      "yamlText": "future: !!null \"08\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-139",
-      "yamlText": "future: !!null \"0o12\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-140",
-      "yamlText": "future: !!null \"0XFF\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-141",
-      "yamlText": "future: !!null \"0b0b10\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-142",
-      "yamlText": "future: !!null \"1:99\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-143",
-      "yamlText": "future: !!null \"0:20\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-144",
-      "yamlText": "future: !!null \"1e3\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-145",
-      "yamlText": "future: !!null \"1.0\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-146",
-      "yamlText": "future: !!null \" 012 \"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-147",
-      "yamlText": "future: !!null \" -012 \"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-148",
-      "yamlText": "future: !!null \"\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-149",
-      "yamlText": "future: !!null \"١٢\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-150",
-      "yamlText": "future: !!null \"٠٨\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-151",
-      "yamlText": "future: !!null \"١.٢\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-152",
-      "yamlText": "future: !!null \"0x١٢\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-153",
-      "yamlText": "future: !!null \"0xFF\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-154",
-      "yamlText": "future: !!null \"0b10\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-155",
-      "yamlText": "future: !!null \"1_000.0e+3\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    },
-    {
-      "id": "scalar-156",
-      "yamlText": "future: !!null \"1.0000000000000001\"\n",
-      "valid": true,
-      "valueSha256": "1e4dfe0ec47b15cd3a88e35fca3b0839314985642569640db76a9a2f3615e4f5",
-      "typesSha256": "2154c1456e6df03c610891b6640f41e5b5951773fb25b7c56f2415f1c0069150"
-    }
-  ],
   "cases": [
     {
       "id": "python-new-tfl",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles: []\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: !path 'project.resources/sales.csv'\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: false\n",
       "format": "tfl",
       "valid": true,
       "resources": [
@@ -1403,11 +420,11 @@
       "metadataSha256": "4b5ce8407af43067038a351c6fa47f064d511e359b02fcd7daec6405e4c5fae0",
       "metadataTypesSha256": "28743ca2a7188c83b7a9d01a324b6d9de5355f13a699d0ab27437056c300f74e",
       "jsonPathCount": 109,
-      "attachmentHashes": {}
+      "attachmentHashes": {},
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":{\"$path\":\"project.resources/sales.csv\"}},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":false}}}}\n"
     },
     {
       "id": "python-new-tflx",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": true,
       "resources": [
@@ -1422,11 +439,11 @@
       "jsonPathCount": 109,
       "attachmentHashes": {
         "Data/d4d2e33b-67cc-59c5-815b-e7e5b95dac86/sales.csv": "0900fa6f40b3f6a501a1334a96a061f0f188916827ea695a8e3c733f40933708"
-      }
+      },
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "edit-expression",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.25'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": true,
       "resources": [
@@ -1441,11 +458,11 @@
       "jsonPathCount": 109,
       "attachmentHashes": {
         "Data/d4d2e33b-67cc-59c5-815b-e7e5b95dac86/sales.csv": "0900fa6f40b3f6a501a1334a96a061f0f188916827ea695a8e3c733f40933708"
-      }
+      },
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.25\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "future-private-and-null",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n      description: null\n      futurePrivate:\n        values:\n        - true\n        - false\n        - null\n        - 'on'\n        - 9007199254740993\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": true,
       "resources": [
@@ -1460,11 +477,11 @@
       "jsonPathCount": 116,
       "attachmentHashes": {
         "Data/d4d2e33b-67cc-59c5-815b-e7e5b95dac86/sales.csv": "0900fa6f40b3f6a501a1334a96a061f0f188916827ea695a8e3c733f40933708"
-      }
+      },
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}],\"description\":null,\"futurePrivate\":{\"values\":[true,false,null,\"on\",9007199254740993]}},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "non-rfc-namespace",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: 11111111-1111-1111-1111-111111111111\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": true,
       "resources": [
@@ -1479,11 +496,11 @@
       "jsonPathCount": 109,
       "attachmentHashes": {
         "Data/be072ea1-2e15-5d17-890e-9ab61ade2840/sales.csv": "0900fa6f40b3f6a501a1334a96a061f0f188916827ea695a8e3c733f40933708"
-      }
+      },
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"11111111-1111-1111-1111-111111111111\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "nil-namespace",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: 00000000-0000-0000-0000-000000000000\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": true,
       "resources": [
@@ -1498,11 +515,11 @@
       "jsonPathCount": 109,
       "attachmentHashes": {
         "Data/e3872201-19d6-5a98-ae6a-1f42d31de542/sales.csv": "0900fa6f40b3f6a501a1334a96a061f0f188916827ea695a8e3c733f40933708"
-      }
+      },
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"00000000-0000-0000-0000-000000000000\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "constructor-node-alias",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n    constructor:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": true,
       "resources": [
@@ -1517,11 +534,11 @@
       "jsonPathCount": 109,
       "attachmentHashes": {
         "Data/d4d2e33b-67cc-59c5-815b-e7e5b95dac86/sales.csv": "0900fa6f40b3f6a501a1334a96a061f0f188916827ea695a8e3c733f40933708"
-      }
+      },
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"},\"constructor\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "toString-node-alias",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n    toString:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": true,
       "resources": [
@@ -1536,11 +553,11 @@
       "jsonPathCount": 109,
       "attachmentHashes": {
         "Data/d4d2e33b-67cc-59c5-815b-e7e5b95dac86/sales.csv": "0900fa6f40b3f6a501a1334a96a061f0f188916827ea695a8e3c733f40933708"
-      }
+      },
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"},\"toString\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "prototype-named-opaque-fields",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n      futureOpaque:\n        __proto__:\n          kept: true\n        constructor:\n        - 1\n        - 2\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": true,
       "resources": [
@@ -1555,11 +572,11 @@
       "jsonPathCount": 115,
       "attachmentHashes": {
         "Data/d4d2e33b-67cc-59c5-815b-e7e5b95dac86/sales.csv": "0900fa6f40b3f6a501a1334a96a061f0f188916827ea695a8e3c733f40933708"
-      }
+      },
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}],\"futureOpaque\":{\"__proto__\":{\"kept\":true},\"constructor\":[1,2]}},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "integer-version-as-float",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n  majorVersion: 1.0\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1568,11 +585,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}},\"majorVersion\":1.0}}\n"
     },
     {
       "id": "display-version-as-float",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\ndisplaySettings:\n  majorVersion: 1.0\n  minorVersion: 0\n  fieldOrder:\n    fieldOrdinals: {}\n    minOrdinal: 0\n    maxOrdinal: 0\n  flowDisplaySettings:\n    flowGroupNodeDisplay: {}\n    flowSelection:\n      type: nothing\n      selectedNodePath: null\n      selectedType: null\n    flowNodeDisplaySettings: {}\n  hiddenColumns: []\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1581,11 +598,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}},\"displaySettings\":{\"majorVersion\":1.0,\"minorVersion\":0,\"fieldOrder\":{\"fieldOrdinals\":{},\"minOrdinal\":0,\"maxOrdinal\":0},\"flowDisplaySettings\":{\"flowGroupNodeDisplay\":{},\"flowSelection\":{\"type\":\"nothing\",\"selectedNodePath\":null,\"selectedType\":null},\"flowNodeDisplaySettings\":{}},\"hiddenColumns\":[]}}\n"
     },
     {
       "id": "manifest-version-as-float",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\nmaestroMetadata:\n  majorVersion: 1.0\n  minorVersion: 0\n  flowEntryName: flow\n  displaySettingsEntryName: displaySettings\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1594,11 +611,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}},\"maestroMetadata\":{\"majorVersion\":1.0,\"minorVersion\":0,\"flowEntryName\":\"flow\",\"displaySettingsEntryName\":\"displaySettings\"}}\n"
     },
     {
       "id": "opaque-integral-float",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n  futureFloat: 1.0\n",
       "format": "tflx",
       "valid": true,
       "resources": [
@@ -1613,24 +630,11 @@
       "jsonPathCount": 110,
       "attachmentHashes": {
         "Data/d4d2e33b-67cc-59c5-815b-e7e5b95dac86/sales.csv": "0900fa6f40b3f6a501a1334a96a061f0f188916827ea695a8e3c733f40933708"
-      }
-    },
-    {
-      "id": "invalid-surrogate",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n  futureText: \"\\uD800\"\n",
-      "format": "tflx",
-      "valid": false,
-      "resources": [
-        {
-          "path": "project.resources/sales.csv",
-          "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
-        }
-      ],
-      "pathFields": []
+      },
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}},\"futureFloat\":1.0}}\n"
     },
     {
       "id": "string-defaults",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: 'true'\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1639,11 +643,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":\"true\",\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "colliding-id-map",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\nids:\n  first: 11111111-1111-1111-1111-111111111111\n  second: 11111111-1111-1111-1111-111111111111\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1652,11 +656,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}},\"ids\":{\"first\":\"11111111-1111-1111-1111-111111111111\",\"second\":\"11111111-1111-1111-1111-111111111111\"}}\n"
     },
     {
       "id": "invalid-type-id",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n      id: bad-id\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1665,11 +669,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}],\"id\":\"bad-id\"},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "invalid-type-nodeType",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: AddColumn\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1678,11 +682,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\"AddColumn\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "invalid-type-baseType",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: 123\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1691,11 +695,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":123,\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "invalid-type-serialize",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n      serialize: 'false'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1704,11 +708,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}],\"serialize\":\"false\"},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "missing-edge",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - nextNodeId: !id 'missing'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1717,11 +721,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"nextNodeId\":{\"$id\":\"missing\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "cyclic-edge",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - nextNodeId: !id 'input'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1730,11 +734,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"nextNodeId\":{\"$id\":\"input\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "missing-connection",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'missing'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1743,11 +747,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"missing\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "explicit-null-defaults",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: null\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1756,11 +760,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":null,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "explicit-null-ids",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\nids: null\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1769,11 +773,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}},\"ids\":null}\n"
     },
     {
       "id": "explicit-null-files",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles: null\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1782,11 +786,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":null,\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     },
     {
       "id": "null-connections",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections: null\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1795,11 +799,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":null}}\n"
     },
     {
       "id": "extra-project-key",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\nunexpected: true\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1808,24 +812,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
-    },
-    {
-      "id": "unsafe-tag",
-      "yamlText": "!!python/object/apply:os.system [whoami]",
-      "format": "tflx",
-      "valid": false,
-      "resources": [
-        {
-          "path": "project.resources/sales.csv",
-          "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
-        }
-      ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}},\"unexpected\":true}\n"
     },
     {
       "id": "duplicate-key",
-      "yamlText": "format: one\nformat: two\n",
       "format": "tflx",
       "valid": false,
       "resources": [
@@ -1834,37 +825,11 @@
           "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
         }
       ],
-      "pathFields": []
-    },
-    {
-      "id": "alias",
-      "yamlText": "a: &a [*a]",
-      "format": "tflx",
-      "valid": false,
-      "resources": [
-        {
-          "path": "project.resources/sales.csv",
-          "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
-        }
-      ],
-      "pathFields": []
-    },
-    {
-      "id": "nonstring-key",
-      "yamlText": "true: value\n",
-      "format": "tflx",
-      "valid": false,
-      "resources": [
-        {
-          "path": "project.resources/sales.csv",
-          "base64": "UmVnaW9uLFNhbGVzCkVhc3QsMTAwCldlc3QsMjAwCg=="
-        }
-      ],
-      "pathFields": []
+      "pathFields": [],
+      "documentText": "{\"format\":\"one\",\"format\":\"two\"}"
     },
     {
       "id": "large-opaque-attachment",
-      "yamlText": "format: tableau-prep-flow/v1\ndefaults: true\nfiles:\n- entry:\n  - Data\n  - !id 'csv'\n  - sales.csv\n  source: project.resources/sales.csv\n- entry: opaque.bin\n  source: large.bin\nnamespace: f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\nflow:\n  nodes:\n    input:\n      nodeType: .v1.LoadCsv\n      baseType: input\n      containsHeaders: true\n      separator: ','\n      charSet: UTF-8\n      name: Sales\n      connectionId: !id 'csv'\n      connectionAttributes: {}\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'calculate'\n    calculate:\n      nodeType: .v1.AddColumn\n      baseType: transform\n      name: Tax included\n      columnName: SalesWithTax\n      expression: '[Sales] * 1.1'\n      nextNodes:\n      - namespace: Default\n        nextNamespace: Default\n        nextNodeId: !id 'output'\n    output:\n      nodeType: .v1.WriteToHyper\n      baseType: output\n      name: Result\n      hyperOutputFile: sales-output.hyper\n      tdsOutput: sales-output.tds\n  connections:\n    csv:\n      connectionType: .v1.SqlConnection\n      connectionAttributes:\n        class: textscan\n        filename: sales.csv\n      id: !id 'csv'\n      name: sales.csv\n      isPackaged: true\n",
       "format": "tflx",
       "valid": true,
       "resources": [
@@ -1885,7 +850,8 @@
       "attachmentHashes": {
         "Data/d4d2e33b-67cc-59c5-815b-e7e5b95dac86/sales.csv": "0900fa6f40b3f6a501a1334a96a061f0f188916827ea695a8e3c733f40933708",
         "opaque.bin": "80a3721188e40218b08b26776bc53bdae81e4784fff71d71450a197319cba113"
-      }
+      },
+      "documentText": "{\"format\":\"tableau-prep-flow/v1\",\"defaults\":true,\"files\":[{\"entry\":[\"Data\",{\"$id\":\"csv\"},\"sales.csv\"],\"source\":\"project.resources/sales.csv\"},{\"entry\":\"opaque.bin\",\"source\":\"large.bin\"}],\"namespace\":\"f1f4f47e-c4fa-4ba0-bf4b-49364313f20e\",\"flow\":{\"nodes\":{\"input\":{\"nodeType\":\".v1.LoadCsv\",\"baseType\":\"input\",\"containsHeaders\":true,\"separator\":\",\",\"charSet\":\"UTF-8\",\"name\":\"Sales\",\"connectionId\":{\"$id\":\"csv\"},\"connectionAttributes\":{},\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"calculate\"}}]},\"calculate\":{\"nodeType\":\".v1.AddColumn\",\"baseType\":\"transform\",\"name\":\"Tax included\",\"columnName\":\"SalesWithTax\",\"expression\":\"[Sales] * 1.1\",\"nextNodes\":[{\"namespace\":\"Default\",\"nextNamespace\":\"Default\",\"nextNodeId\":{\"$id\":\"output\"}}]},\"output\":{\"nodeType\":\".v1.WriteToHyper\",\"baseType\":\"output\",\"name\":\"Result\",\"hyperOutputFile\":\"sales-output.hyper\",\"tdsOutput\":\"sales-output.tds\"}},\"connections\":{\"csv\":{\"connectionType\":\".v1.SqlConnection\",\"connectionAttributes\":{\"class\":\"textscan\",\"filename\":\"sales.csv\"},\"id\":{\"$id\":\"csv\"},\"name\":\"sales.csv\",\"isPackaged\":true}}}}\n"
     }
   ],
   "zipFixtures": [
@@ -1930,5 +896,189 @@
       }
     }
   ],
-  "provenance": "Synthetic reference-only data generated from the previous Python implementation; no private/native corpus content is distributed. Numeric and platform path normalization is explicit."
+  "provenance": {
+    "0": "S",
+    "1": "y",
+    "2": "n",
+    "3": "t",
+    "4": "h",
+    "5": "e",
+    "6": "t",
+    "7": "i",
+    "8": "c",
+    "9": " ",
+    "10": "r",
+    "11": "e",
+    "12": "f",
+    "13": "e",
+    "14": "r",
+    "15": "e",
+    "16": "n",
+    "17": "c",
+    "18": "e",
+    "19": "-",
+    "20": "o",
+    "21": "n",
+    "22": "l",
+    "23": "y",
+    "24": " ",
+    "25": "d",
+    "26": "a",
+    "27": "t",
+    "28": "a",
+    "29": " ",
+    "30": "g",
+    "31": "e",
+    "32": "n",
+    "33": "e",
+    "34": "r",
+    "35": "a",
+    "36": "t",
+    "37": "e",
+    "38": "d",
+    "39": " ",
+    "40": "f",
+    "41": "r",
+    "42": "o",
+    "43": "m",
+    "44": " ",
+    "45": "t",
+    "46": "h",
+    "47": "e",
+    "48": " ",
+    "49": "p",
+    "50": "r",
+    "51": "e",
+    "52": "v",
+    "53": "i",
+    "54": "o",
+    "55": "u",
+    "56": "s",
+    "57": " ",
+    "58": "P",
+    "59": "y",
+    "60": "t",
+    "61": "h",
+    "62": "o",
+    "63": "n",
+    "64": " ",
+    "65": "i",
+    "66": "m",
+    "67": "p",
+    "68": "l",
+    "69": "e",
+    "70": "m",
+    "71": "e",
+    "72": "n",
+    "73": "t",
+    "74": "a",
+    "75": "t",
+    "76": "i",
+    "77": "o",
+    "78": "n",
+    "79": ";",
+    "80": " ",
+    "81": "n",
+    "82": "o",
+    "83": " ",
+    "84": "p",
+    "85": "r",
+    "86": "i",
+    "87": "v",
+    "88": "a",
+    "89": "t",
+    "90": "e",
+    "91": "/",
+    "92": "n",
+    "93": "a",
+    "94": "t",
+    "95": "i",
+    "96": "v",
+    "97": "e",
+    "98": " ",
+    "99": "c",
+    "100": "o",
+    "101": "r",
+    "102": "p",
+    "103": "u",
+    "104": "s",
+    "105": " ",
+    "106": "c",
+    "107": "o",
+    "108": "n",
+    "109": "t",
+    "110": "e",
+    "111": "n",
+    "112": "t",
+    "113": " ",
+    "114": "i",
+    "115": "s",
+    "116": " ",
+    "117": "d",
+    "118": "i",
+    "119": "s",
+    "120": "t",
+    "121": "r",
+    "122": "i",
+    "123": "b",
+    "124": "u",
+    "125": "t",
+    "126": "e",
+    "127": "d",
+    "128": ".",
+    "129": " ",
+    "130": "N",
+    "131": "u",
+    "132": "m",
+    "133": "e",
+    "134": "r",
+    "135": "i",
+    "136": "c",
+    "137": " ",
+    "138": "a",
+    "139": "n",
+    "140": "d",
+    "141": " ",
+    "142": "p",
+    "143": "l",
+    "144": "a",
+    "145": "t",
+    "146": "f",
+    "147": "o",
+    "148": "r",
+    "149": "m",
+    "150": " ",
+    "151": "p",
+    "152": "a",
+    "153": "t",
+    "154": "h",
+    "155": " ",
+    "156": "n",
+    "157": "o",
+    "158": "r",
+    "159": "m",
+    "160": "a",
+    "161": "l",
+    "162": "i",
+    "163": "z",
+    "164": "a",
+    "165": "t",
+    "166": "i",
+    "167": "o",
+    "168": "n",
+    "169": " ",
+    "170": "i",
+    "171": "s",
+    "172": " ",
+    "173": "e",
+    "174": "x",
+    "175": "p",
+    "176": "l",
+    "177": "i",
+    "178": "c",
+    "179": "i",
+    "180": "t",
+    "181": ".",
+    "authoringDocument": "YAML flow/scalar differential cases were retired with the public YAML format; remaining flow cases were mechanically converted to the strict JSON authoring document."
+  }
 }
