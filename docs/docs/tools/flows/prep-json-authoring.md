@@ -372,6 +372,39 @@ by Keep Only before the pivot, excluding the heading field and measure. It follo
 route through containers and calculation filters. If the input selection cannot be established,
 the requirement remains pending.
 
+### CSV and Excel output steps
+
+Authoring JSON can define file output steps in addition to Hyper/TDS and published data source
+outputs. The MCP writes these steps into the generated TFL/TFLX; it does not run the flow or write
+the result data itself. Prep Builder or the selected runtime executes the output when the flow runs.
+
+```json
+{
+  "nodeType": ".v1.WriteToCsv",
+  "baseType": "output",
+  "name": "Result CSV",
+  "csvOutputFile": "sales-output.csv",
+  "separator": ","
+}
+```
+
+```json
+{
+  "nodeType": ".v2021_1_1.WriteToExcel",
+  "baseType": "output",
+  "name": "Result Excel",
+  "excelOutputFile": "sales-output.xlsx",
+  "excelOutputSheetName": "Sheet1"
+}
+```
+
+The node names and property names are established from the document model distributed with Prep
+Builder 2026.3. The optional CSV separator is the field separator added in Prep 2026.3; omit it for
+the default comma. File output behavior remains target-dependent: web flow editing does not support
+file outputs, XLSX output does not support incremental refresh, and CSV output is create-only. Use
+the generated file's target compatibility notices as execution guidance, not as proof that a native
+run succeeded. [Tableau Prep output documentation](https://help.tableau.com/current/prep/en-us/prep_save_share.htm)
+
 ### Target compatibility
 
 After successful static validation, the response returns official target-specific notices.
@@ -384,6 +417,10 @@ After successful static validation, the response returns official target-specifi
   filters have version/scheduling limits. A packaged TFLX does not automatically pick up newly
   matching files. Cloud file inputs require refreshing in Builder and republishing when needed.
   [Tableau input documentation](https://help.tableau.com/current/prep/en-us/prep_add_input_data.htm).
+- CSV/XLSX file outputs are Prep Builder file outputs. Server/Cloud web flow editing does not
+  support file outputs; use the Builder target when file output is required and verify execution on
+  the intended runtime.
+  [Tableau output documentation](https://help.tableau.com/current/prep/en-us/prep_save_share.htm).
 - For a cleaning step whose filter settings can be edited in Cloud, use
   `.v2018_2_3.SuperTransform` with `actionNode: null` and ordered `beforeActionAnnotations`.
   Each annotation specifies its namespace and native operation. Preserve the saved field ID when
@@ -400,7 +437,8 @@ script, model, database operation, publish or native flow run is executed.
 
 ## Boundaries
 
-Detailed I/O scope is non-database files and published Tableau data sources. Known credential
+Detailed input scope is non-database files and published Tableau data sources. Detailed output scope
+is Hyper/TDS, CSV, XLSX and published Tableau data sources. Known credential
 attributes/inline authentication and provider-specific database/custom-SQL settings are rejected
 before authoring JSON disclosure or artifact release. Private native bytes/resources stay in the operator
 workspace. The fixed Node worker starts with an empty environment and bounded heap/output/deadline;

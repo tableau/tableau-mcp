@@ -438,5 +438,8 @@ function summaryFromReceipt(value: unknown): NonNullable<EngineResult['summary']
     hasScriptSteps: result.hasScriptSteps,
     hasInputUnion: result.hasInputUnion,
     hasFileInputs: result.hasFileInputs,
+    ...(typeof result.hasFileOutputs === 'boolean'
+      ? { hasFileOutputs: result.hasFileOutputs }
+      : {}),
   };
 }

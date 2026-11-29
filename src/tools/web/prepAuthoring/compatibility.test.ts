@@ -38,6 +38,17 @@ describe('Prep publication compatibility notices', () => {
     );
     expect(result.notices.map((n) => n.code)).toEqual(['INPUT_UNION_AUTHORING_BUILDER']);
   });
+  it.each(['cloud', 'server'] as const)(
+    'warns that %s web editing does not support CSV/XLSX file outputs',
+    (target) => {
+      const result = prepCompatibility({ ...none, hasFileOutputs: true }, target, 'tfl');
+      expect(result.notices.map((n) => n.code)).toEqual(['WEB_FILE_OUTPUT_UNSUPPORTED']);
+    },
+  );
+  it('does not warn about Prep Builder file outputs for the Builder target', () => {
+    const result = prepCompatibility({ ...none, hasFileOutputs: true }, 'builder', 'tfl');
+    expect(result.notices.map((n) => n.code)).toEqual([]);
+  });
   it('never upgrades an ordinary structurally valid file to execution/publish proof', () => {
     expect(prepCompatibility(none, 'cloud', 'tflx')).toEqual({
       publicationReadiness: 'requires-runtime-verification',

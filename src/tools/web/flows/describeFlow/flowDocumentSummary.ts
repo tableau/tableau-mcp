@@ -170,6 +170,7 @@ const NODE_ROLE_LABELS: Record<string, string> = {
   PublishExtract: 'Output — published data source / extract',
   WriteToDatabase: 'Output — database table',
   WriteToCsv: 'Output — CSV file',
+  WriteToExcel: 'Output — Excel file',
   WriteToHyper: 'Output — Hyper extract',
   WriteToFile: 'Output — file',
   Output: 'Output',

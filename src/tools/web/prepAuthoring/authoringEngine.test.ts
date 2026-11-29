@@ -132,6 +132,56 @@ describe('Node compact Prep authoring parity', () => {
         ),
       ).toBe(true);
   });
+  it.each([
+    {
+      nodeType: '.v1.WriteToCsv',
+      properties: { csvOutputFile: 'sales-output.csv', separator: ';' },
+    },
+    {
+      nodeType: '.v2021_1_1.WriteToExcel',
+      properties: { excelOutputFile: 'sales-output.xlsx', excelOutputSheetName: 'Results' },
+    },
+  ] as const)('authors and generates $nodeType output steps', ({ nodeType, properties }) => {
+    const codec = new CompactJson();
+    for (const format of ['tfl', 'tflx'] as const) {
+      const { prepared, request } = prepare(format);
+      const authored = codec.load(prepared.document!);
+      const outputNode: Obj = {
+        nodeType,
+        baseType: 'output',
+        name: 'Result',
+      };
+      Object.assign(outputNode, properties);
+      object(object(authored.flow).nodes).output = outputNode;
+      const documentText = codec.dump(authored);
+      const candidate = preview(request, documentText);
+      expect(candidate.valid).toBe(true);
+      expect(candidate.summary?.hasFileOutputs).toBe(true);
+      const generated = generate(request, candidate, documentText);
+      const packed = readNativeArchive(io.read(join(workspace, generated.path!)));
+      const output = Object.values(object(object(parseJson(packed.get('flow')!)).nodes))
+        .map(object)
+        .find((node) => node.nodeType === nodeType);
+      expect(output).toMatchObject(properties);
+    }
+  });
+  it('rejects a multi-character CSV output separator', () => {
+    const { prepared, request } = prepare('tfl');
+    const codec = new CompactJson();
+    const authored = codec.load(prepared.document!);
+    object(object(authored.flow).nodes).output = {
+      nodeType: '.v1.WriteToCsv',
+      baseType: 'output',
+      name: 'Result',
+      csvOutputFile: 'sales-output.csv',
+      separator: ';;',
+    };
+    const result = preview({ ...request, responseFormat: 'compact' }, codec.dump(authored));
+    expect(result.valid).toBe(false);
+    expect(result.diagnostics).toMatchObject([
+      { code: 'SCHEMA_VALUE', path: '/flow/nodes/output/separator' },
+    ]);
+  });
   it('preserves input-union date criteria in TFL and checks packaged CSV input unions', () => {
     const codec = new CompactJson();
     const filters: Obj[] = [
@@ -1967,7 +2017,7 @@ describe('Node compact Prep authoring parity', () => {
     expect(schema.$schema).toBe('https://json-schema.org/draft/2020-12/schema');
     expect(
       digest(readFileSync(resolve('src/tools/web/prepAuthoring/tableau_prep_flow.schema.json'))),
-    ).toBe('ad5662e9f7c4ae3b9891b5199c5d1050394e12702df644eda0ff08381ebfe1fb');
+    ).toBe('4c80f7961b812a26a10875123697acc878faa30da6e933fdb28524b669c9095a');
   });
   const corpus = process.env.PREP_REFERENCE_CORPUS;
   const packages = corpus

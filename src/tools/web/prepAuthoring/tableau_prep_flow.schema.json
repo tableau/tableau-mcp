@@ -135,7 +135,9 @@
         { "if": {"required": ["nodeType"], "properties": {"nodeType": {"const": ".v1.RemoveColumns"}}}, "then": {"$ref": "#/$defs/nodeVariants/removeColumns"} },
         { "if": {"required": ["nodeType"], "properties": {"nodeType": {"const": ".v1.PublishExtract"}}}, "then": {"$ref": "#/$defs/nodeVariants/publishExtract"} },
         { "if": {"required": ["nodeType"], "properties": {"nodeType": {"const": ".v1.LoadCsv"}}}, "then": {"$ref": "#/$defs/nodeVariants/loadCsv"} },
-        { "if": {"required": ["nodeType"], "properties": {"nodeType": {"const": ".v1.WriteToHyper"}}}, "then": {"$ref": "#/$defs/nodeVariants/writeToHyper"} }
+        { "if": {"required": ["nodeType"], "properties": {"nodeType": {"const": ".v1.WriteToHyper"}}}, "then": {"$ref": "#/$defs/nodeVariants/writeToHyper"} },
+        { "if": {"required": ["nodeType"], "properties": {"nodeType": {"const": ".v1.WriteToCsv"}}}, "then": {"$ref": "#/$defs/nodeVariants/writeToCsv"} },
+        { "if": {"required": ["nodeType"], "properties": {"nodeType": {"const": ".v2021_1_1.WriteToExcel"}}}, "then": {"$ref": "#/$defs/nodeVariants/writeToExcel"} }
       ]
     },
     "commonNode": {
@@ -329,6 +331,26 @@
           "baseType": {"const": "output"},
           "hyperOutputFile": {"type": "string", "examples": ["output.hyper"]},
           "tdsOutput": {"type": "string", "examples": ["output.tds"]}
+        }
+      },
+      "writeToCsv": {
+        "type": "object",
+        "x-value-evidence": {"kind": "static-binary", "source": "maestro-document-library com.tableau.loom.doc.fileformat.v1.WriteToCsv", "note": "Fields csvOutputFile and separator are present in the distributed Prep 2026.3 document model; node type node.v1.WriteToCsv is registered by WriteToCsvMigratorManager"},
+        "properties": {
+          "nodeType": {"const": ".v1.WriteToCsv"},
+          "baseType": {"const": "output"},
+          "csvOutputFile": {"type": "string", "examples": ["output.csv"]},
+          "separator": {"type": ["string", "null"], "minLength": 1, "maxLength": 1, "default": ",", "examples": [",", "\t", ";"]}
+        }
+      },
+      "writeToExcel": {
+        "type": "object",
+        "x-value-evidence": {"kind": "static-binary", "source": "maestro-document-library com.tableau.loom.doc.fileformat.v2021_1_1.WriteToExcel", "note": "Fields excelOutputFile and excelOutputSheetName are present in the distributed Prep 2026.3 document model; node type node.v2021_1_1.WriteToExcel is registered by WriteToExcelMigratorManager"},
+        "properties": {
+          "nodeType": {"const": ".v2021_1_1.WriteToExcel"},
+          "baseType": {"const": "output"},
+          "excelOutputFile": {"type": "string", "examples": ["output.xlsx"]},
+          "excelOutputSheetName": {"type": ["string", "null"], "examples": ["Sheet1"]}
         }
       }
     },

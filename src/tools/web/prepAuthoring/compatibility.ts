@@ -6,6 +6,7 @@ type Summary = z.infer<typeof engineSummarySchema>;
 type Notice = { code: string; severity: 'warning' | 'advisory'; message: string; source: string };
 const scripts = 'https://help.tableau.com/current/prep/en-us/prep_scripts.htm';
 const inputs = 'https://help.tableau.com/current/prep/en-us/prep_add_input_data.htm';
+const outputs = 'https://help.tableau.com/current/prep/en-us/prep_save_share.htm';
 
 export function prepCompatibility(
   summary: Summary,
@@ -52,6 +53,14 @@ export function prepCompatibility(
         source: inputs,
       });
   }
+  if (target !== 'builder' && summary.hasFileOutputs)
+    notices.push({
+      code: 'WEB_FILE_OUTPUT_UNSUPPORTED',
+      severity: 'warning',
+      message:
+        'CSV/XLSX file outputs are Prep Builder file outputs. Server/Cloud web flow editing does not support file outputs; verify execution on the intended target.',
+      source: outputs,
+    });
   if (target === 'cloud' && summary.hasFileInputs)
     notices.push({
       code: 'CLOUD_FILE_REFRESH',

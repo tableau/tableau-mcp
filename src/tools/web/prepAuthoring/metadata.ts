@@ -626,6 +626,7 @@ export function summary(document: Json): {
   hasScriptSteps: boolean;
   hasInputUnion: boolean;
   hasFileInputs: boolean;
+  hasFileOutputs: boolean;
 } {
   const types = new Set<string>(),
     stack: Json[] = [document];
@@ -643,5 +644,6 @@ export function summary(document: Json): {
     hasScriptSteps: [...types].some((t) => t.includes('Extensibility') || t.endsWith('.Script')),
     hasInputUnion: [...types].some((t) => t.includes('InputUnion')),
     hasFileInputs: [...types].some((t) => /\.Load(Csv|Excel|Json|Hyper|Statistical)/.test(t)),
+    hasFileOutputs: [...types].some((t) => /\.WriteTo(Csv|Excel)$/.test(t)),
   };
 }

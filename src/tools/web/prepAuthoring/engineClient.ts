@@ -20,6 +20,7 @@ export const engineSummarySchema = z.object({
   hasScriptSteps: z.boolean(),
   hasInputUnion: z.boolean(),
   hasFileInputs: z.boolean(),
+  hasFileOutputs: z.boolean().optional(),
 });
 const resultSchema = z.object({
   ok: z.boolean(),
