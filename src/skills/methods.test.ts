@@ -15,7 +15,7 @@ vi.mock('../logging/logger.js', () => ({
   log: vi.fn(),
 }));
 
-import { registerSkillMethodHandlers } from './methods.js';
+import { registerSkillMethodHandlers, SKILLS_CACHE_HINT } from './methods.js';
 import { buildSkillRegistry, MAX_SKILLS_PAGE_SIZE, type SkillRegistry } from './registry.js';
 import {
   type SkillEntry,
@@ -99,27 +99,34 @@ describe('skills/list', () => {
   it('returns every skill entry', async () => {
     const result = await listSkills(makeRegistry([SKILL]), {});
 
-    expect(result).toEqual({ skills: [SKILL] });
+    expect(result).toEqual({ skills: [SKILL], ...SKILLS_CACHE_HINT });
   });
 
   // The client drops resultType on 2025-era connections, so the handlers' own output is checked directly.
   it.each([
-    ['skills/list', {}, { resultType: 'complete', skills: [SKILL] }],
-    ['skills/get', { uri: SKILL.uri }, { resultType: 'complete', skill: SKILL }],
-  ] as const)('%s handler stamps resultType complete', async (method, params, expected) => {
-    await expect(callHandler(makeRegistry([SKILL]), method, params)).resolves.toEqual(expected);
-  });
+    ['skills/list', {}, { resultType: 'complete', skills: [SKILL], ...SKILLS_CACHE_HINT }],
+    [
+      'skills/get',
+      { uri: SKILL.uri },
+      { resultType: 'complete', skill: SKILL, ...SKILLS_CACHE_HINT },
+    ],
+  ] as const)(
+    '%s handler stamps resultType complete and SEP-2640 cache hints',
+    async (method, params, expected) => {
+      await expect(callHandler(makeRegistry([SKILL]), method, params)).resolves.toEqual(expected);
+    },
+  );
 
   it('accepts a request with no params', async () => {
     const result = await listSkills(makeRegistry([SKILL]));
 
-    expect(result).toEqual({ skills: [SKILL] });
+    expect(result).toEqual({ skills: [SKILL], ...SKILLS_CACHE_HINT });
   });
 
   it('returns an empty list when there are no skills', async () => {
     const result = await listSkills(makeRegistry([]), {});
 
-    expect(result).toEqual({ skills: [] });
+    expect(result).toEqual({ skills: [], ...SKILLS_CACHE_HINT });
   });
 });
 
@@ -291,20 +298,39 @@ describe('skills/list pagination', () => {
 });
 
 describe('skills/list schemas', () => {
-  it.each([{}, { nextCursor: 'abc' }])('accepts a valid result: %j', (extra) => {
-    expect(
-      SkillsListResultSchema.safeParse({ resultType: 'complete', skills: [], ...extra }).success,
-    ).toBe(true);
-  });
-
-  it.each([{ nextCursor: null }, { nextCursor: 5 }, { resultType: 'partial' }])(
-    'rejects an invalid result: %j',
+  it.each([{}, { nextCursor: 'abc' }, { ttlMs: 30_000, cacheScope: 'private' }])(
+    'accepts a valid result: %j',
     (extra) => {
       expect(
-        SkillsListResultSchema.safeParse({ resultType: 'complete', skills: [], ...extra }).success,
-      ).toBe(false);
+        SkillsListResultSchema.safeParse({
+          resultType: 'complete',
+          skills: [],
+          ...SKILLS_CACHE_HINT,
+          ...extra,
+        }).success,
+      ).toBe(true);
     },
   );
+
+  it.each([
+    { nextCursor: null },
+    { nextCursor: 5 },
+    { resultType: 'partial' },
+    { ttlMs: -1 },
+    { ttlMs: 1.5 },
+    { ttlMs: undefined },
+    { cacheScope: 'shared' },
+    { cacheScope: undefined },
+  ])('rejects an invalid result: %j', (extra) => {
+    expect(
+      SkillsListResultSchema.safeParse({
+        resultType: 'complete',
+        skills: [],
+        ...SKILLS_CACHE_HINT,
+        ...extra,
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe('skills/get', () => {
@@ -314,7 +340,7 @@ describe('skills/get', () => {
       uri: SKILL.uri,
     });
 
-    expect(result).toEqual({ skill: SKILL });
+    expect(result).toEqual({ skill: SKILL, ...SKILLS_CACHE_HINT });
   });
 
   it('returns the same complete entry advertised by skills/list', async () => {
@@ -324,6 +350,7 @@ describe('skills/get', () => {
 
     expect(result).toEqual({
       skill: (listed.skills as SkillEntry[])[0],
+      ...SKILLS_CACHE_HINT,
     });
   });
 
@@ -365,13 +392,25 @@ describe('skills/get schemas', () => {
   });
 
   it.each([
-    { resultType: 'complete' },
-    { resultType: 'partial', skill: SKILL },
-    { resultType: 'complete', skill: { ...SKILL, frontmatter: { name: 'test-skill' } } },
-    { resultType: 'complete', skill: { ...SKILL, resources: [{ uri: SKILL.uri }] } },
+    { resultType: 'complete', ...SKILLS_CACHE_HINT },
+    { resultType: 'partial', skill: SKILL, ...SKILLS_CACHE_HINT },
+    { resultType: 'complete', skill: SKILL },
+    { resultType: 'complete', skill: SKILL, ttlMs: -1, cacheScope: 'public' },
+    { resultType: 'complete', skill: SKILL, ttlMs: 0, cacheScope: 'shared' },
+    {
+      resultType: 'complete',
+      skill: { ...SKILL, frontmatter: { name: 'test-skill' } },
+      ...SKILLS_CACHE_HINT,
+    },
+    {
+      resultType: 'complete',
+      skill: { ...SKILL, resources: [{ uri: SKILL.uri }] },
+      ...SKILLS_CACHE_HINT,
+    },
     {
       resultType: 'complete',
       skill: { ...SKILL, resources: [{ ...SKILL.resources[0], digest: 'sha256:invalid' }] },
+      ...SKILLS_CACHE_HINT,
     },
   ])('rejects an invalid result: %j', (result) => {
     expect(SkillsGetResultSchema.safeParse(result).success).toBe(false);
