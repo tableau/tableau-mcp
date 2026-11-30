@@ -1,7 +1,7 @@
 import { ZodiosError } from '@zodios/core';
 import { Err } from 'ts-results-es';
-import { fromError } from 'zod-validation-error/v3';
 
+import { formatZodError } from '../utils/formatZodError.js';
 import { getExceptionMessage } from '../utils/getExceptionMessage.js';
 import { EXTERNAL_API_ACCESS_HOW_TO_FIX } from './externalApiAccess.js';
 
@@ -322,7 +322,7 @@ export class ZodiosValidationError extends McpToolError {
       message: error.message,
       statusCode: 400,
       internalError: error.data?.toString(),
-      internalErrorDetails: fromError(error.cause).toString(),
+      internalErrorDetails: formatZodError(error.cause),
     });
   }
 }
@@ -342,6 +342,30 @@ export class ServiceUnavailableError extends McpToolError {
 export class UnknownError extends McpToolError {
   constructor(message: string, statusCode = 500) {
     super({ type: 'unknown', message, statusCode });
+  }
+}
+
+export class DesktopApiVersionTooOldError extends McpToolError {
+  constructor({
+    tool,
+    minApiVersion,
+    desktopApiVersion,
+    unservedTools,
+  }: {
+    tool: string;
+    minApiVersion: string;
+    desktopApiVersion: string;
+    unservedTools: string[];
+  }) {
+    super({
+      type: 'desktop-api-version-too-old',
+      message:
+        `${tool} needs External Client API version ${minApiVersion} or later, but this Tableau Desktop serves ${desktopApiVersion}. ` +
+        `Tools this Desktop cannot run: ${unservedTools.join(', ')}. ` +
+        'Do not call these tools again in this session. Continue with other tools if they can do what the user asked. ' +
+        'If none can, tell the user it needs a newer Tableau Desktop.',
+      statusCode: 501,
+    });
   }
 }
 

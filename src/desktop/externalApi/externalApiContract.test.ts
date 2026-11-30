@@ -120,14 +120,14 @@ const resolveRef = (property: SpecProperty | undefined): SpecProperty | undefine
     ? property
     : (specSchema(property.$ref.replace('#/components/schemas/', '')) as SpecProperty);
 
-const declaredKeys = (schema: z.AnyZodObject): Array<string> => Object.keys(schema.shape);
+const declaredKeys = (schema: z.ZodObject): Array<string> => Object.keys(schema.shape);
 
-const requiredKeys = (schema: z.AnyZodObject): Array<string> =>
-  declaredKeys(schema).filter((key) => !(schema.shape[key] as z.ZodTypeAny).isOptional());
+const requiredKeys = (schema: z.ZodObject): Array<string> =>
+  declaredKeys(schema).filter((key) => !(schema.shape[key] as z.ZodType).isOptional());
 
-// Read schemas parse fail-open: each keeps spec-`required` fields optional so an older Desktop
-// build that omits a field a newer spec marks required still parses. Each entry is the set of
-// spec-required keys the matching zod schema leaves optional (spec-required minus zod-required).
+// Read schemas parse fail-open: a missing field degrades one tool output instead of failing the
+// whole read. Each entry is the set of spec-required keys the matching zod schema leaves optional
+// (spec-required minus zod-required).
 const KNOWN_READ_REQUIREDNESS_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
   ApiRoot: ['apiVersion', 'applicationVersion', 'links'],
   AppInfo: [
@@ -343,16 +343,6 @@ describe('external client API contract (captured openapi fixture)', () => {
       ['WorksheetItem', worksheetItemSchema],
       ['DashboardItem', dashboardItemSchema],
       ['StoryboardItem', storyboardItemSchema],
-    ] as const)('%s accepts a 0.2.4 item without isActiveSheet', (_name, schema) => {
-      expect(schema.safeParse({ id: 'sheet-1', name: 'Sheet 1', hidden: false }).success).toBe(
-        true,
-      );
-    });
-
-    it.each([
-      ['WorksheetItem', worksheetItemSchema],
-      ['DashboardItem', dashboardItemSchema],
-      ['StoryboardItem', storyboardItemSchema],
     ] as const)('%s accepts a hidden sheet with index: null', (_name, schema) => {
       expect(
         schema.safeParse({ id: 'sheet-1', name: 'Sheet 1', hidden: true, index: null }).success,
@@ -451,7 +441,7 @@ describe('external client API contract (captured openapi fixture)', () => {
         if (!schema) throw new Error(`Missing invocation schema for ${String(kind)}`);
         expect(declaredKeys(schema).sort()).toEqual(Object.keys(branch.properties ?? {}).sort());
         expect(requiredKeys(schema).sort()).toEqual([...(branch.required ?? [])].sort());
-        expect(schema._def.unknownKeys).toBe('strict');
+        expect(schema._zod.def.catchall?._zod.def.type).toBe('never');
       }
     });
 

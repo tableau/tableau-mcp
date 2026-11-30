@@ -1,15 +1,12 @@
-import { McpServer, ResourceTemplate, ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { normalizeObjectSchema } from '@modelcontextprotocol/sdk/server/zod-compat.js';
-import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import {
-  ErrorCode,
-  ListToolsRequestSchema,
-  McpError,
-  ServerNotification,
-  ServerRequest,
+  CallToolResult,
+  McpServer,
+  ProtocolError,
+  ProtocolErrorCode,
+  ResourceTemplate,
+  ServerContext,
   Tool as McpTool,
-} from '@modelcontextprotocol/sdk/types.js';
+} from '@modelcontextprotocol/server';
 
 import pkg from '../package.json';
 import { getDesktopConfig } from './config.desktop.js';
@@ -30,12 +27,13 @@ import {
   listExpertiseResources,
   readExpertiseResource,
 } from './desktop/expertise/index.js';
-import { apiVersionAtLeast } from './desktop/externalApi/apiVersion.js';
+import { apiVersionAtLeast, MIN_SUPPORTED_API_VERSION } from './desktop/externalApi/apiVersion.js';
 import { discoverInstances } from './desktop/externalApi/discovery.js';
 import { ExternalApiInstance } from './desktop/externalApi/types.js';
 import { DESKTOP_MCP_NAME } from './desktop/externalApi/userAgent.js';
-import { buildDesktopInstructions } from './desktop/instructions.js';
+import { buildDesktopInstructions, EXPERTISE_TOOL_NAMES } from './desktop/instructions.js';
 import { SessionManager } from './desktop/session/sessionManager.js';
+import { DesktopApiVersionTooOldError } from './errors/mcpToolError.js';
 import { log } from './logging/logger.js';
 import { ClientInfo, Server } from './server.js';
 import { registerSkills } from './skills/index.js';
@@ -43,6 +41,7 @@ import { DesktopTool } from './tools/desktop/tool.js';
 import { TableauDesktopRequestHandlerExtra } from './tools/desktop/toolContext.js';
 import { DesktopToolName } from './tools/desktop/toolName.js';
 import { desktopToolFactories, episodeToolFactories } from './tools/desktop/tools.js';
+import { getRequestFields, toInputJsonSchema, toStandardSchema } from './tools/toolContext.js';
 import { Provider } from './utils/provider.js';
 
 const serverName = DESKTOP_MCP_NAME;
@@ -71,10 +70,9 @@ export const DEMO_TOOL_PROFILE: ReadonlySet<DesktopToolName> = new Set<DesktopTo
  * native authoring surface: the author-* tools (calcs, sets, parameters, actions),
  * format-worksheets, ask-user, bind-template for single-view asks, the guarded
  * template artifact fallback, and refine-worksheet for top-N and sort edits in place. It also
- * includes the two expertise tools (search-expertise and read-expertise-resource), because the
- * instructions tell the model to consult the expertise library before authoring and these are
- * the only way it can read that library. Workbook and data reads, navigation, dialog handling
- * and scoped cached-XML fallbacks are included. Clients that need more can use TOOL_PROFILE=full.
+ * includes search-expertise and read-expertise-resource, which are dropped when the expertise
+ * library is empty. Workbook and data reads, navigation, dialog handling and scoped cached-XML
+ * fallbacks are included. Clients that need more can use TOOL_PROFILE=full.
  */
 export const DYNAMIC_AUTHORING_TOOL_PROFILE: ReadonlySet<DesktopToolName> =
   new Set<DesktopToolName>([
@@ -209,36 +207,26 @@ function selectDefaultTools<T extends { name: DesktopToolName }>(tools: T[]): T[
   return tools.filter((tool) => DYNAMIC_AUTHORING_TOOL_PROFILE.has(tool.name));
 }
 
-/**
- * The External Client API version the registration gate compares tool floors against: the
- * pinned instance's version when pinned, otherwise the highest version among live instances
- * (undefined when none is known, which fails the gate open).
- *
- * Unpinned resolves the highest — not the newest-started — so a tool is hidden only when no
- * running Desktop can serve it; whether the instance a call actually reaches serves it is a
- * per-call concern, not the gate's.
- */
-export function resolveConnectedApiVersion(
+export function withoutUnservedExpertiseTools<T extends { name: DesktopToolName }>(
+  tools: T[],
+  expertiseAvailable: boolean,
+): T[] {
+  return expertiseAvailable ? tools : tools.filter((tool) => !EXPERTISE_TOOL_NAMES.has(tool.name));
+}
+
+export function pinnedApiVersion(
   instances: Array<ExternalApiInstance>,
   pinnedSessionId: string | undefined,
 ): string | undefined {
-  if (pinnedSessionId !== undefined) {
-    return instances.find((instance) => String(instance.pid) === pinnedSessionId)?.apiVersion;
+  if (pinnedSessionId === undefined) {
+    return undefined;
   }
-  return instances.reduce<string | undefined>(
-    (highest, instance) =>
-      instance.apiVersion !== undefined &&
-      (highest === undefined || apiVersionAtLeast(instance.apiVersion, highest))
-        ? instance.apiVersion
-        : highest,
-    undefined,
-  );
+  return instances.find((instance) => String(instance.pid) === pinnedSessionId)?.apiVersion;
 }
 
 /**
  * Drop tools whose {@link DesktopTool.minApiVersion} floor exceeds the connected Desktop's
- * API version. Fails open: an unknown connected version keeps every tool, leaving the
- * per-call `endpointNotInThisBuild` guard as the backstop.
+ * API version. Fails open: an unknown connected version keeps every tool.
  */
 export function filterToolsByApiVersion<T extends { minApiVersion?: string }>(
   tools: T[],
@@ -254,13 +242,54 @@ export function filterToolsByApiVersion<T extends { minApiVersion?: string }>(
   );
 }
 
+export function assertServesApiVersion<T extends { name: string; minApiVersion?: string }>(
+  tool: T,
+  registeredTools: T[],
+  desktopApiVersion: string | undefined,
+): void {
+  const { name, minApiVersion } = tool;
+  if (
+    minApiVersion === undefined ||
+    desktopApiVersion === undefined ||
+    apiVersionAtLeast(desktopApiVersion, minApiVersion)
+  ) {
+    return;
+  }
+  const served = new Set(filterToolsByApiVersion(registeredTools, desktopApiVersion));
+  throw new DesktopApiVersionTooOldError({
+    tool: name,
+    minApiVersion,
+    desktopApiVersion,
+    unservedTools: registeredTools
+      .filter((registered) => !served.has(registered))
+      .map((registered) => registered.name),
+  });
+}
+
+export function warnIfUnsupportedApiVersion(connectedApiVersion: string | undefined): void {
+  if (
+    connectedApiVersion === undefined ||
+    apiVersionAtLeast(connectedApiVersion, MIN_SUPPORTED_API_VERSION)
+  ) {
+    return;
+  }
+  log({
+    message: `The connected Desktop serves External Client API v${connectedApiVersion}, which is older than v${MIN_SUPPORTED_API_VERSION}, the oldest version this server supports. Update Tableau Desktop.`,
+    level: 'warning',
+    logger: 'DesktopMcpServer',
+  });
+}
+
 export { DATA_ROOT, RESOURCES_ROOT };
 
 // Default (unpinned) routing guidance sent at initialize, so clients without a skill still
 // get routing for the template fast path. The server builds per-session text at connect time,
 // and demo gets different text. Generated from the typed route table so route
 // edits are pinned by tests instead of drifting as prose.
-export const DESKTOP_INSTRUCTIONS = buildDesktopInstructions({ sessionPinned: false });
+export const DESKTOP_INSTRUCTIONS = buildDesktopInstructions({
+  sessionPinned: false,
+  expertiseAvailable: true,
+});
 
 export class DesktopMcpServer extends Server {
   private readonly sessionManager = new SessionManager();
@@ -275,6 +304,7 @@ export class DesktopMcpServer extends Server {
       instructions: buildDesktopInstructions({
         sessionPinned: getDesktopConfig().desktopSessionId !== undefined,
         profile: getDesktopConfig().toolProfile,
+        expertiseAvailable: getExpertiseCorpusEntryCount() > 0,
       }),
     });
   }
@@ -294,7 +324,9 @@ export class DesktopMcpServer extends Server {
       }
     }
     await this._registerDashboardXmlGuide();
-    this._registerExpertiseResources();
+    if (getExpertiseCorpusEntryCount() > 0) {
+      this._registerExpertiseResources();
+    }
   };
 
   registerTools = async (): Promise<void> => {
@@ -308,26 +340,26 @@ export class DesktopMcpServer extends Server {
       logger: 'DesktopMcpServer',
     });
 
-    for (const { name, title, description, paramsSchema, annotations, callback } of tools) {
-      const toolCallback: ToolCallback<typeof paramsSchema> = async (
-        args: typeof paramsSchema,
-        extra: RequestHandlerExtra<ServerRequest, ServerNotification>,
-      ) => {
+    for (const tool of tools) {
+      const { name, title, description, paramsSchema, annotations, callback } = tool;
+      const toolCallback = async (args: unknown, extra: ServerContext): Promise<CallToolResult> => {
         const tableauToolCallback = await Provider.from(callback);
         // One clock per tool call, composed into extra.signal so the socket really aborts.
         const deadline = createCallDeadline({
-          clientSignal: extra.signal,
+          clientSignal: extra.mcpReq.signal,
           budgetMs: config.desktopCallTimeoutMs,
         });
 
         try {
           const tableauRequestHandlerExtra: TableauDesktopRequestHandlerExtra = {
-            ...extra,
+            ...getRequestFields(extra),
             signal: deadline.signal,
             deadline,
             config,
             getExecutor: async (sessionId: string) => {
-              return await this.sessionManager.getExecutor(sessionId);
+              const executor = await this.sessionManager.getExecutor(sessionId);
+              assertServesApiVersion(tool, tools, executor.desktopApiVersion);
+              return executor;
             },
             server: this,
           };
@@ -343,7 +375,7 @@ export class DesktopMcpServer extends Server {
         {
           title: await Provider.from(title),
           description: await Provider.from(description),
-          inputSchema: await Provider.from(paramsSchema),
+          inputSchema: toStandardSchema(await Provider.from(paramsSchema)),
           annotations: await Provider.from(annotations),
           ...getDesktopToolMeta(name),
         },
@@ -354,6 +386,7 @@ export class DesktopMcpServer extends Server {
     const instructions = buildDesktopInstructions({
       sessionPinned: config.desktopSessionId !== undefined,
       profile: config.toolProfile,
+      expertiseAvailable: getExpertiseCorpusEntryCount() > 0,
     });
     await emitEpisodeEvent(config, {
       type: 'tool_schemas_registered',
@@ -368,7 +401,7 @@ export class DesktopMcpServer extends Server {
     // McpServer. On the combined variant's shared server, overriding tools/list
     // would hide the web half's tools (including ones combined-lean registers late).
     if (this.ownsMcpServer) {
-      this.mcpServer.server.setRequestHandler(ListToolsRequestSchema, async () => ({
+      this.mcpServer.server.setRequestHandler('tools/list', async () => ({
         tools: listedTools,
       }));
     }
@@ -384,10 +417,16 @@ export class DesktopMcpServer extends Server {
       ...(config.episodeEventsEnabled ? episodeToolFactories : []),
     ];
     const allTools = factories.map((toolFactory) => toolFactory(this));
-    const profileTools = selectToolsForProfile(allTools, config.toolProfile);
+    const profileTools = withoutUnservedExpertiseTools(
+      selectToolsForProfile(allTools, config.toolProfile),
+      getExpertiseCorpusEntryCount() > 0,
+    );
 
-    const instances = discoverInstances({ discoveryDir: config.externalApiDiscoveryDir });
-    const connectedApiVersion = resolveConnectedApiVersion(instances, config.desktopSessionId);
+    const connectedApiVersion = pinnedApiVersion(
+      discoverInstances({ discoveryDir: config.externalApiDiscoveryDir }),
+      config.desktopSessionId,
+    );
+    warnIfUnsupportedApiVersion(connectedApiVersion);
     const gatedTools = filterToolsByApiVersion(profileTools, connectedApiVersion);
 
     if (gatedTools.length < profileTools.length) {
@@ -424,12 +463,15 @@ export class DesktopMcpServer extends Server {
       readTemplateCallback: (uri, variables) => {
         const slug = variables['slug'];
         if (typeof slug !== 'string' || !slug) {
-          throw new McpError(ErrorCode.InvalidParams, 'Missing expertise slug in URI.');
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
+            'Missing expertise slug in URI.',
+          );
         }
         const text = readExpertiseResource(`expertise://tableau/${slug}`);
         if (!text) {
-          throw new McpError(
-            ErrorCode.InvalidParams,
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
             `Unknown expertise resource: expertise://tableau/${slug}`,
           );
         }
@@ -441,7 +483,10 @@ export class DesktopMcpServer extends Server {
   private _registerDashboardXmlGuide = async (): Promise<void> => {
     const text = readResourceAsset('dashboard-xml-guide.md');
     if (text === null) {
-      throw new McpError(ErrorCode.InternalError, 'Dashboard layout guide asset not found.');
+      throw new ProtocolError(
+        ProtocolErrorCode.InternalError,
+        'Dashboard layout guide asset not found.',
+      );
     }
     this.registerResource({
       name: 'dashboard-xml-guide',
@@ -461,14 +506,12 @@ function normalizeToolSchemaProfile(profile: string): ToolSchemaProfile {
 }
 
 export async function getDesktopToolListEntry(tool: DesktopTool<any>): Promise<McpTool> {
-  const paramsSchema = await Provider.from(tool.paramsSchema);
-  const objectSchema = normalizeObjectSchema(paramsSchema as any);
-  const inputSchema = (
-    objectSchema
-      ? toJsonSchemaCompat(objectSchema, { strictUnions: true, pipeStrategy: 'input' } as any)
-      : { type: 'object' as const, properties: {} }
+  // Same conversion the SDK's own tools/list applies, minus the $schema dialect tag.
+  const inputSchema = toInputJsonSchema(
+    toStandardSchema(await Provider.from(tool.paramsSchema)),
   ) as McpTool['inputSchema'] & { $schema?: string };
   delete inputSchema.$schema;
+  stripEmptySchemaNoise(inputSchema);
 
   return {
     name: tool.name,
@@ -478,6 +521,28 @@ export async function getDesktopToolListEntry(tool: DesktopTool<any>): Promise<M
     annotations: await Provider.from(tool.annotations),
     ...getDesktopToolMeta(tool.name),
   };
+}
+
+// zod 4 emits empty descriptions and `propertyNames: {type: 'string'}` on every record (JSON keys
+// are always strings); neither tells the model anything, and both count against the size budget.
+export function stripEmptySchemaNoise(node: unknown): void {
+  if (Array.isArray(node)) {
+    node.forEach(stripEmptySchemaNoise);
+    return;
+  }
+  if (!node || typeof node !== 'object') return;
+  const obj = node as Record<string, unknown>;
+  if (obj.description === '') delete obj.description;
+  const names = obj.propertyNames as Record<string, unknown> | undefined;
+  if (
+    obj.type === 'object' &&
+    names &&
+    Object.keys(names).length === 1 &&
+    names.type === 'string'
+  ) {
+    delete obj.propertyNames;
+  }
+  Object.values(obj).forEach(stripEmptySchemaNoise);
 }
 
 // _meta is a client flag (Claude Code reads alwaysLoad from it); it never reaches the model.

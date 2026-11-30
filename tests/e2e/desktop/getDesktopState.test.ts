@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResultSchema } from '@modelcontextprotocol/core';
 
 import {
   desktopStateSchema,
@@ -640,14 +640,13 @@ describe('get-desktop-state real stdio MCP boundary', () => {
     expect(JSON.stringify(stateRequests)).not.toContain(DECOY_TOKEN);
   });
 
-  it('maps a missing app-state route without disclosing discovery credentials', async () => {
+  it('surfaces a missing app-state route without disclosing discovery credentials', async () => {
     mode = 'not-found';
 
     const result = await rawStateCall(SESSION);
     const text = toolErrorText(result);
 
-    expect(text).toContain('Desktop state endpoint');
-    expect(text).toContain('too old for this read');
+    expect(text).toContain('No route matches GET /v0/app/state');
     expect(text).not.toContain(INITIAL_TOKEN);
     expect(text).not.toContain(REFRESHED_TOKEN);
     expect(text).not.toContain(DECOY_TOKEN);
@@ -683,7 +682,6 @@ describe('get-desktop-state real stdio MCP boundary', () => {
     try {
       await requireClient().client.callTool(
         { name: 'get-desktop-state', arguments: { session: SESSION } },
-        undefined,
         { timeout: 100 },
       );
     } catch (error) {
@@ -705,7 +703,6 @@ describe('get-desktop-state real stdio MCP boundary', () => {
     try {
       await requireClient().client.callTool(
         { name: 'get-desktop-state', arguments: { session: SESSION } },
-        undefined,
         { signal: controller.signal, timeout: 5000 },
       );
     } catch (error) {
