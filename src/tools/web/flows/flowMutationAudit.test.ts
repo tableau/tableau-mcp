@@ -2,10 +2,9 @@ import { CallToolResult } from '@modelcontextprotocol/server';
 
 import { AUDIT_LOGGER, log } from '../../../logging/logger.js';
 import { RestApi } from '../../../sdks/tableau/restApi.js';
-import { WebMcpServer } from '../../../server.web.js';
 import invariant from '../../../utils/invariant.js';
 import { Provider } from '../../../utils/provider.js';
-import { flowMutationAuditRecordSchema } from '../_lib/auditRecord.js';
+import { FlowMutationAuditRecord, flowMutationAuditRecordSchema } from '../_lib/auditRecord.js';
 import { readConfirmationTokenId } from '../_lib/confirmationTokenCodec.js';
 import { exportedForTesting as signedTokenTesting } from '../_lib/signedTokenEvidence.js';
 import { mutationTokenConfigFromEnv } from '../_lib/signedTokenEvidence.mock.js';
@@ -63,7 +62,10 @@ const tools = [
   { name: 'cancel-flow-run', action: 'cancel', kind: 'flow-run' },
 ] as const;
 
-async function callTool(name: (typeof tools)[number]['name'], args: ConfirmationArgs = {}) {
+async function callTool(
+  name: (typeof tools)[number]['name'],
+  args: ConfirmationArgs = {},
+): Promise<CallToolResult> {
   const extra = getMockRequestHandlerExtra();
   switch (name) {
     case 'run-flow': {
@@ -98,7 +100,7 @@ function getPreviewToken(result: CallToolResult): string {
   return token;
 }
 
-function getAuditRecords() {
+function getAuditRecords(): FlowMutationAuditRecord[] {
   return vi
     .mocked(log)
     .mock.calls.map(([entry]) => entry)
@@ -239,6 +241,37 @@ describe('flow mutation audit records', () => {
       denyReason: 'expired',
       confirmationEvidence: preview.confirmationEvidence,
     });
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it('records a preview rejected before token creation', async () => {
+    vi.mocked(RestApi.versionIsAtLeast).mockReturnValue(false);
+    expect((await callTool('run-flow')).isError).toBe(true);
+    expect(getAuditRecords()).toMatchObject([
+      {
+        phase: 'preview',
+        result: 'denied',
+        denyReason: 'flow-run-version-unsupported',
+        confirmationEvidence: { tokenHash: null },
+      },
+    ]);
+    expect(mocks.getFlowRuns).not.toHaveBeenCalled();
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it('records an upstream preview failure before token creation', async () => {
+    mocks.getFlowRuns.mockRejectedValueOnce(new Error(PARAMETER_VALUE));
+    expect((await callTool('run-flow')).isError).toBe(true);
+    const records = getAuditRecords();
+    expect(records).toMatchObject([
+      {
+        phase: 'preview',
+        result: 'failed',
+        failureDetail: 'flow-write-failed',
+        confirmationEvidence: { tokenHash: null },
+      },
+    ]);
+    expect(JSON.stringify(records)).not.toContain(PARAMETER_VALUE);
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
 });
