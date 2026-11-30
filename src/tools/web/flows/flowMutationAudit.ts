@@ -1,0 +1,115 @@
+import { Result } from 'ts-results-es';
+
+import { McpToolError } from '../../../errors/mcpToolError.js';
+import { RunFlowJob } from '../../../sdks/tableau/types/job.js';
+import { emitAuditRecord, FlowMutationAuditRecord } from '../_lib/auditRecord.js';
+import { hashConfirmationTokenForAudit, SignedTokenEvidence } from '../_lib/signedTokenEvidence.js';
+import { TableauWebRequestHandlerExtra } from '../toolContext.js';
+
+const targets = {
+  'run-flow': { action: 'run', kind: 'flow' },
+  'run-flow-task': { action: 'run', kind: 'flow-task' },
+  'cancel-flow-run': { action: 'cancel', kind: 'flow-run' },
+} as const satisfies Record<
+  FlowMutationAuditRecord['tool'],
+  { action: FlowMutationAuditRecord['action']; kind: FlowMutationAuditRecord['target']['kind'] }
+>;
+
+type Attempt = {
+  tool: FlowMutationAuditRecord['tool'];
+  targetId: string;
+  extra: TableauWebRequestHandlerExtra;
+  confirm?: boolean;
+  confirmationToken?: string;
+};
+
+type AuditControls = {
+  trackConfirmation: (evidence: SignedTokenEvidence) => void;
+  markMutationStarted: () => void;
+};
+
+type Outcome =
+  | { result: 'allowed' }
+  | { result: 'denied'; denyReason: string }
+  | { result: 'failed'; failureDetail: string }
+  | { result: 'completed'; jobId?: string; flowRunId?: string };
+
+/** Wraps a flow tool's existing checks and REST call to record a single outcome per attempt. */
+export function auditFlowMutation<T extends string | { mcp: unknown; job?: RunFlowJob }>({
+  tool,
+  targetId,
+  extra,
+  confirm,
+  confirmationToken,
+}: Attempt) {
+  return (execute: (audit: AuditControls) => Promise<Result<T, McpToolError>>) =>
+    async (): Promise<Result<T, McpToolError>> => {
+      let evidence: SignedTokenEvidence | undefined;
+      let mutationStarted = false;
+      const { action, kind } = targets[tool];
+      const record = (outcome: Outcome): void => {
+        emitAuditRecord({
+          schemaVersion: 3,
+          actor: {
+            username: extra.tableauAuthInfo?.username,
+            userLuid: extra.getUserLuid(),
+            siteLuid: extra.getSiteLuid(),
+            siteName: extra.getSiteName(),
+          },
+          tool,
+          action,
+          phase: confirm ? 'confirm' : 'preview',
+          target: { id: targetId, kind },
+          confirmationEvidence: {
+            kind: 'signed-token',
+            tokenHash: hashConfirmationTokenForAudit(
+              confirm ? confirmationToken : evidence?.getEstablishedNonce(),
+            ),
+          },
+          ...outcome,
+        });
+      };
+      const recordError = (error: unknown): void => {
+        // Error messages and upstream details can echo requested parameter values.
+        if (error instanceof McpToolError && error.statusCode < 500 && !mutationStarted) {
+          record({ result: 'denied', denyReason: evidence?.getRejectionReason() ?? error.type });
+        } else {
+          record({
+            result: 'failed',
+            failureDetail: error instanceof McpToolError ? error.type : 'unexpected-error',
+          });
+        }
+      };
+
+      let result: Result<T, McpToolError>;
+      try {
+        result = await execute({
+          trackConfirmation: (confirmationEvidence) => {
+            evidence = confirmationEvidence;
+          },
+          markMutationStarted: () => {
+            mutationStarted = true;
+          },
+        });
+      } catch (error) {
+        recordError(error);
+        throw error;
+      }
+
+      if (result.isErr()) {
+        recordError(result.error);
+      } else if (!confirm) {
+        record({ result: 'allowed' });
+      } else {
+        const job = typeof result.value === 'string' ? undefined : result.value.job;
+        const flowRunId = tool === 'cancel-flow-run' ? targetId : job?.runFlowJobType?.flowRunId;
+        record({
+          result: 'completed',
+          ...(job && { jobId: job.id }),
+          ...(flowRunId && { flowRunId }),
+        });
+      }
+
+      return result;
+    };
+}

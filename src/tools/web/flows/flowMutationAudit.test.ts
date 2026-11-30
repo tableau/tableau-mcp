@@ -1,0 +1,244 @@
+import { CallToolResult } from '@modelcontextprotocol/server';
+
+import { AUDIT_LOGGER, log } from '../../../logging/logger.js';
+import { RestApi } from '../../../sdks/tableau/restApi.js';
+import { WebMcpServer } from '../../../server.web.js';
+import invariant from '../../../utils/invariant.js';
+import { Provider } from '../../../utils/provider.js';
+import { flowMutationAuditRecordSchema } from '../_lib/auditRecord.js';
+import { readConfirmationTokenId } from '../_lib/confirmationTokenCodec.js';
+import { exportedForTesting as signedTokenTesting } from '../_lib/signedTokenEvidence.js';
+import { mutationTokenConfigFromEnv } from '../_lib/signedTokenEvidence.mock.js';
+import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
+import { getCancelFlowRunTool } from './cancelFlowRun/cancelFlowRun.js';
+import { mockRunFlowJob } from './runFlow/mockRunFlowJob.js';
+import { getRunFlowTool } from './runFlow/runFlow.js';
+import { getRunFlowTaskTool } from './runFlowTask/runFlowTask.js';
+
+const mocks = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  getFlowRuns: vi.fn(),
+  getFlowRunTask: vi.fn(),
+}));
+
+vi.mock('../../../logging/logger.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../logging/logger.js')>()),
+  log: vi.fn(),
+}));
+
+vi.mock('../../../config.js', () => ({
+  getConfig: () => ({
+    ...mutationTokenConfigFromEnv(),
+    flowWriteToolsEnabled: true,
+    server: 'https://test.tableau.com',
+  }),
+}));
+
+vi.mock('../resourceAccessChecker.js', () => ({
+  resourceAccessChecker: { isFlowAllowed: async () => ({ allowed: true }) },
+}));
+
+vi.mock('../../../restApiInstance.js', () => ({
+  useRestApi: async ({ callback }: { callback: (restApi: object) => unknown }) =>
+    callback({
+      siteId: 'test-site-id',
+      flowsMethods: {
+        runFlowNow: mocks.mutate,
+        cancelFlowRun: mocks.mutate,
+        getFlowRuns: mocks.getFlowRuns,
+      },
+      tasksMethods: { runFlowTask: mocks.mutate, getFlowRunTask: mocks.getFlowRunTask },
+    }),
+}));
+
+const TARGET_ID = 'd00700fe-28a0-4ece-a7af-5543ddf38a82';
+const SHARED_SECRET = 'synthetic-shared-test-secret-32-characters';
+const PARAMETER_VALUE = 'sensitive-override-test-value';
+
+type ConfirmationArgs = { confirm?: boolean; confirmationToken?: string };
+
+const tools = [
+  { name: 'run-flow', action: 'run', kind: 'flow' },
+  { name: 'run-flow-task', action: 'run', kind: 'flow-task' },
+  { name: 'cancel-flow-run', action: 'cancel', kind: 'flow-run' },
+] as const;
+
+async function callTool(name: (typeof tools)[number]['name'], args: ConfirmationArgs = {}) {
+  const extra = getMockRequestHandlerExtra();
+  switch (name) {
+    case 'run-flow': {
+      const callback = await Provider.from(getRunFlowTool(extra.server).callback);
+      return callback(
+        {
+          flowId: TARGET_ID,
+          parameterOverrides: [{ parameterId: 'test-param', overrideValue: PARAMETER_VALUE }],
+          ...args,
+        },
+        extra,
+      );
+    }
+    case 'run-flow-task': {
+      const callback = await Provider.from(getRunFlowTaskTool(extra.server).callback);
+      return callback({ taskId: TARGET_ID, ...args }, extra);
+    }
+    case 'cancel-flow-run': {
+      const callback = await Provider.from(getCancelFlowRunTool(extra.server).callback);
+      return callback({ flowRunId: TARGET_ID, ...args }, extra);
+    }
+  }
+}
+
+function getPreviewToken(result: CallToolResult): string {
+  expect(result.isError).toBe(false);
+  invariant(result.content[0].type === 'text');
+  const token = (JSON.parse(result.content[0].text) as string).match(
+    /confirmationToken: "([^"]+)"/,
+  )?.[1];
+  invariant(token, 'Expected a signed confirmation token');
+  return token;
+}
+
+function getAuditRecords() {
+  return vi
+    .mocked(log)
+    .mock.calls.map(([entry]) => entry)
+    .filter(({ logger, message }) => logger === AUDIT_LOGGER && message === 'mutation-audit')
+    .map(({ data }) => flowMutationAuditRecordSchema.parse(data));
+}
+
+describe('flow mutation audit records', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('MUTATION_TOKEN_SECRET', SHARED_SECRET);
+    vi.stubEnv('MUTATION_TOKEN_SECRET_PREVIOUS', '');
+    signedTokenTesting.reset();
+    vi.spyOn(RestApi, 'versionIsAtLeast').mockReturnValue(true);
+    mocks.mutate.mockResolvedValue(mockRunFlowJob);
+    mocks.getFlowRuns.mockResolvedValue([]);
+    mocks.getFlowRunTask.mockResolvedValue({ id: TARGET_ID, flow: { id: TARGET_ID } });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    signedTokenTesting.reset();
+  });
+
+  it.each(tools)(
+    '$name records each phase and terminal outcome once',
+    async ({ name, action, kind }) => {
+      const token = getPreviewToken(await callTool(name));
+      // Model a different replica by clearing process-local keys and replay state. The shared secret
+      // is configured on both, so the confirm still matches the preview audit record.
+      signedTokenTesting.reset();
+      expect((await callTool(name, { confirm: true, confirmationToken: token })).isError).toBe(
+        false,
+      );
+      expect((await callTool(name, { confirm: true, confirmationToken: token })).isError).toBe(
+        true,
+      );
+
+      const failureToken = getPreviewToken(await callTool(name));
+      mocks.mutate.mockRejectedValueOnce(
+        new Error(`Upstream echoed ${PARAMETER_VALUE} ${SHARED_SECRET} ${failureToken}`),
+      );
+      expect(
+        (await callTool(name, { confirm: true, confirmationToken: failureToken })).isError,
+      ).toBe(true);
+
+      const records = getAuditRecords();
+      expect(records.map(({ phase, result }) => [phase, result])).toEqual([
+        ['preview', 'allowed'],
+        ['confirm', 'completed'],
+        ['confirm', 'denied'],
+        ['preview', 'allowed'],
+        ['confirm', 'failed'],
+      ]);
+      expect(mocks.mutate).toHaveBeenCalledTimes(2);
+      const [preview, completed, denied, failurePreview, failed] = records;
+      for (const record of records) {
+        expect(record).toMatchObject({
+          tool: name,
+          action,
+          target: { id: TARGET_ID, kind },
+          actor: { siteLuid: expect.any(String), userLuid: expect.any(String) },
+          confirmationEvidence: {
+            kind: 'signed-token',
+            tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+          },
+        });
+      }
+      expect(completed.confirmationEvidence.tokenHash).toBe(preview.confirmationEvidence.tokenHash);
+      expect(denied.confirmationEvidence.tokenHash).toBe(preview.confirmationEvidence.tokenHash);
+      expect(denied.denyReason).toBe('replayed');
+      expect(failed.confirmationEvidence.tokenHash).toBe(
+        failurePreview.confirmationEvidence.tokenHash,
+      );
+      expect(failed.confirmationEvidence.tokenHash).not.toBe(
+        preview.confirmationEvidence.tokenHash,
+      );
+      expect(failed.failureDetail).toMatch(/^(flow-write|cancel-flow-run)-failed$/);
+      if (name === 'cancel-flow-run') {
+        expect(completed.flowRunId).toBe(TARGET_ID);
+        expect(completed).not.toHaveProperty('jobId');
+      } else {
+        expect(completed.jobId).toBe(mockRunFlowJob.id);
+        expect(completed.flowRunId).toBe(mockRunFlowJob.runFlowJobType?.flowRunId);
+      }
+      const serialized = JSON.stringify(records);
+      for (const value of [
+        token,
+        readConfirmationTokenId(token),
+        failureToken,
+        SHARED_SECRET,
+        PARAMETER_VALUE,
+      ]) {
+        expect(serialized).not.toContain(value);
+      }
+    },
+  );
+
+  it.each(tools)('$name audits a denied confirm without a token ID', async ({ name }) => {
+    expect((await callTool(name, { confirm: true })).isError).toBe(true);
+    expect(getAuditRecords()).toMatchObject([
+      {
+        phase: 'confirm',
+        result: 'denied',
+        denyReason: 'malformed',
+        confirmationEvidence: { tokenHash: null },
+      },
+    ]);
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it('correlates a rejected confirm after the live flow state changes', async () => {
+    const token = getPreviewToken(await callTool('run-flow'));
+    mocks.getFlowRuns.mockResolvedValue([{ id: 'new-flow-run' }]);
+    expect((await callTool('run-flow', { confirm: true, confirmationToken: token })).isError).toBe(
+      true,
+    );
+    const [preview, denied] = getAuditRecords();
+    expect(denied).toMatchObject({
+      result: 'denied',
+      denyReason: 'state-changed',
+      confirmationEvidence: preview.confirmationEvidence,
+    });
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it('correlates a rejected confirm after its token expires', async () => {
+    const token = getPreviewToken(await callTool('cancel-flow-run'));
+    const expiresAt = Number(token.split('.')[1]);
+    vi.spyOn(Date, 'now').mockReturnValue(expiresAt);
+    expect(
+      (await callTool('cancel-flow-run', { confirm: true, confirmationToken: token })).isError,
+    ).toBe(true);
+    const [preview, denied] = getAuditRecords();
+    expect(denied).toMatchObject({
+      result: 'denied',
+      denyReason: 'expired',
+      confirmationEvidence: preview.confirmationEvidence,
+    });
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+});
