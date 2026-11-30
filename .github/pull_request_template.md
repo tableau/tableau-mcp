@@ -8,9 +8,10 @@ the pull request._
 <!-- Thank you for your contribution! Please fill out the following template to help us review your pull
 request! -->
 
-<!-- TITLE: say plainly what the change does. Keep the `type(scope):` prefix; skip jargon, slogans, and
-version numbers. Good: "fix(remove-field): refetch the worksheet before removing a field". Write your
-own, don't reuse it. -->
+<!-- TITLE: start with the work item (`@W-<digits>`), or `docs:` for a docs-only PR, then the
+`type(scope):` prefix, then say plainly what the change does. Skip jargon, slogans, and version
+numbers. Good: "@W-1234567 fix(remove-field): refetch the worksheet before removing a field". Write
+your own, don't reuse it. -->
 
 ## Decision
 
