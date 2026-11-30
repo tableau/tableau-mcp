@@ -1,4 +1,4 @@
-import { auditRecordSchema } from './auditRecord.js';
+import { auditRecordSchema, flowMutationAuditRecordSchema } from './auditRecord.js';
 
 const validRecord = {
   schemaVersion: 2 as const,
@@ -90,5 +90,39 @@ describe('auditRecordSchema', () => {
     expect(auditRecordSchema.safeParse({ ...validRecord, actor: actorWithoutSite }).success).toBe(
       false,
     );
+  });
+});
+
+describe('flowMutationAuditRecordSchema', () => {
+  const record = {
+    schemaVersion: 3,
+    timestamp: validRecord.timestamp,
+    actor: validRecord.actor,
+    tool: 'run-flow',
+    action: 'run',
+    phase: 'confirm',
+    target: { id: 'flow-1', kind: 'flow' },
+    confirmationEvidence: { kind: 'signed-token', tokenHash: 'a'.repeat(64) },
+    result: 'completed',
+    jobId: 'job-1',
+    flowRunId: 'run-1',
+  };
+
+  it('accepts the flow shape and dispatches it by version', () => {
+    expect(flowMutationAuditRecordSchema.parse(record)).toEqual(record);
+    expect(flowMutationAuditRecordSchema.safeParse(validRecord).success).toBe(false);
+    expect(auditRecordSchema.safeParse(record).success).toBe(false);
+  });
+
+  it('rejects a raw token and arbitrary fields', () => {
+    expect(
+      flowMutationAuditRecordSchema.safeParse({ ...record, parameterOverrides: [] }).success,
+    ).toBe(false);
+    expect(
+      flowMutationAuditRecordSchema.safeParse({
+        ...record,
+        confirmationEvidence: { kind: 'signed-token', tokenHash: 'raw-token' },
+      }).success,
+    ).toBe(false);
   });
 });
