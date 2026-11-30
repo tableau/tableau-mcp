@@ -521,6 +521,9 @@ Include Tableau API scopes in OAuth metadata and scope challenges.
   scopes.
 - When `true`, the advertised set also includes `tableau:entitlements:read` if AI-powered Pulse
   insight tools are enabled.
+- When `true`, the advertised set also includes `tableau:flows:read` if Flow tools are enabled.
+  The server uses it to check which flows the caller can see during tool registration. If OAuth
+  scope enforcement is enabled, grants that omit this scope leave Flow tools out of the tool list.
 
 <hr />
 

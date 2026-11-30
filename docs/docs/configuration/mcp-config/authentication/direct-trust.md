@@ -24,7 +24,8 @@ When registering tools, the server checks whether the site supports Pulse and AI
 insights (Tableau+). If the Knowledge tools are on
 ([`KNOWLEDGE_TOOLS_ENABLED=true`](../env-vars.md#knowledge_tools_enabled)), it also checks for
 Tableau Knowledge. The checks use `tableau:insight_definitions_metrics:read`,
-`tableau:entitlements:read`, and (Knowledge only) `tableau:knowledge:read`. If the Connected App
+`tableau:entitlements:read`, and (Knowledge only) `tableau:knowledge:read`. For enabled Flow tools,
+the server also uses `tableau:flows:read` to check which flows the caller can see. If the Connected App
 doesn't grant a check's scope, the check is denied and those tools are left out, even on a site that
 supports the feature. Grant the scope to get them back.
 

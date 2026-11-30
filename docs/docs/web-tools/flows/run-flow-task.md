@@ -56,6 +56,13 @@ The confirm argument.
 The confirmationToken argument.
 
 {/* tool-details */}
+
+## Registration
+
+The server uses `tableau:flows:read` to check which flows the caller can see before listing this
+tool. If you use scoped Tableau credentials, grant this scope alongside the scopes for tool calls.
+If the visibility check is denied, the tool is omitted.
+
 ## Two-phase confirmation
 
 1. **Preview** (default, with `confirm` omitted or `false`): describes the task run without
