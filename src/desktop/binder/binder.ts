@@ -624,7 +624,10 @@ export async function bindTemplate(args: {
   keepLargePie?: boolean;
 }): Promise<BinderResult> {
   const summary = summarizeSchema(args.workbookXml, args.datasource);
-  if (summary.fields.length === 0) {
+  const workbookHasNoFields =
+    summary.fields.length === 0 &&
+    (args.datasource === undefined || summarizeSchema(args.workbookXml).fields.length === 0);
+  if (workbookHasNoFields) {
     return {
       status: 'escalate',
       reason: 'no-datasource-fields',
