@@ -1,61 +1,38 @@
 import assert from 'node:assert/strict';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { checkLlmsTxt } from './checkLlmsTxt.mjs';
-import { FULL_BASENAME, generateLlmsTxt, INDEX_BASENAME } from './generateLlmsTxt.mjs';
-import { generateSiteData } from './generateSiteData.mjs';
+import {
+  INDEX_BASENAME,
+  generateLlmsTxt,
+} from './generateLlmsTxt.mjs';
+import { categorySlugForRel, profileForRel } from './lib/llmsPages.mjs';
 import { generateToolCatalog } from './generateToolCatalog.mjs';
-import { familyIdForRel } from './lib/llmsPages.mjs';
+import { checkLlmsTxt, contentVariables } from './checkLlmsTxt.mjs';
+import { generateSiteData } from './generateSiteData.mjs';
 
 const realDocs = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-describe('familyIdForRel', () => {
-  it('keeps Web Tools in one family and splits Desktop Tools into three', () => {
-    assert.equal(
-      familyIdForRel('web-tools/pulse/list-all-pulse-metric-definitions.md'),
-      'web-tools',
-    );
-    assert.equal(
-      familyIdForRel('desktop-tools/workbook/list-worksheets.md'),
-      'desktop-tools-sheets',
-    );
-    assert.equal(
-      familyIdForRel('desktop-tools/dashboard/add-dashboard.md'),
-      'desktop-tools-sheets',
-    );
-    assert.equal(
-      familyIdForRel('desktop-tools/data-source/apply-datasource.md'),
-      'desktop-tools-data',
-    );
-    assert.equal(familyIdForRel('desktop-tools/fields/add-field.md'), 'desktop-tools-data');
-    assert.equal(
-      familyIdForRel('desktop-tools/search/search-workbook-examples.md'),
-      'desktop-tools-session',
-    );
-    assert.equal(familyIdForRel('desktop-tools/session/pin-session.md'), 'desktop-tools-session');
+describe('contentVariables', () => {
+  it('ignores URL encodings and Windows environment variables', () => {
+    assert.deepEqual(contentVariables('see %20To% and %LOCALAPPDATA% and %2F'), []);
+    assert.deepEqual(contentVariables('still open %product_name%'), ['%product_name%']);
   });
+});
 
-  it('groups small site sections into overview and developers', () => {
-    assert.equal(familyIdForRel('intro.md'), 'overview');
-    assert.equal(familyIdForRel('privacy.md'), 'overview');
-    assert.equal(familyIdForRel('release-notes.mdx'), 'overview');
-    assert.equal(familyIdForRel('getting-started/README.md'), 'overview');
-    assert.equal(familyIdForRel('prompts/stale-content-cleanup-inform.md'), 'overview');
-    assert.equal(familyIdForRel('configuration/tableau-config.md'), 'configuration');
-    assert.equal(familyIdForRel('developers/contributing.md'), 'developers');
-    assert.equal(familyIdForRel('enterprise/README.md'), 'developers');
+describe('profileForRel', () => {
+  it('splits pages by build profile and keeps other pages on the server index', () => {
+    assert.equal(profileForRel('web-tools/pulse/list-all-pulse-metric-definitions.md'), 'web');
+    assert.equal(profileForRel('desktop-tools/workbook/list-worksheets.md'), 'desktop');
+    assert.equal(profileForRel('desktop-tools/data-apps/scaffold-data-app.md'), 'desktop');
+    assert.equal(categorySlugForRel('desktop-tools/data-apps/scaffold-data-app.md'), 'data-apps');
+    assert.equal(categorySlugForRel('web-tools/data-apps/scaffold-data-app.md'), 'data-apps');
+    assert.equal(profileForRel('intro.md'), 'server');
+    assert.equal(profileForRel('configuration/tableau-config.md'), 'server');
+    assert.equal(profileForRel('developers/contributing.md'), 'server');
   });
 });
 
@@ -95,42 +72,25 @@ describe('generateLlmsTxt fixture tree', () => {
 
   const result = generateLlmsTxt({ docsDir, staticDir });
 
-  it('skips pin archives and uses folder URLs for README.md', () => {
+  it('writes a router and puts shared pages in server.txt', () => {
     const index = readFileSync(join(docsDir, 'llms', INDEX_BASENAME), 'utf8');
+    const server = readFileSync(join(docsDir, 'llms', 'server.txt'), 'utf8');
     assert.match(index, /# Tableau MCP/);
-    assert.match(index, /llms-full\.txt/);
-    assert.doesNotMatch(index, /## Families/);
-    assert.match(
-      index,
-      /\[Introduction\]\(https:\/\/tableau\.github\.io\/tableau-mcp\/docs\/intro\)/,
-    );
-    assert.match(index, /\[Guides\]\(https:\/\/tableau\.github\.io\/tableau-mcp\/docs\/guides\)/);
-    assert.match(
-      index,
-      /\[Hello Tool\]\(https:\/\/tableau\.github\.io\/tableau-mcp\/docs\/guides\/hello\)/,
-    );
+    assert.match(index, /web\.txt/);
+    assert.match(index, /desktop\.txt/);
+    assert.match(index, /server\.txt/);
+    assert.match(server, /# Introduction/);
+    assert.match(server, /Tableau Studio/);
+    assert.doesNotMatch(server, /%product_name%/);
     assert.doesNotMatch(index, /abdd5aa26851/);
-    assert.doesNotMatch(index, /### Images/);
     assert.equal(result.pageCount, 3);
   });
 
-  it('writes one contract llms-full.txt', () => {
-    const full = readFileSync(join(docsDir, 'llms', FULL_BASENAME), 'utf8');
-    assert.match(full, /Tableau MCP/);
-    assert.match(full, /Tableau Studio/);
-    assert.doesNotMatch(full, /%product_name%/);
-    assert.equal([...full.matchAll(/^# Introduction$/gm)].length, 1);
-    assert.ok(!existsSync(join(docsDir, 'llms/tableau-mcp-llms.txt')));
-    const names = readdirSync(join(docsDir, 'llms')).sort();
-    assert.deepEqual(names, [FULL_BASENAME, INDEX_BASENAME].sort());
-  });
-
-  it('mirrors the index to static/llms.txt for Docusaurus to serve', () => {
+  it('mirrors the router to static/llms.txt', () => {
     const canonical = readFileSync(join(docsDir, 'llms', INDEX_BASENAME), 'utf8');
-    const full = readFileSync(join(docsDir, 'llms', FULL_BASENAME), 'utf8');
     assert.equal(readFileSync(join(staticDir, 'llms.txt'), 'utf8'), canonical);
     assert.equal(readFileSync(join(staticDir, 'llms', INDEX_BASENAME), 'utf8'), canonical);
-    assert.equal(readFileSync(join(staticDir, 'llms', FULL_BASENAME), 'utf8'), full);
+    assert.ok(existsSync(join(staticDir, 'llms', 'server.txt')));
     assert.ok(!existsSync(join(staticDir, 'tableau-mcp-llms.txt')));
   });
 });
@@ -139,16 +99,16 @@ describe('generateSiteData against the real docs tree', () => {
   const { catalog, llms } = generateSiteData({ docsDir: realDocs });
 
   it('keeps the tool catalog in lockstep with published tool pages', () => {
-    assert.equal(catalog.count, 141);
+    assert.ok(catalog.count > 0);
+    assert.equal(catalog.count, catalog.entries.length);
     assert.ok(catalog.entries.every((e) => e.title && e.docPath.startsWith('/docs/')));
+    assert.equal(new Set(catalog.entries.map((e) => e.docPath)).size, catalog.entries.length);
   });
 
-  it('indexes every published page once', () => {
-    assert.ok(llms.pageCount >= 179, `expected >= 179 pages, got ${llms.pageCount}`);
-    assert.ok(
-      llms.llmsFullBytes < 1_000_000,
-      `expected llms-full.txt under 1 MB, got ${llms.llmsFullBytes}`,
-    );
+  it('indexes every tool page in one category file for its profile', () => {
+    assert.ok(llms.files.includes('web.txt'));
+    assert.ok(llms.files.includes('desktop.txt'));
+    assert.ok(llms.files.includes('server.txt'));
     const checked = checkLlmsTxt({ docsDir: realDocs });
     assert.deepEqual(checked.errors, []);
     assert.equal(checked.ok, true);

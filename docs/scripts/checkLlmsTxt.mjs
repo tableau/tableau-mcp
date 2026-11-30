@@ -1,27 +1,60 @@
-// Assert the generated llms artifacts are complete and under 1 MB.
+// Assert the generated llms index is complete.
+//
+// The router lists the two build profiles and the shared server file. Each
+// tool page's contract lives in exactly one category file for its profile.
+// A name registered in both builds appears in both profile indexes.
 //
 // Always checks docs/llms/ and the static/ copies Docusaurus will serve.
-// Pass --build (CI, after `npm run build`) to also require the copies in
+// Pass --build (CI, after `npm run build`) to also require the router in
 // build/tableau-mcp/.
 //
 // Dependency-free ESM. Node >= 18.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { FULL_BASENAME, INDEX_BASENAME } from './generateLlmsTxt.mjs';
+import { INDEX_BASENAME } from './generateLlmsTxt.mjs';
+import { isPublishablePageName } from './lib/docsMarkdown.mjs';
+import { categorySlugForRel, profileForRel } from './lib/llmsPages.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DOCS_DIR = join(SCRIPT_DIR, '..');
 
-const MIN_PAGES = 170;
-const MIN_CORPUS_BYTES = 500 * 1024;
-const MAX_CORPUS_BYTES = 1_000_000;
-const TOKEN = /%[a-zA-Z0-9_]+%/g;
 const EXT_LINK = /ext:\/\//;
-const LIST_ITEM = /^- \[([^\]]+)\]\((https?:[^)]+)\)/gm;
-const ALLOWED = new Set([INDEX_BASENAME, FULL_BASENAME]);
+const CONTENT_VAR = /%[a-z][a-z0-9_]*%/g;
+// The old single contract file had to stay under 1 MB. Each generated file
+// keeps that ceiling, and the whole set must still be large enough that a
+// failed generation cannot pass.
+const MIN_CORPUS_BYTES = 500 * 1024;
+const MAX_FILE_BYTES = 1_000_000;
+
+function walkPages(dir, out = []) {
+  if (!existsSync(dir)) return out;
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    const abs = join(dir, ent.name);
+    if (ent.isDirectory()) walkPages(abs, out);
+    else if (isPublishablePageName(ent.name)) out.push(abs);
+  }
+  return out;
+}
+
+function readTree(dir, rel = '') {
+  const files = [];
+  if (!existsSync(dir)) return files;
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    const abs = join(dir, ent.name);
+    const relPath = rel ? `${rel}/${ent.name}` : ent.name;
+    if (ent.isDirectory()) files.push(...readTree(abs, relPath));
+    else files.push({ relPath, text: readFileSync(abs, 'utf8') });
+  }
+  return files;
+}
+
+export function contentVariables(text) {
+  const stripped = text.replace(/%[0-9A-Fa-f]{2}/g, '');
+  return [...(stripped.match(CONTENT_VAR) || [])];
+}
 
 export function checkLlmsTxt({ docsDir = DEFAULT_DOCS_DIR, requireBuild = false } = {}) {
   const errors = [];
@@ -29,66 +62,115 @@ export function checkLlmsTxt({ docsDir = DEFAULT_DOCS_DIR, requireBuild = false 
 
   const canonicalDir = join(docsDir, 'llms');
   const indexPath = join(canonicalDir, INDEX_BASENAME);
-  const fullPath = join(canonicalDir, FULL_BASENAME);
-  if (!existsSync(indexPath)) err(`missing ${indexPath} — run generateSiteData.mjs`);
-  if (!existsSync(fullPath)) err(`missing ${fullPath} — run generateSiteData.mjs`);
-  if (errors.length) return { ok: false, errors };
-
+  if (!existsSync(indexPath)) {
+    err(`missing ${indexPath} — run generateSiteData.mjs`);
+    return { ok: false, errors };
+  }
   const index = readFileSync(indexPath, 'utf8');
-  const full = readFileSync(fullPath, 'utf8');
-  const corpusBytes = statSync(fullPath).size;
+  for (const name of ['web.txt', 'desktop.txt', 'server.txt']) {
+    if (!index.includes(name)) err(`router does not link to ${name}`);
+    if (!existsSync(join(canonicalDir, name))) err(`missing ${name}`);
+  }
+  if (EXT_LINK.test(index)) err('ext:// protocol placeholder survived into the router');
+  if (/studio-1/.test(index)) err('router contains studio-1');
 
-  const leftover = [...(index.match(TOKEN) || []), ...(full.match(TOKEN) || [])];
-  if (EXT_LINK.test(index)) err('ext:// protocol placeholder survived into the index');
-  if (EXT_LINK.test(full)) err('ext:// survived into llms-full.txt');
-  if (/^## Related\s*$/m.test(full)) err('llms-full.txt still contains a ## Related section');
-  if (/^## Example results?\s*$/m.test(full))
-    err('llms-full.txt still contains an example-results section');
+  const generated = readTree(canonicalDir);
+  const corpus = generated.map((f) => f.text).join('\n');
+  const leftover = contentVariables(corpus);
   if (leftover.length) err(`leftover %variable% text: ${[...new Set(leftover)].join(', ')}`);
-  if (corpusBytes < MIN_CORPUS_BYTES) {
-    err(`llms-full.txt is ${corpusBytes} bytes; expected at least ${MIN_CORPUS_BYTES}`);
-  }
-  if (corpusBytes > MAX_CORPUS_BYTES) {
-    err(`llms-full.txt is ${corpusBytes} bytes; must stay under ${MAX_CORPUS_BYTES}`);
-  }
-  if (!index.includes(FULL_BASENAME)) err('llms.txt does not point at llms-full.txt');
+  if (/studio-1/.test(corpus)) err('generated llms text contains studio-1');
+  if (EXT_LINK.test(corpus)) err('ext:// survived into generated llms text');
 
-  const unexpected = readdirSync(canonicalDir).filter((n) => !ALLOWED.has(n));
-  if (unexpected.length) err(`leftover files in llms/: ${unexpected.join(', ')}`);
+  let corpusBytes = 0;
+  for (const file of generated) {
+    const bytes = Buffer.byteLength(file.text);
+    corpusBytes += bytes;
+    if (bytes > MAX_FILE_BYTES) {
+      err(`${file.relPath} is ${bytes} bytes; each llms file must stay under ${MAX_FILE_BYTES}`);
+    }
+    const served = join(docsDir, 'static/llms', file.relPath);
+    if (!existsSync(served)) err(`missing served copy ${served}`);
+    else if (readFileSync(served, 'utf8') !== file.text) err(`${served} does not match canonical`);
+  }
+  if (generated.length && corpusBytes < MIN_CORPUS_BYTES) {
+    err(`llms corpus is ${corpusBytes} bytes; expected at least ${MIN_CORPUS_BYTES}`);
+  }
 
-  const items = [...index.matchAll(LIST_ITEM)];
-  if (items.length < MIN_PAGES) {
-    err(`llms index lists ${items.length} links; expected at least ${MIN_PAGES}`);
+  const docsRoot = join(docsDir, 'docs');
+  const toolPages = walkPages(docsRoot)
+    .map((abs) => relative(docsRoot, abs).replace(/\\/g, '/'))
+    .filter((rel) => profileForRel(rel) !== 'server');
+
+  const namesByProfile = { web: new Set(), desktop: new Set() };
+  for (const rel of toolPages) {
+    const profile = profileForRel(rel);
+    const slug = categorySlugForRel(rel);
+    const name = rel.split('/').pop().replace(/\.mdx?$/, '');
+    namesByProfile[profile].add(name);
+    const categoryFile = generated.find((f) => f.relPath === `${profile}/${slug}.txt`);
+    if (!categoryFile) {
+      err(`${rel} has no category file ${profile}/${slug}.txt`);
+      continue;
+    }
+    const docPath = `/docs/${rel.replace(/\.mdx?$/, '')}`;
+    const hits = generated.filter(
+      (f) => f.relPath.includes('/') && f.relPath.endsWith('.txt') && f.text.includes(docPath),
+    );
+    if (hits.length !== 1) {
+      err(`${rel} appears in ${hits.length} category files; expected 1`);
+    }
+  }
+
+  for (const name of namesByProfile.web) {
+    if (!namesByProfile.desktop.has(name)) continue;
+    const webIndex = generated.find((f) => f.relPath === 'web.txt')?.text ?? '';
+    const desktopIndex = generated.find((f) => f.relPath === 'desktop.txt')?.text ?? '';
+    const webRel = toolPages.find((rel) => profileForRel(rel) === 'web' && rel.endsWith(`/${name}.md`));
+    const desktopRel = toolPages.find(
+      (rel) => profileForRel(rel) === 'desktop' && rel.endsWith(`/${name}.md`),
+    );
+    const webPath = webRel ? `/docs/${webRel.replace(/\.mdx?$/, '')}` : '';
+    const desktopPath = desktopRel ? `/docs/${desktopRel.replace(/\.mdx?$/, '')}` : '';
+    if (!webPath || !webIndex.includes(webPath)) {
+      err(`dual-registered ${name} is missing from the web index`);
+    }
+    if (!desktopPath || !desktopIndex.includes(desktopPath)) {
+      err(`dual-registered ${name} is missing from the desktop index`);
+    }
+    if (webPath && desktopIndex.includes(webPath)) {
+      err(`dual-registered ${name} web page is linked from the desktop index`);
+    }
+    if (desktopPath && webIndex.includes(desktopPath)) {
+      err(`dual-registered ${name} desktop page is linked from the web index`);
+    }
   }
 
   const staticIndex = join(docsDir, 'static', INDEX_BASENAME);
   const staticFolderIndex = join(docsDir, 'static/llms', INDEX_BASENAME);
-  const staticFolderFull = join(docsDir, 'static/llms', FULL_BASENAME);
   for (const p of [staticIndex, staticFolderIndex]) {
     if (!existsSync(p)) err(`missing served copy ${p}`);
-    else if (readFileSync(p, 'utf8') !== index) err(`${p} does not match canonical index`);
+    else if (readFileSync(p, 'utf8') !== index) err(`${p} does not match canonical router`);
   }
-  if (!existsSync(staticFolderFull)) err(`missing served copy ${staticFolderFull}`);
-  else if (readFileSync(staticFolderFull, 'utf8') !== full)
-    err(`${staticFolderFull} does not match canonical`);
   if (existsSync(join(docsDir, 'static/tableau-mcp-llms.txt'))) {
     err('leftover docs/static/tableau-mcp-llms.txt');
   }
 
-  const buildDir = join(docsDir, 'build/tableau-mcp');
-  const builtIndex = join(buildDir, INDEX_BASENAME);
   if (requireBuild) {
+    const buildRoot = join(docsDir, 'build/tableau-mcp');
+    const builtIndex = join(buildRoot, INDEX_BASENAME);
     if (!existsSync(builtIndex)) err(`build is missing ${builtIndex}`);
-    else if (readFileSync(builtIndex, 'utf8') !== index)
-      err('build/llms.txt does not match canonical');
-    const builtFull = join(buildDir, 'llms', FULL_BASENAME);
-    if (!existsSync(builtFull)) err(`build is missing ${builtFull}`);
+    else if (readFileSync(builtIndex, 'utf8') !== index) err('build/llms.txt does not match canonical');
+    for (const file of generated) {
+      const built = join(buildRoot, 'llms', file.relPath);
+      if (!existsSync(built)) err(`build is missing ${built}`);
+      else if (readFileSync(built, 'utf8') !== file.text) err(`${built} does not match canonical`);
+    }
   }
 
   return {
     ok: errors.length === 0,
     errors,
-    pageCount: items.length,
+    pageCount: toolPages.length,
     corpusBytes,
   };
 }
@@ -104,7 +186,5 @@ if (isMain()) {
     for (const e of result.errors) console.error(`ERROR ${e}`);
     process.exit(1);
   }
-  console.log(
-    `OK: ${INDEX_BASENAME} lists ${result.pageCount} links; ${FULL_BASENAME} is ${result.corpusBytes} bytes`,
-  );
+  console.log(`OK: ${INDEX_BASENAME} routes ${result.pageCount} tool pages`);
 }

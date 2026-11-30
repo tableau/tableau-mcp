@@ -14,10 +14,10 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 
 import {
+  INDEX_BASENAMES,
   categoryInfo,
   derivePageProse,
   docPathForRel,
-  INDEX_BASENAMES,
   isPublishablePageName,
   normalizeForAgents,
   readJson,
@@ -43,61 +43,43 @@ function categoryMeta(dir) {
   };
 }
 
-/**
- * Family id for a docs-root-relative path. Keep the set under 10 files so an
- * agent can pick one ingest. Web Tools is one family; Desktop Tools
- * is three (a single ECT dump is ~570 KB). Small site sections share `overview`.
- * Unknown top-level folders keep their slug until they are assigned.
- */
-const OVERVIEW_TOPS = new Set([
-  'intro',
-  'privacy',
-  'getting-started',
-  'hosted-tableau-mcp',
-  'extras',
-  'prompts',
-  'tableau-authoring',
-  'release-notes',
-]);
-const DEVELOPERS_TOPS = new Set(['developers', 'enterprise']);
-const ECT_SHEETS = new Set(['workbook', 'worksheet', 'dashboard', 'storyboard']);
-const ECT_DATA = new Set(['data-source', 'fields', 'binder', 'template']);
+export function profileForRel(rel) {
+  const top = String(rel)
+    .replace(/\\/g, '/')
+    .replace(/\.(mdx|md)$/, '')
+    .split('/')[0];
+  if (top === 'web-tools') return 'web';
+  if (top === 'desktop-tools') return 'desktop';
+  return 'server';
+}
 
-export function familyIdForRel(rel) {
+/** Product-taxonomy folder under a tool profile, or null for shared server pages. */
+export function categorySlugForRel(rel) {
   const segs = String(rel)
     .replace(/\\/g, '/')
     .replace(/\.(mdx|md)$/, '')
     .split('/');
-  const top = segs[0];
-  if (top === 'web-tools') return 'web-tools';
-  if (top === 'desktop-tools') {
-    const cat = segs[1];
-    if (ECT_SHEETS.has(cat)) return 'desktop-tools-sheets';
-    if (ECT_DATA.has(cat)) return 'desktop-tools-data';
-    return 'desktop-tools-session';
-  }
-  if (top === 'configuration') return 'configuration';
-  if (DEVELOPERS_TOPS.has(top)) return 'developers';
-  if (OVERVIEW_TOPS.has(top) || segs.length === 1) return 'overview';
-  return top;
+  if (segs[0] === 'web-tools' || segs[0] === 'desktop-tools') return segs[1] || 'uncategorized';
+  return null;
+}
+
+/**
+ * Family id for a docs-root-relative path. Profiles are the agent's first
+ * choice (web, desktop, or the shared server pages). Category files are a
+ * second read inside a profile.
+ */
+export function familyIdForRel(rel) {
+  return profileForRel(rel);
 }
 
 export function familyTitle(familyId, pages) {
   switch (familyId) {
-    case 'overview':
-      return 'Overview';
-    case 'configuration':
-      return 'Configuration';
-    case 'developers':
-      return 'Developers and enterprise';
-    case 'web-tools':
+    case 'web':
       return 'Web Tools';
-    case 'desktop-tools-sheets':
-      return 'Desktop Tools / Sheets';
-    case 'desktop-tools-data':
-      return 'Desktop Tools / Data';
-    case 'desktop-tools-session':
-      return 'Desktop Tools / Session, search, and API';
+    case 'desktop':
+      return 'Desktop Tools';
+    case 'server':
+      return 'Server';
     default:
       return pages[0]?.category || titleCase(familyId);
   }
@@ -115,6 +97,8 @@ function pageRecord(pageAbs, docsRoot, env) {
     docPath: docPathForRel(rel),
     body: normalizeForAgents(raw, env),
     category: categoryInfo(pageAbs).label,
+    categorySlug: categorySlugForRel(rel),
+    profile: profileForRel(rel),
     familyId: familyIdForRel(rel),
   };
 }
@@ -286,15 +270,7 @@ export function flattenPages(sections) {
   return pages;
 }
 
-const FAMILY_ORDER = [
-  'overview',
-  'configuration',
-  'web-tools',
-  'desktop-tools-sheets',
-  'desktop-tools-data',
-  'desktop-tools-session',
-  'developers',
-];
+const FAMILY_ORDER = ['server', 'web', 'desktop'];
 
 /** Families in canonical order, extras (unknown top-level folders) last. */
 export function groupPagesByFamily(pages) {
