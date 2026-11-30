@@ -113,9 +113,10 @@ precondition holds.
 The same release applies when the confirm's Tableau call fails with a **definite 4xx** (any 4xx
 except 408): Tableau rejected the request, so nothing changed and the token may be retried. A 5xx,
 timeout, network error, or a failure with no HTTP status may have applied the change, so the token
-stays consumed and the user must run a new preview. This is `guardMutation` behavior (tools pass
-`httpStatus` to `recordOutcome`); the standalone flow tools have no outcome hook, so a failed flow
-confirm always needs a new preview.
+stays consumed and the user must run a new preview. `guardMutation` does this through
+`recordOutcome` (tools pass `httpStatus`); the standalone flow tools get the same behavior from
+`SignedConfirmation.confirmAndRun()`. A failed confirm may therefore need a new preview, but a
+definite 4xx can be retried with the same token while it is still valid.
 
 ## Pre-state binding per tool
 
@@ -210,8 +211,13 @@ It can be used two ways:
   as `state`. The guard establishes or verifies the token, raises `PreviewNotRunError`, and audits.
   After a preview, append `confirmation.nextStep()` to the text.
 - **Standalone** (tools without the guard, such as the flow tools): call
-  `await confirmation.preview(caller)` to get the NEXT STEP text, and
-  `await confirmation.confirm(caller, confirmationToken)` before mutating. `confirm` throws
+  `await confirmation.preview(caller)` to get the NEXT STEP text. On confirm, wrap the mutating
+  REST call in `await confirmation.confirmAndRun(caller, confirmationToken, () => restApi...)`.
+  It confirms the token, runs the mutation, and releases the token if Tableau returns a definite
+  4xx (any 4xx except 408, so nothing was applied) so the caller can retry with the same token.
+  A 5xx, 408, timeout, network error or status-less error keeps the token consumed, and the error
+  is always rethrown. Use `confirmAndRun` for any new standalone mutation tool, so it gets the same
+  retry handling as `guardMutation`. If you only need the check, `confirm()` alone throws
   `PreviewNotRunError` on any failure. A missing or malformed token is rejected before
   `resolveState()` runs, so no REST lookup is spent on a confirm that cannot pass.
 
@@ -228,7 +234,7 @@ It can be used two ways:
 4. Add every REST scope the pre-state read needs to the tool's `api` set in
    `src/server/oauth/scopes.ts`, and add a regression test in `scopes.test.ts`.
 5. Build a `SignedConfirmation` inside the `useRestApi` callback, and use it via `guardMutation` or
-   standalone as above.
+   standalone (`confirmAndRun`) as above.
 6. Unit-test: preview returns a `v1.` token; confirm with it succeeds; confirm with different
    parameters, a changed pre-state, an expired token, or a token from another user is rejected; the
    pre-state lookup failing rejects both phases. Use two `SignedTokenEvidence` instances built from
