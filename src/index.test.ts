@@ -254,6 +254,7 @@ describe('default entrypoint startup', () => {
 
     serverInfo.resolve({});
     await vi.waitFor(() => expect(startupState.events).toContain('stdio connected'));
+    expect(WebMcpServer).toHaveBeenCalledWith({ queryInstructionsOnDemand: true });
     expect(startExpressServer).not.toHaveBeenCalled();
   });
 });

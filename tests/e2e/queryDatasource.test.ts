@@ -35,6 +35,26 @@ describe('query-datasource', () => {
     expect(postalCodes.length).toBeGreaterThan(0);
   });
 
+  it('returns the instructions as text and then accepts an ordinary query', async () => {
+    const guide = await client.client.callTool({
+      name: 'query-datasource',
+      arguments: { action: 'instructions' },
+    });
+    expect(guide).toMatchObject({
+      isError: false,
+      content: [{ type: 'text', text: expect.stringMatching(/^# Query Tableau Data Source Tool/) }],
+    });
+    const { data } = await client.callTool('query-datasource', {
+      schema: queryOutputSchema,
+      toolArgs: {
+        datasourceLuid: getSuperstoreDatasource(getDefaultEnv()).id,
+        query: { fields: [{ fieldCaption: 'Postal Code' }] },
+        limit: 1,
+      },
+    });
+    expect(data).toHaveLength(1);
+  });
+
   describe('VDS query features', () => {
     async function query(query: Record<string, unknown>): Promise<Array<Record<string, unknown>>> {
       const { data } = await client.callTool('query-datasource', {

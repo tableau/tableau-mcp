@@ -178,6 +178,7 @@ export function buildWebInstructions(): string {
 }
 
 export class WebMcpServer extends Server {
+  readonly queryInstructionsOnDemand: boolean;
   private readonly _loadedLazyWebToolGroups = new Set<WebToolGroupName>();
   private readonly _registeredLazyWebToolNames = new Set<WebToolName>();
 
@@ -186,11 +187,13 @@ export class WebMcpServer extends Server {
     clientInfo,
     capabilities,
     clientId,
+    queryInstructionsOnDemand = false,
   }: {
     mcpServer?: McpServer;
     clientInfo?: ClientInfo;
     capabilities?: ClientCapabilitiesWithUiExtension;
     clientId?: string;
+    queryInstructionsOnDemand?: boolean;
   } = {}) {
     super({
       mcpServer,
@@ -201,6 +204,7 @@ export class WebMcpServer extends Server {
       serverVersion,
       instructions: buildWebInstructions(),
     });
+    this.queryInstructionsOnDemand = queryInstructionsOnDemand;
   }
 
   registerResources = async (): Promise<void> => {
