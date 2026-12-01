@@ -33,6 +33,9 @@ function makeRestApi(): RestApi {
   return { siteId: 'test-site-id' } as unknown as RestApi;
 }
 
+// A caller-supplied target id hint, LUID-shaped like every tool's zod-validated id arg.
+const HINT_LUID = '7d2e1f3a-4b5c-4d6e-8f70-81a2b3c4d5e6';
+
 const target: MutationTarget = {
   id: 'target-1',
   name: 'Sales Extract',
@@ -197,6 +200,68 @@ describe('guardMutation', () => {
     },
   );
 
+  it.each(['preview', 'confirm'] as const)(
+    'on %s, a resolveTarget failure audits DENIED with the id hint as the target id',
+    async (phase) => {
+      const failure = new Error('network down: secret-param-value');
+      await expect(
+        run({
+          phase,
+          tool: 'update-cloud-extract-refresh-task',
+          action: 'update',
+          resolveTarget: vi.fn().mockRejectedValue(failure),
+          confirmationToken: phase === 'confirm' ? 'v1.some-token' : undefined,
+          binding: 'binding-fingerprint',
+          targetIdHint: HINT_LUID,
+        }),
+      ).rejects.toBe(failure);
+      const audits = getAuditRecords();
+      expect(audits).toHaveLength(1);
+      const record = auditRecordSchema.parse(audits[0]);
+      expect(record.result).toBe('denied');
+      expect(record.denyReason).toBe('target-unresolved');
+      expect(record.target).toEqual({ id: HINT_LUID, kind: 'extract-refresh-task' });
+      const serialized = JSON.stringify(audits[0]);
+      expect(serialized).not.toContain('secret-param-value');
+      expect(serialized).not.toContain('v1.some-token');
+      expect(serialized).not.toContain('binding-fingerprint');
+    },
+  );
+
+  it('a typed resolveTarget failure (pre-state forbidden) audits the id hint as the target id', async () => {
+    const preStateError = new ConfirmationPreStateForbiddenError({
+      description: "this extract refresh task's current schedule",
+      requiredScopes: ['tableau:tasks:read'],
+      statusCode: 403,
+    });
+    const result = await run({
+      tool: 'update-cloud-extract-refresh-task',
+      action: 'update',
+      phase: 'confirm',
+      confirmationToken: 'v1.some-token',
+      resolveTarget: vi.fn().mockRejectedValue(preStateError),
+      targetIdHint: HINT_LUID,
+    });
+    expect(result.isErr()).toBe(true);
+    const record = auditRecordSchema.parse(getAuditRecords()[0]);
+    expect(record.denyReason).toBe('confirmation-pre-state-forbidden');
+    expect(record.target).toEqual({ id: HINT_LUID, kind: 'extract-refresh-task' });
+  });
+
+  it('a non-LUID hint is never audited: a resolveTarget failure falls back to the placeholder', async () => {
+    const failure = new Error('boom');
+    await expect(
+      run({
+        resolveTarget: vi.fn().mockRejectedValue(failure),
+        targetIdHint: 'free-form value',
+      }),
+    ).rejects.toBe(failure);
+    const audits = getAuditRecords();
+    const record = auditRecordSchema.parse(audits[0]);
+    expect(record.target.id).toBe('unresolved');
+    expect(JSON.stringify(audits[0])).not.toContain('free-form value');
+  });
+
   it('audits a typed (McpToolError) resolveTarget failure with its type, then rethrows', async () => {
     const typed = new ContentNotStaleError('not stale');
     await expect(run({ resolveTarget: vi.fn().mockRejectedValue(typed) })).rejects.toBe(typed);
@@ -228,12 +293,12 @@ describe('guardMutation', () => {
         resolveTarget,
         confirmationToken: token,
         fallbackTargetKind: 'user',
-        targetIdHint: 'user-42',
+        targetIdHint: HINT_LUID,
       });
       expect(result.isErr()).toBe(true);
       if (result.isErr()) {
         expect(result.error.type).toBe('preview-not-run');
-        expect(result.error.message).toContain('user user-42');
+        expect(result.error.message).toContain(`user ${HINT_LUID}`);
         expect(result.error.message).toContain('Run update-user with confirm omitted');
       }
       expect(resolveTarget).not.toHaveBeenCalled();
@@ -243,7 +308,34 @@ describe('guardMutation', () => {
       const record = auditRecordSchema.parse(audits[0]);
       expect(record.result).toBe('denied');
       expect(record.denyReason).toBe('preview-not-run');
+      // The record names the target the attempt was aimed at (the validated id hint).
+      expect(record.target).toEqual({ id: HINT_LUID, kind: 'user' });
+      // Never the presented token.
+      if (token) {
+        expect(JSON.stringify(audits[0])).not.toContain(token);
+      }
+    });
+
+    it.each([
+      ['no hint', undefined],
+      ['a non-LUID hint', 'user-42'],
+    ])('audits the unresolved placeholder for a malformed token given %s', async (_label, hint) => {
+      const result = await run({
+        phase: 'confirm',
+        tool: 'update-user',
+        action: 'update',
+        evidence: makeEvidence({ precheck: () => false }),
+        confirmationToken: 'not-a-token',
+        fallbackTargetKind: 'user',
+        targetIdHint: hint,
+      });
+      expect(result.isErr()).toBe(true);
+      const audits = getAuditRecords();
+      expect(audits).toHaveLength(1);
+      const record = auditRecordSchema.parse(audits[0]);
+      expect(record.denyReason).toBe('preview-not-run');
       expect(record.target).toEqual({ id: 'unresolved', kind: 'user' });
+      expect(JSON.stringify(audits[0])).not.toContain('user-42');
     });
 
     it('does not precheck on preview, nor in confirm-only mode', async () => {

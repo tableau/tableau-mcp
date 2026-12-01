@@ -42,6 +42,7 @@ import {
   PreviewNotRunError,
 } from '../../../errors/mcpToolError.js';
 import { AUDIT_LOGGER, log } from '../../../logging/logger.js';
+import { LUID_PATTERN } from '../../../sdks/routeSafety/core.js';
 import { RestApi } from '../../../sdks/tableau/restApi.js';
 import { assertAdmin } from '../adminGate.js';
 import { TableauWebRequestHandlerExtra } from '../toolContext.js';
@@ -158,9 +159,12 @@ export async function guardMutation<TTarget>({
   // itself fails. Required for polymorphic tools like `delete-content` where the caller knows the
   // dispatched resource kind but `targetKindHint(tool)` cannot derive it from the tool name alone.
   fallbackTargetKind?: MutationTarget['kind'];
-  // Optional caller-supplied target id (e.g. the `userId` arg) used ONLY in the user-facing message
-  // of a confirm rejected before resolveTarget() runs (malformed token). Never audited: the audit
-  // record of an unresolved attempt names the 'unresolved' placeholder.
+  // Optional caller-supplied target id (e.g. the `userId` arg, already zod-validated as a LUID by the
+  // tool's paramsSchema). Names the target in the user-facing message of a confirm rejected before
+  // resolveTarget() runs (malformed token), and is the audit `target.id` of every DENIED record
+  // written without a resolved target (malformed token, resolveTarget() failure), so the record still
+  // says which target the attempt was aimed at. The guard re-checks it against the LUID pattern
+  // before auditing it; when absent or not a LUID the audit falls back to the 'unresolved' placeholder.
   targetIdHint?: string;
   // Optional state check the target must pass for the mutation to proceed (e.g. delete-content's
   // "still stale" re-evaluation, W-24311035). Runs on a PREVIEW before evidence is established (so a
@@ -177,6 +181,14 @@ export async function guardMutation<TTarget>({
   };
   const evidenceDescriptor = evidence.describeEvidence();
 
+  // Placeholder target for DENIED records written before (or instead of) a resolved target. Its id is
+  // the caller's LUID hint when it is one (only a validated id ever enters the record, never a token
+  // or other caller value), else the fixed 'unresolved' placeholder.
+  const unresolvedTarget: MutationTarget = {
+    id: targetIdHint !== undefined && LUID_PATTERN.test(targetIdHint) ? targetIdHint : 'unresolved',
+    kind: fallbackTargetKind ?? targetKindHint(tool),
+  };
+
   // (1) Uniform admin gate. On failure emit a DENIED audit before returning so even rejected
   // privilege escalations are recorded — but resolve the target first so the record names it.
   const adminResult = await assertAdmin(restApi, extra);
@@ -188,7 +200,7 @@ export async function guardMutation<TTarget>({
     try {
       deniedTarget = await resolveTarget();
     } catch {
-      deniedTarget = { id: 'unresolved', kind: fallbackTargetKind ?? targetKindHint(tool) };
+      deniedTarget = unresolvedTarget;
     }
     emitAuditRecord({
       actor,
@@ -202,11 +214,6 @@ export async function guardMutation<TTarget>({
     });
     return new AdminOnlyError(adminResult.error).toErr();
   }
-
-  const unresolvedTarget: MutationTarget = {
-    id: 'unresolved',
-    kind: fallbackTargetKind ?? targetKindHint(tool),
-  };
 
   // (2b) Confirm phase: reject a missing or malformed confirmation value BEFORE resolveTarget(), so
   // an empty or garbage token costs no Tableau REST call (same short-circuit as the standalone

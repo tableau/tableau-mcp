@@ -500,6 +500,7 @@ async function runWorkbookBranch({
     evidence: tagEvidence,
     resolveTarget,
     fallbackTargetKind: 'workbook',
+    targetIdHint: workbookId,
     precondition: () =>
       checkContentStillStale({
         restApi,
@@ -635,6 +636,7 @@ async function runDatasourceBranch({
     evidence: tagEvidence,
     resolveTarget,
     fallbackTargetKind: 'datasource',
+    targetIdHint: datasourceId,
     precondition: () =>
       checkContentStillStale({
         restApi,
