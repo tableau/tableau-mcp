@@ -180,6 +180,8 @@ describe('flow mutation audit records', () => {
         preview.confirmationEvidence.tokenHash,
       );
       expect(failed.failureDetail).toMatch(/^(flow-write|cancel-flow-run)-failed$/);
+      expect(failed.mutationSubmitted).toBe(true);
+      expect(completed).not.toHaveProperty('mutationSubmitted');
       if (name === 'cancel-flow-run') {
         expect(completed.flowRunId).toBe(TARGET_ID);
         expect(completed).not.toHaveProperty('jobId');
@@ -271,6 +273,7 @@ describe('flow mutation audit records', () => {
         confirmationEvidence: { tokenHash: null },
       },
     ]);
+    expect(records[0]).not.toHaveProperty('mutationSubmitted');
     expect(JSON.stringify(records)).not.toContain(PARAMETER_VALUE);
     expect(mocks.mutate).not.toHaveBeenCalled();
   });

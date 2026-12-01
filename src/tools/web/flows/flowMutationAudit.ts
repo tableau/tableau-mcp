@@ -31,7 +31,7 @@ type AuditControls = {
 type Outcome =
   | { result: 'allowed' }
   | { result: 'denied'; denyReason: string }
-  | { result: 'failed'; failureDetail: string }
+  | { result: 'failed'; failureDetail: string; mutationSubmitted?: true }
   | { result: 'completed'; jobId?: string; flowRunId?: string };
 
 /** Wraps a flow tool's existing checks and REST call to record a single outcome per attempt. */
@@ -77,6 +77,7 @@ export function auditFlowMutation<T extends string | { mcp: unknown; job?: RunFl
           record({
             result: 'failed',
             failureDetail: error instanceof McpToolError ? error.type : 'unexpected-error',
+            ...(mutationStarted && { mutationSubmitted: true as const }),
           });
         }
       };

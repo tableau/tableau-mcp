@@ -277,12 +277,17 @@ is applied only by an app-only confirm tool (`confirm-delete-content`,
   records `allowed`. A confirm with a successful REST call records `completed`. A rejected check
   records `denied` with a reason, such as `expired`, `state-changed`, or `replayed`. Operational and
   mutation errors record `failed` with a structured error type. Completed runs include `jobId` and
-  `flowRunId` when Tableau returns them. Cancellation records the requested `flowRunId`.
+  `flowRunId` when Tableau returns them. Cancellation records the requested `flowRunId`. A `failed`
+  record with `mutationSubmitted: true` means the REST call was sent: a timeout or lost response can
+  follow a mutation Tableau accepted, so check Tableau before assuming nothing ran. A `failed` record
+  without it means the call was never sent.
+  Audit consumers must accept `schemaVersion: 3` before this release is deployed.
 - Consumers can route v3 records by `schemaVersion`. The `confirmationEvidence.tokenHash` field
   carries a hex HMAC-SHA256 of the token ID, or `null` if no well-formed token was presented or
   minted. The server derives a separate audit key from the active `MUTATION_TOKEN_SECRET`. Replicas
   using the same active secret emit the same hash for a token ID. A signing-secret rotation also
-  changes the audit key. The hash correlates attempts. The outcome and denial reason show whether a
+  changes the audit key. With no `MUTATION_TOKEN_SECRET` the key is random per process, so hashes do
+  not correlate across replicas or restarts. The hash correlates attempts. The outcome and denial reason show whether a
   token verified. The records omit raw tokens, token IDs, parameters, and upstream error messages.
 
 ## Known residual risks
