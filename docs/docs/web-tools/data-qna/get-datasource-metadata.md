@@ -89,7 +89,8 @@ Required to access an embedded (workbook) data source: the LUID of the workbook 
 - Descriptions prefer the freshest source, because the Metadata API can lag hours behind a
   publish. A field's description comes from VDS, else the Metadata API. A data source's
   description comes from the REST API, else the Metadata API, else is empty. A blank description
-  counts as missing.
+  counts as missing. `descriptionInherited` still comes only from the Metadata API, so it can lag
+  behind or disagree with a fresher `description`.
 
 ## Example result
 
