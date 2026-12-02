@@ -116,15 +116,12 @@ async function main(): Promise<void> {
 
     if (skillsDir) {
       if (!existsSync(skillsDir)) {
-        console.log(
-          `No Desktop plugin skills at ${skillsDir}; skipping the skill tool-name check.`,
-        );
-      } else {
-        const listed = new Set(toolNames);
-        const missing = [...findSkillToolNames(skillsDir)].filter((name) => !listed.has(name));
-        if (missing.length > 0) {
-          fail(`plugin skills name tools the server does not list: ${missing.join(', ')}`);
-        }
+        fail(`no Desktop plugin skills at ${skillsDir}`);
+      }
+      const listed = new Set(toolNames);
+      const missing = [...findSkillToolNames(skillsDir)].filter((name) => !listed.has(name));
+      if (missing.length > 0) {
+        fail(`plugin skills name tools the server does not list: ${missing.join(', ')}`);
       }
     }
 
