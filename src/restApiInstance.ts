@@ -23,6 +23,7 @@ import { TableauWebRequestHandlerExtra } from './tools/web/toolContext.js';
 import { isAxiosError } from './utils/axios.js';
 import { getExceptionMessage } from './utils/getExceptionMessage.js';
 import invariant from './utils/invariant.js';
+import { KeyedMutex } from './utils/keyedMutex.js';
 
 type JwtScopes =
   | 'tableau:projects:read'
@@ -182,7 +183,51 @@ const getNewRestApiInstanceAsync = async (
   return { restApi, signOutWhenCompleted };
 };
 
+/**
+ * Serializes PAT sessions per credential.
+ *
+ * A Tableau personal access token allows only ONE active REST session: signing in again with the
+ * same PAT invalidates the previous session token (its next request, and its sign-out, get a 401).
+ * Because every `useRestApi` call signs in, runs, and signs out, two overlapping calls on the same
+ * PAT race, and the loser fails mid-call. At registration time that failure hid every role-gated tool
+ * (W-24892243). Holding a per-PAT lock across the whole sign-in → callback → sign-out lifecycle makes
+ * the calls take turns instead.
+ *
+ * In-process only: another server process (or a script) using the same PAT can still invalidate our
+ * session. Use one PAT per process.
+ */
+const patSessionMutex = new KeyedMutex();
+
+/**
+ * The lock key for calls that sign in with a PAT, or `undefined` when the call does not sign in with
+ * a PAT (oauth/passthrough reuse an existing token; direct-trust/uat mint a fresh JWT per sign-in).
+ * The PAT secret is never part of the key.
+ */
+function getPatSessionLockKey(args: RestApiArgs): string | undefined {
+  const { config, tableauAuthInfo } = args;
+  if (config.auth !== 'pat' || tableauAuthInfo?.type === 'Passthrough') {
+    return undefined;
+  }
+
+  const tableauServer = config.server || tableauAuthInfo?.server || '';
+  return JSON.stringify([tableauServer, config.siteName, config.patName]);
+}
+
 export const useRestApi = async <T>(
+  args: RestApiArgs & {
+    jwtScopes: ReadonlyArray<JwtScopes>;
+    callback: (restApi: RestApi) => Promise<T>;
+  },
+): Promise<T> => {
+  const lockKey = getPatSessionLockKey(args);
+  if (lockKey === undefined) {
+    return await runWithRestApi(args);
+  }
+
+  return await patSessionMutex.runExclusive(lockKey, () => runWithRestApi(args), args.signal);
+};
+
+const runWithRestApi = async <T>(
   args: RestApiArgs & {
     jwtScopes: ReadonlyArray<JwtScopes>;
     callback: (restApi: RestApi) => Promise<T>;
@@ -405,3 +450,8 @@ function logResponse(
 
   notifier.info(server.mcpServer, messageObj, { notifier: 'rest-api', requestId });
 }
+
+export const exportedForTesting = {
+  getPatSessionLockKey,
+  getPatSessionLockCount: (): number => patSessionMutex.size,
+};
