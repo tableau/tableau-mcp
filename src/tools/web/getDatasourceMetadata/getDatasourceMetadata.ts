@@ -241,6 +241,7 @@ export const getGetDatasourceMetadataTool = (
                     readMetadataResult.value,
                     datasourceModelResult?.value,
                     await resolveDatasourceType(restApi, datasourceLuid, false),
+                    '',
                   ),
                 );
               }
@@ -257,6 +258,7 @@ export const getGetDatasourceMetadataTool = (
                     readMetadataResult.value,
                     datasourceModelResult?.value,
                     await resolveDatasourceType(restApi, datasourceLuid, false),
+                    '',
                   ),
                 );
               }
@@ -274,6 +276,7 @@ export const getGetDatasourceMetadataTool = (
                   listFieldsResult,
                   datasourceModelResult?.value,
                   datasourceType,
+                  listFieldsResult.data.publishedDatasources?.[0]?.description ?? '',
                 ),
               );
             },
