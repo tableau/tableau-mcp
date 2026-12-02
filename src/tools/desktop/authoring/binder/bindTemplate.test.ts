@@ -3090,8 +3090,8 @@ describe('bindTemplateTool', () => {
     expect(body.guidance).toBe(
       'Escalated (field-not-found). No worksheet was produced. Blockers: ' +
         '[field-not-found] slot \'val\' No field named "Revenue".. Next: use the guarded ' +
-        'artifact path: list-templates, list-available-fields, build-worksheets-from-templates, ' +
-        'then apply-worksheet. This is a normal path, not a failure.',
+        'artifact path: `list-templates` -> `list-available-fields` -> `build-worksheets-from-templates` -> ' +
+        '`apply-worksheet`. This is a normal path, not a failure.',
     );
     expect(body.call_2_contract).toBeUndefined();
     expectStructuredBlock(result, {
@@ -3101,7 +3101,7 @@ describe('bindTemplateTool', () => {
     expect(body.status).toBe('escalate');
     expect(body.reason).toBe('field-not-found');
     expect(body.guidance).toContain('field-not-found');
-    expect(body.guidance).not.toContain('bind-template again');
+    expect(body.guidance).not.toMatch(/bind-template`? again/);
   });
 
   it('frames non-fast-path escalation as normal, profile-visible direct authoring', async () => {
@@ -3757,7 +3757,7 @@ describe('bindTemplateTool bind recovery gate', () => {
       expect(body.guidance).toContain('ranking-ordered-bar');
       expect(body.guidance).toContain('explicitly');
       expect(body.guidance).toContain('keep_large_pie:true');
-      expect(body.guidance).not.toContain('Stop calling bind-template');
+      expect(body.guidance).not.toMatch(/Stop calling `?bind-template/);
       expect(body.guidance).not.toContain('build-worksheets-from-templates');
       expect(applyWorkbookDocument).not.toHaveBeenCalled();
     });
@@ -4315,7 +4315,7 @@ describe('bindTemplateTool bind recovery gate', () => {
     expect(escalatedBody.status).toBe('escalate');
     expect(escalatedBody.call_2_contract).toBeUndefined();
     expect(escalatedBody.guidance).toContain('build-worksheets-from-templates');
-    expect(escalatedBody.guidance).not.toContain('call bind-template again');
+    expect(escalatedBody.guidance).not.toMatch(/call `?bind-template`? again/);
     expectStructuredBlock(escalated, {
       label: 'Use template artifact fallback',
       kind: 'prefill',
@@ -5090,7 +5090,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       JSON.stringify({
         status: 'bound',
         guidance:
-          'Applied "Sales by Region" to the live workbook (bind 0ms, inject 0ms, apply 0ms). Post-apply state is uncertain: inspect live worksheet state with get-xml before any correction. Do NOT call bind-template again or replay apply.',
+          'Applied "Sales by Region" to the live workbook (bind 0ms, inject 0ms, apply 0ms). Post-apply state is uncertain: inspect live worksheet state with `get-xml` before any correction. Do NOT call `bind-template` again or replay apply.',
         applied: true,
         sheet_name: 'Sales by Region',
         phase_ms: { bind: 0, inject: 0, apply: 0 },
@@ -5201,7 +5201,7 @@ describe('bindTemplateTool auto_apply gate', () => {
         ]),
       },
     });
-    expect(body.guidance).toContain('Do NOT call bind-template again or replay apply.');
+    expect(body.guidance).toContain('Do NOT call `bind-template` again or replay apply.');
     expect(getWorksheetDiagnostics).not.toHaveBeenCalled();
   });
 
@@ -5581,7 +5581,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       expect(body.guidance).toContain('Summary readback did not finish');
       expect(body.guidance).toContain('get-summary-data');
       expect(body.guidance).toContain(
-        'Do NOT call bind-template again or replay apply just to retry summary readback.',
+        'Do NOT call `bind-template` again or replay apply just to retry summary readback.',
       );
       expect(body.guidance).not.toContain('no further tool calls');
       expect(result.structuredContent?.nextAction).not.toMatchObject({ kind: 'done' });
@@ -5649,7 +5649,7 @@ describe('bindTemplateTool auto_apply gate', () => {
         expect(body.guidance).toContain('Summary readback did not finish');
         expect(body.guidance).toContain('get-summary-data');
         expect(body.guidance).toContain(
-          'Do NOT call bind-template again or replay apply just to retry summary readback.',
+          'Do NOT call `bind-template` again or replay apply just to retry summary readback.',
         );
         expect(body.guidance).not.toContain('no further tool calls');
         expect(result.structuredContent?.nextAction).not.toMatchObject({ kind: 'done' });
@@ -5704,7 +5704,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       expect(body.guidance).toContain('Summary readback did not finish');
       expect(body.guidance).toContain('get-summary-data');
       expect(body.guidance).toContain(
-        'Do NOT call bind-template again or replay apply just to retry summary readback.',
+        'Do NOT call `bind-template` again or replay apply just to retry summary readback.',
       );
       expect(body.guidance).not.toContain('no further tool calls');
       expect(result.structuredContent?.nextAction).not.toMatchObject({ kind: 'done' });
@@ -6073,9 +6073,9 @@ describe('bindTemplateTool auto_apply gate', () => {
       expect(body.guidance).toContain('Waterfall step order: schema has display_order');
       expect(body.guidance).toContain('proposal.sort:{by:"display_order",direction:"asc"}');
       expect(body.guidance).toContain(
-        'Do NOT call bind-template again or replay apply just to retry summary readback.',
+        'Do NOT call `bind-template` again or replay apply just to retry summary readback.',
       );
-      expect(body.guidance).not.toContain('Do NOT call bind-template again or replay apply.');
+      expect(body.guidance).not.toMatch(/Do NOT call `?bind-template`? again or replay apply\./);
       expect(body.guidance).not.toContain('no further tool calls');
       expect(result.structuredContent?.nextAction).not.toMatchObject({ kind: 'done' });
     } finally {
@@ -9985,7 +9985,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       status: 'skipped',
       findings: [expect.objectContaining({ reason: 'validation-read-failed' })],
     });
-    expect(applied.guidance).toContain('Do NOT call bind-template again or replay apply.');
+    expect(applied.guidance).toContain('Do NOT call `bind-template` again or replay apply.');
     expect(applied.completionEvidence).toBeUndefined();
     expect(result.structuredContent).toBeUndefined();
   });
@@ -10006,7 +10006,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
 
     const applied = body(result);
     expect(applied.encodings).toEqual({ filled: ['size'], unfilled: ['color'] });
-    expect(applied.guidance).toContain('Do NOT call bind-template again or replay apply.');
+    expect(applied.guidance).toContain('Do NOT call `bind-template` again or replay apply.');
     expect(applied.guidance).not.toContain('add-field');
     expect(applied.guidance).not.toContain('apply-worksheet');
     expect(result.structuredContent).toBeUndefined();
@@ -10056,7 +10056,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       ],
     });
     expect(applied.guidance).not.toContain('Done — no further tool calls needed.');
-    expect(applied.guidance).toContain('Do NOT call bind-template again or replay apply.');
+    expect(applied.guidance).toContain('Do NOT call `bind-template` again or replay apply.');
     expect(result.structuredContent).toBeUndefined();
   });
 
@@ -10094,7 +10094,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
 
     const applied = body(result);
     expect(applied.encodings).toEqual({ filled: ['size'], unfilled: ['color'] });
-    expect(applied.guidance).toContain('Do NOT call bind-template again or replay apply.');
+    expect(applied.guidance).toContain('Do NOT call `bind-template` again or replay apply.');
     expect(applied.guidance).not.toContain('add-field');
     expect(applied.guidance).not.toContain('apply-worksheet');
     expect(result.structuredContent).toBeUndefined();
@@ -10270,7 +10270,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     expect(applied.guidance).not.toContain('Done — no further tool calls needed');
     expect(applied.guidance).toContain('inspect live worksheet state');
     expect(applied.guidance).toContain('get-xml');
-    expect(applied.guidance).toContain('Do NOT call bind-template again');
+    expect(applied.guidance).toContain('Do NOT call `bind-template` again');
     expect(applied.completionEvidence).toBeUndefined();
     expect(
       (result.structuredContent as { nextAction?: { kind: string } } | undefined)?.nextAction?.kind,
@@ -10414,7 +10414,7 @@ describe('bindTemplateTool escalation fallback', () => {
 
     expect(escalated.call_2_contract).toBeUndefined();
     expect(escalated.guidance).not.toContain('call_2_contract');
-    expect(escalated.guidance).not.toContain('bind-template again');
+    expect(escalated.guidance).not.toMatch(/bind-template`? again/);
     expect(escalated.guidance).toContain('build-worksheets-from-templates');
   });
 
@@ -10482,7 +10482,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     expect(guidance).toContain(POST_APPLY_UNCERTAINTY_GUIDANCE);
     expect(guidance).toContain(`has 13 slices of ${caption}`);
     expect(guidance).toContain('A sorted bar would read better; offer it to the user.');
-    expect(guidance).not.toContain('call bind-template with ask');
+    expect(guidance).not.toMatch(/call `?bind-template`? with ask/);
     expect(guidance).not.toContain('nothing more is needed');
     expect(guidance).not.toContain('already on the sheet');
   }
@@ -10563,7 +10563,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
           'A sorted bar of Sales by Region would read better. Offer to build it; only if the user says yes, call bind-template with ask "sorted bar chart of Sales by Region" and target_worksheet "Sales by Region".',
         );
         expect(body.guidance).toContain('If the user wants the pie, nothing more is needed.');
-        expect(body.guidance).not.toContain('Do NOT call bind-template again');
+        expect(body.guidance).not.toMatch(/Do NOT call `?bind-template`? again/);
       },
     );
   });
@@ -10581,7 +10581,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     } as BinderResult);
     expect(body.pie_slice_warning.field).toBe('the slice field');
     expect(body.guidance).toContain('A sorted bar would read better; offer it to the user.');
-    expect(body.guidance).not.toContain('call bind-template with ask');
+    expect(body.guidance).not.toMatch(/call `?bind-template`? with ask/);
   });
 
   it('does not touch a non-pie template with many rows', async () => {
@@ -10657,7 +10657,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     });
     expect(body.guidance).toContain('slices of Region');
     expect(body.guidance).not.toContain('nothing more is needed');
-    expect(body.guidance).not.toContain('call bind-template with ask');
+    expect(body.guidance).not.toMatch(/call `?bind-template`? with ask/);
   });
 
   it.each([
@@ -10689,7 +10689,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     } as BinderResult);
     expect(body.pie_slice_warning).toMatchObject({ field: 'Region', rows: 13 });
     expect(body.guidance).toContain('A sorted bar would read better; offer it to the user.');
-    expect(body.guidance).not.toContain('call bind-template with ask');
+    expect(body.guidance).not.toMatch(/call `?bind-template`? with ask/);
   });
 
   it('a plain SUM unfiltered pie still gets the concrete bar call', async () => {

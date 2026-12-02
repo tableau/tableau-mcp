@@ -20,7 +20,7 @@ import {
   MCP_WILDCARD_SCOPE,
 } from './server/oauth/scopes.js';
 import { stubDefaultEnvVars, testProductVersion } from './testShared.js';
-import { toStandardSchema } from './tools/toolContext.js';
+import { expectAdvertisedInputSchema } from './tools/toolContext.testUtils.js';
 import { getInspectKnowledgeContextTool } from './tools/web/knowledge/inspectKnowledgeContext.js';
 import { getManageKnowledgeContextTool } from './tools/web/knowledge/manageKnowledgeContext.js';
 import { getQueryKnowledgeContextTool } from './tools/web/knowledge/queryKnowledgeContext.js';
@@ -208,7 +208,7 @@ describe('server', () => {
         {
           title: await Provider.from(tool.title),
           description: await Provider.from(tool.description),
-          inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
+          inputSchema: expectAdvertisedInputSchema(await Provider.from(tool.paramsSchema)),
           annotations: await Provider.from(tool.annotations),
         },
         expect.any(Function),
@@ -976,7 +976,7 @@ describe('server', () => {
       {
         title: await Provider.from(tool.title),
         description: await Provider.from(tool.description),
-        inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
+        inputSchema: expectAdvertisedInputSchema(await Provider.from(tool.paramsSchema)),
         annotations: await Provider.from(tool.annotations),
       },
       expect.any(Function),
@@ -1007,7 +1007,7 @@ describe('server', () => {
           {
             title: await Provider.from(tool.title),
             description: await Provider.from(tool.description),
-            inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
+            inputSchema: expectAdvertisedInputSchema(await Provider.from(tool.paramsSchema)),
             annotations: await Provider.from(tool.annotations),
           },
           expect.any(Function),
@@ -1069,7 +1069,7 @@ describe('server', () => {
       {
         title: 'Test App Tool',
         description: 'Test App Tool',
-        inputSchema: toStandardSchema({}),
+        inputSchema: expectAdvertisedInputSchema({}),
         annotations: {
           title: 'Test App Tool',
           readOnlyHint: true,
@@ -2067,7 +2067,7 @@ describe('server', () => {
       {
         title: 'Test App Tool',
         description: 'Test App Tool',
-        inputSchema: toStandardSchema({}),
+        inputSchema: expectAdvertisedInputSchema({}),
         annotations: {
           title: 'Test App Tool',
           readOnlyHint: true,

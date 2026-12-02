@@ -36,7 +36,7 @@ import { DesktopTool } from './tools/desktop/tool.js';
 import { getMockRequestHandlerExtra } from './tools/desktop/toolContext.mock.js';
 import { desktopToolNames } from './tools/desktop/toolName.js';
 import { desktopToolFactories, episodeToolFactories } from './tools/desktop/tools.js';
-import { toStandardSchema } from './tools/toolContext.js';
+import { expectAdvertisedInputSchema } from './tools/toolContext.testUtils.js';
 import { Provider } from './utils/provider.js';
 
 type ToolsListHandler = (params: unknown, ctx: unknown) => Promise<unknown>;
@@ -85,7 +85,7 @@ describe('DesktopMcpServer', () => {
         {
           title: await Provider.from(tool.title),
           description: await Provider.from(tool.description),
-          inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
+          inputSchema: expectAdvertisedInputSchema(await Provider.from(tool.paramsSchema)),
           annotations: await Provider.from(tool.annotations),
           ...(ALWAYS_LOAD_TOOL_NAMES.has(tool.name) && {
             _meta: { 'anthropic/alwaysLoad': true },
@@ -272,7 +272,7 @@ describe('desktop tools/list serialized surface', () => {
     // Tool search owns discovery; pin explicit authoring scope, merged filter recovery,
     // dense-scatter repair, executive-dashboard guidance, rounded-bar build/refine proof
     // route, and dashboard corner routing without restoring an aggregate tools/list ceiling.
-    expect(DESKTOP_INSTRUCTIONS).toHaveLength(10_035);
+    expect(DESKTOP_INSTRUCTIONS).toHaveLength(10_087);
   });
 });
 

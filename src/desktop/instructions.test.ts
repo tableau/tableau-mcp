@@ -104,7 +104,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     const plainChart = routes.find((route) => route.id === 'plain-chart');
 
     expect(plainChart?.action).toContain(
-      'Call 2 must preserve every named measure, breakdown, and filter from the exact ask; if the contract cannot resolve one, call ask-user instead of substituting a measure or dropping a filter.',
+      'Call 2 must preserve every named measure, breakdown, and filter from the exact ask; if the contract cannot resolve one, call `ask-user` instead of substituting a measure or dropping a filter.',
     );
   });
 
@@ -112,7 +112,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     const plainChart = routes.find((route) => route.id === 'plain-chart');
 
     expect(plainChart?.action).toContain(
-      'On a blocked Call 2 with retained filters, call ask-user and keep the proposal.',
+      'On a blocked Call 2 with retained filters, call `ask-user` and keep the proposal.',
     );
     expect(plainChart?.action).toContain(
       'Use the guarded artifact fallback only for a block without retained filters',
@@ -150,7 +150,9 @@ describe('DESKTOP_ROUTE_TABLE', () => {
 
     const rendered = renderInstructionEntry(guidance!);
     expect(rendered).toContain('author-action');
-    expect(rendered).toContain('Before authoring, consult the expertise docs via search-expertise');
+    expect(rendered).toContain(
+      'Before authoring, consult the expertise docs via `search-expertise`',
+    );
   });
 
   it('names add-field then apply-worksheet as the encoding edit path', () => {
@@ -292,7 +294,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(plainChart?.action).toContain('templatePlan');
     expect(plainChart?.action).toContain('Open intent builds several distinct worksheets.');
     expect(plainChart?.action).toContain('Preview/no-change');
-    expect(plainChart?.action).toContain('stop before apply-worksheet');
+    expect(plainChart?.action).toContain('stop before `apply-worksheet`');
   });
 
   it.each([
@@ -300,8 +302,8 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     ['Show Sales over time', 'plain-chart', 'semantic ask', 'bind-template'],
     ['Show relationship between Sales and Profit', 'plain-chart', 'semantic ask', 'bind-template'],
     ['explicit named single chart', 'plain-chart', 'explicit chart name', 'bind-template'],
-    ['preview or no-change chart', 'plain-chart', 'artifact flow', 'skip bind-template'],
-    ['open multi-chart request', 'plain-chart', 'artifact flow', 'skip bind-template'],
+    ['preview or no-change chart', 'plain-chart', 'artifact flow', 'skip `bind-template`'],
+    ['open multi-chart request', 'plain-chart', 'artifact flow', 'skip `bind-template`'],
     [
       'existing-sheet edit',
       'edit-in-place',
@@ -337,7 +339,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
 
     expect(plainChart?.action).toContain('explicitly named existing blank worksheet');
     expect(plainChart?.action).toContain('chart-creation target, not an edit');
-    expect(plainChart?.action).toContain('bind-template with target_worksheet');
+    expect(plainChart?.action).toContain('`bind-template` with target_worksheet');
   });
 
   it('keeps populated existing-sheet edits on the manual edit-in-place route', () => {
@@ -564,11 +566,11 @@ describe('buildDesktopInstructions', () => {
     });
 
     expect(instructions).toContain(
-      'list-templates -> list-available-fields -> build-worksheets-from-templates -> apply-worksheet',
+      '`list-templates` -> `list-available-fields` -> `build-worksheets-from-templates` -> `apply-worksheet`',
     );
     expect(instructions).toContain('artifacts coexist');
     expect(instructions).toContain('Open intent builds several distinct worksheets.');
-    expect(instructions).toContain('stop before apply-worksheet');
+    expect(instructions).toContain('stop before `apply-worksheet`');
     expect(instructions).toContain('Apply exact templatePlan sequentially');
     expect(instructions).toContain('never replay uncertain apply');
     expect(instructions).toContain('bind-template');
@@ -615,7 +617,7 @@ describe('buildDesktopInstructions', () => {
       expect(withoutCorpus).toContain(renderInstructionEntry(entry));
     }
     expect(withCorpus).toContain('FIRST search-expertise');
-    expect(withoutCorpus).not.toContain('FIRST search-expertise');
+    expect(withoutCorpus).not.toMatch(/FIRST `?search-expertise/);
   });
 
   it('keeps legacy template guidance only for demo', () => {

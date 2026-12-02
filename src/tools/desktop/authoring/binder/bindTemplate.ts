@@ -41,6 +41,7 @@ import {
   type ExecuteCommandWarning,
 } from '../../../../desktop/externalApi/executorTypes.js';
 import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
+import { TEMPLATE_FALLBACK_SEQUENCE } from '../../../../desktop/instructions.js';
 import {
   parseCanonicalColumnRef,
   resolveUniqueDatasourceName,
@@ -358,7 +359,7 @@ const WATERFALL_SORT_HINT =
 // Paired with structuredContent.nextAction{kind:'done'} for host orchestration.
 const TERMINAL_GUIDANCE = 'Done — no further tool calls needed.';
 export const POST_APPLY_UNCERTAINTY_GUIDANCE =
-  'Post-apply state is uncertain: inspect live worksheet state with get-xml before any correction. Do NOT call bind-template again or replay apply.';
+  'Post-apply state is uncertain: inspect live worksheet state with `get-xml` before any correction. Do NOT call `bind-template` again or replay apply.';
 // When the confident bind already applied a top-N limit and/or an interactive filter, the
 // agent must NOT hand-author another one. These clauses are appended only for splices the
 // function observed succeeding; requested-but-skipped filters are warnings, not successes.
@@ -380,7 +381,7 @@ const SUMMARY_ROWS_MAX_CELL_CHARS = 256;
 const SUMMARY_ROWS_TIMEOUT_MS = 2000;
 const SUMMARY_ROWS_TIMEOUT_ERROR = `summary rows readback timed out after ${SUMMARY_ROWS_TIMEOUT_MS}ms`;
 const SUMMARY_ROWS_TIMEOUT_GUIDANCE =
-  'Summary readback did not finish; verify the existing sheet with get-summary-data. Do NOT call bind-template again or replay apply just to retry summary readback.';
+  'Summary readback did not finish; verify the existing sheet with `get-summary-data`. Do NOT call `bind-template` again or replay apply just to retry summary readback.';
 const SUMMARY_ROWS_ERROR_MAX_CHARS = 512;
 const UNIT_HETEROGENEITY_DIMENSION_RE =
   /^(currency([ _-]?code)?|curr|fx([ _-]?rate)?|unit([ _-]?of[ _-]?measure)?)$/i;
@@ -776,7 +777,9 @@ function bareResubmitFallbackResult(
 ): StructuredBindTemplateToolResult {
   return blockedResult(
     'fallback_required',
-    'Blocked: bind-template received two consecutive calls without the required proposal. Stop calling bind-template. Use the template artifact fallback: list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet. If a user decision is still required, use ask-user and present the retained call_2_contract choices; do not choose a measure.',
+    'Blocked: `bind-template` received two consecutive calls without the required proposal. Stop calling `bind-template`. Use the template artifact fallback: ' +
+      TEMPLATE_FALLBACK_SEQUENCE +
+      '. If a user decision is still required, use `ask-user` and present the retained call_2_contract choices; do not choose a measure.',
     'Use template artifact fallback',
     proposalContext,
   );
@@ -792,7 +795,9 @@ function correctionFallbackResult(pieDetail?: string): StructuredBindTemplateToo
   }
   return blockedResult(
     'fallback_required',
-    'Blocked: the single structured bind correction did not bind and apply. Stop calling bind-template. Use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet.',
+    'Blocked: the single structured bind correction did not bind and apply. Stop calling `bind-template`. Use ' +
+      TEMPLATE_FALLBACK_SEQUENCE +
+      '.',
     'Use template artifact fallback',
   );
 }
@@ -1196,8 +1201,8 @@ function correctionInvariantViolationResult({
       guidance:
         'Blocked before Desktop work: the correction changed or removed proposal fields outside the exact rejected field choices. The one correction allowance is exhausted. ' +
         (filterSource || hasFilters
-          ? 'Use ask-user; the artifact fallback cannot preserve proposal.filters. Do not guess with raw XML.'
-          : 'Use ask-user or the template artifact fallback.'),
+          ? 'Use `ask-user`; the artifact fallback cannot preserve proposal.filters. Do not guess with raw XML.'
+          : 'Use `ask-user` or the template artifact fallback.'),
     },
     prefillNextAction(
       filterSource || hasFilters ? 'Ask user to resolve proposal' : 'Use fallback or ask user',
@@ -1248,8 +1253,8 @@ function proposalContractMismatchResult({
             ? 'One corrected proposal may proceed: replace only proposal.template with one exact template-not-offered value from mismatches[].choices.'
             : 'One changed corrected proposal may proceed.'
     : hasFilters
-      ? 'The correction allowance is exhausted. Stop and use ask-user: the artifact fallback cannot preserve proposal.filters. Do not guess with raw XML.'
-      : 'The correction allowance is exhausted; stop calling bind-template and ask the user or use the artifact fallback.';
+      ? 'The correction allowance is exhausted. Stop and use `ask-user`: the artifact fallback cannot preserve proposal.filters. Do not guess with raw XML.'
+      : 'The correction allowance is exhausted; stop calling `bind-template` and ask the user or use the artifact fallback.';
   return withNextAction(
     {
       status: 'blocked',
@@ -1305,7 +1310,7 @@ function proposalFilterResolutionFailedResult({
 }): StructuredBindTemplateToolResult {
   const correctionGuidance = correctionAvailable
     ? 'One changed corrected proposal may proceed: change only the unresolved filter field to one exact candidate and preserve every other binding and modifier.'
-    : 'The correction allowance is exhausted. Stop calling bind-template.';
+    : 'The correction allowance is exhausted. Stop calling `bind-template`.';
   return withNextAction(
     {
       status: 'blocked',
@@ -1315,7 +1320,7 @@ function proposalFilterResolutionFailedResult({
       rejected_proposal: proposal,
       guidance:
         `Blocked: at least one requested filter did not resolve to one dimension. ${correctionGuidance} ` +
-        'Use ask-user with the bounded candidates above. The artifact fallback cannot preserve proposal.filters. Do not guess with raw XML or drop a filter.',
+        'Use `ask-user` with the bounded candidates above. The artifact fallback cannot preserve proposal.filters. Do not guess with raw XML or drop a filter.',
     },
     prefillNextAction(
       correctionAvailable
@@ -1333,7 +1338,7 @@ function ambiguousFilterIntentResult(
       status: 'blocked',
       reason: 'ambiguous_filter_intent',
       guidance:
-        'Blocked before Desktop mutation: the explicit filter intent is ambiguous, unresolved, duplicated across datasources, or exceeds the retained limit. Use ask-user to choose at most five exact filter fields; for a member constraint, use Field = Value or "filtered to Field Value" and quote multiword values. Then make a new bind-template ask. If the filter field is being created by calcs in this call, author it first and retry.',
+        'Blocked before Desktop mutation: the explicit filter intent is ambiguous, unresolved, duplicated across datasources, or exceeds the retained limit. Use `ask-user` to choose at most five exact filter fields; for a member constraint, use Field = Value or "filtered to Field Value" and quote multiword values. Then make a new `bind-template` ask. If the filter field is being created by calcs in this call, author it first and retry.',
       ...(candidateFieldRefs.length > 0
         ? {
             blockers: [
@@ -1463,7 +1468,9 @@ function recoveryGateBlock(
     }
     return blockedResult(
       'fallback_required',
-      'Blocked: bind-template already determined this ask is not recoverable in the fast path. Use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet; ask-user only if the fallback path needs a user decision.',
+      'Blocked: `bind-template` already determined this ask is not recoverable in the fast path. Use ' +
+        TEMPLATE_FALLBACK_SEQUENCE +
+        '; `ask-user` only if the fallback path needs a user decision.',
       'Use fallback authoring path',
     );
   }
@@ -1496,10 +1503,10 @@ function recoveryGateBlock(
     const recommended = proposalContext?.recommended;
     const choiceGuidance = recommended
       ? `Use recommended measure ${JSON.stringify(recommended.measure)} with top_n:${recommended.top_n} in Call 2, then STATE this choice in your reply.`
-      : 'If the measure remains ambiguous, use ask-user and present these choices; do not guess.';
+      : 'If the measure remains ambiguous, use `ask-user` and present these choices; do not guess.';
     return blockedResult(
       'awaiting_proposal',
-      'Blocked: bind-template already returned a proposal request for this ask. The same choices from the previous llm_input are repeated in call_2_contract below. Choose an exact compatible field for every required slot, then call bind-template with the listed arguments plus proposal:{template,title,bindings:[{slot_id,field}],confidence}. Do not resubmit the bare ask. ' +
+      'Blocked: `bind-template` already returned a proposal request for this ask. The same choices from the previous llm_input are repeated in call_2_contract below. Choose an exact compatible field for every required slot, then call `bind-template` with the listed arguments plus proposal:{template,title,bindings:[{slot_id,field}],confidence}. Do not resubmit the bare ask. ' +
         choiceGuidance,
       recommended ? 'Use recommended proposal' : 'Pick a proposal or ask user',
       proposalContext,
@@ -1525,7 +1532,9 @@ function recoveryGateBlock(
   ) {
     return blockedResult(
       'retry_budget_exhausted',
-      'Blocked: this proposal repeats an attempted signature or the bounded distinct correction limit is exhausted. Stop cycling bind-template; ask-user if more information is needed, or use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet.',
+      'Blocked: this proposal repeats an attempted signature or the bounded distinct correction limit is exhausted. Stop cycling `bind-template`; `ask-user` if more information is needed, or use ' +
+        TEMPLATE_FALLBACK_SEQUENCE +
+        '.',
       'Use fallback path or ask user',
     );
   }
@@ -1536,7 +1545,9 @@ function recoveryGateBlock(
   ) {
     return blockedResult(
       'unchanged_proposal',
-      'Blocked: this proposal is semantically unchanged from the failed bind attempt. Title/confidence only changes do not count; change a binding, derivation, sort, or top_n based on evidence, otherwise ask-user or use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet.',
+      'Blocked: this proposal is semantically unchanged from the failed bind attempt. Title/confidence only changes do not count; change a binding, derivation, sort, or top_n based on evidence, otherwise `ask-user` or use ' +
+        TEMPLATE_FALLBACK_SEQUENCE +
+        '.',
       'Change proposal or ask user',
     );
   }
@@ -1544,7 +1555,9 @@ function recoveryGateBlock(
   if (proposalProgress === 'repeat') {
     return blockedResult(
       'retry_budget_exhausted',
-      'Blocked: this proposal repeats an earlier attempted signature. Stop cycling bind-template; ask-user if more information is needed, or use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet.',
+      'Blocked: this proposal repeats an earlier attempted signature. Stop cycling `bind-template`; `ask-user` if more information is needed, or use ' +
+        TEMPLATE_FALLBACK_SEQUENCE +
+        '.',
       'Use fallback path or ask user',
     );
   }
@@ -1576,8 +1589,9 @@ function renderEscalationGuidance(reason: EscalateReason, blockers: Blocker[]): 
   }
   return (
     `Escalated (${reason}). No worksheet was produced. Blockers: ${renderBlockers(blockers)}. ` +
-    'Next: use the guarded artifact path: list-templates, list-available-fields, ' +
-    'build-worksheets-from-templates, then apply-worksheet. This is a normal path, not a failure.'
+    'Next: use the guarded artifact path: ' +
+    TEMPLATE_FALLBACK_SEQUENCE +
+    '. This is a normal path, not a failure.'
   );
 }
 
@@ -2563,7 +2577,7 @@ function applyFallback(
     ...base,
     guidance:
       guidance ??
-      `${calcPrefix}Server-side auto-apply did not complete (${apply_error}). Before any correction, inspect live worksheet state with get-xml; do not replay an uncertain apply. If correction is needed, use list-available-fields to reacquire RAW column_ref values, then list-templates, build-worksheets-from-templates, and apply-worksheet. Do not pass the returned XML-escaped field_mapping into templatePlan or call bind-template again.`,
+      `${calcPrefix}Server-side auto-apply did not complete (${apply_error}). Before any correction, inspect live worksheet state with \`get-xml\`; do not replay an uncertain apply. If correction is needed, use \`list-available-fields\` to reacquire RAW column_ref values, then \`list-templates\`, \`build-worksheets-from-templates\`, and \`apply-worksheet\`. Do not pass the returned XML-escaped field_mapping into templatePlan or call \`bind-template\` again.`,
     applied: false,
     apply_error,
     retry_safe: retrySafe,
@@ -2966,7 +2980,9 @@ async function performAutoApply({
           (finding) =>
             `${finding.fieldCaption ?? finding.fieldName ?? 'field'}: ${finding.reason ?? finding.message}`,
         )
-        .join('; ')}. Diagnose the listed fields. Do NOT call bind-template again or replay apply.`
+        .join(
+          '; ',
+        )}. Diagnose the listed fields. Do NOT call \`bind-template\` again or replay apply.`
     : '';
   const readbackEvidence = `${readbackError ? `\n\n${readbackError}` : ''}${readbackWarnings}${nativeFieldEvidence}`;
 
