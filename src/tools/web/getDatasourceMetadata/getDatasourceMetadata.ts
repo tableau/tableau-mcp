@@ -332,8 +332,10 @@ function selectFields(source: FieldsResult, fieldNames?: string[], search?: stri
 
 type RestDatasourceLookup = Result<DataSource, 'not-found' | 'error'>;
 
-// REST Query Data Source is consulted once per call: it supplies the fresh data source description
-// and classifies the data source. Reuses the access checker's fetch when scoping already made it.
+// The REST data source is fetched once per call: it supplies the fresh data source description and
+// classifies the data source. When scoping already fetched it, that result is reused. It came from
+// Query Data Source, or from List Data Sources when Query Data Source 403s on project visibility
+// (where a fresh Query Data Source would just 403 again).
 async function lookupRestDatasource(
   restApi: RestApi,
   datasourceLuid: string,

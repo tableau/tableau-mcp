@@ -1,4 +1,5 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
+import { AxiosError } from 'axios';
 import { Err, Ok } from 'ts-results-es';
 
 import { WorkbookDatasourceNotEnabledError } from '../../../errors/mcpToolError.js';
@@ -257,6 +258,7 @@ const mocks = vi.hoisted(() => ({
   mockGraphql: vi.fn(),
   mockTryQueryDatasource: vi.fn(),
   mockQueryDatasource: vi.fn(),
+  mockListDatasources: vi.fn(),
   mockQueryWorkbookConnections: vi.fn(),
   mockGetWorkbook: vi.fn(),
 }));
@@ -275,6 +277,7 @@ vi.mock('../../../restApiInstance.js', () => ({
       datasourcesMethods: {
         tryQueryDatasource: mocks.mockTryQueryDatasource,
         queryDatasource: mocks.mockQueryDatasource,
+        listDatasources: mocks.mockListDatasources,
       },
       workbooksMethods: {
         queryWorkbookConnections: mocks.mockQueryWorkbookConnections,
@@ -1500,6 +1503,43 @@ describe('getDatasourceMetadataTool', () => {
       expect(mocks.mockTryQueryDatasource).not.toHaveBeenCalled();
       expect(result.datasourceType).toBe('published');
       expect(result.datasourceDescription).toBe('Prefetched REST description');
+    });
+
+    it('reuses the scoping check List Data Sources result when Query Data Source is forbidden', async () => {
+      const projectId = 'ae5e9374-2a58-40ab-93e4-a2fd1b07cf7d';
+      vi.stubEnv('INCLUDE_PROJECT_IDS', projectId);
+      const forbidden = new AxiosError('Request failed with status code 403');
+      forbidden.response = { status: 403 } as AxiosError['response'];
+      mocks.mockQueryDatasource.mockRejectedValue(forbidden);
+      // The checker's name/tags lookup and the tool's field query share the graphql mock.
+      mocks.mockGraphql.mockImplementation(async (query: string) =>
+        query.includes('publishedDatasourcesConnection')
+          ? {
+              data: {
+                publishedDatasourcesConnection: {
+                  nodes: [{ luid: 'test-luid', name: 'Test Datasource', tags: [] }],
+                },
+              },
+            }
+          : mockListFieldsResponses.success,
+      );
+      mocks.mockListDatasources.mockResolvedValue({
+        pagination: { pageNumber: 1, pageSize: 1000, totalAvailable: 1 },
+        datasources: [
+          {
+            ...publishedRest,
+            project: { id: projectId, name: 'Project' },
+            description: 'Listed REST description',
+          },
+        ],
+      });
+
+      const result = await metadata();
+      expect(mocks.mockListDatasources).toHaveBeenCalledTimes(1);
+      // A fresh Query Data Source would 403 again, so none is made.
+      expect(mocks.mockTryQueryDatasource).not.toHaveBeenCalled();
+      expect(result.datasourceType).toBe('published');
+      expect(result.datasourceDescription).toBe('Listed REST description');
     });
   });
 
