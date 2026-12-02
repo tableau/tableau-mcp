@@ -517,7 +517,32 @@ describe('restApiInstance', () => {
         releaseFirst();
         await first;
         expect(tokenCounter).toBe(1);
-        expect(exportedForTesting.getPatSessionLockCount()).toBe(0);
+        // The cancelled call's queue entry is dropped once everyone ahead of it has settled.
+        await vi.waitFor(() => expect(exportedForTesting.getPatSessionLockCount()).toBe(0));
+      });
+
+      it('keeps the PAT session exclusive when the last queued call is cancelled and another arrives', async () => {
+        let releaseFirst!: () => void;
+        const firstHeld = new Promise<void>((resolve) => (releaseFirst = resolve));
+        const first = callPat(async (restApi) => {
+          await firstHeld;
+          return await sessionCall(restApi);
+        });
+        const controller = new AbortController();
+        const cancelled = callPat(sessionCall, 'pat', controller.signal);
+        controller.abort(new Error('request cancelled'));
+        await expect(cancelled).rejects.toThrow('request cancelled');
+
+        // Arrives while the cancelled call was the queue tail: it must still wait for `first`.
+        const third = callPat(sessionCall);
+        await vi.waitFor(() => expect(concurrentSessions).toBe(1));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(tokenCounter).toBe(1);
+
+        releaseFirst();
+        await expect(Promise.all([first, third])).resolves.toEqual(['token-1', 'token-2']);
+        expect(maxConcurrentSessions).toBe(1);
+        await vi.waitFor(() => expect(exportedForTesting.getPatSessionLockCount()).toBe(0));
       });
 
       it('does not serialize calls on different PATs', async () => {

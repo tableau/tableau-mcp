@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-type HeldLock = { key: string; active: boolean };
+// `active`: currently holding (gates re-entrancy). `acquired`: ever got the lock (vs. aborted while
+// queued), which decides how the queue entry is cleaned up.
+type HeldLock = { key: string; active: boolean; acquired: boolean };
 
 /**
  * An in-process, per-key mutual-exclusion lock.
@@ -37,20 +39,32 @@ export class KeyedMutex {
     const tail = previous.then(() => current);
     this._tails.set(key, tail);
 
-    const lock: HeldLock = { key, active: false };
+    const lock: HeldLock = { key, active: false, acquired: false };
     try {
       await waitUnlessAborted(previous, signal);
-      lock.active = true;
+      lock.active = lock.acquired = true;
       return await this._held.run([...heldLocks, lock], fn);
     } finally {
       // Deactivate so async work that escaped the holder (fire-and-forget) can't bypass the lock.
       lock.active = false;
       release();
-      if (this._tails.get(key) === tail) {
-        this._tails.delete(key);
+      if (lock.acquired) {
+        // Everyone ahead has finished, so nothing is left behind this tail: drop it now.
+        this._dropTail(key, tail);
+      } else {
+        // Aborted while queued: callers ahead may still be running, and a new caller must keep
+        // waiting on them, so drop the tail only once it settles. `tail` never rejects.
+        void tail.then(() => this._dropTail(key, tail));
       }
     }
   };
+
+  /** Removes the key's queue entry unless a later caller has since become the tail. */
+  private _dropTail(key: string, tail: Promise<void>): void {
+    if (this._tails.get(key) === tail) {
+      this._tails.delete(key);
+    }
+  }
 }
 
 function waitUnlessAborted(promise: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
