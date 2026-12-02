@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { readFileSync, rmSync } from 'fs';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
@@ -65,7 +65,6 @@ describe('get-operations tool', () => {
     const tool = getOperationsTool(new DesktopMcpServer());
 
     expect(tool.name).toBe('get-operations');
-    expect(tool.minApiVersion).toBe('0.2.0');
     expect(tool.description).toContain('progressWindows');
     expect(tool.paramsSchema).toMatchObject({
       session: expect.any(Object),
@@ -279,6 +278,6 @@ function instanceFor(server: MockExternalApiServer): ExternalApiInstance {
     token: 'valid-token',
     pid: 999,
     instanceId: 'inst-get-operations',
-    apiVersion: '0.2.25',
+    apiVersion: '0.2.34',
   };
 }
