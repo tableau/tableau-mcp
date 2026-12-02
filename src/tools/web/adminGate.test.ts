@@ -6,7 +6,12 @@ import { RestApiArgs } from '../../restApiInstance.js';
 import { RestApi } from '../../sdks/tableau/restApi.js';
 import { WebMcpServer } from '../../server.web.js';
 import { TableauAuthInfo } from '../../server/oauth/schemas.js';
-import { assertAdmin, getCurrentUserSiteRole } from './adminGate.js';
+import {
+  assertAdmin,
+  getCurrentUserSiteRole,
+  MAX_PAT_UNAUTHORIZED_SESSION_RETRIES,
+  MAX_SITE_ROLE_FETCH_ATTEMPTS,
+} from './adminGate.js';
 import { TableauWebRequestHandlerExtra } from './toolContext.js';
 
 const mocks = vi.hoisted(() => ({
@@ -99,11 +104,14 @@ describe('getCurrentUserSiteRole', () => {
 
   // config/signal are unused by the mocked useRestApi call path, so a minimal
   // stub is sufficient — the real values matter only in production.
-  function makeRestApiArgs(tableauAuthInfo: TableauAuthInfo | undefined): RestApiArgs {
+  function makeRestApiArgs(
+    tableauAuthInfo: TableauAuthInfo | undefined,
+    config: Partial<Config> = {},
+  ): RestApiArgs {
     return {
       server,
       tableauAuthInfo,
-      config: {} as Config,
+      config: config as Config,
       signal: new AbortController().signal,
       disableLogging: true,
     };
@@ -269,7 +277,7 @@ describe('getCurrentUserSiteRole', () => {
     expect(siteRole).toBeUndefined();
   });
 
-  it('does not retry when the current session lookup is unauthorized (deterministic — retrying cannot help)', async () => {
+  it('does not retry when the current session lookup is unauthorized outside PAT auth (deterministic — retrying cannot help)', async () => {
     mocks.useRestApi.mockImplementation(async ({ callback }) =>
       callback({
         authenticatedServerMethods: {
@@ -283,8 +291,11 @@ describe('getCurrentUserSiteRole', () => {
       }),
     );
 
+    // An OAuth/Bearer 401 means an expired or revoked token; only PAT auth retries (see below).
     const siteRole = await getCurrentUserSiteRole(
-      makeRestApiArgs(makeTableauAuthInfo({ siteId: 'site-A', userId: 'user-A' })),
+      makeRestApiArgs(makeTableauAuthInfo({ siteId: 'site-A', userId: 'user-A' }), {
+        auth: 'oauth',
+      }),
     );
 
     expect(siteRole).toBeUndefined();
@@ -323,6 +334,86 @@ describe('getCurrentUserSiteRole', () => {
 
     expect(siteRole).toBe('Viewer');
     expect(mocks.useRestApi).toHaveBeenCalledTimes(2);
+  });
+
+  function sessionResult(
+    result: unknown,
+  ): (args: { callback: (r: unknown) => unknown }) => unknown {
+    return async ({ callback }) =>
+      callback({
+        authenticatedServerMethods: { getCurrentServerSession: vi.fn().mockResolvedValue(result) },
+      });
+  }
+
+  const unauthorizedSession = Err({
+    type: 'unauthorized',
+    message: { code: '401002', summary: 'Unauthorized', detail: 'session invalidated' },
+  });
+  const transientSession = Err({ type: 'unknown', message: 'gateway timeout' });
+  const adminSession = Ok({
+    site: { id: 'site-A' },
+    user: { id: 'user-A', name: 'name', siteRole: 'SiteAdministratorCreator' },
+  });
+  const patArgs = (): RestApiArgs => makeRestApiArgs(undefined, { auth: 'pat', patName: 'pat-1' });
+
+  // A PAT allows one active session, so a 401 right after a successful PAT sign-in means another
+  // sign-in with the same PAT replaced this session (W-24892243).
+  describe('PAT auth: a 401 from /sessions/current (session replaced by another sign-in)', () => {
+    it('retries once, then returns the role', async () => {
+      mocks.useRestApi
+        .mockImplementationOnce(sessionResult(unauthorizedSession))
+        .mockImplementationOnce(sessionResult(adminSession));
+
+      const siteRole = await resolveWithFakeTimers(() => getCurrentUserSiteRole(patArgs()));
+
+      expect(siteRole).toBe('SiteAdministratorCreator');
+      expect(mocks.useRestApi).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not retry a second 401: it is treated as a real auth failure and fails closed', async () => {
+      mocks.useRestApi.mockImplementation(sessionResult(unauthorizedSession));
+
+      const siteRole = await resolveWithFakeTimers(() => getCurrentUserSiteRole(patArgs()));
+
+      expect(siteRole).toBeUndefined();
+      // One initial attempt + exactly one 401 retry, even though the general budget allows more.
+      expect(MAX_PAT_UNAUTHORIZED_SESSION_RETRIES).toBe(1);
+      expect(MAX_SITE_ROLE_FETCH_ATTEMPTS).toBeGreaterThan(2);
+      expect(mocks.useRestApi).toHaveBeenCalledTimes(2);
+    });
+
+    it('counts only 401s against the one-retry budget: a transient failure in between still retries', async () => {
+      mocks.useRestApi
+        .mockImplementationOnce(sessionResult(transientSession))
+        .mockImplementationOnce(sessionResult(unauthorizedSession))
+        .mockImplementationOnce(sessionResult(adminSession));
+
+      const siteRole = await resolveWithFakeTimers(() => getCurrentUserSiteRole(patArgs()));
+
+      expect(siteRole).toBe('SiteAdministratorCreator');
+      expect(mocks.useRestApi).toHaveBeenCalledTimes(3);
+    });
+
+    it('still retries a transient (non-401) failure up to the normal attempt limit', async () => {
+      mocks.useRestApi.mockImplementation(sessionResult(transientSession));
+
+      const siteRole = await resolveWithFakeTimers(() => getCurrentUserSiteRole(patArgs()));
+
+      expect(siteRole).toBeUndefined();
+      expect(mocks.useRestApi).toHaveBeenCalledTimes(MAX_SITE_ROLE_FETCH_ATTEMPTS);
+    });
+
+    it('does not retry a 4xx thrown by the PAT sign-in itself (bad or revoked PAT)', async () => {
+      const unauthorized = new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', undefined, undefined, {
+        status: 401,
+      } as AxiosResponse);
+      mocks.useRestApi.mockRejectedValue(unauthorized);
+
+      const siteRole = await getCurrentUserSiteRole(patArgs());
+
+      expect(siteRole).toBeUndefined();
+      expect(mocks.useRestApi).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('does not share state with assertAdmin — a subsequent assertAdmin still queries the REST API', async () => {
