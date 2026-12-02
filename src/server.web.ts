@@ -32,7 +32,7 @@ import { isScopeGranted } from './server/oauth/scopes.js';
 import { getRequestOverridesFromHeader, X_TABLEAU_MCP_CONFIG_HEADER } from './server/requestUtils';
 import { registerSkills } from './skills/index.js';
 import { getClientDisplayName } from './telemetry/clientDisplayName.js';
-import { getRequestFields, toStandardSchema } from './tools/toolContext.js';
+import { getRequestFields, toToolInputSchema } from './tools/toolContext.js';
 import { getCurrentUserSiteRole } from './tools/web/adminGate.js';
 import {
   checkRegistrationConditions,
@@ -680,7 +680,7 @@ export class WebMcpServer extends Server {
       {
         title: await Provider.from(tool.title),
         description: await Provider.from(tool.description),
-        inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
+        inputSchema: toToolInputSchema(await Provider.from(tool.paramsSchema)),
         annotations: await Provider.from(tool.annotations),
         _meta: await Provider.from(tool.meta),
       },
@@ -705,7 +705,7 @@ export class WebMcpServer extends Server {
       {
         title: (await Provider.from(tool.annotations)).title,
         description: await Provider.from(tool.description),
-        inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
+        inputSchema: toToolInputSchema(await Provider.from(tool.paramsSchema)),
         annotations: await Provider.from(tool.annotations),
         _meta: {
           ui: {

@@ -5,10 +5,8 @@ import {
   ProtocolErrorCode,
   ResourceTemplate,
   ServerContext,
-  StandardSchemaWithJSON,
   Tool as McpTool,
 } from '@modelcontextprotocol/server';
-import { z } from 'zod';
 
 import pkg from '../package.json';
 import { getDesktopConfig } from './config.desktop.js';
@@ -42,7 +40,12 @@ import { DesktopTool } from './tools/desktop/tool.js';
 import { TableauDesktopRequestHandlerExtra } from './tools/desktop/toolContext.js';
 import { DesktopToolName } from './tools/desktop/toolName.js';
 import { desktopToolFactories, episodeToolFactories } from './tools/desktop/tools.js';
-import { getRequestFields, toInputJsonSchema, toStandardSchema } from './tools/toolContext.js';
+import {
+  getRequestFields,
+  toInputJsonSchema,
+  toStandardSchema,
+  toToolInputSchema,
+} from './tools/toolContext.js';
 import { Provider } from './utils/provider.js';
 
 const serverName = DESKTOP_MCP_NAME;
@@ -365,9 +368,7 @@ export class DesktopMcpServer extends Server {
         {
           title: await Provider.from(title),
           description: await Provider.from(description),
-          inputSchema: withMissingArgumentMessages(
-            toStandardSchema(await Provider.from(paramsSchema)),
-          ),
+          inputSchema: toToolInputSchema(await Provider.from(paramsSchema)),
           annotations: await Provider.from(annotations),
           ...getDesktopToolMeta(name),
         },
@@ -486,35 +487,6 @@ export class DesktopMcpServer extends Server {
       text,
       mimeType: 'text/markdown',
     });
-  };
-}
-
-export const MISSING_ARGUMENT_MESSAGE = 'Required argument is missing from the call.';
-
-export function withMissingArgumentMessages(
-  schema: StandardSchemaWithJSON,
-): StandardSchemaWithJSON {
-  if (!(schema instanceof z.ZodType)) {
-    return schema;
-  }
-  const standard = schema['~standard'];
-  return {
-    '~standard': {
-      ...standard,
-      validate: async (value: unknown) => {
-        const result = await schema.safeParseAsync(value, {
-          error: (issue) =>
-            issue.code === 'invalid_type' && issue.input === undefined
-              ? MISSING_ARGUMENT_MESSAGE
-              : undefined,
-        });
-        return result.success
-          ? { value: result.data }
-          : {
-              issues: result.error.issues.map(({ message, path }) => ({ message, path })),
-            };
-      },
-    },
   };
 }
 

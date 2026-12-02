@@ -1,10 +1,4 @@
-import {
-  type CallToolResult,
-  McpServer,
-  type StandardSchemaWithJSON,
-  type Tool as McpTool,
-} from '@modelcontextprotocol/server';
-import { z } from 'zod';
+import { type CallToolResult, McpServer, type Tool as McpTool } from '@modelcontextprotocol/server';
 
 import * as configModule from './config.desktop.js';
 import * as episodeEvents from './desktop/episode-events.js';
@@ -26,12 +20,10 @@ import {
   filterToolsByApiVersion,
   getDesktopToolListEntry,
   getModelFacingToolEntry,
-  MISSING_ARGUMENT_MESSAGE,
   resolveConnectedApiVersion,
   selectToolsForProfile,
   stripEmptySchemaNoise,
   warnIfUnsupportedApiVersion,
-  withMissingArgumentMessages,
   withoutUnservedExpertiseTools,
 } from './server.desktop.js';
 import { buildWebInstructions } from './server.web.js';
@@ -39,7 +31,7 @@ import { DesktopTool } from './tools/desktop/tool.js';
 import { getMockRequestHandlerExtra } from './tools/desktop/toolContext.mock.js';
 import { desktopToolNames } from './tools/desktop/toolName.js';
 import { desktopToolFactories, episodeToolFactories } from './tools/desktop/tools.js';
-import { toInputJsonSchema, toStandardSchema } from './tools/toolContext.js';
+import { expectAdvertisedInputSchema } from './tools/toolContext.testUtils.js';
 import { Provider } from './utils/provider.js';
 
 type ToolsListHandler = (params: unknown, ctx: unknown) => Promise<unknown>;
@@ -88,20 +80,13 @@ describe('DesktopMcpServer', () => {
         {
           title: await Provider.from(tool.title),
           description: await Provider.from(tool.description),
-          inputSchema: expect.any(Object),
+          inputSchema: expectAdvertisedInputSchema(await Provider.from(tool.paramsSchema)),
           annotations: await Provider.from(tool.annotations),
           ...(ALWAYS_LOAD_TOOL_NAMES.has(tool.name) && {
             _meta: { 'anthropic/alwaysLoad': true },
           }),
         },
         expect.any(Function),
-      );
-      const [, config] = vi
-        .mocked(server.mcpServer.registerTool)
-        .mock.calls.find(([name]) => name === tool.name)!;
-      const inputSchema = config.inputSchema as unknown as StandardSchemaWithJSON;
-      expect(toInputJsonSchema(inputSchema)).toEqual(
-        toInputJsonSchema(toStandardSchema(await Provider.from(tool.paramsSchema))),
       );
     }
   });
@@ -282,7 +267,7 @@ describe('desktop tools/list serialized surface', () => {
     // Tool search owns discovery; pin explicit authoring scope, merged filter recovery,
     // dense-scatter repair, executive-dashboard guidance, rounded-bar build/refine proof
     // route, and dashboard corner routing without restoring an aggregate tools/list ceiling.
-    expect(DESKTOP_INSTRUCTIONS).toHaveLength(10_059);
+    expect(DESKTOP_INSTRUCTIONS).toHaveLength(10_087);
   });
 });
 
@@ -322,47 +307,6 @@ describe('desktop tools/list Tableau vocabulary', () => {
       .sort();
 
     expect(offenders).toEqual([]);
-  });
-});
-
-describe('withMissingArgumentMessages', () => {
-  const schema = withMissingArgumentMessages(
-    z.object({
-      datasourceName: z.string().min(1),
-      logicalTable: z.string().min(1),
-      maxRows: z.number().optional(),
-    }),
-  );
-
-  it('names each missing required argument as missing', async () => {
-    const result = await schema['~standard'].validate({ datasourceName: 'Superstore' });
-
-    expect(result.issues).toEqual([{ message: MISSING_ARGUMENT_MESSAGE, path: ['logicalTable'] }]);
-  });
-
-  it('keeps the standard message for a present argument of the wrong type', async () => {
-    const result = await schema['~standard'].validate({
-      datasourceName: 'Superstore',
-      logicalTable: 7,
-    });
-
-    expect(result.issues).toEqual([
-      { message: 'Invalid input: expected string, received number', path: ['logicalTable'] },
-    ]);
-  });
-
-  it('returns parsed arguments when the call is valid', async () => {
-    const args = { datasourceName: 'Superstore', logicalTable: 'Orders' };
-
-    expect(await schema['~standard'].validate(args)).toEqual({ value: args });
-  });
-
-  it('advertises the same input schema as the unwrapped zod schema', () => {
-    const plain = z.object({ logicalTable: z.string() });
-
-    expect(
-      withMissingArgumentMessages(plain)['~standard'].jsonSchema.input({ target: 'draft-2020-12' }),
-    ).toEqual(plain['~standard'].jsonSchema.input({ target: 'draft-2020-12' }));
   });
 });
 

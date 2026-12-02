@@ -35,6 +35,33 @@ export function toStandardSchema(
   return z.object(schema);
 }
 
+export const MISSING_ARGUMENT_MESSAGE = 'Required argument is missing from the call.';
+
+export function toToolInputSchema(
+  schema: ToolParamsSchema | undefined,
+): StandardSchemaWithJSON | undefined {
+  if (schema === undefined || '~standard' in schema) {
+    return toStandardSchema(schema);
+  }
+  const object = toStandardSchema(schema);
+  return {
+    '~standard': {
+      ...object['~standard'],
+      validate: async (value: unknown) => {
+        const result = await object.safeParseAsync(value, {
+          error: (issue) =>
+            issue.code === 'invalid_type' && issue.input === undefined
+              ? MISSING_ARGUMENT_MESSAGE
+              : undefined,
+        });
+        return result.success
+          ? { value: result.data }
+          : { issues: result.error.issues.map(({ message, path }) => ({ message, path })) };
+      },
+    },
+  };
+}
+
 // The inputSchema the SDK's tools/list advertises; the SDK doesn't export its converter.
 export function toInputJsonSchema(schema: StandardSchemaWithJSON | undefined): {
   type: 'object';
