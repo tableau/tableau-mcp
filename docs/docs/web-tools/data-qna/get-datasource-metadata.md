@@ -87,7 +87,7 @@ Required to access an embedded (workbook) data source: the LUID of the workbook 
   [`DISABLE_METADATA_API_REQUESTS`](../../configuration/mcp-config/env-vars.md#disable_metadata_api_requests),
   the tool still returns the VizQL Data Service metadata without the extra context.
 - Descriptions prefer the freshest source, because the Metadata API can lag hours behind a
-  publish. A field's description comes from VDS, else the Metadata API. A published data source's
+  publish. A field's description comes from VDS, else the Metadata API. A data source's
   description comes from the REST API, else the Metadata API, else is empty. A blank description
   counts as missing.
 

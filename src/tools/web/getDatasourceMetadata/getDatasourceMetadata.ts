@@ -133,7 +133,7 @@ const getDatasourceMetadataToolDescription = `
     `;
 
 const getDatasourceMetadataToolDescription20263 = `
-    This tool retrieves metadata for a datasource specified by its datasourceLuid, which may be a published or an embedded (workbook) data source. It takes the basic, high level, metadata results (including field descriptions) from Tableau's VizQL Data Service and enriches them with additional context provided by Tableau's Metadata API, which also fills in field descriptions VizQL Data Service lacks. For a published data source, the datasource description comes from the REST API, falling back to the Metadata API.
+    This tool retrieves metadata for a datasource specified by its datasourceLuid, which may be a published or an embedded (workbook) data source. It takes the basic, high level, metadata results (including field descriptions) from Tableau's VizQL Data Service and enriches them with additional context provided by Tableau's Metadata API, which also fills in field descriptions VizQL Data Service lacks. The datasource description comes from the REST API, falling back to the Metadata API.
     The metadata provided by this tool consists of the datasource model, fields, and parameters that belong to the datasource.
     Fields will contain properties such as name and dataType, plus a description when one is set. The richer Metadata API context (dataCategories, roles, etc.) is only available for published data sources and may be absent for embedded ones.
     For an embedded data source, also pass workbookLuid: the LUID of the workbook it belongs to. The server configuration may restrict access to embedded data sources based on their workbook.
@@ -239,17 +239,15 @@ export const getGetDatasourceMetadataTool = (
                 isDatasourceAllowedResult.content,
               );
 
-              const readMetadataOnly = (restLookup: RestDatasourceLookup): Ok<FieldsResult> => {
-                const datasourceType = classifyDatasource(restLookup, false);
-                return Ok(
+              const readMetadataOnly = (restLookup: RestDatasourceLookup): Ok<FieldsResult> =>
+                Ok(
                   simplifyReadMetadataResult(
                     readMetadataResult.value,
                     datasourceModelResult?.value,
-                    datasourceType,
-                    resolveDatasourceDescription(restLookup, datasourceType, undefined),
+                    classifyDatasource(restLookup, false),
+                    resolveDatasourceDescription(restLookup, undefined),
                   ),
                 );
-              };
 
               if (configWithOverrides.disableMetadataApiRequests) {
                 return readMetadataOnly(await restLookupPromise);
@@ -266,7 +264,6 @@ export const getGetDatasourceMetadataTool = (
               }
 
               const publishedDatasource = listFieldsResult.data.publishedDatasources?.[0];
-              const datasourceType = classifyDatasource(restLookup, !!publishedDatasource);
 
               // Combine the results from the VizQL Data Service API and the Tableau Metadata API.
               return Ok(
@@ -274,12 +271,8 @@ export const getGetDatasourceMetadataTool = (
                   readMetadataResult.value,
                   listFieldsResult,
                   datasourceModelResult?.value,
-                  datasourceType,
-                  resolveDatasourceDescription(
-                    restLookup,
-                    datasourceType,
-                    publishedDatasource?.description,
-                  ),
+                  classifyDatasource(restLookup, !!publishedDatasource),
+                  resolveDatasourceDescription(restLookup, publishedDatasource?.description),
                 ),
               );
             },
@@ -352,7 +345,7 @@ async function lookupRestDatasource(
 
 // A publishedDatasources match (Metadata API) is authoritative. Otherwise classify on the REST
 // shape: WBDS-enabled servers return embedded (workbook) data sources here too (HTTP 200) — those
-// carry `parentType: "Workbook"` and no `project`, while published ones carry a `project`. A 404
+// carry `parentType: "Workbook"`, while published ones carry a `project` and no `parentType`. A 404
 // means the server doesn't serve this LUID via REST at all; since the LUID is already
 // VizQL-resolvable, that too is an embedded signal. Any other error ⇒ leave unset (best-effort;
 // must never break the metadata response).
@@ -372,17 +365,14 @@ function classifyDatasource(
   return undefined;
 }
 
-// REST is fresh; the Metadata API (Catalog) lags after a publish, so it is only the fallback.
-// Embedded data sources keep the Metadata API value (effectively '').
+// REST is fresh; the Metadata API (Catalog) lags after a publish, so it is only the fallback. REST
+// omits description for embedded data sources (it doesn't substitute the workbook's), so no
+// published/embedded check is needed.
 function resolveDatasourceDescription(
   restLookup: RestDatasourceLookup,
-  datasourceType: DatasourceType | undefined,
   graphqlDescription: string | null | undefined,
 ): string {
-  const restDescription =
-    datasourceType === 'published' && restLookup.isOk()
-      ? nonEmpty(restLookup.value.description)
-      : undefined;
+  const restDescription = restLookup.isOk() ? nonEmpty(restLookup.value.description) : undefined;
   return restDescription ?? nonEmpty(graphqlDescription) ?? '';
 }
 

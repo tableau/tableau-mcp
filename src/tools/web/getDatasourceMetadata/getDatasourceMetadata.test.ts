@@ -1407,20 +1407,30 @@ describe('getDatasourceMetadataTool', () => {
       expect((await metadata()).datasourceDescription).toBe('Fresh REST description');
     });
 
-    it.each([
-      ['REST returns a workbook data source', new Ok({ id: 'test-luid', parentType: 'Workbook' })],
-      ['REST reports not-found', Err('not-found')],
-    ])('ignores a REST description for an embedded data source (%s)', async (_, restLookup) => {
+    // Live REST omits description for embedded data sources; if one ever appears, it is used as-is.
+    it('uses a REST description for an embedded data source when present', async () => {
       mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.empty);
       mocks.mockTryQueryDatasource.mockResolvedValue(
-        restLookup.isOk()
-          ? new Ok({ ...restLookup.value, description: 'Embedded REST text' })
-          : restLookup,
+        new Ok({ id: 'test-luid', parentType: 'Workbook', description: 'Embedded REST text' }),
       );
       const result = await metadata();
       expect(result.datasourceType).toBe('embedded');
-      expect(result.datasourceDescription).toBe('');
+      expect(result.datasourceDescription).toBe('Embedded REST text');
     });
+
+    it.each([
+      ['REST returns a workbook data source', new Ok({ id: 'test-luid', parentType: 'Workbook' })],
+      ['REST reports not-found', Err('not-found')],
+    ])(
+      'returns an empty description for an embedded data source without one (%s)',
+      async (_, restLookup) => {
+        mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.empty);
+        mocks.mockTryQueryDatasource.mockResolvedValue(restLookup);
+        const result = await metadata();
+        expect(result.datasourceType).toBe('embedded');
+        expect(result.datasourceDescription).toBe('');
+      },
+    );
 
     it('stays published and uses the REST description when GraphQL matches but REST looks embedded', async () => {
       mocks.mockTryQueryDatasource.mockResolvedValue(
