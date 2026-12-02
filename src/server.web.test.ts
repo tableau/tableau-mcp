@@ -193,6 +193,23 @@ describe('server', () => {
     };
   }
 
+  async function expectedRegistrationInputSchema(tool: WebTool<any>): Promise<unknown> {
+    const schema = toStandardSchema(await Provider.from(tool.paramsSchema));
+    if (tool.name !== 'query-datasource') {
+      return schema;
+    }
+
+    invariant(schema, 'query-datasource must have an input schema');
+    const standard = schema['~standard'];
+    // Discovery uses a wrapper. Calls still use the original parser and output converter.
+    return expect.objectContaining({
+      '~standard': expect.objectContaining({
+        validate: standard.validate,
+        jsonSchema: expect.objectContaining({ output: standard.jsonSchema.output }),
+      }),
+    });
+  }
+
   it('should register tools', async () => {
     const server = getServer();
     await server.registerTools();
@@ -208,7 +225,7 @@ describe('server', () => {
         {
           title: await Provider.from(tool.title),
           description: await Provider.from(tool.description),
-          inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
+          inputSchema: await expectedRegistrationInputSchema(tool),
           annotations: await Provider.from(tool.annotations),
         },
         expect.any(Function),
@@ -976,7 +993,7 @@ describe('server', () => {
       {
         title: await Provider.from(tool.title),
         description: await Provider.from(tool.description),
-        inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
+        inputSchema: await expectedRegistrationInputSchema(tool),
         annotations: await Provider.from(tool.annotations),
       },
       expect.any(Function),
