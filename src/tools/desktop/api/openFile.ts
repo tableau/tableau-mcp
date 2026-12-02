@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
@@ -21,7 +21,6 @@ export const getOpenFileTool = (server: DesktopMcpServer): DesktopTool<typeof pa
   const openFileTool = new DesktopTool({
     server,
     name: 'open-file',
-    minApiVersion: '0.2.6',
     title,
     description:
       'Open a local file in Tableau Desktop by absolute path: a .twb/.twbx opens as a workbook, ' +

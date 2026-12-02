@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { resolve } from 'path';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
@@ -198,7 +198,7 @@ export const getWriteCachedXmlTool = (
           }
           return new Ok({
             filePath,
-            bytes: contentToWrite.length,
+            bytes: Buffer.byteLength(contentToWrite, 'utf8'),
             spliced: selectorTag !== undefined,
           });
         },
