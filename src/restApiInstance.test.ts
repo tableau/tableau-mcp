@@ -505,6 +505,105 @@ describe('restApiInstance', () => {
         expect(result).toBe('nested');
       });
 
+      it('reuses the outer PAT session for a nested call, so the outer session stays valid', async () => {
+        const result = await callPat(async (outer) => {
+          const nested = await callPat(async (inner) => {
+            expect(inner).toBe(outer);
+            return await sessionCall(inner);
+          });
+          // A nested sign-in would have replaced the outer session and made this 401.
+          const after = await sessionCall(outer);
+          return [nested, after];
+        });
+
+        expect(result).toEqual(['token-1', 'token-1']);
+        expect(tokenCounter).toBe(1);
+        expect(signOutCalls).toBe(1);
+        expect(log).not.toHaveBeenCalledWith(
+          expect.objectContaining({ message: expect.stringContaining('Failed to sign out') }),
+          expect.anything(),
+        );
+        expect(exportedForTesting.getPatSessionLockCount()).toBe(0);
+      });
+
+      it('reuses the outer PAT session across sequential and deeper nested calls', async () => {
+        const result = await callPat(async (outer) => {
+          const first = await callPat(sessionCall);
+          const second = await callPat(async () => await callPat(sessionCall));
+          return [first, second, await sessionCall(outer)];
+        });
+
+        expect(result).toEqual(['token-1', 'token-1', 'token-1']);
+        expect(tokenCounter).toBe(1);
+        expect(signOutCalls).toBe(1);
+      });
+
+      it('propagates a nested callback error without signing out the outer session', async () => {
+        const result = await callPat(async (outer) => {
+          await expect(
+            callPat(async () => {
+              throw new Error('nested failed');
+            }),
+          ).rejects.toThrow('nested failed');
+          expect(signOutCalls).toBe(0);
+          return await sessionCall(outer);
+        });
+
+        expect(result).toBe('token-1');
+        expect(signOutCalls).toBe(1);
+      });
+
+      it('rejects a nested call whose request is already cancelled, without running it', async () => {
+        const controller = new AbortController();
+        controller.abort(new Error('request cancelled'));
+        const nestedCallback = vi.fn();
+
+        const result = await callPat(async (outer) => {
+          await expect(callPat(nestedCallback, 'pat', controller.signal)).rejects.toThrow(
+            'request cancelled',
+          );
+          return await sessionCall(outer);
+        });
+
+        expect(nestedCallback).not.toHaveBeenCalled();
+        expect(result).toBe('token-1');
+        expect(signOutCalls).toBe(1);
+      });
+
+      it('signs in afresh for work that escaped a finished outer call', async () => {
+        let escaped!: () => Promise<unknown>;
+        await callPat(async () => {
+          escaped = () => callPat(sessionCall);
+        });
+        expect(signOutCalls).toBe(1);
+
+        // The outer session is signed out, so this must not reuse it.
+        await expect(escaped()).resolves.toBe('token-2');
+        expect(tokenCounter).toBe(2);
+        expect(signOutCalls).toBe(2);
+      });
+
+      it('does not share a PAT session between concurrent top-level calls', async () => {
+        const results = await Promise.all([callPat(sessionCall), callPat(sessionCall)]);
+        expect(results).toEqual(['token-1', 'token-2']);
+        expect(signOutCalls).toBe(2);
+      });
+
+      it('still signs in a nested direct-trust call (non-PAT paths unchanged)', async () => {
+        vi.stubEnv('JWT_SUB_CLAIM', 'test-jwt-sub-claim');
+        vi.stubEnv('CONNECTED_APP_CLIENT_ID', 'test-client-id');
+        vi.stubEnv('CONNECTED_APP_SECRET_ID', 'test-secret-id');
+        vi.stubEnv('CONNECTED_APP_SECRET_VALUE', 'test-secret-value');
+
+        await callPat(
+          async (outer) =>
+            await callPat(async (inner) => expect(inner).not.toBe(outer), 'direct-trust'),
+          'direct-trust',
+        );
+        expect(tokenCounter).toBe(2);
+        expect(signOutCalls).toBe(2);
+      });
+
       it('rejects a queued call whose request is cancelled, without signing it in', async () => {
         let releaseFirst!: () => void;
         const first = callPat(() => new Promise<void>((resolve) => (releaseFirst = resolve)));
