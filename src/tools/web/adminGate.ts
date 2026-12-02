@@ -1,7 +1,7 @@
 import { isAxiosError } from 'axios';
 import { Err, Ok, Result } from 'ts-results-es';
 
-import { RestApiArgs, useRestApi } from '../../restApiInstance.js';
+import { RestApiArgs, signsInWithPat, useRestApi } from '../../restApiInstance.js';
 import { RestApi } from '../../sdks/tableau/restApi.js';
 import { isAdminSiteRole } from '../../sdks/tableau/types/user.js';
 import { retry } from '../../utils/retry.js';
@@ -83,7 +83,9 @@ class CurrentSessionFetchError extends Error {
 export async function getCurrentUserSiteRole(
   restApiArgs: RestApiArgs,
 ): Promise<string | undefined> {
-  const isPatAuth = restApiArgs.config.auth === 'pat';
+  // Same predicate as the PAT lock key: a Passthrough caller under AUTH=pat reuses its own token, so
+  // its 401 is a genuine bad token, not a replaced PAT session.
+  const isPatAuth = signsInWithPat(restApiArgs);
   let unauthorizedRetries = 0;
   try {
     return await retry(

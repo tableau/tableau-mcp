@@ -18,7 +18,9 @@ const mocks = vi.hoisted(() => ({
   useRestApi: vi.fn(),
 }));
 
-vi.mock('../../restApiInstance.js', () => ({
+// Keep the real signsInWithPat so the retry predicate is tested against the lock-key predicate.
+vi.mock('../../restApiInstance.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../restApiInstance.js')>()),
   useRestApi: mocks.useRestApi,
 }));
 
@@ -410,6 +412,26 @@ describe('getCurrentUserSiteRole', () => {
       mocks.useRestApi.mockRejectedValue(unauthorized);
 
       const siteRole = await getCurrentUserSiteRole(patArgs());
+
+      expect(siteRole).toBeUndefined();
+      expect(mocks.useRestApi).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not retry a 401 for a Passthrough caller under AUTH=pat (its own token, no PAT sign-in)', async () => {
+      const passthrough: TableauAuthInfo = {
+        type: 'Passthrough',
+        username: 'user@example.com',
+        userId: 'user-A',
+        server: 'https://tableau.example.com',
+        siteId: 'site-A',
+        siteName: 'default',
+        raw: 'passthrough-token',
+      };
+      mocks.useRestApi.mockImplementation(sessionResult(unauthorizedSession));
+
+      const siteRole = await resolveWithFakeTimers(() =>
+        getCurrentUserSiteRole(makeRestApiArgs(passthrough, { auth: 'pat', patName: 'pat-1' })),
+      );
 
       expect(siteRole).toBeUndefined();
       expect(mocks.useRestApi).toHaveBeenCalledTimes(1);

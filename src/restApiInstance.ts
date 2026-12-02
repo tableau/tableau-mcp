@@ -199,16 +199,27 @@ const getNewRestApiInstanceAsync = async (
 const patSessionMutex = new KeyedMutex();
 
 /**
+ * Whether a `useRestApi` call signs in with the configured PAT. Under `AUTH=pat`, a Passthrough
+ * caller reuses its own existing token instead, so it does not.
+ */
+export function signsInWithPat({
+  config,
+  tableauAuthInfo,
+}: Pick<RestApiArgs, 'config' | 'tableauAuthInfo'>): boolean {
+  return config.auth === 'pat' && tableauAuthInfo?.type !== 'Passthrough';
+}
+
+/**
  * The lock key for calls that sign in with a PAT, or `undefined` when the call does not sign in with
  * a PAT (oauth/passthrough reuse an existing token; direct-trust/uat mint a fresh JWT per sign-in).
  * The PAT secret is never part of the key.
  */
 function getPatSessionLockKey(args: RestApiArgs): string | undefined {
-  const { config, tableauAuthInfo } = args;
-  if (config.auth !== 'pat' || tableauAuthInfo?.type === 'Passthrough') {
+  if (!signsInWithPat(args)) {
     return undefined;
   }
 
+  const { config, tableauAuthInfo } = args;
   const tableauServer = config.server || tableauAuthInfo?.server || '';
   return JSON.stringify([tableauServer, config.siteName, config.patName]);
 }
