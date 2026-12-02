@@ -816,8 +816,8 @@ describe('getDatasourceMetadataTool', () => {
     expect(responseData).not.toHaveProperty('datasourceType');
   });
 
-  it('should not call the REST classifier when listFields matches a published datasource', async () => {
-    // A publishedDatasources match is authoritative and free; no extra REST round-trip is made.
+  it('should call REST exactly once when listFields matches a published datasource', async () => {
+    // The match still decides the type; REST is consulted for the fresh data source description.
     mocks.mockReadMetadata.mockResolvedValue(new Ok(mockReadMetadataResponses.success));
     mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.success);
 
@@ -827,7 +827,7 @@ describe('getDatasourceMetadataTool', () => {
     invariant(result.content[0].type === 'text');
     const responseData = JSON.parse(result.content[0].text);
     expect(responseData.datasourceType).toBe('published');
-    expect(mocks.mockTryQueryDatasource).not.toHaveBeenCalled();
+    expect(mocks.mockTryQueryDatasource).toHaveBeenCalledTimes(1);
   });
 
   it('should handle empty fields in listFields response', async () => {
@@ -1269,6 +1269,240 @@ describe('getDatasourceMetadataTool', () => {
     expect(mocks.mockGraphql).not.toHaveBeenCalled();
   });
 
+  describe('description precedence', () => {
+    // Same fields as `success`, but VDS carries its own (fresh) text for two of them. Quantity has
+    // none, as VDS omits the key when a field has no description.
+    const readMetadataWithDescriptions = {
+      ...mockReadMetadataResponses.success,
+      data: [
+        { ...mockReadMetadataResponses.success.data[0], description: 'Fresh VDS profit ratio' },
+        { ...mockReadMetadataResponses.success.data[1], description: 'Fresh VDS product name' },
+        mockReadMetadataResponses.success.data[2],
+      ],
+    };
+    const publishedRest = {
+      id: 'test-luid',
+      name: 'Test Datasource',
+      project: { id: 'test-project-id', name: 'Project' },
+      description: 'Fresh REST description',
+    };
+
+    async function metadata(
+      params: Parameters<typeof getToolResult>[0] = {},
+    ): Promise<FieldsResult> {
+      const result = await getToolResult(params);
+      expect(result.isError).toBe(false);
+      invariant(result.content[0].type === 'text');
+      return fieldsResultSchema.parse(JSON.parse(result.content[0].text));
+    }
+
+    const descriptions = (result: FieldsResult): Record<string, string | null | undefined> =>
+      Object.fromEntries(
+        result.fieldGroups.flatMap((g) => g.fields).map((f) => [f.name, f.description]),
+      );
+
+    beforeEach(() => {
+      mocks.mockReadMetadata.mockResolvedValue(new Ok(readMetadataWithDescriptions));
+      mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.success);
+    });
+
+    it('prefers VDS field descriptions and fills the rest from the Metadata API', async () => {
+      const result = await metadata();
+      expect(descriptions(result)).toEqual({
+        'Profit Ratio': 'Fresh VDS profit ratio',
+        'Product Name': 'Fresh VDS product name',
+        Quantity: 'Quantity ordered',
+      });
+      // Other Catalog properties still apply to fields whose description came from VDS.
+      expect(result.fieldGroups.flatMap((g) => g.fields)[0]).toMatchObject({
+        role: 'MEASURE',
+        descriptionInherited: [{ attribute: 'description', value: 'Inherited profit description' }],
+      });
+    });
+
+    it.each([
+      ['missing', {}],
+      ['empty', { description: '' }],
+      ['whitespace-only', { description: ' \n ' }],
+    ])(
+      'falls back to the Metadata API field description when VDS is %s',
+      async (_, vdsDescription) => {
+        const profitRatio = mockReadMetadataResponses.success.data[0];
+        mocks.mockReadMetadata.mockResolvedValue(
+          new Ok({
+            ...readMetadataWithDescriptions,
+            data: [{ ...profitRatio, ...vdsDescription }],
+          }),
+        );
+        expect(descriptions(await metadata())['Profit Ratio']).toBe(
+          'Calculated profit ratio field',
+        );
+      },
+    );
+
+    it('returns VDS field descriptions when the Metadata API is disabled', async () => {
+      vi.stubEnv('DISABLE_METADATA_API_REQUESTS', 'true');
+      expect(descriptions(await metadata())).toEqual({
+        'Profit Ratio': 'Fresh VDS profit ratio',
+        'Product Name': 'Fresh VDS product name',
+        Quantity: undefined,
+      });
+      expect(mocks.mockGraphql).not.toHaveBeenCalled();
+    });
+
+    it('returns VDS field descriptions when the Metadata API throws', async () => {
+      mocks.mockGraphql.mockRejectedValue(new Error('GraphQL API Error'));
+      expect(descriptions(await metadata())).toEqual({
+        'Profit Ratio': 'Fresh VDS profit ratio',
+        'Product Name': 'Fresh VDS product name',
+        Quantity: undefined,
+      });
+    });
+
+    it('returns VDS field descriptions for an embedded data source', async () => {
+      mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.empty);
+      mocks.mockTryQueryDatasource.mockResolvedValue(Err('not-found'));
+      const result = await metadata();
+      expect(result.datasourceType).toBe('embedded');
+      expect(descriptions(result)['Profit Ratio']).toBe('Fresh VDS profit ratio');
+    });
+
+    it('prefers the REST data source description for a published data source', async () => {
+      mocks.mockTryQueryDatasource.mockResolvedValue(new Ok(publishedRest));
+      const result = await metadata();
+      expect(result.datasourceType).toBe('published');
+      expect(result.datasourceDescription).toBe('Fresh REST description');
+    });
+
+    it.each([
+      ['REST fails', Err('error')],
+      ['REST has no description', new Ok({ ...publishedRest, description: undefined })],
+      ['REST description is blank', new Ok({ ...publishedRest, description: '   ' })],
+    ])('falls back to the Metadata API data source description when %s', async (_, restLookup) => {
+      mocks.mockTryQueryDatasource.mockResolvedValue(restLookup);
+      expect((await metadata()).datasourceDescription).toBe('Test Description');
+    });
+
+    it('returns an empty data source description when neither source has one', async () => {
+      mocks.mockTryQueryDatasource.mockResolvedValue(new Ok({ ...publishedRest, description: '' }));
+      mocks.mockGraphql.mockResolvedValue({
+        data: {
+          publishedDatasources: [
+            { ...mockListFieldsResponses.success.data.publishedDatasources[0], description: ' ' },
+          ],
+        },
+      });
+      expect((await metadata()).datasourceDescription).toBe('');
+    });
+
+    it('uses the REST data source description when the Metadata API is disabled or throws', async () => {
+      mocks.mockTryQueryDatasource.mockResolvedValue(new Ok(publishedRest));
+      mocks.mockGraphql.mockRejectedValue(new Error('GraphQL API Error'));
+      expect((await metadata()).datasourceDescription).toBe('Fresh REST description');
+
+      vi.stubEnv('DISABLE_METADATA_API_REQUESTS', 'true');
+      expect((await metadata()).datasourceDescription).toBe('Fresh REST description');
+    });
+
+    it.each([
+      ['REST returns a workbook data source', new Ok({ id: 'test-luid', parentType: 'Workbook' })],
+      ['REST reports not-found', Err('not-found')],
+    ])('ignores a REST description for an embedded data source (%s)', async (_, restLookup) => {
+      mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.empty);
+      mocks.mockTryQueryDatasource.mockResolvedValue(
+        restLookup.isOk()
+          ? new Ok({ ...restLookup.value, description: 'Embedded REST text' })
+          : restLookup,
+      );
+      const result = await metadata();
+      expect(result.datasourceType).toBe('embedded');
+      expect(result.datasourceDescription).toBe('');
+    });
+
+    it('stays published and uses the REST description when GraphQL matches but REST looks embedded', async () => {
+      mocks.mockTryQueryDatasource.mockResolvedValue(
+        new Ok({ id: 'test-luid', parentType: 'Workbook', description: 'Fresh REST description' }),
+      );
+      const result = await metadata();
+      expect(result.datasourceType).toBe('published');
+      expect(result.datasourceDescription).toBe('Fresh REST description');
+    });
+
+    it('searches the resolved description, not the overridden Metadata API one', async () => {
+      const vdsOnly = await metadata({ search: 'fresh vds profit' });
+      expect(vdsOnly.fieldGroups.flatMap((g) => g.fields).map((f) => f.name)).toEqual([
+        'Profit Ratio',
+      ]);
+
+      // 'Calculated profit ratio field' was replaced by the VDS text, so it no longer matches.
+      const overridden = await metadata({ search: 'calculated profit' });
+      expect(overridden.fieldGroups).toEqual([]);
+    });
+
+    it.each([
+      ['a GraphQL match', {}],
+      ['no GraphQL match', { graphql: mockListFieldsResponses.empty }],
+      ['the Metadata API disabled', { disabled: true }],
+      ['a GraphQL error', { graphqlError: true }],
+    ] as const)('calls REST exactly once with %s', async (_, scenario) => {
+      if ('graphql' in scenario) mocks.mockGraphql.mockResolvedValue(scenario.graphql);
+      if ('graphqlError' in scenario) mocks.mockGraphql.mockRejectedValue(new Error('boom'));
+      if ('disabled' in scenario) vi.stubEnv('DISABLE_METADATA_API_REQUESTS', 'true');
+
+      await metadata();
+      expect(mocks.mockTryQueryDatasource).toHaveBeenCalledTimes(1);
+      expect(mocks.mockTryQueryDatasource).toHaveBeenCalledWith({
+        siteId: 'test-site-id',
+        datasourceId: 'test-luid',
+      });
+    });
+
+    it('does not call REST when VDS readMetadata fails', async () => {
+      mocks.mockReadMetadata.mockResolvedValue(Err('feature-disabled'));
+      const result = await getToolResult();
+      expect(result.isError).toBe(true);
+      expect(mocks.mockTryQueryDatasource).not.toHaveBeenCalled();
+    });
+
+    it('runs the REST lookup concurrently with the Metadata API', async () => {
+      // Neither call settles until both have started, so a sequential order in either direction hangs
+      // at waitFor and fails.
+      let resolveGraphql: (value: unknown) => void = () => {};
+      let resolveRest: (value: unknown) => void = () => {};
+      mocks.mockGraphql.mockReturnValue(new Promise((resolve) => (resolveGraphql = resolve)));
+      mocks.mockTryQueryDatasource.mockReturnValue(
+        new Promise((resolve) => (resolveRest = resolve)),
+      );
+
+      const pending = metadata();
+      await vi.waitFor(() => {
+        expect(mocks.mockGraphql).toHaveBeenCalled();
+        expect(mocks.mockTryQueryDatasource).toHaveBeenCalled();
+      });
+
+      resolveRest(new Ok(publishedRest));
+      resolveGraphql(mockListFieldsResponses.success);
+      expect((await pending).datasourceDescription).toBe('Fresh REST description');
+    });
+
+    it('reuses the scoping check fetch instead of calling REST again', async () => {
+      const projectId = 'ae5e9374-2a58-40ab-93e4-a2fd1b07cf7d';
+      vi.stubEnv('INCLUDE_PROJECT_IDS', projectId);
+      mocks.mockQueryDatasource.mockResolvedValue({
+        ...publishedRest,
+        project: { id: projectId, name: 'Project' },
+        description: 'Prefetched REST description',
+        tags: {},
+      });
+
+      const result = await metadata();
+      expect(mocks.mockQueryDatasource).toHaveBeenCalledTimes(1);
+      expect(mocks.mockTryQueryDatasource).not.toHaveBeenCalled();
+      expect(result.datasourceType).toBe('published');
+      expect(result.datasourceDescription).toBe('Prefetched REST description');
+    });
+  });
+
   describe('embedded datasources under a project scope', () => {
     const workbookLuid = '96a43833-27db-40b6-aa80-751efc776b9a';
     const workbookProjectId = 'ae5e9374-2a58-40ab-93e4-a2fd1b07cf7d';
@@ -1303,6 +1537,10 @@ describe('getDatasourceMetadataTool', () => {
         workbookId: workbookLuid,
       });
       expect(mocks.mockReadMetadata).toHaveBeenCalled();
+      // The scoping check already fetched the data source; it's reused for classification.
+      expect(mocks.mockTryQueryDatasource).not.toHaveBeenCalled();
+      invariant(result.content[0].type === 'text');
+      expect(JSON.parse(result.content[0].text).datasourceType).toBe('published');
     });
 
     it('should not return metadata for an embedded datasource without a workbookLuid', async () => {
