@@ -564,7 +564,7 @@ describe('buildDesktopInstructions', () => {
     });
 
     expect(instructions).toContain(
-      'list-templates -> list-available-fields -> build-worksheets-from-templates -> apply-worksheet',
+      '`list-templates` -> `list-available-fields` -> `build-worksheets-from-templates` -> `apply-worksheet`',
     );
     expect(instructions).toContain('artifacts coexist');
     expect(instructions).toContain('Open intent builds several distinct worksheets.');
