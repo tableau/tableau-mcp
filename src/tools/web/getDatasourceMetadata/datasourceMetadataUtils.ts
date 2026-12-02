@@ -95,11 +95,10 @@ export const datasourceModelSchema = z.object({
 });
 
 // Published vs embedded (workbook) data source, resolved authoritatively by the caller (see
-// getDatasourceMetadata): 'published' when the REST datasources collection knows the LUID,
-// 'embedded' when it doesn't (that endpoint only lists published data sources). Left undefined only
-// when it can't be determined — e.g. the REST lookup failed for a non-authoritative reason
-// (permissions/transient) or the enrichment step was skipped. Mirrors the datasourceType
-// discriminator on lineageContentSchema.
+// getDatasourceMetadata.classifyDatasource): 'published' on a Metadata API match or a REST data
+// source with a project, 'embedded' on a REST workbook data source or a REST 404. Left undefined
+// only when REST failed for a non-authoritative reason (permissions/transient) and the Metadata API
+// had no match. Mirrors the datasourceType discriminator on lineageContentSchema.
 export const datasourceTypeSchema = z.enum(['published', 'embedded']);
 export type DatasourceType = z.infer<typeof datasourceTypeSchema>;
 

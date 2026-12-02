@@ -20,21 +20,21 @@ API. Use it to ground a tool that queries Tableau published data sources. The re
 
 ## APIs called
 
-The tool reads from two Tableau services — the VizQL Data Service (VDS) API and the Metadata API
-(GraphQL) — and, when [tool scoping](../../configuration/mcp-config/tool-scoping.md) is enabled,
-first verifies access to the data source through the Tableau REST API (Tableau Cloud or Server).
-Callers need the `tableau:mcp:datasource:read` MCP scope; the underlying calls together require
-the `tableau:content:read`, `tableau:viz_data_service:read`, and `tableau:mcp_site_settings:read`
-OAuth scopes.
+The tool reads from the VizQL Data Service (VDS) API, the Metadata API (GraphQL), and the Tableau
+REST API (Tableau Cloud or Server). Callers need the `tableau:mcp:datasource:read` MCP scope; the
+underlying calls together require the `tableau:content:read`, `tableau:viz_data_service:read`, and
+`tableau:mcp_site_settings:read` OAuth scopes.
 
-- Verify the caller is allowed to access the data source, only when project or tag
-  [tool scoping](../../configuration/mcp-config/tool-scoping.md) is configured. Issued against the
-  Tableau REST API; requires the `tableau:content:read` and `tableau:mcp_site_settings:read` OAuth
-  scopes.
-  - `GET /api/{version}/sites/{siteId}/datasources/{datasourceId}` — fetch the data source to
-    check its project and tags against the allowed set. [Query Data Source](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_data_sources.htm#query_data_source)
-- Read the base data-source metadata (fields, data types, parameters). Issued against the VizQL
-  Data Service (VDS) API; requires the `tableau:viz_data_service:read` OAuth scope.
+- Fetch the data source from the Tableau REST API, for its description and to tell published from
+  embedded data sources. When project or tag
+  [tool scoping](../../configuration/mcp-config/tool-scoping.md) is configured, the same request
+  first checks the data source's project and tags against the allowed set, and its result is
+  reused, so the tool makes it once. Requires the `tableau:content:read` OAuth scope (plus
+  `tableau:mcp_site_settings:read` for the scoping check).
+  - `GET /api/{version}/sites/{siteId}/datasources/{datasourceId}` — [Query Data Source](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_data_sources.htm#query_data_source)
+- Read the base data-source metadata (fields, data types, field descriptions, parameters). Issued
+  against the VizQL Data Service (VDS) API; requires the `tableau:viz_data_service:read` OAuth
+  scope.
   - `POST /api/v1/vizql-data-service/read-metadata` — request the data source's field metadata.
     [Request data source metadata](https://help.tableau.com/current/api/vizql-data-service/en-us/reference/index.html#tag/HeadlessBI/operation/ReadMetadata)
 - Read the data source model (logical tables and their relationships). Issued against the VizQL
@@ -42,7 +42,8 @@ OAuth scopes.
   - `POST /api/v1/vizql-data-service/get-datasource-model` — request the logical-table model.
     [Request data source model](https://help.tableau.com/current/api/vizql-data-service/en-us/reference/index.html#tag/HeadlessBI/operation/GetDatasourceModel)
 - Enrich the fields with richer context (descriptions, roles, data categories, calculation
-  formulas, and owner). Issued against the Metadata API (GraphQL); requires the
+  formulas, and owner). Also the fallback for field and data source descriptions. Runs alongside
+  the REST request. Issued against the Metadata API (GraphQL); requires the
   `tableau:content:read` OAuth scope. Skipped when
   [`DISABLE_METADATA_API_REQUESTS`](../../configuration/mcp-config/env-vars.md#disable_metadata_api_requests)`=true`.
   - `POST /api/metadata/graphql` — query `publishedDatasources` field information for the data
@@ -85,6 +86,10 @@ Required to access an embedded (workbook) data source: the LUID of the workbook 
   service is not enabled) or is turned off via
   [`DISABLE_METADATA_API_REQUESTS`](../../configuration/mcp-config/env-vars.md#disable_metadata_api_requests),
   the tool still returns the VizQL Data Service metadata without the extra context.
+- Descriptions prefer the freshest source, because the Metadata API can lag hours behind a
+  publish. A field's description comes from VDS, else the Metadata API. A published data source's
+  description comes from the REST API, else the Metadata API, else is empty. A blank description
+  counts as missing.
 
 ## Example result
 
