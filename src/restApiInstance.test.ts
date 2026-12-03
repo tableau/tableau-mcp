@@ -4,6 +4,7 @@ import { getConfig } from './config.js';
 import { log } from './logging/logger.js';
 import { notifier } from './logging/notification.js';
 import {
+  exportedForTesting,
   getRequestErrorInterceptor,
   getRequestInterceptor,
   getResponseErrorInterceptor,
@@ -13,6 +14,7 @@ import {
 import { RouteSafetyError } from './sdks/routeSafety/core.js';
 import { RestApi } from './sdks/tableau/restApi.js';
 import { WebMcpServer } from './server.web.js';
+import { TableauAuthInfo } from './server/oauth/schemas.js';
 
 vi.mock('./logging/logger.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./logging/logger.js')>();
@@ -364,6 +366,422 @@ describe('restApiInstance', () => {
 
       expect(restApi.signIn).not.toHaveBeenCalled();
       expect(restApi.signOut).not.toHaveBeenCalled();
+    });
+
+    // A Tableau PAT allows ONE active session: signing in again invalidates the previous token
+    // (W-24892243). These tests model that with a fake RestApi whose sign-in revokes the prior token.
+    describe('PAT session serialization', () => {
+      type FakeSession = { token: string; active: () => boolean };
+      let activeToken: string | undefined;
+      let tokenCounter = 0;
+      let concurrentSessions = 0;
+      let maxConcurrentSessions = 0;
+      let signOutCalls = 0;
+
+      let originalRestApiImpl: ReturnType<
+        ReturnType<typeof vi.mocked<typeof RestApi>>['getMockImplementation']
+      >;
+
+      afterEach(() => {
+        if (originalRestApiImpl) {
+          vi.mocked(RestApi).mockImplementation(originalRestApiImpl);
+        }
+      });
+
+      beforeEach(() => {
+        originalRestApiImpl = vi.mocked(RestApi).getMockImplementation();
+        activeToken = undefined;
+        tokenCounter = 0;
+        concurrentSessions = 0;
+        maxConcurrentSessions = 0;
+        signOutCalls = 0;
+        vi.mocked(RestApi).mockImplementation(function () {
+          let token: string | undefined;
+          return {
+            signIn: vi.fn(async () => {
+              await new Promise((resolve) => setTimeout(resolve, 1));
+              token = `token-${++tokenCounter}`;
+              activeToken = token;
+              concurrentSessions++;
+              maxConcurrentSessions = Math.max(maxConcurrentSessions, concurrentSessions);
+            }),
+            signOut: vi.fn(async () => {
+              signOutCalls++;
+              concurrentSessions--;
+              if (token !== activeToken) {
+                throw new Error('401 sign-out: session was invalidated');
+              }
+              activeToken = undefined;
+            }),
+            setCredentials: vi.fn(),
+            setBearerToken: vi.fn(),
+            get session(): FakeSession {
+              const mine = token;
+              return {
+                token: mine ?? '',
+                active: () => mine !== undefined && mine === activeToken,
+              };
+            },
+          };
+        } as unknown as () => RestApi);
+      });
+
+      function callPat(
+        callback: (restApi: RestApi) => Promise<unknown>,
+        auth: string = 'pat',
+        signal: AbortSignal = new AbortController().signal,
+      ): Promise<unknown> {
+        vi.stubEnv('AUTH', auth);
+        return useRestApi({
+          config: getConfig(),
+          requestId: mockRequestId,
+          server: new WebMcpServer(),
+          tableauAuthInfo: undefined,
+          jwtScopes: [],
+          signal,
+          ...defaultLuidGetters,
+          callback,
+        });
+      }
+
+      // A callback that, like GET /sessions/current, fails with 401 if its session was replaced.
+      const sessionCall = async (restApi: RestApi): Promise<string> => {
+        const { session } = restApi as unknown as { session: FakeSession };
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        if (!session.active()) {
+          throw new Error('401002: session invalidated');
+        }
+        return session.token;
+      };
+
+      // Barrier: each callback waits until `count` callers are inside their sessions at once. Under a
+      // shared lock the second caller could never sign in while the first holds, so this would hang.
+      function concurrentBarrier(count: number): () => Promise<void> {
+        let arrived = 0;
+        let open!: () => void;
+        const opened = new Promise<void>((resolve) => (open = resolve));
+        return async () => {
+          if (++arrived === count) {
+            open();
+          }
+          await opened;
+        };
+      }
+
+      it('two concurrent calls on the same PAT both succeed and never overlap', async () => {
+        const results = await Promise.all([callPat(sessionCall), callPat(sessionCall)]);
+
+        expect(results).toEqual(['token-1', 'token-2']);
+        expect(maxConcurrentSessions).toBe(1);
+        expect(log).not.toHaveBeenCalledWith(
+          expect.objectContaining({ message: expect.stringContaining('Failed to sign out') }),
+          expect.anything(),
+        );
+        expect(exportedForTesting.getPatSessionLockCount()).toBe(0);
+      });
+
+      it('ten concurrent calls on the same PAT all succeed, one session at a time', async () => {
+        const results = await Promise.all(Array.from({ length: 10 }, () => callPat(sessionCall)));
+        expect(new Set(results).size).toBe(10);
+        expect(maxConcurrentSessions).toBe(1);
+        expect(signOutCalls).toBe(10);
+        expect(exportedForTesting.getPatSessionLockCount()).toBe(0);
+      });
+
+      it('signs out and releases the PAT lock when a callback throws', async () => {
+        await expect(
+          callPat(async () => {
+            throw new Error('tool failed');
+          }),
+        ).rejects.toThrow('tool failed');
+        expect(signOutCalls).toBe(1);
+        expect(exportedForTesting.getPatSessionLockCount()).toBe(0);
+
+        await expect(callPat(sessionCall)).resolves.toBe('token-2');
+      });
+
+      it('does not deadlock on a nested call on the same PAT', async () => {
+        const result = await callPat(async () => await callPat(async () => 'nested'));
+        expect(result).toBe('nested');
+      });
+
+      it('reuses the outer PAT session for a nested call, so the outer session stays valid', async () => {
+        const result = await callPat(async (outer) => {
+          const nested = await callPat(async (inner) => {
+            expect(inner).toBe(outer);
+            return await sessionCall(inner);
+          });
+          // A nested sign-in would have replaced the outer session and made this 401.
+          const after = await sessionCall(outer);
+          return [nested, after];
+        });
+
+        expect(result).toEqual(['token-1', 'token-1']);
+        expect(tokenCounter).toBe(1);
+        expect(signOutCalls).toBe(1);
+        expect(log).not.toHaveBeenCalledWith(
+          expect.objectContaining({ message: expect.stringContaining('Failed to sign out') }),
+          expect.anything(),
+        );
+        expect(exportedForTesting.getPatSessionLockCount()).toBe(0);
+      });
+
+      it('reuses the outer PAT session across sequential and deeper nested calls', async () => {
+        const result = await callPat(async (outer) => {
+          const first = await callPat(sessionCall);
+          const second = await callPat(async () => await callPat(sessionCall));
+          return [first, second, await sessionCall(outer)];
+        });
+
+        expect(result).toEqual(['token-1', 'token-1', 'token-1']);
+        expect(tokenCounter).toBe(1);
+        expect(signOutCalls).toBe(1);
+      });
+
+      it('propagates a nested callback error without signing out the outer session', async () => {
+        const result = await callPat(async (outer) => {
+          await expect(
+            callPat(async () => {
+              throw new Error('nested failed');
+            }),
+          ).rejects.toThrow('nested failed');
+          expect(signOutCalls).toBe(0);
+          return await sessionCall(outer);
+        });
+
+        expect(result).toBe('token-1');
+        expect(signOutCalls).toBe(1);
+      });
+
+      it('rejects a nested call whose request is already cancelled, without running it', async () => {
+        const controller = new AbortController();
+        controller.abort(new Error('request cancelled'));
+        const nestedCallback = vi.fn();
+
+        const result = await callPat(async (outer) => {
+          await expect(callPat(nestedCallback, 'pat', controller.signal)).rejects.toThrow(
+            'request cancelled',
+          );
+          return await sessionCall(outer);
+        });
+
+        expect(nestedCallback).not.toHaveBeenCalled();
+        expect(result).toBe('token-1');
+        expect(signOutCalls).toBe(1);
+      });
+
+      it('signs in afresh for work that escaped a finished outer call', async () => {
+        let escaped!: () => Promise<unknown>;
+        await callPat(async () => {
+          escaped = () => callPat(sessionCall);
+        });
+        expect(signOutCalls).toBe(1);
+
+        // The outer session is signed out, so this must not reuse it.
+        await expect(escaped()).resolves.toBe('token-2');
+        expect(tokenCounter).toBe(2);
+        expect(signOutCalls).toBe(2);
+      });
+
+      it('does not share a PAT session between concurrent top-level calls', async () => {
+        const results = await Promise.all([callPat(sessionCall), callPat(sessionCall)]);
+        expect(results).toEqual(['token-1', 'token-2']);
+        expect(signOutCalls).toBe(2);
+      });
+
+      it('still signs in a nested direct-trust call (non-PAT paths unchanged)', async () => {
+        vi.stubEnv('JWT_SUB_CLAIM', 'test-jwt-sub-claim');
+        vi.stubEnv('CONNECTED_APP_CLIENT_ID', 'test-client-id');
+        vi.stubEnv('CONNECTED_APP_SECRET_ID', 'test-secret-id');
+        vi.stubEnv('CONNECTED_APP_SECRET_VALUE', 'test-secret-value');
+
+        await callPat(
+          async (outer) =>
+            await callPat(async (inner) => expect(inner).not.toBe(outer), 'direct-trust'),
+          'direct-trust',
+        );
+        expect(tokenCounter).toBe(2);
+        expect(signOutCalls).toBe(2);
+      });
+
+      it('rejects a queued call whose request is cancelled, without signing it in', async () => {
+        let releaseFirst!: () => void;
+        const first = callPat(() => new Promise<void>((resolve) => (releaseFirst = resolve)));
+        const controller = new AbortController();
+        const queued = callPat(sessionCall, 'pat', controller.signal);
+
+        controller.abort(new Error('request cancelled'));
+        await expect(queued).rejects.toThrow('request cancelled');
+        await vi.waitFor(() => expect(releaseFirst).toBeDefined());
+        releaseFirst();
+        await first;
+        expect(tokenCounter).toBe(1);
+        // The cancelled call's queue entry is dropped once everyone ahead of it has settled.
+        await vi.waitFor(() => expect(exportedForTesting.getPatSessionLockCount()).toBe(0));
+      });
+
+      it('keeps the PAT session exclusive when the last queued call is cancelled and another arrives', async () => {
+        let releaseFirst!: () => void;
+        const firstHeld = new Promise<void>((resolve) => (releaseFirst = resolve));
+        const first = callPat(async (restApi) => {
+          await firstHeld;
+          return await sessionCall(restApi);
+        });
+        const controller = new AbortController();
+        const cancelled = callPat(sessionCall, 'pat', controller.signal);
+        controller.abort(new Error('request cancelled'));
+        await expect(cancelled).rejects.toThrow('request cancelled');
+
+        // Arrives while the cancelled call was the queue tail: it must still wait for `first`.
+        const third = callPat(sessionCall);
+        await vi.waitFor(() => expect(concurrentSessions).toBe(1));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(tokenCounter).toBe(1);
+
+        releaseFirst();
+        await expect(Promise.all([first, third])).resolves.toEqual(['token-1', 'token-2']);
+        expect(maxConcurrentSessions).toBe(1);
+        await vi.waitFor(() => expect(exportedForTesting.getPatSessionLockCount()).toBe(0));
+      });
+
+      it('does not serialize calls on different PATs', async () => {
+        const holdUntilBothSignedIn = concurrentBarrier(2);
+        vi.stubEnv('AUTH', 'pat');
+        const configA = getConfig();
+        vi.stubEnv('PAT_NAME', 'patrick');
+        const configB = getConfig();
+
+        await Promise.all(
+          [configA, configB].map((config) =>
+            useRestApi({
+              config,
+              requestId: mockRequestId,
+              server: new WebMcpServer(),
+              tableauAuthInfo: undefined,
+              jwtScopes: [],
+              signal: new AbortController().signal,
+              ...defaultLuidGetters,
+              callback: holdUntilBothSignedIn,
+            }),
+          ),
+        );
+        expect(maxConcurrentSessions).toBe(2);
+      });
+
+      it('does not serialize direct-trust sign-ins (not single-session)', async () => {
+        vi.stubEnv('JWT_SUB_CLAIM', 'test-jwt-sub-claim');
+        vi.stubEnv('CONNECTED_APP_CLIENT_ID', 'test-client-id');
+        vi.stubEnv('CONNECTED_APP_SECRET_ID', 'test-secret-id');
+        vi.stubEnv('CONNECTED_APP_SECRET_VALUE', 'test-secret-value');
+
+        const holdUntilBothSignedIn = concurrentBarrier(2);
+        await Promise.all([
+          callPat(holdUntilBothSignedIn, 'direct-trust'),
+          callPat(holdUntilBothSignedIn, 'direct-trust'),
+        ]);
+        expect(maxConcurrentSessions).toBe(2);
+        expect(exportedForTesting.getPatSessionLockCount()).toBe(0);
+      });
+    });
+
+    describe('PAT session lock key', () => {
+      const { getPatSessionLockKey } = exportedForTesting;
+      const server = new WebMcpServer();
+      const passthrough: TableauAuthInfo = {
+        type: 'Passthrough',
+        username: 'test-user',
+        userId: 'user-luid-123',
+        server: 'https://my-tableau-server.com',
+        siteId: 'site-luid',
+        siteName: 'test-site',
+        raw: 'abc123|xyz789|site-luid',
+      };
+
+      function keyFor(
+        env: Record<string, string>,
+        tableauAuthInfo?: TableauAuthInfo,
+      ): string | undefined {
+        for (const [name, value] of Object.entries(env)) {
+          vi.stubEnv(name, value);
+        }
+        return getPatSessionLockKey({
+          config: getConfig(),
+          server,
+          tableauAuthInfo,
+          signal: new AbortController().signal,
+          disableLogging: true,
+        });
+      }
+
+      it('is keyed by server, site and PAT name', () => {
+        const base = keyFor({ AUTH: 'pat' });
+        expect(base).toBe(JSON.stringify([mockHost, 'tc25', 'sponge']));
+        expect(keyFor({ AUTH: 'pat', PAT_NAME: 'patrick' })).not.toBe(base);
+        expect(keyFor({ AUTH: 'pat', PAT_NAME: 'sponge', SITE_NAME: 'other-site' })).not.toBe(base);
+        expect(
+          keyFor({ AUTH: 'pat', SITE_NAME: 'tc25', SERVER: 'https://other-server.com' }),
+        ).not.toBe(base);
+      });
+
+      it('falls back to the auth info server, then to an empty server, when SERVER is unset', () => {
+        vi.stubEnv('AUTH', 'pat');
+        const config = { ...getConfig(), server: '' };
+        const bearer = { type: 'Bearer', server: 'https://from-token.com' } as TableauAuthInfo;
+        const args = {
+          server,
+          signal: new AbortController().signal,
+          disableLogging: true as const,
+        };
+
+        expect(getPatSessionLockKey({ ...args, config, tableauAuthInfo: bearer })).toBe(
+          JSON.stringify(['https://from-token.com', 'tc25', 'sponge']),
+        );
+        expect(getPatSessionLockKey({ ...args, config, tableauAuthInfo: undefined })).toBe(
+          JSON.stringify(['', 'tc25', 'sponge']),
+        );
+      });
+
+      it('never contains the PAT secret', () => {
+        const key = keyFor({ AUTH: 'pat', PAT_VALUE: 'super-secret-pat-value' });
+        expect(key).toBeDefined();
+        expect(key).not.toContain('super-secret-pat-value');
+      });
+
+      it('is undefined for Passthrough auth under AUTH=pat (no sign-in happens)', () => {
+        expect(keyFor({ AUTH: 'pat' }, passthrough)).toBeUndefined();
+      });
+
+      it('is undefined for auth modes that do not sign in with a PAT', () => {
+        vi.stubEnv('AUTH', 'pat');
+        const oauthConfig = { ...getConfig(), auth: 'oauth' as const };
+        expect(
+          getPatSessionLockKey({
+            config: oauthConfig,
+            server,
+            tableauAuthInfo: undefined,
+            signal: new AbortController().signal,
+            disableLogging: true,
+          }),
+        ).toBeUndefined();
+        expect(
+          keyFor({
+            AUTH: 'direct-trust',
+            JWT_SUB_CLAIM: 'test-jwt-sub-claim',
+            CONNECTED_APP_CLIENT_ID: 'test-client-id',
+            CONNECTED_APP_SECRET_ID: 'test-secret-id',
+            CONNECTED_APP_SECRET_VALUE: 'test-secret-value',
+          }),
+        ).toBeUndefined();
+        expect(
+          getPatSessionLockKey({
+            config: { ...getConfig(), auth: 'uat' as const },
+            server,
+            tableauAuthInfo: undefined,
+            signal: new AbortController().signal,
+            disableLogging: true,
+          }),
+        ).toBeUndefined();
+      });
     });
   });
 

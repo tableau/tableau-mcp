@@ -4,7 +4,9 @@ import { Result } from 'ts-results-es';
 import { McpToolError } from '../errors/mcpToolError.js';
 import { getNotificationMessageForTool, notifier } from '../logging/notification.js';
 import { Server } from '../server.js';
+import { MAX_TELEMETRY_CLIENT_ID_LENGTH } from '../telemetry/clientDisplayName.js';
 import { TypeOrProvider } from '../utils/provider.js';
+import { redactSecretArgs } from '../utils/redactSecretArgs.js';
 import {
   TableauRequestHandlerExtra,
   TableauToolCallback,
@@ -80,6 +82,28 @@ export type LogAndExecuteParams<
 };
 
 /**
+ * Server version and MCP initialize `clientInfo` for the `tool_call` product telemetry event.
+ * Client-supplied values are capped like the OAuth client id. Never throws: telemetry must not
+ * break a tool call.
+ */
+export function getClientTelemetryFields(server: Server): {
+  mcp_version: string;
+  client_name: string;
+  client_version: string;
+} {
+  try {
+    const clientInfo = server.clientInfo;
+    return {
+      mcp_version: server.version,
+      client_name: (clientInfo?.name ?? '').slice(0, MAX_TELEMETRY_CLIENT_ID_LENGTH),
+      client_version: (clientInfo?.version ?? '').slice(0, MAX_TELEMETRY_CLIENT_ID_LENGTH),
+    };
+  } catch {
+    return { mcp_version: '', client_name: '', client_version: '' };
+  }
+}
+
+/**
  * Represents an MCP tool
  *
  * @template Args - The schema of the tool's parameters or undefined if the tool has no parameters
@@ -134,7 +158,8 @@ export abstract class Tool<
       getNotificationMessageForTool({
         requestId,
         toolName: this.name,
-        args,
+        // Never forward a confirmation / approval token to the client's log stream.
+        args: redactSecretArgs(args),
         username,
       }),
     );

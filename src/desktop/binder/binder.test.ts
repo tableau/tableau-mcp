@@ -1898,6 +1898,39 @@ describe('binder/schema width cap', () => {
     );
   });
 
+  it.each([
+    ['no datasources', '<workbook><datasources/></workbook>'],
+    [
+      'only Parameters',
+      "<workbook><datasources><datasource name='Parameters'/></datasources></workbook>",
+    ],
+  ])('escalates no-datasource-fields with %s', async (_label, workbookXml) => {
+    const result = await bindTemplate({
+      ask: 'bar chart of Sales by Region',
+      workbookXml,
+      manifests: descriptors,
+    });
+
+    expect(result).toMatchObject({ status: 'escalate', reason: 'no-datasource-fields' });
+  });
+
+  it('does not report no-datasource-fields when only the scoped datasource is empty', async () => {
+    const workbookXml = WORKBOOK_XML.replace(
+      '</datasources>',
+      "<datasource name='Empty'><column name='[Hidden]' role='dimension' type='nominal' datatype='string' hidden='true' /></datasource></datasources>",
+    );
+    expect(summarizeSchema(workbookXml, 'Empty').fields).toEqual([]);
+
+    const result = await bindTemplate({
+      ask: 'bar chart of Sales by Region',
+      workbookXml,
+      manifests: descriptors,
+      datasource: 'Empty',
+    });
+
+    expect(result).not.toMatchObject({ reason: 'no-datasource-fields' });
+  });
+
   it('fails closed in the classifier above the field cap', () => {
     expect(
       classifyNoLlm(
