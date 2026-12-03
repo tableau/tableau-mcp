@@ -246,6 +246,19 @@ describe('flow mutation audit records', () => {
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
 
+  it('does not flag a definite 4xx rejection as possibly applied', async () => {
+    const token = getPreviewToken(await callTool('run-flow'));
+    mocks.mutate.mockRejectedValueOnce(
+      Object.assign(new Error(PARAMETER_VALUE), { isAxiosError: true, response: { status: 403 } }),
+    );
+    expect((await callTool('run-flow', { confirm: true, confirmationToken: token })).isError).toBe(
+      true,
+    );
+    const failed = getAuditRecords()[1];
+    expect(failed).toMatchObject({ result: 'failed', failureDetail: 'flow-write-forbidden' });
+    expect(failed).not.toHaveProperty('mutationSubmitted');
+  });
+
   it('records a preview rejected before token creation', async () => {
     vi.mocked(RestApi.versionIsAtLeast).mockReturnValue(false);
     expect((await callTool('run-flow')).isError).toBe(true);

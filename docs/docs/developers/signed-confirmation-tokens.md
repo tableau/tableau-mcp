@@ -278,9 +278,10 @@ is applied only by an app-only confirm tool (`confirm-delete-content`,
   records `denied` with a reason, such as `expired`, `state-changed`, or `replayed`. Operational and
   mutation errors record `failed` with a structured error type. Completed runs include `jobId` and
   `flowRunId` when Tableau returns them. Cancellation records the requested `flowRunId`. A `failed`
-  record with `mutationSubmitted: true` means the REST call was sent: a timeout or lost response can
-  follow a mutation Tableau accepted, so check Tableau before assuming nothing ran. A `failed` record
-  without it means the call was never sent.
+  record with `mutationSubmitted: true` means the REST call was sent and its outcome is unknown: a
+  timeout, 5xx, or lost response can follow a mutation Tableau accepted, so check Tableau before
+  assuming nothing ran. A `failed` record without it means nothing was applied: the call was never
+  sent, or Tableau rejected it with a 4xx other than 408.
   Audit consumers must accept `schemaVersion: 3` before this release is deployed.
 - Consumers can route v3 records by `schemaVersion`. The `confirmationEvidence.tokenHash` field
   carries a hex HMAC-SHA256 of the token ID, or `null` if no well-formed token was presented or

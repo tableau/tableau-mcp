@@ -3,6 +3,7 @@ import { Result } from 'ts-results-es';
 import { McpToolError } from '../../../errors/mcpToolError.js';
 import { RunFlowJob } from '../../../sdks/tableau/types/job.js';
 import { emitAuditRecord, FlowMutationAuditRecord } from '../_lib/auditRecord.js';
+import { isDefiniteNotAppliedStatus } from '../_lib/mutationGuard.js';
 import { hashConfirmationTokenForAudit, SignedTokenEvidence } from '../_lib/signedTokenEvidence.js';
 import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 
@@ -77,7 +78,11 @@ export function auditFlowMutation<T extends string | { mcp: unknown; job?: RunFl
           record({
             result: 'failed',
             failureDetail: error instanceof McpToolError ? error.type : 'unexpected-error',
-            ...(mutationStarted && { mutationSubmitted: true as const }),
+            // A definite 4xx means Tableau rejected the call, so nothing applied.
+            ...(mutationStarted &&
+              !(error instanceof McpToolError && isDefiniteNotAppliedStatus(error.statusCode)) && {
+                mutationSubmitted: true as const,
+              }),
           });
         }
       };
