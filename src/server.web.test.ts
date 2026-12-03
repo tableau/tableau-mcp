@@ -1759,6 +1759,101 @@ describe('server', () => {
     expect(getInstructions(server)).toContain('site role could not be determined');
   });
 
+  it('names the omitted tools in the role warning and does not claim retries happened', async () => {
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue(undefined);
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    const instructions = getInstructions(server);
+    expect(instructions).toContain('these tools were omitted from this session: mock-admin-tool');
+    expect(instructions).toContain('likely a transient error');
+    expect(instructions).not.toContain('after multiple attempts');
+  });
+
+  // The admin block must not recommend tools that are not in the session (W-24892243).
+  it('omits the admin guidance when no admin-role tool was registered (role fetch failed)', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue(undefined);
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    const instructions = getInstructions(server);
+    expect(instructions).not.toContain('site-administration capabilities');
+    expect(instructions).not.toContain('Use the query-admin-insights tool');
+    expect(instructions).toContain('site role could not be determined');
+  });
+
+  it('omits the admin guidance for a Viewer (admin tools legitimately omitted)', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue('Viewer');
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    expect(getInstructions(server)).not.toContain('site-administration capabilities');
+  });
+
+  it('keeps the admin guidance without the query-admin-insights sentence when only another admin tool registered', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue('SiteAdministratorCreator');
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    const instructions = getInstructions(server);
+    expect(instructions).toContain('site-administration capabilities');
+    expect(instructions).toContain('Do not require the user to state or re-confirm admin status');
+    expect(instructions).not.toContain('Use the query-admin-insights tool');
+  });
+
+  it('includes the query-admin-insights sentence when that tool registered', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue('SiteAdministratorCreator');
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([
+      { ...createMockAdminTool(), name: 'query-admin-insights' } as WebTool<any>,
+    ]);
+
+    await server.registerTools();
+
+    const instructions = getInstructions(server);
+    expect(instructions).toContain('site-administration capabilities');
+    expect(instructions).toContain('Use the query-admin-insights tool');
+    // Admin guidance precedes the usage guidance, in that order.
+    expect(instructions.indexOf('Use the query-admin-insights tool')).toBeLessThan(
+      instructions.indexOf('Do not require the user'),
+    );
+  });
+
+  it('does not add admin guidance when admin tools are disabled, even if an admin-role tool registered', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', undefined);
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(() => false);
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue('SiteAdministratorCreator');
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    expect(server.mcpServer.registerTool).toHaveBeenCalledWith(
+      'mock-admin-tool',
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(getInstructions(server)).not.toContain('site-administration capabilities');
+  });
+
   it('does not warn when the role was fetched but ranks too low (legitimate omission)', async () => {
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue('Viewer');
 

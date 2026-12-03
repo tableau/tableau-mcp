@@ -1,7 +1,7 @@
 import { isAxiosError } from 'axios';
 import { Err, Ok, Result } from 'ts-results-es';
 
-import { RestApiArgs, useRestApi } from '../../restApiInstance.js';
+import { RestApiArgs, signsInWithPat, useRestApi } from '../../restApiInstance.js';
 import { RestApi } from '../../sdks/tableau/restApi.js';
 import { isAdminSiteRole } from '../../sdks/tableau/types/user.js';
 import { retry } from '../../utils/retry.js';
@@ -40,6 +40,9 @@ export async function assertAdmin(
 /** Total number of site-role fetch attempts (1 initial + {@link MAX_SITE_ROLE_FETCH_ATTEMPTS}-1 retries). */
 export const MAX_SITE_ROLE_FETCH_ATTEMPTS = 3;
 
+/** Under PAT auth, how many times an `unauthorized` `/sessions/current` is retried (see below). */
+export const MAX_PAT_UNAUTHORIZED_SESSION_RETRIES = 1;
+
 /**
  * Wraps a failed `GET /sessions/current` lookup so the shared {@link retry} helper can decide
  * whether to retry: an `unauthorized` session is a deterministic bad/expired credential (don't
@@ -65,15 +68,25 @@ class CurrentSessionFetchError extends Error {
  * `/sessions/current` does not need userId ands works uniformly across every auth type.
  *
  * Retries a failing fetch (up to {@link MAX_SITE_ROLE_FETCH_ATTEMPTS} total attempts) via the shared
- * {@link retry} helper. A deterministic failure is *not* retried: an `unauthorized` session, or a
- * 4xx thrown by the sign-in step on the pat/uat/direct-trust path (e.g. 401/403), can't be changed
- * by retrying, so we fail fast rather than delaying registration for every unauthorized caller.
+ * {@link retry} helper. A deterministic failure is *not* retried: an `unauthorized` session (except
+ * under PAT auth, see below), or a 4xx thrown by the sign-in step on the pat/uat/direct-trust path
+ * (e.g. 401/403), can't be changed by retrying, so we fail fast rather than delaying registration
+ * for every unauthorized caller.
+ *
+ * Under PAT auth an `unauthorized` session right after a successful sign-in means another sign-in
+ * with the same PAT replaced our session (a PAT allows one active session), so that is retried
+ * {@link MAX_PAT_UNAUTHORIZED_SESSION_RETRIES} time(s). In-process callers can't race this way (see
+ * the PAT lock in useRestApi); the retry covers another process signing in with the same PAT.
  *
  * returns `undefined` if retries are exhausted or a non-retryable error is thrown.
  */
 export async function getCurrentUserSiteRole(
   restApiArgs: RestApiArgs,
 ): Promise<string | undefined> {
+  // Same predicate as the PAT lock key: a Passthrough caller under AUTH=pat reuses its own token, so
+  // its 401 is a genuine bad token, not a replaced PAT session.
+  const isPatAuth = signsInWithPat(restApiArgs);
+  let unauthorizedRetries = 0;
   try {
     return await retry(
       async () =>
@@ -94,9 +107,15 @@ export async function getCurrentUserSiteRole(
       {
         maxRetries: MAX_SITE_ROLE_FETCH_ATTEMPTS - 1,
         retryIf: (error) => {
-          // A deterministic auth failure (bad/expired credential) won't change on retry.
           if (error instanceof CurrentSessionFetchError) {
-            return error.reason.type !== 'unauthorized';
+            // A deterministic auth failure (bad/expired token) won't change on retry. Under PAT auth,
+            // though, sign-in just succeeded, so a 401 here means a concurrent sign-in with the same
+            // PAT (e.g. from another process) replaced this session; a fresh sign-in can succeed.
+            // Retry that once: a second 401 is treated as a real auth failure.
+            if (error.reason.type !== 'unauthorized') {
+              return true;
+            }
+            return isPatAuth && unauthorizedRetries++ < MAX_PAT_UNAUTHORIZED_SESSION_RETRIES;
           }
           // Sign-in on the pat/uat/direct-trust path can still throw an axios error directly; a 4xx
           // there (e.g. 401/403/404) is likewise deterministic, so don't retry it.

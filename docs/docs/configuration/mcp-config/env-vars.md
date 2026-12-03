@@ -55,8 +55,8 @@ The method the MCP server uses to authenticate to the Tableau REST APIs.
 - Setting `passthrough` implies
   [`ENABLE_PASSTHROUGH_AUTH`](authentication/passthrough.md#enable_passthrough_auth) is `true`,
   requires `TRANSPORT=http`, and requires every request to carry a token in the `X-Tableau-Auth`
-  header or the `workgroup_session_id` cookie (there is no fallback auth method).
-  OAuth stays disabled in this mode, even when `OAUTH_ISSUER` is set. See
+  header or the `workgroup_session_id` cookie (there is no fallback auth method). OAuth stays
+  disabled in this mode, even when `OAUTH_ISSUER` is set. See
   [Passthrough Authentication](authentication/passthrough).
 
 <hr />
@@ -228,8 +228,8 @@ be available. This variable is site overridable, see [Site Settings](site-settin
 ## `TOOL_PROFILE`
 
 Selects which tools the Desktop authoring server registers, and whether the combined Web and Desktop
-server loads its Web tools lazily. The value is trimmed and lowercased. The standalone Web
-server ignores `TOOL_PROFILE`. On the combined server, only `combined-lean` changes the Web half.
+server loads its Web tools lazily. The value is trimmed and lowercased. The standalone Web server
+ignores `TOOL_PROFILE`. On the combined server, only `combined-lean` changes the Web half.
 
 - Unset or `dynamic-authoring`: the Desktop server registers a lean native authoring subset.
 - `full`: every Desktop tool.
@@ -239,10 +239,10 @@ server ignores `TOOL_PROFILE`. On the combined server, only `combined-lean` chan
 
 Lazy Web loading for `combined-lean` happens only on the combined server, which runs over stdio with
 one identity per process. On the standalone Desktop server, `combined-lean` acts like `full`. On the
-combined server, only the `load-web-tools` tool is listed for the Web half at startup. A client calls
-it with a tool group name (or `all`), the server registers that group's tools, and it sends a
-`tools/list_changed` notification. The tool's description lists every group and its tools. Standalone
-Web servers register every Web tool.
+combined server, only the `load-web-tools` tool is listed for the Web half at startup. A client
+calls it with a tool group name (or `all`), the server registers that group's tools, and it sends a
+`tools/list_changed` notification. The tool's description lists every group and its tools.
+Standalone Web servers register every Web tool.
 
 The `load-web-tools` result is JSON `{ status, toolNames, warnings?, notes? }`:
 
@@ -320,14 +320,13 @@ This means that:
   [`MAX_RESULT_LIMIT`](#max_result_limit) variable will be used instead.
 - Each limit must be a positive number, or `*` to indicate unbounded results.
 
-
 <hr />
 
 ## `DISABLE_QUERY_DATASOURCE_VALIDATION_REQUESTS`
 
 Disables requests that are made to the VizQl Data Service for validating queries in the
-[`query-datasource`](../../web-tools/data-qna/query-datasource.md) tool. Does not disable the ability to
-query the datasource. This variable is site and request overridable, see
+[`query-datasource`](../../web-tools/data-qna/query-datasource.md) tool. Does not disable the
+ability to query the datasource. This variable is site and request overridable, see
 [Site Settings](site-settings.md) and [Request Overrides](request-overrides.md).
 
 - Default: `false`
@@ -338,23 +337,24 @@ query the datasource. This variable is site and request overridable, see
 
 ## `DISABLE_QUERY_DATASOURCE_FILTER_VALIDATION`
 
-Removed; use [`DISABLE_QUERY_DATASOURCE_VALIDATION_REQUESTS`](#disable_query_datasource_validation_requests).
+Removed; use
+[`DISABLE_QUERY_DATASOURCE_VALIDATION_REQUESTS`](#disable_query_datasource_validation_requests).
 
 <hr />
 
 ## `DISABLE_METADATA_API_REQUESTS`
 
 Disables `graphql` requests to the Tableau Metadata API in the
-[`get-datasource-metadata`](../../web-tools/data-qna/get-datasource-metadata.md) tool. This variable is
-site and request overridable, see [Site Settings](site-settings.md) and
+[`get-datasource-metadata`](../../web-tools/data-qna/get-datasource-metadata.md) tool. This variable
+is site and request overridable, see [Site Settings](site-settings.md) and
 [Request Overrides](request-overrides.md).
 
 - Default: `false`
 - When `true`, skips requests to the `graphql` endpoint that provides additional context to field
   metadata.
 - Set this to `true` if you are using the
-  [`get-datasource-metadata`](../../web-tools/data-qna/get-datasource-metadata.md) tool and the Tableau
-  Metadata API is not enabled on your Tableau Server.
+  [`get-datasource-metadata`](../../web-tools/data-qna/get-datasource-metadata.md) tool and the
+  Tableau Metadata API is not enabled on your Tableau Server.
 
 <hr />
 
@@ -415,7 +415,9 @@ TELEMETRY_PROVIDER_CONFIG='{"module": "./my-telemetry-provider.js"}'
 ```
 
 The custom provider module should export a default class (or named export `TelemetryProvider`) that
-implements the [`TelemetryProvider`](https://github.com/tableau/tableau-mcp/blob/main/src/telemetry/types.ts) interface.
+implements the
+[`TelemetryProvider`](https://github.com/tableau/tableau-mcp/blob/main/src/telemetry/types.ts)
+interface.
 
 <hr />
 
@@ -425,19 +427,22 @@ The feature gate provider to use for feature flag management.
 
 - Default: `server`
 - Possible values:
-  - `server` - File-based feature gate using `features.json` (default, for on-premise Tableau Server)
+  - `server` - File-based feature gate using `features.json` (default, for on-premise Tableau
+    Server)
   - `custom` - Load a custom feature gate provider from a user-specified module
 
 :::tip[Custom Provider]
 
-To use a custom feature gate provider, set `FEATURE_GATE_PROVIDER=custom` and provide the module path via `FEATURE_GATE_PROVIDER_CONFIG`:
+To use a custom feature gate provider, set `FEATURE_GATE_PROVIDER=custom` and provide the module
+path via `FEATURE_GATE_PROVIDER_CONFIG`:
 
 ```bash
 FEATURE_GATE_PROVIDER=custom
 FEATURE_GATE_PROVIDER_CONFIG='{"module":"./my-feature-gate.js"}'
 ```
 
-The custom provider module should export a default class or named export `FeatureGateProvider` that implements the `FeatureGateProvider` interface.
+The custom provider module should export a default class or named export `FeatureGateProvider` that
+implements the `FeatureGateProvider` interface.
 
 :::
 
@@ -451,11 +456,13 @@ Configuration for custom feature gate providers (JSON string).
 - Format: `{"module": "<path-to-module>", ...additional-config}`
 
 The `module` field can be:
+
 - A relative file path (e.g., `./my-provider.js`) - resolved from process working directory
 - An absolute file path (e.g., `/path/to/provider.js`)
 - An npm package name (e.g., `@company/feature-gate-provider`)
 
 **Example:**
+
 ```bash
 FEATURE_GATE_PROVIDER_CONFIG='{"module":"./providers/cloud-feature-gate.js"}'
 ```
@@ -561,8 +568,8 @@ events. It is empty if the launcher did not set it.
 
 ## `TABLEAU_CHAT_ID`
 
-Desktop only. The launcher sets it, and it is sent as `chat_id` on Desktop product telemetry
-events. It is empty if the launcher did not set it.
+Desktop only. The launcher sets it, and it is sent as `chat_id` on Desktop product telemetry events.
+It is empty if the launcher did not set it.
 
 <hr />
 
@@ -578,21 +585,26 @@ events. It is empty if unset, and ignored unless it is a well-formed GUID.
 Every event also carries `type`, `host_timestamp` (UTC time of the call), `service_name`
 (`tableau-mcp`), `podname` and `is_hyperforce`.
 
-| Field                                          | Web                                                                                                                                         | Desktop                                                                               |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `tool_name`, `request_id`                      | yes                                                                                                                                         | yes                                                                                   |
-| `session_id`                                   | MCP session ID, empty on stdio                                                                                                              | `TABLEAU_DESKTOP_SESSION_LUID`, empty if unset                                        |
-| `site_luid`, `user_luid`                       | from the signed-in session                                                                                                                  | `TABLEAU_SITE_LUID`, `TABLEAU_USER_LUID`                                              |
-| `chat_id`                                      | not sent                                                                                                                                    | `TABLEAU_CHAT_ID`                                                                     |
-| `success`                                      | yes                                                                                                                                         | yes                                                                                   |
-| `error_code`                                   | empty on success. On failure, the HTTP status of the error, empty if the error result carries none, or `500` for a thrown error without one | status code of a typed tool error, else empty                                         |
-| `error_message`                                | text of the tool's error result (free text)                                                                                                 | stable error type slug only (for example `args-validation`), empty for untyped errors |
-| `auth_type`                                    | `pat`, `uat`, `direct-trust`, `embedded-oauth`, `tableau-oauth`, `passthrough` or `unknown`                                                 | `desktop`                                                                             |
-| `oauth_client_id`, `oauth_client_display_name` | OAuth client of the caller, if any                                                                                                          | empty                                                                                 |
+| Field                                          | Web                                                                                                                                                                                               | Desktop                                                                               |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `tool_name`, `request_id`                      | yes                                                                                                                                                                                               | yes                                                                                   |
+| `session_id`                                   | MCP session ID, empty on stdio                                                                                                                                                                    | `TABLEAU_DESKTOP_SESSION_LUID`, empty if unset                                        |
+| `site_luid`, `user_luid`                       | from the signed-in session                                                                                                                                                                        | `TABLEAU_SITE_LUID`, `TABLEAU_USER_LUID`                                              |
+| `chat_id`                                      | not sent                                                                                                                                                                                          | `TABLEAU_CHAT_ID`                                                                     |
+| `success`                                      | yes                                                                                                                                                                                               | yes                                                                                   |
+| `error_code`                                   | empty on success. On failure, the HTTP status of the error, empty if the error result carries none, or `500` for a thrown error without one                                                       | status code of a typed tool error, else empty                                         |
+| `error_message`                                | text of the tool's error result (free text)                                                                                                                                                       | stable error type slug only (for example `args-validation`), empty for untyped errors |
+| `auth_type`                                    | `pat`, `uat`, `direct-trust`, `embedded-oauth`, `tableau-oauth`, `passthrough` or `unknown`                                                                                                       | `desktop`                                                                             |
+| `oauth_client_id`, `oauth_client_display_name` | OAuth client of the caller, if any                                                                                                                                                                | empty                                                                                 |
+| `parameters`                                   | JSON with `object_type` and `object_luid` of the Tableau object the call acted on, never raw arguments; empty when there is none                                                                  | empty                                                                                 |
+| `mcp_version`                                  | version of this MCP server                                                                                                                                                                        | version of this MCP server                                                            |
+| `client_name`                                  | `clientInfo.name` from the MCP `initialize` request (not the OAuth client behind `oauth_client_display_name`), cut to 200 characters. Empty in stateless HTTP (`DISABLE_SESSION_MANAGEMENT=true`) | `clientInfo.name` from the MCP `initialize` request, cut to 200 characters            |
+| `client_version`                               | `clientInfo.version` from the MCP `initialize` request, cut to 200 characters. Empty in stateless HTTP (`DISABLE_SESSION_MANAGEMENT=true`)                                                        | `clientInfo.version` from the MCP `initialize` request, cut to 200 characters         |
 
 The web `record-event` tool (used only by MCP apps, behind the `mcp-apps` feature flag) also sends a
 separate `tableau_mcp_event` with `event_type`, `message` (text supplied by the calling app, cut to
-1024 characters), `site_luid`, `user_luid` and `auth_type`. Calling it also sends the usual `tool_call` event.
+1024 characters), `site_luid`, `user_luid` and `auth_type`. Calling it also sends the usual
+`tool_call` event.
 
 [mcp-transport]: https://modelcontextprotocol.io/docs/concepts/transports
 [tab-ds-connections]:
@@ -640,22 +652,28 @@ called again with that token, after the user approves the preview.
   [`FLOW_READ_TOOLS_ENABLED`](#flow_read_tools_enabled)
 - When enabled, registers:
   - [`run-flow`](../../web-tools/flows/run-flow.md) — run a flow on demand (Run Flow Now)
-  - [`run-flow-task`](../../web-tools/flows/run-flow-task.md) — run an existing scheduled task now (Run Flow Task)
-  - [`cancel-flow-run`](../../web-tools/flows/cancel-flow-run.md) — request cancellation of a flow run (Cancel Flow Run)
+  - [`run-flow-task`](../../web-tools/flows/run-flow-task.md) — run an existing scheduled task now
+    (Run Flow Task)
+  - [`cancel-flow-run`](../../web-tools/flows/cancel-flow-run.md) — request cancellation of a flow
+    run (Cancel Flow Run)
 - When disabled, these tools are not registered, and the `tableau:mcp:flow:run` and
   `tableau:mcp:flow:cancel` scopes are not accepted. Their REST API scopes (`tableau:flows:run`,
   `tableau:flow_tasks:run`, and `tableau:flow_runs:update`) are not advertised
-- These tools require **Data Management with Tableau Prep Conductor**, and the site's **Run Now** setting must be enabled. They honor the caller's flow permissions and the server's `INCLUDE_PROJECT_IDS` / `INCLUDE_TAGS` bounded context
-- Known REST API minimums are preflighted before mutation (`run-flow`: 3.14+; `cancel-flow-run`: 3.10+). License, site-setting, deployment, and permission failures are surfaced from Tableau's REST error details
+- These tools require **Data Management with Tableau Prep Conductor**, and the site's **Run Now**
+  setting must be enabled. They honor the caller's flow permissions and the server's
+  `INCLUDE_PROJECT_IDS` / `INCLUDE_TAGS` bounded context
+- Known REST API minimums are preflighted before mutation (`run-flow`: 3.14+; `cancel-flow-run`:
+  3.10+). License, site-setting, deployment, and permission failures are surfaced from Tableau's
+  REST error details
 - You can still remove individual flow tools with [`EXCLUDE_TOOLS`](#exclude_tools), or remove all
   of them with `EXCLUDE_TOOLS=flow`
 
-| `FLOW_READ_TOOLS_ENABLED` | `FLOW_WRITE_TOOLS_ENABLED` | Registered flow tools |
-| --- | --- | --- |
-| unset or `true` | unset or `true` | read-only and mutating flow tools |
-| unset or `true` | `false` | read-only flow tools |
-| `false` | unset or `true` | mutating flow tools |
-| `false` | `false` | none |
+| `FLOW_READ_TOOLS_ENABLED` | `FLOW_WRITE_TOOLS_ENABLED` | Registered flow tools             |
+| ------------------------- | -------------------------- | --------------------------------- |
+| unset or `true`           | unset or `true`            | read-only and mutating flow tools |
+| unset or `true`           | `false`                    | read-only flow tools              |
+| `false`                   | unset or `true`            | mutating flow tools               |
+| `false`                   | `false`                    | none                              |
 
 <hr />
 
@@ -698,11 +716,11 @@ shared with everyone and every agent that uses the Knowledge graph.
   accepted, and the `tableau:knowledge:write` REST API scope is not advertised
 - The tool requires the Creator site role or higher
 
-| `KNOWLEDGE_TOOLS_ENABLED` | `KNOWLEDGE_WRITE_TOOLS_ENABLED` | Registered Knowledge tools |
-| --- | --- | --- |
-| `true` | `true` | read-only and mutating Knowledge tools |
-| `true` | unset or `false` | read-only Knowledge tools |
-| unset or `false` | any value | none |
+| `KNOWLEDGE_TOOLS_ENABLED` | `KNOWLEDGE_WRITE_TOOLS_ENABLED` | Registered Knowledge tools             |
+| ------------------------- | ------------------------------- | -------------------------------------- |
+| `true`                    | `true`                          | read-only and mutating Knowledge tools |
+| `true`                    | unset or `false`                | read-only Knowledge tools              |
+| unset or `false`          | any value                       | none                                   |
 
 <hr />
 
@@ -862,8 +880,9 @@ replica that is not yet updated cannot verify a token signed with the new secret
 ## `STALE_CONTENT_MIN_AGE_DAYS`
 
 Default minimum days since last access for content to be considered stale by the
-[`query-admin-insights`](../../web-tools/admin-insights/query-admin-insights.md) tool's `kind: "stale-content"` backend. Callers
-can pass an explicit `minAgeDays` argument to override per-call.
+[`query-admin-insights`](../../web-tools/admin-insights/query-admin-insights.md) tool's
+`kind: "stale-content"` backend. Callers can pass an explicit `minAgeDays` argument to override
+per-call.
 
 - Default: `90`
 - Minimum: `1`
@@ -876,12 +895,13 @@ Overridable per-site via [Site Settings](site-settings.md) and per-request via
 
 ## `PENDING_DELETION_MAX_AGE_DAYS`
 
-The oldest cleanup batch, in days, that a [`delete-content`](../../web-tools/content/delete-content.md)
-confirm still accepts for a workbook or data source. A confirm whose `cleanupDate` is older is
-rejected with `cleanup-batch-expired` and nothing is deleted, so a `pending-deletion-YYYY-MM-DD`
-marker left by a crashed or abandoned preview stops authorizing deletes on its own. The marker
-itself is not removed — clear it with
-[`delete-content`](../../web-tools/content/delete-content.md#pending-deletion-markers) with `action: "remove-pending-tags"`.
+The oldest cleanup batch, in days, that a
+[`delete-content`](../../web-tools/content/delete-content.md) confirm still accepts for a workbook
+or data source. A confirm whose `cleanupDate` is older is rejected with `cleanup-batch-expired` and
+nothing is deleted, so a `pending-deletion-YYYY-MM-DD` marker left by a crashed or abandoned preview
+stops authorizing deletes on its own. The marker itself is not removed — clear it with
+[`delete-content`](../../web-tools/content/delete-content.md#pending-deletion-markers) with
+`action: "remove-pending-tags"`.
 
 Set it longer than any grace/notification window you use between tagging and deleting.
 
@@ -975,7 +995,8 @@ A comma-separated list of domains to allow in the Content-Security-Policy header
 CSP_ALLOWED_DOMAINS=https://*.mycompany.tableau.com,https://*.online.tableau.com
 ```
 
-This allows embedding Tableau visualizations from custom Tableau Server domains in addition to the default Tableau Cloud domains.
+This allows embedding Tableau visualizations from custom Tableau Server domains in addition to the
+default Tableau Cloud domains.
 
 <hr />
 
@@ -989,14 +1010,14 @@ server on read.
 
 - Default: unset (feature disabled — tools return inline base64, the original behavior).
 - When set, must be a valid S3 bucket name (lowercase letters, numbers, dots, and hyphens only).
-- AWS credentials are resolved via the default AWS SDK credential chain (IAM role / instance
-  profile / standard `AWS_*` environment variables); no credentials are read from the MCP config.
+- AWS credentials are resolved via the default AWS SDK credential chain (IAM role / instance profile
+  / standard `AWS_*` environment variables); no credentials are read from the MCP config.
 - For staged workbook and data source publishing, grant `s3:DeleteObject` on
-  `<prefix>workbook-uploads/*` and `<prefix>datasource-uploads/*`, where `<prefix>` is the normalized
-  `MCP_IMAGE_PREFIX` (empty when unset). Staged uploads are deleted after a successful publish, so
-  each upload id can be published once. If deletion fails, including when this permission is missing,
-  publishing still succeeds and logs a warning. Configure bucket lifecycle rules to expire uploads
-  that are never published or whose deletion fails.
+  `<prefix>workbook-uploads/*` and `<prefix>datasource-uploads/*`, where `<prefix>` is the
+  normalized `MCP_IMAGE_PREFIX` (empty when unset). Staged uploads are deleted after a successful
+  publish, so each upload id can be published once. If deletion fails, including when this
+  permission is missing, publishing still succeeds and logs a warning. Configure bucket lifecycle
+  rules to expire uploads that are never published or whose deletion fails.
 - If an upload fails, the tool falls back to returning inline base64 and logs a warning, so image
   retrieval never hard-fails.
 
@@ -1057,8 +1078,8 @@ MCP_IMAGE_PREFIX=tableau/
 
 ## `FILE_TTL`
 
-The lifetime of the presigned GET URL that is returned to the client. The value is in seconds. The link
-should be fetched promptly rather than stored.
+The lifetime of the presigned GET URL that is returned to the client. The value is in seconds. The
+link should be fetched promptly rather than stored.
 
 - Default: `30` (30 seconds).
 - Clamped to the range `5`–`900` (5 seconds–15 minutes).
@@ -1069,6 +1090,7 @@ should be fetched promptly rather than stored.
 ```bash
 FILE_TTL=30
 ```
+
 <hr />
 
 ## Desktop
@@ -1089,31 +1111,31 @@ by end users. Each row is tagged:
 For numeric values, an unparseable value or a value below the minimum is ignored and the default is
 used (it is not raised to the minimum). A value above a clamp is lowered to the clamp.
 
-| Variable                                                                                                        | Default                                                                                                                                                                                                                    | Bounds                                   | What it does                                                                                                                                                                                                                                                                     | Who sets it |
-| --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `EPISODE_EVENTS`                                                                                                | off                                                                                                                                                                                                                        | exactly `on` enables                     | Writes episode events (JSON lines, `episodes-<timestamp>.jsonl`) to `EPISODE_EVENTS_DIR`.                                                                                                                                                                                        | user        |
-| `EPISODE_EVENTS_DIR`                                                                                            | `FILE_LOGGER_DIRECTORY`                                                                                                                                                                                                    |                                          | Directory for the episode event files. The server never deletes these files; use a directory you clean up yourself. See [`FILE_LOGGER_DIRECTORY`](#file_logger_directory).                                                                                                       | user        |
-| `INLINE_XML_MAX_BYTES`                                                                                          | `16384`                                                                                                                                                                                                                    | minimum `1`                              | Largest XML returned inline by any get-XML tool (workbook, worksheet, dashboard, datasource, storyboard). Above it, the tool responds in file mode. | user        |
-| `INLINE_IMAGE_MAX_BYTES`                                                                                        | `1048576` (1 MiB)                                                                                                                                                                                                          | minimum `1`                              | Largest image returned inline by the export-image tools and `capture-window-screenshot`. SVG counts about twice its decoded size, because it is sent as both text and an image block. Above the cap, the tool writes a cache file and returns its path. | user        |
-| `IMAGE_EXPORT_TIMEOUT_MS`                                                                                       | `30000`                                                                                                                                                                                                                    | minimum `1`, clamped to `2147483647`     | Deadline for the image-render call. Bounds a hang when Desktop is showing a blocking dialog.                                                                                                                                                                                     | user        |
-| `TABLEAU_DESKTOP_CALL_TIMEOUT_MS`                                                                               | `60000`                                                                                                                                                                                                                    | minimum `40000`, clamped to `2147483647` | Wall-clock ceiling on one Desktop tool call. Past it the call aborts and the agent is told Desktop stopped answering. A value under `40000` is ignored and `60000` is used.                                                                                                      | user        |
-| `TABLEAU_DESKTOP_SESSION_ID`                                                                                    | none                                                                                                                                                                                                                       | must be digits only (a Desktop pid)      | Pins the Desktop instance session-scoped tools default to. The agent can still target another open Desktop. Anything that is not a pid is ignored.                                                                                                                               | spawner     |
-| `TABLEAU_USER_AGENT_PREFIX`                                                                                     | none                                                                                                                                                                                                                       | a single `name/version` product token; anything else is ignored| Product token the launcher puts at the front of the External Client API `User-Agent`, ahead of `tableau-desktop-mcp/<version>`. Desktop attributes each call to the leading token. Tableau Agent sets `tableau-agent/<version>`.                                                 | spawner     |
-| `TABLEAU_EXTERNAL_API_DISCOVERY_DIR`                                                                            | OS default root: `%LOCALAPPDATA%` on Windows (`~\AppData\Local` if unset), `~/Library/Application Support` on macOS, `$XDG_DATA_HOME` (else `~/.local/share`) on Linux. Two folders are searched, in order: `<root>/Tableau/Tableau/ExternalApi`, then `<root>/Tableau/ExternalApi` |                                          | Directory searched for running Desktop instances. When set, it is the only directory searched.                                                                                                                                                                                   | dev/test    |
-| `TABLEAU_EXPERTISE_DIR`                                                                                         | none (the expertise corpus is empty)                                                                                                                                                                                       |                                          | Authoring expertise roots served as `expertise://` resources. Separate several roots with the OS path delimiter (`:` on macOS and Linux, `;` on Windows). Earlier roots win on a name collision.                                                                                           | spawner     |
-| `TEMPLATES_DIR`                                                                                                 | the bundled `templates` directory                                                                                                                                                                                          |                                          | Replaces the whole template catalog with this directory.                                                                                                                                                                                                                         | dev/test    |
-| `TABLEAU_REPOSITORY_DIR`                                                                                        | none                                                                                                                                                                                                                       |                                          | Adds three external template folders under this directory, in order: `Tableau Agent/templates/.vendored/overridable`, `Bookmarks`, then `Tableau Agent/templates`. A later folder overrides a bundled or earlier template with the same name. Ignored when `TEMPLATES_DIR` is set. | spawner     |
-| `WORKBOOK_XSD_PATH`                                                                                             | the bundled workbook XSD                                                                                                                                                                                                   |                                          | Workbook XSD file for the search library. No registered tool reads it now.                                                                                                                                                                                                                              | dev/test    |
-| `TWB_INDEX_PATH`                                                                                                | the bundled workbook example index                                                                                                                                                                                         |                                          | JSON index of example workbooks. No registered tool reads it now. A path that does not exist gives an empty index.                                                                                                                                                                                                | dev/test    |
-| `EXAMPLES_DIR`                                                                                                  | the bundled `examples`                                                                                                                                                                                                     |                                          | Directory of `.json` and `.md` examples for the search library. No registered tool reads it now. When set, even to an empty string, only this directory is read and the bundled examples are not used. An empty string or a missing directory gives no examples.                                                   | dev/test    |
-| `SYSTEM_PROMPT_VERSION`                                                                                         | `mcp-server@<server version>`                                                                                                                                                                                              |                                          | Sent as `system_prompt_version` on the episode-begin event only. | spawner     |
-| `AGENT_TYPES`                                                                                                   | none                                                                                                                                                                                                                       |                                          | Comma-separated agent types, sent as `agent_types` on the episode-begin event only. Blank entries are dropped. | spawner     |
-| `LANGSMITH_RUN_ID`, `LANGSMITH_TRACE_ID`                                                                        | none                                                                                                                                                                                                                       |                                          | Sent as `langsmith_run_id` on the episode-begin event only. `LANGSMITH_RUN_ID` wins when both are set. | spawner     |
-| `ENABLE_FILTER_GUARDRAIL`                                                                                       | off                                                                                                                                                                                                                        | exactly `true` enables                   | Blocks a proposal with more than 5 categorical filter controls. Any other value, including `false`, `0` and `1`, leaves it off.                                                                                                                                                  | dev/test    |
-| `ALLOW_SKIP_VALIDATION`                                                                                         | `false`                                                                                                                                                                                                                    | exactly `true` enables                   | **Turns off the bind-template preflight.** With it set, a caller can pass `skip_validation` to `bind-template` and skip validation of the proposal before apply. Only a trusted spawner that builds proposals in code should set it. Never set it for an ordinary agent session. | spawner     |
-| `TABLEAU_POD_NAME`, `TABLEAU_SITE_LUID`, `TABLEAU_USER_LUID`, `TABLEAU_CHAT_ID`, `TABLEAU_DESKTOP_SESSION_LUID` | none                                                                                                                                                                                                                       |                                          | Product telemetry context. See [`TABLEAU_POD_NAME`](#tableau_pod_name) and [the LUID and chat id variables](#tableau_site_luid-tableau_user_luid-tableau_chat_id-tableau_desktop_session_luid).                                                                                  | spawner     |
-| `TABLEAU_MCP_CACHE_DIR`                                                                                         | `<bundle dir>/../cache`                                                                                                                                                                                                    | absolute path; blank or relative ignored | Directory for cache files (cached XML, exported images) and the only place `read-cached-xml` and `write-cached-xml` accept. Tableau Agent sets a per-session directory so concurrent sessions do not share cache files.                                                          | spawner     |
-| `PRODUCT_TELEMETRY_ENABLED`, `PRODUCT_TELEMETRY_ENDPOINT`, `IS_HYPERFORCE`                                      |                                                                                                                                                                                                                            |                                          | See [`PRODUCT_TELEMETRY_ENABLED`](#product_telemetry_enabled), [`PRODUCT_TELEMETRY_ENDPOINT`](#product_telemetry_endpoint) and [`IS_HYPERFORCE`](#is_hyperforce).                                                                                                                | spawner     |
+| Variable                                                                                                        | Default                                                                                                                                                                                                                                                                             | Bounds                                                          | What it does                                                                                                                                                                                                                                                                       | Who sets it |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `EPISODE_EVENTS`                                                                                                | off                                                                                                                                                                                                                                                                                 | exactly `on` enables                                            | Writes episode events (JSON lines, `episodes-<timestamp>.jsonl`) to `EPISODE_EVENTS_DIR`.                                                                                                                                                                                          | user        |
+| `EPISODE_EVENTS_DIR`                                                                                            | `FILE_LOGGER_DIRECTORY`                                                                                                                                                                                                                                                             |                                                                 | Directory for the episode event files. The server never deletes these files; use a directory you clean up yourself. See [`FILE_LOGGER_DIRECTORY`](#file_logger_directory).                                                                                                         | user        |
+| `INLINE_XML_MAX_BYTES`                                                                                          | `16384`                                                                                                                                                                                                                                                                             | minimum `1`                                                     | Largest XML returned inline by any get-XML tool (workbook, worksheet, dashboard, datasource, storyboard). Above it, the tool responds in file mode.                                                                                                                                | user        |
+| `INLINE_IMAGE_MAX_BYTES`                                                                                        | `1048576` (1 MiB)                                                                                                                                                                                                                                                                   | minimum `1`                                                     | Largest image returned inline by the export-image tools and `capture-window-screenshot`. SVG counts about twice its decoded size, because it is sent as both text and an image block. Above the cap, the tool writes a cache file and returns its path.                            | user        |
+| `IMAGE_EXPORT_TIMEOUT_MS`                                                                                       | `30000`                                                                                                                                                                                                                                                                             | minimum `1`, clamped to `2147483647`                            | Deadline for the image-render call. Bounds a hang when Desktop is showing a blocking dialog.                                                                                                                                                                                       | user        |
+| `TABLEAU_DESKTOP_CALL_TIMEOUT_MS`                                                                               | `60000`                                                                                                                                                                                                                                                                             | minimum `40000`, clamped to `2147483647`                        | Wall-clock ceiling on one Desktop tool call. Past it the call aborts and the agent is told Desktop stopped answering. A value under `40000` is ignored and `60000` is used.                                                                                                        | user        |
+| `TABLEAU_DESKTOP_SESSION_ID`                                                                                    | none                                                                                                                                                                                                                                                                                | must be digits only (a Desktop pid)                             | Pins the Desktop instance session-scoped tools default to. The agent can still target another open Desktop. Anything that is not a pid is ignored.                                                                                                                                 | spawner     |
+| `TABLEAU_USER_AGENT_PREFIX`                                                                                     | none                                                                                                                                                                                                                                                                                | a single `name/version` product token; anything else is ignored | Product token the launcher puts at the front of the External Client API `User-Agent`, ahead of `tableau-desktop-mcp/<version>`. Desktop attributes each call to the leading token. Tableau Agent sets `tableau-agent/<version>`.                                                   | spawner     |
+| `TABLEAU_EXTERNAL_API_DISCOVERY_DIR`                                                                            | OS default root: `%LOCALAPPDATA%` on Windows (`~\AppData\Local` if unset), `~/Library/Application Support` on macOS, `$XDG_DATA_HOME` (else `~/.local/share`) on Linux. Two folders are searched, in order: `<root>/Tableau/Tableau/ExternalApi`, then `<root>/Tableau/ExternalApi` |                                                                 | Directory searched for running Desktop instances. When set, it is the only directory searched.                                                                                                                                                                                     | dev/test    |
+| `TABLEAU_EXPERTISE_DIR`                                                                                         | none (the expertise corpus is empty)                                                                                                                                                                                                                                                |                                                                 | Authoring expertise roots served as `expertise://` resources. Separate several roots with the OS path delimiter (`:` on macOS and Linux, `;` on Windows). Earlier roots win on a name collision.                                                                                   | spawner     |
+| `TEMPLATES_DIR`                                                                                                 | the bundled `templates` directory                                                                                                                                                                                                                                                   |                                                                 | Replaces the whole template catalog with this directory.                                                                                                                                                                                                                           | dev/test    |
+| `TABLEAU_REPOSITORY_DIR`                                                                                        | none                                                                                                                                                                                                                                                                                |                                                                 | Adds three external template folders under this directory, in order: `Tableau Agent/templates/.vendored/overridable`, `Bookmarks`, then `Tableau Agent/templates`. A later folder overrides a bundled or earlier template with the same name. Ignored when `TEMPLATES_DIR` is set. | spawner     |
+| `WORKBOOK_XSD_PATH`                                                                                             | the bundled workbook XSD                                                                                                                                                                                                                                                            |                                                                 | Workbook XSD file for the search library. No registered tool reads it now.                                                                                                                                                                                                         | dev/test    |
+| `TWB_INDEX_PATH`                                                                                                | the bundled workbook example index                                                                                                                                                                                                                                                  |                                                                 | JSON index of example workbooks. No registered tool reads it now. A path that does not exist gives an empty index.                                                                                                                                                                 | dev/test    |
+| `EXAMPLES_DIR`                                                                                                  | the bundled `examples`                                                                                                                                                                                                                                                              |                                                                 | Directory of `.json` and `.md` examples for the search library. No registered tool reads it now. When set, even to an empty string, only this directory is read and the bundled examples are not used. An empty string or a missing directory gives no examples.                   | dev/test    |
+| `SYSTEM_PROMPT_VERSION`                                                                                         | `mcp-server@<server version>`                                                                                                                                                                                                                                                       |                                                                 | Sent as `system_prompt_version` on the episode-begin event only.                                                                                                                                                                                                                   | spawner     |
+| `AGENT_TYPES`                                                                                                   | none                                                                                                                                                                                                                                                                                |                                                                 | Comma-separated agent types, sent as `agent_types` on the episode-begin event only. Blank entries are dropped.                                                                                                                                                                     | spawner     |
+| `LANGSMITH_RUN_ID`, `LANGSMITH_TRACE_ID`                                                                        | none                                                                                                                                                                                                                                                                                |                                                                 | Sent as `langsmith_run_id` on the episode-begin event only. `LANGSMITH_RUN_ID` wins when both are set.                                                                                                                                                                             | spawner     |
+| `ENABLE_FILTER_GUARDRAIL`                                                                                       | off                                                                                                                                                                                                                                                                                 | exactly `true` enables                                          | Blocks a proposal with more than 5 categorical filter controls. Any other value, including `false`, `0` and `1`, leaves it off.                                                                                                                                                    | dev/test    |
+| `ALLOW_SKIP_VALIDATION`                                                                                         | `false`                                                                                                                                                                                                                                                                             | exactly `true` enables                                          | **Turns off the bind-template preflight.** With it set, a caller can pass `skip_validation` to `bind-template` and skip validation of the proposal before apply. Only a trusted spawner that builds proposals in code should set it. Never set it for an ordinary agent session.   | spawner     |
+| `TABLEAU_POD_NAME`, `TABLEAU_SITE_LUID`, `TABLEAU_USER_LUID`, `TABLEAU_CHAT_ID`, `TABLEAU_DESKTOP_SESSION_LUID` | none                                                                                                                                                                                                                                                                                |                                                                 | Product telemetry context. See [`TABLEAU_POD_NAME`](#tableau_pod_name) and [the LUID and chat id variables](#tableau_site_luid-tableau_user_luid-tableau_chat_id-tableau_desktop_session_luid).                                                                                    | spawner     |
+| `TABLEAU_MCP_CACHE_DIR`                                                                                         | `<bundle dir>/../cache`                                                                                                                                                                                                                                                             | absolute path; blank or relative ignored                        | Directory for cache files (cached XML, exported images) and the only place `read-cached-xml` and `write-cached-xml` accept. Tableau Agent sets a per-session directory so concurrent sessions do not share cache files.                                                            | spawner     |
+| `PRODUCT_TELEMETRY_ENABLED`, `PRODUCT_TELEMETRY_ENDPOINT`, `IS_HYPERFORCE`                                      |                                                                                                                                                                                                                                                                                     |                                                                 | See [`PRODUCT_TELEMETRY_ENABLED`](#product_telemetry_enabled), [`PRODUCT_TELEMETRY_ENDPOINT`](#product_telemetry_endpoint) and [`IS_HYPERFORCE`](#is_hyperforce).                                                                                                                  | spawner     |
 
 <hr />
 
@@ -1167,35 +1189,35 @@ ceiling the call aborts and the agent is told Desktop stopped answering.
 
 ## `TABLEAU_DESKTOP_SESSION_ID`
 
-It pins the Desktop instance that session-scoped tools default to. It must be digits only (a
-Desktop pid); anything else is ignored. The agent can still target another open Desktop.
+It pins the Desktop instance that session-scoped tools default to. It must be digits only (a Desktop
+pid); anything else is ignored. The agent can still target another open Desktop.
 
 <hr />
 
 ## `TABLEAU_USER_AGENT_PREFIX`
 
 The product token the launcher puts at the front of the External Client API `User-Agent`, ahead of
-`tableau-desktop-mcp/<version>`. It must be a single `name/version` token; anything else is
-ignored. Desktop attributes each call to the leading token, and Tableau Agent sets
-`tableau-agent/<version>`.
+`tableau-desktop-mcp/<version>`. It must be a single `name/version` token; anything else is ignored.
+Desktop attributes each call to the leading token, and Tableau Agent sets `tableau-agent/<version>`.
 
 <hr />
 
 ## `TABLEAU_EXTERNAL_API_DISCOVERY_DIR`
 
 The directory searched for running Desktop instances. When set, it is the only directory searched.
-Otherwise the server searches `<root>/Tableau/Tableau/ExternalApi`, then `<root>/Tableau/ExternalApi`,
-under the OS default root: `%LOCALAPPDATA%` on Windows (`~\AppData\Local` if unset),
-`~/Library/Application Support` on macOS, or `$XDG_DATA_HOME` (else `~/.local/share`) on Linux.
+Otherwise the server searches `<root>/Tableau/Tableau/ExternalApi`, then
+`<root>/Tableau/ExternalApi`, under the OS default root: `%LOCALAPPDATA%` on Windows
+(`~\AppData\Local` if unset), `~/Library/Application Support` on macOS, or `$XDG_DATA_HOME` (else
+`~/.local/share`) on Linux.
 
 <hr />
 
 ## `TABLEAU_EXPERTISE_DIR`
 
-These are the authoring expertise roots served as `expertise://` resources. When unset, or when
-the roots hold no modules, the corpus is empty and the server does not register
-`search-expertise`, `read-expertise-resource`, or the `expertise://` resources, and its
-instructions do not mention them. Separate several roots with the OS path delimiter (`:` on macOS and Linux, `;` on Windows);
+These are the authoring expertise roots served as `expertise://` resources. When unset, or when the
+roots hold no modules, the corpus is empty and the server does not register `search-expertise`,
+`read-expertise-resource`, or the `expertise://` resources, and its instructions do not mention
+them. Separate several roots with the OS path delimiter (`:` on macOS and Linux, `;` on Windows);
 earlier roots win on a name collision.
 
 <hr />
