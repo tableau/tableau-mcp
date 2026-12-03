@@ -11,6 +11,17 @@ import {
 } from './types.js';
 
 /**
+ * Default SEP-2549 / SEP-2640 cache hints for `skills/list` and `skills/get`.
+ *
+ * The skill registry is shared across all callers (no per-user filtering), so `cacheScope` is
+ * `'public'`. `ttlMs: 0` is conservative until remote skill syncing defines a refresh interval.
+ */
+export const SKILLS_CACHE_HINT = {
+  ttlMs: 0,
+  cacheScope: 'public',
+} as const;
+
+/**
  * Registers the skills request handlers on the given server, backed by the registry.
  */
 export function registerSkillMethodHandlers(mcp: McpServer, registry: SkillRegistry): void {
@@ -24,7 +35,11 @@ export function registerSkillMethodHandlers(mcp: McpServer, registry: SkillRegis
       }
       try {
         // resultType stays 'complete' per the skills spec, even for a partial page
-        return { resultType: 'complete', ...registry.list(parsed.data?.cursor) };
+        return {
+          resultType: 'complete',
+          ...registry.list(parsed.data?.cursor),
+          ...SKILLS_CACHE_HINT,
+        };
       } catch (error) {
         if (error instanceof InvalidSkillsCursorError) {
           throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Invalid cursor');
@@ -50,7 +65,7 @@ export function registerSkillMethodHandlers(mcp: McpServer, registry: SkillRegis
       if (!skill) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Skill ${uri} not found`);
       }
-      return { resultType: 'complete', skill };
+      return { resultType: 'complete', skill, ...SKILLS_CACHE_HINT };
     },
   );
 }
