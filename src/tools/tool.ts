@@ -6,6 +6,7 @@ import { getNotificationMessageForTool, notifier } from '../logging/notification
 import { Server } from '../server.js';
 import { MAX_TELEMETRY_CLIENT_ID_LENGTH } from '../telemetry/clientDisplayName.js';
 import { TypeOrProvider } from '../utils/provider.js';
+import { redactSecretArgs } from '../utils/redactSecretArgs.js';
 import {
   TableauRequestHandlerExtra,
   TableauToolCallback,
@@ -157,7 +158,8 @@ export abstract class Tool<
       getNotificationMessageForTool({
         requestId,
         toolName: this.name,
-        args,
+        // Never forward a confirmation / approval token to the client's log stream.
+        args: redactSecretArgs(args),
         username,
       }),
     );
