@@ -76,7 +76,15 @@ export const auditRecordSchema = z.object({
 
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
 
-/** Flow attempts use v3 so consumers can select the schema by version. */
+/**
+ * Authoritative audit record for flow mutation attempts (`run-flow`, `run-flow-task`,
+ * `cancel-flow-run`). Emitted by `auditFlowMutation` exactly once per attempt to the dedicated
+ * `audit` logger.
+ *
+ * `schemaVersion` is bumped to 3 so downstream consumers routing by version can distinguish flow
+ * mutation records from v2 admin records. Flow records use strict field shapes and omit raw tokens,
+ * token IDs, parameters, and upstream error messages.
+ */
 export const flowMutationAuditRecordSchema = z.strictObject({
   ...auditRecordSchema.pick({ timestamp: true, actor: true, phase: true, result: true }).shape,
   schemaVersion: z.literal(3),
