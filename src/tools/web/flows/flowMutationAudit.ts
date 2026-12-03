@@ -72,17 +72,16 @@ export function auditFlowMutation<T extends string | { mcp: unknown; job?: RunFl
       };
       const recordError = (error: unknown): void => {
         // Error messages and upstream details can echo requested parameter values.
-        if (error instanceof McpToolError && error.statusCode < 500 && !mutationStarted) {
+        const rejected =
+          error instanceof McpToolError && isDefiniteNotAppliedStatus(error.statusCode);
+        if (rejected && !mutationStarted) {
           record({ result: 'denied', denyReason: evidence?.getRejectionReason() ?? error.type });
         } else {
           record({
             result: 'failed',
             failureDetail: error instanceof McpToolError ? error.type : 'unexpected-error',
             // A definite 4xx means Tableau rejected the call, so nothing applied.
-            ...(mutationStarted &&
-              !(error instanceof McpToolError && isDefiniteNotAppliedStatus(error.statusCode)) && {
-                mutationSubmitted: true as const,
-              }),
+            ...(mutationStarted && !rejected && { mutationSubmitted: true as const }),
           });
         }
       };

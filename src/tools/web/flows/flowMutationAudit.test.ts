@@ -274,8 +274,17 @@ describe('flow mutation audit records', () => {
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
 
-  it('records an upstream preview failure before token creation', async () => {
-    mocks.getFlowRuns.mockRejectedValueOnce(new Error(PARAMETER_VALUE));
+  it.each([
+    { kind: 'network error', error: new Error(PARAMETER_VALUE) },
+    {
+      kind: 'HTTP 408',
+      error: Object.assign(new Error(PARAMETER_VALUE), {
+        isAxiosError: true,
+        response: { status: 408 },
+      }),
+    },
+  ])('records an upstream preview failure before token creation ($kind)', async ({ error }) => {
+    mocks.getFlowRuns.mockRejectedValueOnce(error);
     expect((await callTool('run-flow')).isError).toBe(true);
     const records = getAuditRecords();
     expect(records).toMatchObject([
