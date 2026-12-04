@@ -1,3 +1,14 @@
+import { resetSkillRegistry } from './skills/registry.js';
+import { fetchSkillFiles } from './skills/repository.js';
+vi.mock('./skills/repository.js', () => ({
+  fetchSkillFiles: vi.fn(
+    async () =>
+      new Map([
+        ['fixture/SKILL.md', Buffer.from('---\nname: fixture\ndescription: Test skill\n---\n')],
+      ]),
+  ),
+}));
+
 import { type CallToolResult, McpServer, type Tool as McpTool } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 
@@ -1041,6 +1052,53 @@ describe('DesktopMcpServer TOOL_PROFILE env wiring', () => {
       .mock.calls.map((call) => call[0]);
     for (const webOwnedOperation of ['open-publish-workbook-dialog', 'publish-workbook']) {
       expect(registeredNames).not.toContain(webOwnedOperation);
+    }
+  });
+
+  it('registers ordinary tools before a slow skills download finishes', async () => {
+    resetSkillRegistry();
+    let finish!: (files: Map<string, Uint8Array>) => void;
+    vi.mocked(fetchSkillFiles).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'skills-over-mcp',
+    );
+    const server = getServer();
+    let settled = false;
+    const registration = server.registerTools().finally(() => {
+      settled = true;
+    });
+    try {
+      await vi.waitFor(() => expect(fetchSkillFiles).toHaveBeenCalled());
+      expect(server.mcpServer.registerTool).toHaveBeenCalled();
+      expect(settled).toBe(false);
+    } finally {
+      finish(new Map());
+      await registration;
+      resetSkillRegistry();
+    }
+  });
+
+  it('keeps Desktop tools available when the skills repository fails', async () => {
+    resetSkillRegistry();
+    vi.mocked(fetchSkillFiles).mockRejectedValueOnce(new Error('Repository unavailable'));
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'skills-over-mcp',
+    );
+    const server = getServer();
+    try {
+      await expect(server.registerTools()).resolves.toBeUndefined();
+      expect(server.mcpServer.registerTool).toHaveBeenCalled();
+      expect(
+        vi
+          .mocked(server.mcpServer.server.setRequestHandler)
+          .mock.calls.some(([method]) => method === 'skills/list'),
+      ).toBe(true);
+    } finally {
+      resetSkillRegistry();
     }
   });
 

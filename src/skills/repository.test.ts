@@ -1,0 +1,278 @@
+import { gunzipSync, gzipSync } from 'node:zlib';
+
+import { create, Pax, WriteEntry } from 'tar';
+
+vi.mock('../logging/logger.js', () => ({ log: vi.fn() }));
+
+import { log } from '../logging/logger.js';
+import { fetchSkillFiles, readSkillArchive, SKILLS_ARCHIVE_URL } from './repository.js';
+
+const ROOT = 'tableau-tableau-ai-utilities-abcdef0';
+const GENERAL = `${ROOT}/tableau-mcp-skills/general`;
+const MANIFEST = '---\nname: inventory\ndescription: List workbooks\n---\nInstructions.\n';
+const DOWNLOAD = 'https://codeload.github.com/tableau/tableau-ai-utilities/legacy.tar.gz/main';
+
+async function archive(files: WriteEntry[]): Promise<Uint8Array<ArrayBuffer>> {
+  const stream = create({ gzip: true, preservePaths: true }, files);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+const file = (path: string, body = MANIFEST): WriteEntry => new WriteEntry({ path }, body);
+const validArchive = (): Promise<Uint8Array<ArrayBuffer>> =>
+  archive([
+    file(`${GENERAL}/inventory/SKILL.md`),
+    file(`${GENERAL}/inventory/README.md`, 'Read me'),
+    file(`${GENERAL}/inventory/skill-expertise/list-workbooks.md`, 'Reference: café'),
+  ]);
+
+describe('readSkillArchive', () => {
+  it('reads only general skills, including nested references and binary bytes', async () => {
+    const bytes = new Uint8Array([0, 128, 255]);
+    const result = await readSkillArchive(
+      await archive([
+        file(`${GENERAL}/inventory/SKILL.md`),
+        file(`${GENERAL}/inventory/skill-expertise/list-workbooks.md`, 'café'),
+        new WriteEntry({ path: `${GENERAL}/inventory/image.bin` }, bytes),
+        file(`${GENERAL}/inventory/.hidden`, 'ignored'),
+        file(`${ROOT}/tableau-mcp-skills/claude/other/SKILL.md`),
+        file(`${ROOT}/tableau-mcp-skills/general-other/other/SKILL.md`),
+        file(`${ROOT}/tableau-skills/tableau-studio/other/SKILL.md`),
+      ]),
+    );
+    expect([...result.keys()].sort()).toEqual([
+      'inventory/SKILL.md',
+      'inventory/image.bin',
+      'inventory/skill-expertise/list-workbooks.md',
+    ]);
+    expect(Buffer.from(result.get('inventory/image.bin')!)).toEqual(Buffer.from(bytes));
+    expect(Buffer.from(result.get('inventory/skill-expertise/list-workbooks.md')!).toString()).toBe(
+      'café',
+    );
+  });
+
+  it('accepts GitHub-shaped global and per-file PAX headers and logs provenance', async () => {
+    const data = gunzipSync(
+      await archive([
+        new WriteEntry({ path: `${ROOT}/`, type: 'Directory' }),
+        file(`${GENERAL}/inventory/SKILL.md`),
+      ]),
+    );
+    const globalHeader = new Pax({ comment: 'abcdef0123456789' }, true).encode();
+    const fileHeader = new Pax({ path: `${GENERAL}/inventory/SKILL.md` }).encode();
+    // Insert per-file metadata after the root directory and before the manifest.
+    const tar = Buffer.concat([
+      globalHeader,
+      data.subarray(0, 512),
+      fileHeader,
+      data.subarray(512),
+    ]);
+    const result = await readSkillArchive(gzipSync(tar));
+    expect(result.has('inventory/SKILL.md')).toBe(true);
+    expect(log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { archiveRoot: ROOT, selectedFiles: 1 },
+      }),
+    );
+  });
+
+  it('accepts a valid empty general directory', async () => {
+    const result = await readSkillArchive(
+      await archive([new WriteEntry({ path: `${GENERAL}/`, type: 'Directory' })]),
+    );
+    expect(result.size).toBe(0);
+  });
+
+  it('rejects an archive missing the general subtree', async () => {
+    await expect(readSkillArchive(await archive([file(`${ROOT}/README.md`)]))).rejects.toThrow(
+      'no tableau-mcp-skills/general',
+    );
+  });
+
+  it.each([
+    `${GENERAL}/inventory/../outside.md`,
+    `/${GENERAL}/inventory/SKILL.md`,
+    `${GENERAL}/inventory/back\\slash.md`,
+    'unexpected-root/tableau-mcp-skills/general/inventory/SKILL.md',
+  ])('rejects an unsafe or unexpected path: %s', async (path) => {
+    await expect(readSkillArchive(await archive([file(path)]))).rejects.toThrow();
+  });
+
+  it.each(['SymbolicLink', 'Link', 'FIFO'] as const)(
+    'rejects %s entries in general',
+    async (type) => {
+      const data = await archive([
+        new WriteEntry({ path: `${GENERAL}/inventory/link`, type, linkpath: '../../outside' }),
+      ]);
+      await expect(readSkillArchive(data)).rejects.toThrow('non-regular');
+    },
+  );
+
+  it('rejects duplicate selected files and multiple archive roots', async () => {
+    await expect(
+      readSkillArchive(
+        await archive([
+          file(`${GENERAL}/inventory/SKILL.md`),
+          file(`${GENERAL}/inventory/SKILL.md`),
+        ]),
+      ),
+    ).rejects.toThrow('Duplicate');
+    await expect(
+      readSkillArchive(
+        await archive([
+          file(`${GENERAL}/inventory/SKILL.md`),
+          file('tableau-tableau-ai-utilities-1234567/README.md'),
+        ]),
+      ),
+    ).rejects.toThrow('Unexpected root');
+  });
+
+  it('rejects corrupt or truncated gzip input', async () => {
+    await expect(readSkillArchive(Buffer.from('invalid archive'))).rejects.toThrow();
+    const data = await validArchive();
+    await expect(readSkillArchive(data.slice(0, data.length / 2))).rejects.toThrow();
+  });
+
+  it('rejects truncated tar data even inside a valid gzip stream', async () => {
+    const tar = gunzipSync(await validArchive());
+    await expect(readSkillArchive(gzipSync(tar.subarray(0, tar.length - 1025)))).rejects.toThrow(
+      'Truncated',
+    );
+  });
+
+  it('limits downloaded and decompressed bytes', async () => {
+    await expect(readSkillArchive(new Uint8Array(32 * 1024 * 1024 + 1))).rejects.toThrow(
+      'exceeds 32 MiB',
+    );
+    const bomb = gzipSync(Buffer.alloc(128 * 1024 * 1024 + 1));
+    await expect(readSkillArchive(bomb)).rejects.toThrow();
+  });
+
+  it('limits each skill to 512 files and 16 MiB', async () => {
+    await expect(
+      readSkillArchive(
+        await archive(
+          Array.from({ length: 513 }, (_, i) => file(`${GENERAL}/inventory/${i}.md`, '')),
+        ),
+      ),
+    ).rejects.toThrow('512 files or 16 MiB');
+    await expect(
+      readSkillArchive(
+        await archive([
+          new WriteEntry(
+            { path: `${GENERAL}/inventory/large.bin` },
+            new Uint8Array(16 * 1024 * 1024 + 1),
+          ),
+        ]),
+      ),
+    ).rejects.toThrow('512 files or 16 MiB');
+  });
+});
+
+describe('fetchSkillFiles', () => {
+  const mockFetch = vi.fn<typeof fetch>();
+  beforeEach(() => {
+    vi.stubGlobal('fetch', mockFetch);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it('follows the GitHub archive redirect once without per-file requests or credentials', async () => {
+    const bytes = await validArchive();
+    mockFetch
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: DOWNLOAD } }))
+      .mockResolvedValueOnce(new Response(bytes));
+    const files = await fetchSkillFiles();
+    expect(files.size).toBe(3);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch.mock.calls[0][0]).toBe(SKILLS_ARCHIVE_URL);
+    expect(mockFetch.mock.calls[0][1]).toMatchObject({
+      redirect: 'manual',
+      signal: expect.any(AbortSignal),
+    });
+    expect(mockFetch.mock.calls[1][0].toString()).toBe(DOWNLOAD);
+    expect(mockFetch.mock.calls[1][1]).not.toHaveProperty('headers');
+    expect(mockFetch.mock.calls[1][1]?.signal).toBe(mockFetch.mock.calls[0][1]?.signal);
+  });
+
+  it.each([
+    'http://codeload.github.com/tableau/tableau-ai-utilities/main',
+    'https://untrusted.example/archive',
+    'https://codeload.github.com/other/repository/archive',
+    'https://user:password@codeload.github.com/tableau/tableau-ai-utilities/main',
+  ])('does not follow an unexpected redirect: %s', async (location) => {
+    mockFetch.mockResolvedValue(new Response(null, { status: 302, headers: { location } }));
+    await expect(fetchSkillFiles()).rejects.toThrow('Unexpected');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([undefined, '/relative/archive'])(
+    'reports a missing or relative redirect clearly',
+    async (location) => {
+      const headers = location ? { location } : undefined;
+      mockFetch.mockResolvedValue(new Response(null, { status: 302, headers }));
+      await expect(fetchSkillFiles()).rejects.toThrow(
+        'Unexpected skills repository download redirect',
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([301, 307, 308])('does not follow HTTP %s', async (status) => {
+    mockFetch.mockResolvedValue(new Response(null, { status, headers: { location: DOWNLOAD } }));
+    await expect(fetchSkillFiles()).rejects.toThrow(`HTTP ${status}`);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not follow a second redirect', async () => {
+    mockFetch.mockResolvedValue(
+      new Response(null, { status: 302, headers: { location: DOWNLOAD } }),
+    );
+    await expect(fetchSkillFiles()).rejects.toThrow('HTTP 302');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores links outside the selected subtree', async () => {
+    mockFetch.mockResolvedValue(
+      new Response(
+        await archive([
+          file(`${GENERAL}/inventory/SKILL.md`),
+          new WriteEntry({
+            path: `${ROOT}/other/link`,
+            type: 'SymbolicLink',
+            linkpath: '../target',
+          }),
+        ]),
+      ),
+    );
+    expect((await fetchSkillFiles()).size).toBe(1);
+  });
+
+  it('reports HTTP failure without retrying', async () => {
+    mockFetch.mockResolvedValue(new Response(null, { status: 503 }));
+    await expect(fetchSkillFiles()).rejects.toThrow('HTTP 503');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates an aborted download without retrying', async () => {
+    mockFetch.mockRejectedValue(new DOMException('Timed out', 'TimeoutError'));
+    await expect(fetchSkillFiles()).rejects.toThrow('Timed out');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects and cancels an oversized body without relying on Content-Length', async () => {
+    const cancel = vi.fn();
+    let chunks = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(1024 * 1024));
+        if (++chunks === 35) controller.close();
+      },
+      cancel,
+    });
+    mockFetch.mockResolvedValue(new Response(body));
+    await expect(fetchSkillFiles()).rejects.toThrow('exceeds 32 MiB');
+    expect(cancel).toHaveBeenCalled();
+  });
+});
