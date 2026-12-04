@@ -35,7 +35,6 @@ type Outcome =
   | { result: 'failed'; failureDetail: string; mutationSubmitted?: true }
   | { result: 'completed'; jobId?: string; flowRunId?: string };
 
-/** Wraps a flow tool's existing checks and REST call to record a single outcome per attempt. */
 export function auditFlowMutation<T extends string | { mcp: unknown; job?: RunFlowJob }>({
   tool,
   targetId,

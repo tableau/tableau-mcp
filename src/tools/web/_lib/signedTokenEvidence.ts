@@ -375,7 +375,6 @@ export class SignedTokenEvidence implements EvidenceStrategy<MutationTarget> {
     return this.lastRejection === 'state-changed' ? STATE_CHANGED_EXPLANATION : undefined;
   }
 
-  /** Structured reason for auditing a rejected confirm. Keep the user-facing wording above. */
   getRejectionReason(): typeof this.lastRejection {
     return this.lastRejection;
   }

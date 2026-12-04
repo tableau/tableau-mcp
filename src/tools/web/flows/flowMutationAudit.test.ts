@@ -130,8 +130,7 @@ describe('flow mutation audit records', () => {
     '$name records each phase and terminal outcome once',
     async ({ name, action, kind }) => {
       const token = getPreviewToken(await callTool(name));
-      // Model a different replica by clearing process-local keys and replay state. The shared secret
-      // is configured on both, so the confirm still matches the preview audit record.
+      // Clear process-local state to model a second replica.
       signedTokenTesting.reset();
       expect((await callTool(name, { confirm: true, confirmationToken: token })).isError).toBe(
         false,
