@@ -1,4 +1,4 @@
-import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
+import { ProtocolErrorCode } from '@modelcontextprotocol/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -6,7 +6,6 @@ const mocks = vi.hoisted(() => ({
     isFeatureEnabled: vi.fn(async (_featureName: string) => false),
   },
   mockGetSkillRegistry: vi.fn(),
-  mockReadFile: vi.fn(),
   mockLog: vi.fn(),
 }));
 
@@ -22,14 +21,10 @@ vi.mock('../logging/logger.js', () => ({
   log: mocks.mockLog,
 }));
 
-vi.mock('node:fs/promises', () => ({
-  readFile: (...args: unknown[]) => mocks.mockReadFile(...args),
-}));
-
 import { registerSkills } from './index.js';
 import { SkillsHandlerParamsSchema } from './types.js';
 
-type SkillFile = { uri: string; path: string; mimeType: string };
+type SkillFile = { uri: string; read: () => Buffer; mimeType: string };
 type ServerArg = Parameters<typeof registerSkills>[0];
 
 // Create minimal mock server for registerSkills to use
@@ -60,7 +55,7 @@ function setRegistryFiles(files: SkillFile[]): void {
 
 const MARKDOWN_FILE: SkillFile = {
   uri: 'skill://test-skill/SKILL.md',
-  path: '/abs/test-skill/SKILL.md',
+  read: () => Buffer.from('# hello'),
   mimeType: 'text/markdown',
 };
 
@@ -68,7 +63,6 @@ describe('registerSkills', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.mockFeatureGate.isFeatureEnabled.mockResolvedValue(false);
-    mocks.mockReadFile.mockResolvedValue(Buffer.from(''));
     setRegistryFiles([]);
   });
 
@@ -115,7 +109,7 @@ describe('registerSkills', () => {
       MARKDOWN_FILE,
       {
         uri: 'skill://test-skill/skill-expertise/list-workbooks.md',
-        path: '/abs/test-skill/skill-expertise/list-workbooks.md',
+        read: () => Buffer.from('Reference'),
         mimeType: 'text/markdown',
       },
     ];
@@ -194,80 +188,63 @@ describe('registerSkills', () => {
     );
   });
 
+  it('preserves registration when the repository is unavailable and reports a skills error', async () => {
+    mocks.mockFeatureGate.isFeatureEnabled.mockResolvedValue(true);
+    mocks.mockGetSkillRegistry.mockRejectedValue(new Error('GitHub unavailable'));
+    const { server, registerResource, setRequestHandler } = makeServer();
+    await expect(registerSkills(server)).resolves.toBeUndefined();
+    expect(registerResource).not.toHaveBeenCalled();
+    for (const [method, , handler] of setRequestHandler.mock.calls) {
+      await expect(
+        handler(method === 'skills/get' ? { uri: MARKDOWN_FILE.uri } : {}),
+      ).rejects.toMatchObject({
+        code: ProtocolErrorCode.InternalError,
+        message: expect.stringContaining('Skills repository unavailable'),
+      });
+    }
+    expect(setRequestHandler).toHaveBeenCalledTimes(2);
+  });
+
   describe('resource read callback', () => {
-    // Registers a single file, then invokes the read callback the registry handed to registerResource.
-    // Pass an Error instead of bytes to make readFile reject with it.
-    async function readSingleFile(file: SkillFile, bytes: Buffer | Error): Promise<unknown> {
+    async function readSingleFile(file: SkillFile): Promise<unknown> {
       mocks.mockFeatureGate.isFeatureEnabled.mockResolvedValue(true);
       setRegistryFiles([file]);
-      if (bytes instanceof Error) {
-        mocks.mockReadFile.mockRejectedValue(bytes);
-      } else {
-        mocks.mockReadFile.mockResolvedValue(bytes);
-      }
       const { server, registerResource } = makeServer();
-
       await registerSkills(server);
-
-      const readCallback = registerResource.mock.calls[0][3] as () => Promise<unknown>;
-      return readCallback();
+      return registerResource.mock.calls[0][3]();
     }
 
-    it('serves a textual file as UTF-8 text', async () => {
-      const result = await readSingleFile(MARKDOWN_FILE, Buffer.from('# hello'));
-
-      expect(mocks.mockReadFile).toHaveBeenCalledWith(MARKDOWN_FILE.path);
-      expect(result).toEqual({
+    it('serves a textual snapshot as UTF-8 text', async () => {
+      expect(await readSingleFile(MARKDOWN_FILE)).toEqual({
         contents: [{ uri: MARKDOWN_FILE.uri, mimeType: 'text/markdown', text: '# hello' }],
       });
     });
 
-    it('serves a binary file as a base64 blob', async () => {
-      const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-      const pngFile: SkillFile = {
+    it.each([Buffer.from([0xff, 0xfe]), Buffer.from([0xef, 0xbb, 0xbf, 0x61])])(
+      'preserves text resource bytes including invalid UTF-8 and BOM',
+      async (bytes) => {
+        const result = (await readSingleFile({ ...MARKDOWN_FILE, read: () => bytes })) as {
+          contents: Array<{ text?: string; blob?: string }>;
+        };
+        const content = result.contents[0];
+        const actual =
+          content.text !== undefined
+            ? Buffer.from(content.text, 'utf-8')
+            : Buffer.from(content.blob!, 'base64');
+        expect(actual).toEqual(bytes);
+      },
+    );
+
+    it('serves a binary snapshot as a base64 blob', async () => {
+      const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+      const file: SkillFile = {
         uri: 'skill://test-skill/logo.png',
-        path: '/abs/test-skill/logo.png',
+        read: () => bytes,
         mimeType: 'image/png',
       };
-
-      const result = await readSingleFile(pngFile, pngBytes);
-
-      expect(result).toEqual({
-        contents: [{ uri: pngFile.uri, mimeType: 'image/png', blob: pngBytes.toString('base64') }],
+      expect(await readSingleFile(file)).toEqual({
+        contents: [{ uri: file.uri, mimeType: file.mimeType, blob: bytes.toString('base64') }],
       });
-    });
-
-    // Node-style fs error, e.g. ENOENT for a file deleted/moved after the registry snapshot.
-    const fsError = (code: string): NodeJS.ErrnoException =>
-      Object.assign(new Error(`${code}: open '${MARKDOWN_FILE.path}'`), { code });
-
-    it('throws a not-found McpError without the absolute path when the file is missing', async () => {
-      const error = (await readSingleFile(MARKDOWN_FILE, fsError('ENOENT')).catch(
-        (e: unknown) => e,
-      )) as ProtocolError;
-
-      expect(error).toBeInstanceOf(ProtocolError);
-      expect(error.code).toBe(ProtocolErrorCode.InvalidParams);
-      expect(error.message).toContain(`Resource ${MARKDOWN_FILE.uri} not found`);
-      expect(error.message).not.toContain(MARKDOWN_FILE.path);
-      expect(mocks.mockLog).toHaveBeenCalledWith(
-        expect.objectContaining({
-          level: 'warning',
-          message: expect.stringContaining(MARKDOWN_FILE.path),
-        }),
-      );
-    });
-
-    it('throws an internal McpError for other read failures', async () => {
-      const error = (await readSingleFile(MARKDOWN_FILE, fsError('EACCES')).catch(
-        (e: unknown) => e,
-      )) as ProtocolError;
-
-      expect(error).toBeInstanceOf(ProtocolError);
-      expect(error.code).toBe(ProtocolErrorCode.InternalError);
-      expect(error.message).toContain(`Failed to read skill resource ${MARKDOWN_FILE.uri}`);
-      expect(error.message).not.toContain(MARKDOWN_FILE.path);
-      expect(mocks.mockLog).toHaveBeenCalledWith(expect.objectContaining({ level: 'warning' }));
     });
   });
 });
