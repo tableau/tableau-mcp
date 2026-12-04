@@ -96,7 +96,7 @@ export const flowMutationAuditRecordSchema = z.strictObject({
   }),
   denyReason: z.string().optional(),
   failureDetail: z.string().optional(),
-  // The REST call was sent, so a failure here does not prove Tableau rejected it.
+  // Tableau may have applied the write even though the tool returned an error.
   mutationSubmitted: z.literal(true).optional(),
   jobId: z.string().optional(),
   flowRunId: z.string().optional(),

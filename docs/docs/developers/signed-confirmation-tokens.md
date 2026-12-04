@@ -273,15 +273,14 @@ is applied only by an app-only confirm tool (`confirm-delete-content`,
   confirm records `denyReason: 'preview-not-run'` with the state-changed explanation when that is
   the cause.
 - `run-flow`, `run-flow-task`, and `cancel-flow-run` write v3 `mutation-audit` records to the same
-  `audit` logger. Each attempt that reaches the tool writes one record. An authorized preview
-  records `allowed`. A confirm with a successful REST call records `completed`. A rejected check
-  records `denied` with a reason, such as `expired`, `state-changed`, or `replayed`. Operational and
-  mutation errors record `failed` with a structured error type. Completed runs include `jobId` and
-  `flowRunId` when Tableau returns them. Cancellation records the requested `flowRunId`. A `failed`
-  record with `mutationSubmitted: true` means the REST call was sent and its outcome is unknown: a
-  timeout, 5xx, or lost response can follow a mutation Tableau accepted, so check Tableau before
-  assuming nothing ran. A `failed` record without it means nothing was applied: the call was never
-  sent, or Tableau rejected it with a 4xx other than 408.
+  `audit` logger. Each attempt that enters the audited callback writes one record. An authorized
+  preview records `allowed`. A confirm with a successful REST call records `completed`. A rejected
+  check records `denied` with a reason, such as `expired`, `state-changed`, or `replayed`. Operational
+  and mutation errors record `failed` with a structured error type. Successful run requests include
+  `jobId` and `flowRunId` when Tableau returns them. Successful cancellation requests include the
+  requested `flowRunId`. On a `failed` record, `mutationSubmitted: true` means the write may have
+  reached Tableau. Check Tableau before retrying. If the flag is absent, the write was never
+  attempted or Tableau returned a definite rejection (a 4xx other than 408).
 - Before deploying a server release that emits v3 records, update audit consumers to route records
   by `data.schemaVersion` and verify that the same stream accepts v2 admin records and v3 flow
   records. Have the consumer owners record their sign-off in the release work item before rolling
@@ -291,8 +290,8 @@ is applied only by an app-only confirm tool (`confirm-delete-content`,
   active `MUTATION_TOKEN_SECRET`. Replicas using the same active secret emit the same hash for a
   token ID. A signing-secret rotation also changes the audit key. With no `MUTATION_TOKEN_SECRET`
   the key is random per process, so hashes do not correlate across replicas or restarts. The hash
-  correlates attempts. The outcome and denial reason show whether a token verified. The records omit
-  raw tokens, token IDs, parameters, and upstream error messages.
+  correlates attempts, including confirms rejected before token verification. The records omit raw
+  tokens, token IDs, parameters, and upstream error messages.
 
 ## Known residual risks
 
