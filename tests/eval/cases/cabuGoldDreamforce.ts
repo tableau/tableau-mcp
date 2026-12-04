@@ -9,9 +9,10 @@ import type { AbCase } from './dataQuestions.js';
  * are SQL over a semantic view.
  *
  * Supra sends the suite's business preferences (fiscal year starting 1 February, "closed" means
- * ACV, "pipe" means Open Pipe) with each request. Tableau MCP doesn't: CES reads a workbook's
- * preferences only from a live VizQL session, which a headless conversation lacks. Expect both paths
- * to miss fiscal and vocabulary questions. Pass the workbook anyway so Tableau Agent gets sample values.
+ * ACV, "pipe" means Open Pipe) in each request's `businessPreferences` field. Tableau MCP sends no
+ * preferences yet (W-24962353), and CES can't read the workbook's own without a live VizQL session,
+ * which a headless conversation lacks. Expect both paths to miss fiscal and vocabulary questions.
+ * Pass the workbook anyway so Tableau Agent gets sample values.
  *
  * Generated from the YAML: `numbers` holds every decimal amount with a K/M/B suffix in the
  * reference answer. Integer amounts are left to the judge: in this suite they are mostly category
