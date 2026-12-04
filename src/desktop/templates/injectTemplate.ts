@@ -49,7 +49,7 @@ export function injectTemplate(
   workbookXml: string,
   templateXml: string,
   sheetType: SheetType,
-  insertPosition: InsertPosition = 'end',
+  insertPosition: InsertPosition | number = 'end',
   relativeSheetName?: string,
 ): string {
   const { container, element, windowClass } = SHEET_CONFIG[sheetType];
@@ -102,7 +102,9 @@ export function injectTemplate(
   const existingWindows = normalizeArray<Record<string, unknown>>(wb.windows.window);
 
   let insertIndex: number;
-  if (insertPosition === 'end' || !relativeSheetName) {
+  if (typeof insertPosition === 'number') {
+    insertIndex = insertPosition;
+  } else if (insertPosition === 'end' || !relativeSheetName) {
     insertIndex = existingWindows.length;
   } else {
     const refIndex = existingWindows.findIndex((w) => w['@_name'] === relativeSheetName);
