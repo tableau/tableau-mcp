@@ -101,11 +101,11 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
     let success = false;
     // errorCode is McpToolError's HTTP statusCode; errorType its stable `type` slug (e.g.
     // 'args-validation'). Both stay empty unless a typed McpToolError is in play. We send only the
-    // slug as `error_message` — the human-readable message is omitted to keep PII off the wire.
+    // slug as `error_message` — the human-readable message is omitted
     let errorCode = '';
     let errorType = '';
     // Hand-assigned sub-code for the generic buckets (e.g. 'filter-value-invalid'); empty when the
-    // error carries none. PII-free by construction. See src/errors/errorSubtypes.ts.
+    // error carries none. See src/errors/errorSubtypes.ts.
     let errorSubtype = '';
 
     try {
@@ -233,11 +233,10 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
         chat_id: extra.config.chatId,
         success,
         error_code: errorCode,
-        // Only the error `type` slug (e.g. 'args-validation'); the human-readable message is
-        // omitted to keep PII off the wire.
+        // Only the error `type` slug (e.g. 'args-validation'); omits the raw message
         error_message: errorType,
         // Fine-grained, stable sub-code for the generic buckets (e.g. 'filter-value-invalid');
-        // empty when the error carries none. Also PII-free by construction.
+        // empty when the error carries none
         error_subtype: errorSubtype,
         auth_type: 'desktop',
         // oauth is omitted due to using stdio for desktop

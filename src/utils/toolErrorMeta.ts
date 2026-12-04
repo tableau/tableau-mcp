@@ -8,16 +8,17 @@ import type { CallToolResult } from '@modelcontextprotocol/server';
  */
 export const TOOL_ERROR_TYPE_META_KEY = 'tableau/errorType';
 export const TOOL_ERROR_SUBTYPE_META_KEY = 'tableau/errorSubtype';
+export const TOOL_ERROR_CODE_META_KEY = 'tableau/errorCode';
 
 /**
  * Splits a failed (or missing) tool result into its two destinations, so a caller can never
  * send the wrong one to the wire:
- * - `cause`: the human-readable text from the result's content, for the error UI only. May
- *   carry customer data (field/parameter names, values, file paths), so it must never be
- *   forwarded to telemetry. `undefined` when the result carries no usable text.
- * - `slug`: the stable, PII-free `McpToolError` slug from `_meta` — the bare type
+ * - `cause`: the human-readable text from the result's content, for the error UI only.
+ *   `undefined` when the result carries no usable text.
+ * - `slug`: the stable `McpToolError` slug from `_meta` — the bare type
  *   (e.g. `query-validation`) or `type/subtype` (e.g. `query-validation/filter-value-invalid`).
- *   This is the only part safe for telemetry. `undefined` when the result carries no slug.
+ *   For the untyped `unknown` bucket the bare slug carries no signal, so the HTTP status code is
+ *   folded in instead (e.g. `unknown/500`). `undefined` when the result carries no slug.
  */
 export function extractToolError(result: CallToolResult | null | undefined): {
   cause: string | undefined;
@@ -51,5 +52,18 @@ function extractSlug(result: CallToolResult): string | undefined {
   }
 
   const subtype = meta?.[TOOL_ERROR_SUBTYPE_META_KEY];
-  return typeof subtype === 'string' && subtype !== '' ? `${type}/${subtype}` : type;
+  if (typeof subtype === 'string' && subtype !== '') {
+    return `${type}/${subtype}`;
+  }
+
+  // The untyped bucket's bare 'unknown' slug carries no signal, so fold in the HTTP status code
+  // as the informative part, e.g. 'unknown/500'. Typed slugs are left as-is.
+  if (type === 'unknown') {
+    const code = meta?.[TOOL_ERROR_CODE_META_KEY];
+    if (typeof code === 'string' && code !== '') {
+      return `${type}/${code}`;
+    }
+  }
+
+  return type;
 }

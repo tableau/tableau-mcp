@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   extractToolError,
+  TOOL_ERROR_CODE_META_KEY,
   TOOL_ERROR_SUBTYPE_META_KEY,
   TOOL_ERROR_TYPE_META_KEY,
 } from './toolErrorMeta.js';
@@ -61,6 +62,46 @@ describe('extractToolError', () => {
           }),
         ).slug,
       ).toBe('unknown');
+    });
+
+    it('folds the HTTP status into the untyped bucket (unknown/500)', () => {
+      expect(
+        extractToolError(
+          resultWithMeta({
+            [TOOL_ERROR_TYPE_META_KEY]: 'unknown',
+            [TOOL_ERROR_CODE_META_KEY]: '500',
+          }),
+        ).slug,
+      ).toBe('unknown/500');
+    });
+
+    it('returns bare unknown when the untyped bucket carries no code', () => {
+      expect(extractToolError(resultWithMeta({ [TOOL_ERROR_TYPE_META_KEY]: 'unknown' })).slug).toBe(
+        'unknown',
+      );
+    });
+
+    it('does not fold the code into a typed slug', () => {
+      expect(
+        extractToolError(
+          resultWithMeta({
+            [TOOL_ERROR_TYPE_META_KEY]: 'workbook-not-found',
+            [TOOL_ERROR_CODE_META_KEY]: '404',
+          }),
+        ).slug,
+      ).toBe('workbook-not-found');
+    });
+
+    it('prefers a real subtype over the code for an untyped-but-subtyped result', () => {
+      expect(
+        extractToolError(
+          resultWithMeta({
+            [TOOL_ERROR_TYPE_META_KEY]: 'unknown',
+            [TOOL_ERROR_SUBTYPE_META_KEY]: 'some-subtype',
+            [TOOL_ERROR_CODE_META_KEY]: '500',
+          }),
+        ).slug,
+      ).toBe('unknown/some-subtype');
     });
   });
 

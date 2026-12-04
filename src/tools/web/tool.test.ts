@@ -544,9 +544,11 @@ describe('Tool', () => {
 
       // The same slug is surfaced on the result's _meta so the app's record-event path can forward
       // it to telemetry instead of the raw message — which stays in content for the user, unchanged.
+      // The HTTP status rides along too (PII-free), for the untyped-bucket fallback.
       expect(result._meta).toEqual({
         'tableau/errorType': 'query-validation',
         'tableau/errorSubtype': 'filter-value-invalid',
+        'tableau/errorCode': '400',
       });
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain('Secret Sales');
@@ -924,7 +926,7 @@ describe('Tool', () => {
     it('should default a thrown error with no HTTP status to 500', async () => {
       const tool = new WebTool(mockParams);
 
-      await tool.logAndExecute({
+      const result = await tool.logAndExecute({
         extra: mockExtra,
         args: { param1: 'test-value' },
         callback: () => {
@@ -936,6 +938,13 @@ describe('Tool', () => {
       expect(mockRecordToolCall).toHaveBeenCalledWith(
         expect.objectContaining({ success: false, errorCode: '500' }),
       );
+
+      // Untyped error: _meta carries the generic 'unknown' type plus the HTTP status, so the app's
+      // record-event path can forward 'unknown/500' rather than a bare, signal-free 'unknown'.
+      expect(result._meta).toEqual({
+        'tableau/errorType': 'unknown',
+        'tableau/errorCode': '500',
+      });
     });
 
     it('should record the failure of a typed Err result', async () => {

@@ -8,6 +8,8 @@ import {
   ArgsValidationError,
   CacheSessionMismatchError,
   CleanupBatchExpiredError,
+  ConfirmationIdentityMissingError,
+  ConfirmationPreStateForbiddenError,
   ContentNotStaleError,
   CustomViewNotAllowedError,
   DataAppTemplateUnavailableError,
@@ -53,6 +55,7 @@ const DYNAMIC_STATUS_TYPES = new Set([
   'tableau-error',
   'pulse-insights-api-error',
   'mcp-site-settings-unavailable',
+  'confirmation-pre-state-forbidden',
 ]);
 
 const instances: McpToolError[] = [
@@ -61,6 +64,17 @@ const instances: McpToolError[] = [
   new ArgsValidationError('msg'),
   new CacheSessionMismatchError('msg'),
   new CleanupBatchExpiredError('msg'),
+  new ConfirmationIdentityMissingError(),
+  new ConfirmationPreStateForbiddenError({
+    description: "this flow's recent runs",
+    requiredScopes: ['tableau:content:read'],
+    statusCode: 401,
+  }),
+  new ConfirmationPreStateForbiddenError({
+    description: "this flow's recent runs",
+    requiredScopes: ['tableau:content:read'],
+    statusCode: 403,
+  }),
   new ContentNotStaleError('msg'),
   new CustomViewNotAllowedError('msg'),
   new DataAppTemplateUnavailableError('msg'),

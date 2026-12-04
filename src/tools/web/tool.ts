@@ -33,6 +33,7 @@ import { getExceptionMessage } from '../../utils/getExceptionMessage.js';
 import { getHttpStatus } from '../../utils/getHttpStatus.js';
 import { redactSecretArgs } from '../../utils/redactSecretArgs.js';
 import {
+  TOOL_ERROR_CODE_META_KEY,
   TOOL_ERROR_SUBTYPE_META_KEY,
   TOOL_ERROR_TYPE_META_KEY,
 } from '../../utils/toolErrorMeta.js';
@@ -349,12 +350,15 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
       return toolResult;
     } finally {
       // Surface the stable error slug on the result's _meta so app-only consumers (the MCP app's
-      // record-event path) can forward the slug to telemetry instead of the raw error text
+      // record-event path) can forward the slug to telemetry instead of the raw error text. Also
+      // carries the HTTP status code so the app can fold it into the untyped ('unknown') bucket,
+      // where the bare slug carries no signal (e.g. 'unknown/500').
       if (toolResult?.isError && errorType) {
         toolResult._meta = {
           ...toolResult._meta,
           [TOOL_ERROR_TYPE_META_KEY]: errorType,
           ...(errorSubtype ? { [TOOL_ERROR_SUBTYPE_META_KEY]: errorSubtype } : {}),
+          ...(errorCode ? { [TOOL_ERROR_CODE_META_KEY]: errorCode } : {}),
         };
       }
 
@@ -370,13 +374,12 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
         user_luid: extra.getUserLuid(),
         success,
         error_code: errorCode,
-        // Stable McpToolError.type slug only (e.g. 'query-validation'), never the human-readable
-        // message — keeps customer data (field/parameter names, values, file paths) off the wire,
-        // matching desktop (src/tools/desktop/tool.ts). Empty on success and on the
-        // ZodiosValidationError passthrough (isError: false), which leaves errorType unset.
+        // Stable McpToolError.type slug only (e.g. 'query-validation'), PII redacted.
+        // Empty on success and on the ZodiosValidationError passthrough (isError: false),
+        // which leaves errorType unset.
         error_message: errorType,
         // Fine-grained, stable sub-code for the generic buckets (e.g. 'filter-value-invalid');
-        // empty when the error carries none. Also PII-free by construction.
+        // empty when the error carries none. Also PII redacted.
         error_subtype: errorSubtype,
         oauth_client_id: sanitizedClientId,
         oauth_client_display_name: clientName ?? sanitizedClientId,
