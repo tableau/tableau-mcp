@@ -22,12 +22,10 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DOCS_DIR = join(SCRIPT_DIR, '..');
 
 const EXT_LINK = /ext:\/\//;
-const CONTENT_VAR = /%[a-z][a-z0-9_]*%/g;
-// The old single contract file had to stay under 1 MB. Each generated file
-// keeps that ceiling, and the whole set must still be large enough that a
-// failed generation cannot pass.
-const MIN_CORPUS_BYTES = 500 * 1024;
+const CONTENT_VAR_SOURCE = '%[a-z][a-z0-9_]*%';
 const MAX_FILE_BYTES = 1_000_000;
+// Floor so a truncated or failed generation cannot pass.
+const MIN_CORPUS_BYTES = 500 * 1024;
 
 function walkPages(dir, out = []) {
   if (!existsSync(dir)) return out;
@@ -52,8 +50,17 @@ function readTree(dir, rel = '') {
 }
 
 export function contentVariables(text) {
-  const stripped = text.replace(/%[0-9A-Fa-f]{2}/g, '');
-  return [...(stripped.match(CONTENT_VAR) || [])];
+  const variable = new RegExp(CONTENT_VAR_SOURCE, 'g');
+  const held = [];
+  // Hold complete tokens first. A name such as %ecapi_name% starts with two
+  // hex digits, so stripping URL escapes before the match would erase it.
+  const shielded = String(text).replace(variable, (token) => {
+    held.push(token);
+    return `\u0000${held.length - 1}\u0000`;
+  });
+  const stripped = shielded.replace(/%[0-9A-Fa-f]{2}/g, '');
+  const restored = stripped.replace(/\u0000(\d+)\u0000/g, (_, index) => held[Number(index)]);
+  return [...restored.matchAll(new RegExp(CONTENT_VAR_SOURCE, 'g'))].map((match) => match[0]);
 }
 
 export function checkLlmsTxt({ docsDir = DEFAULT_DOCS_DIR, requireBuild = false } = {}) {

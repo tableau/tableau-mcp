@@ -15,11 +15,10 @@ Prepares a data app package and worksheet file for an open sheet. The fragment u
 This tool acts on the workbook open in the local %product_name% instance, not on the Tableau Cloud or Tableau Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%**. There are no OAuth scopes: each call is authorized by the running %product_name% instance's per-session bearer token over the loopback interface.
 
 - Lists the workbook's datasources to match `datasourceId`.
-  - `GET /v<x>/workbook/datasources` — datasource ids in the open workbook. [API reference](ext://eca/reference/index.html#tag/Datasources/operation/listWorkbookDatasources)
+  - `GET /v<x>/workbook/datasources` — datasource ids in the open workbook. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/listWorkbookDatasources)
 - Lists the workbook's worksheets to match `worksheetId`.
   - `GET /v<x>/workbook/worksheets` — worksheet ids in the open workbook. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
-
-The package itself is copied on the local filesystem into [`TABLEAU_DATA_APP_WORKSPACE_DIR`](../../configuration/mcp-config/env-vars.md#tableau_data_app_workspace_dir). The worksheet fragment is written to the local cache. Those steps are not External Client API calls.
+- Copies the template package into [`TABLEAU_DATA_APP_WORKSPACE_DIR`](../../configuration/mcp-config/env-vars.md#tableau_data_app_workspace_dir) and writes the worksheet fragment to the local cache. Local filesystem; no %ecapi_name% call.
 
 ## Required arguments
 

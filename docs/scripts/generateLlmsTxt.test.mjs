@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -12,14 +12,36 @@ import {
 import { categorySlugForRel, profileForRel } from './lib/llmsPages.mjs';
 import { generateToolCatalog } from './generateToolCatalog.mjs';
 import { checkLlmsTxt, contentVariables } from './checkLlmsTxt.mjs';
+import { PAGE_ROOTS, SKIP_BASENAMES } from './lib/docsMarkdown.mjs';
+import { NONPUBLISH_RE } from './lib/nonpublishable.mjs';
 import { generateSiteData } from './generateSiteData.mjs';
 
 const realDocs = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+function publishedToolDocPaths(docsDir) {
+  const docsRoot = join(docsDir, 'docs');
+  const out = [];
+  const walk = (dir) => {
+    if (!existsSync(dir)) return;
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const abs = join(dir, ent.name);
+      if (ent.isDirectory()) walk(abs);
+      else if (ent.name.endsWith('.md') && !SKIP_BASENAMES.has(ent.name) && !NONPUBLISH_RE.test(ent.name)) {
+        out.push('/docs/' + relative(docsRoot, abs).replace(/\\/g, '/').replace(/\.md$/, ''));
+      }
+    }
+  };
+  for (const root of PAGE_ROOTS) walk(join(docsRoot, root));
+  return out.sort();
+}
+
 describe('contentVariables', () => {
   it('ignores URL encodings and Windows environment variables', () => {
-    assert.deepEqual(contentVariables('see %20To% and %LOCALAPPDATA% and %2F'), []);
-    assert.deepEqual(contentVariables('still open %product_name%'), ['%product_name%']);
+    assert.deepEqual(contentVariables('see %20To% and %LOCALAPPDATA% and %2F and %ec'), []);
+    assert.deepEqual(contentVariables('still open %product_name% and %ecapi_name%'), [
+      '%product_name%',
+      '%ecapi_name%',
+    ]);
   });
 });
 
@@ -99,10 +121,10 @@ describe('generateSiteData against the real docs tree', () => {
   const { catalog, llms } = generateSiteData({ docsDir: realDocs });
 
   it('keeps the tool catalog in lockstep with published tool pages', () => {
-    assert.ok(catalog.count > 0);
-    assert.equal(catalog.count, catalog.entries.length);
-    assert.ok(catalog.entries.every((e) => e.title && e.docPath.startsWith('/docs/')));
-    assert.equal(new Set(catalog.entries.map((e) => e.docPath)).size, catalog.entries.length);
+    const pages = publishedToolDocPaths(realDocs);
+    const catalogPaths = catalog.entries.map((entry) => entry.docPath).sort();
+    assert.ok(pages.some((path) => path.includes('/data-apps/')));
+    assert.deepEqual(catalogPaths, pages);
   });
 
   it('indexes every tool page in one category file for its profile', () => {

@@ -29,7 +29,7 @@ const DEFAULT_DOCS_DIR = join(SCRIPT_DIR, '..');
 export const SITE_TITLE = 'Tableau MCP';
 export const SITE_SLUG = 'tableau-mcp';
 export const INDEX_BASENAME = 'llms.txt';
-export const FULL_BASENAME = 'server.txt';
+export const SERVER_BASENAME = 'server.txt';
 
 const SITE_SUMMARY =
   "Tableau's official MCP Server. Helping Agents see and understand data.";
@@ -85,7 +85,7 @@ function renderRouter(env) {
     '',
     '## Server',
     '',
-    `- [Server](${absoluteLlmsUrl('server.txt', env)}): introduction, configuration, and release notes for both builds.`,
+    `- [Server](${absoluteLlmsUrl(SERVER_BASENAME, env)}): introduction, configuration, and release notes for both builds.`,
     '',
     '## Optional',
     '',
@@ -104,7 +104,7 @@ function renderProfileIndex(profile, groups, env) {
     `> ${SITE_SUMMARY}`,
     '',
     'Open the category file for the task. Each Contracts link is that category\'s tool text.',
-    `Shared server pages: [server.txt](${absoluteLlmsUrl('server.txt', env)}).`,
+    `Shared server pages: [server.txt](${absoluteLlmsUrl(SERVER_BASENAME, env)}).`,
     '',
   ];
   for (const group of groups) {
@@ -190,7 +190,7 @@ export function generateLlmsTxt({
   files.set(INDEX_BASENAME, renderRouter(env));
   files.set('web.txt', renderProfileIndex('web', webGroups, env));
   files.set('desktop.txt', renderProfileIndex('desktop', desktopGroups, env));
-  files.set('server.txt', renderContractFile(serverPages, env, docsDir));
+  files.set(SERVER_BASENAME, renderContractFile(serverPages, env, docsDir));
   for (const group of webGroups) {
     files.set(`web/${group.slug}.txt`, renderContractFile(group.pages, env, docsDir));
   }
@@ -223,9 +223,8 @@ export function generateLlmsTxt({
   return {
     pageCount: pages.length,
     llmsTxtPath: join(outDir, INDEX_BASENAME),
-    llmsFullPath: join(outDir, 'server.txt'),
     llmsTxtBytes: Buffer.byteLength(files.get(INDEX_BASENAME)),
-    llmsFullBytes: Buffer.byteLength(combined),
+    corpusBytes: Buffer.byteLength(combined),
     files: [...files.keys()],
   };
 }
@@ -240,6 +239,6 @@ if (isMain()) {
   console.log(
     `generateLlmsTxt: wrote ${result.pageCount} pages to ` +
       `${relative(docsDir, dirname(result.llmsTxtPath))} ` +
-      `(router ${result.llmsTxtBytes} bytes, corpus ${result.llmsFullBytes} bytes)`,
+      `(router ${result.llmsTxtBytes} bytes, corpus ${result.corpusBytes} bytes)`,
   );
 }
