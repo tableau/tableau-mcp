@@ -87,6 +87,33 @@ export function contentVariables(text) {
   return [...restored.matchAll(new RegExp(CONTENT_VAR_SOURCE, 'g'))].map((match) => match[0]);
 }
 
+/**
+ * Each tool page's contract must live in its own category file and nowhere else.
+ * A single hit in some other file is still wrong.
+ */
+export function categoryFileErrors(generated, toolPageRels) {
+  const errors = [];
+  for (const rel of toolPageRels) {
+    const profile = profileForRel(rel);
+    const slug = categorySlugForRel(rel);
+    const expected = `${profile}/${slug}.txt`;
+    const categoryFile = generated.find((f) => f.relPath === expected);
+    if (!categoryFile) {
+      errors.push(`${rel} has no category file ${expected}`);
+      continue;
+    }
+    const docPath = `/docs/${rel.replace(/\.mdx?$/, '')}`;
+    const hits = generated.filter(
+      (f) => f.relPath.includes('/') && f.relPath.endsWith('.txt') && f.text.includes(docPath),
+    );
+    if (hits.length !== 1 || hits[0].relPath !== categoryFile.relPath) {
+      const found = hits.map((f) => f.relPath).join(', ') || 'none';
+      errors.push(`${rel} must appear in exactly one category file, ${expected}; found ${found}`);
+    }
+  }
+  return errors;
+}
+
 export function checkLlmsTxt({ docsDir = DEFAULT_DOCS_DIR, requireBuild = false } = {}) {
   const errors = [];
   const err = (m) => errors.push(m);
@@ -135,25 +162,13 @@ export function checkLlmsTxt({ docsDir = DEFAULT_DOCS_DIR, requireBuild = false 
   const namesByProfile = { web: new Set(), desktop: new Set() };
   for (const rel of toolPages) {
     const profile = profileForRel(rel);
-    const slug = categorySlugForRel(rel);
     const name = rel
       .split('/')
       .pop()
       .replace(/\.mdx?$/, '');
     namesByProfile[profile].add(name);
-    const categoryFile = generated.find((f) => f.relPath === `${profile}/${slug}.txt`);
-    if (!categoryFile) {
-      err(`${rel} has no category file ${profile}/${slug}.txt`);
-      continue;
-    }
-    const docPath = `/docs/${rel.replace(/\.mdx?$/, '')}`;
-    const hits = generated.filter(
-      (f) => f.relPath.includes('/') && f.relPath.endsWith('.txt') && f.text.includes(docPath),
-    );
-    if (hits.length !== 1) {
-      err(`${rel} appears in ${hits.length} category files; expected 1`);
-    }
   }
+  for (const message of categoryFileErrors(generated, toolPages)) err(message);
 
   for (const name of namesByProfile.web) {
     if (!namesByProfile.desktop.has(name)) continue;

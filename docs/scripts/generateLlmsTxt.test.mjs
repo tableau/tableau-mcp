@@ -13,7 +13,7 @@ import { dirname, join, relative } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { checkLlmsTxt, contentVariables } from './checkLlmsTxt.mjs';
+import { categoryFileErrors, checkLlmsTxt, contentVariables } from './checkLlmsTxt.mjs';
 import { generateLlmsTxt, INDEX_BASENAME } from './generateLlmsTxt.mjs';
 import { generateSiteData } from './generateSiteData.mjs';
 import { generateToolCatalog } from './generateToolCatalog.mjs';
@@ -43,6 +43,27 @@ function publishedToolDocPaths(docsDir) {
   for (const root of PAGE_ROOTS) walk(join(docsRoot, root));
   return out.sort();
 }
+
+describe('categoryFileErrors', () => {
+  const page = 'web-tools/views/get-view.md';
+  const docPath = '/docs/web-tools/views/get-view';
+
+  it('accepts a page that appears only in its own category file', () => {
+    const generated = [{ relPath: 'web/views.txt', text: docPath }];
+    assert.deepEqual(categoryFileErrors(generated, [page]), []);
+  });
+
+  it('rejects a page whose only contract text is in the other product', () => {
+    const generated = [
+      { relPath: 'web/views.txt', text: '' },
+      { relPath: 'desktop/views.txt', text: docPath },
+    ];
+    const errors = categoryFileErrors(generated, [page]);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /web\/views\.txt/);
+    assert.match(errors[0], /desktop\/views\.txt/);
+  });
+});
 
 describe('contentVariables', () => {
   it('ignores URL encodings and Windows environment variables', () => {
