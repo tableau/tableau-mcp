@@ -519,7 +519,7 @@ describe('Tool', () => {
     it('sends the hand-assigned sub-code as error_subtype for a generic-bucket error', async () => {
       const tool = new WebTool(mockParams);
 
-      await tool.logAndExecute({
+      const result = await tool.logAndExecute({
         extra: mockExtra,
         args: { param1: 'test-value' },
         callback: () =>
@@ -541,6 +541,15 @@ describe('Tool', () => {
           error_subtype: 'filter-value-invalid',
         }),
       );
+
+      // The same slug is surfaced on the result's _meta so the app's record-event path can forward
+      // it to telemetry instead of the raw message — which stays in content for the user, unchanged.
+      expect(result._meta).toEqual({
+        'tableau/errorType': 'query-validation',
+        'tableau/errorSubtype': 'filter-value-invalid',
+      });
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('Secret Sales');
     });
 
     it('should send telemetry with actual HTTP status code on API error', async () => {

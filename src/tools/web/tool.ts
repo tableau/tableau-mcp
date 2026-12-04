@@ -32,6 +32,10 @@ import {
 import { getExceptionMessage } from '../../utils/getExceptionMessage.js';
 import { getHttpStatus } from '../../utils/getHttpStatus.js';
 import { redactSecretArgs } from '../../utils/redactSecretArgs.js';
+import {
+  TOOL_ERROR_SUBTYPE_META_KEY,
+  TOOL_ERROR_TYPE_META_KEY,
+} from '../../utils/toolErrorMeta.js';
 import { getClientTelemetryFields, LogAndExecuteParams, Tool, ToolParams } from '../tool.js';
 import { ToolParamsSchema } from '../toolContext.js';
 import { RegistrationCondition } from './registrationConditions.js';
@@ -344,6 +348,16 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
         : getErrorResult(requestId, error);
       return toolResult;
     } finally {
+      // Surface the stable error slug on the result's _meta so app-only consumers (the MCP app's
+      // record-event path) can forward the slug to telemetry instead of the raw error text
+      if (toolResult?.isError && errorType) {
+        toolResult._meta = {
+          ...toolResult._meta,
+          [TOOL_ERROR_TYPE_META_KEY]: errorType,
+          ...(errorSubtype ? { [TOOL_ERROR_SUBTYPE_META_KEY]: errorSubtype } : {}),
+        };
+      }
+
       const sanitizedClientId = sanitizeClientIdForTelemetry(oauthClientId);
       const clientName = getClientDisplayName(oauthClientId);
       const object = getActivityLogObject(this.name, args);
