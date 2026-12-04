@@ -10,7 +10,7 @@
 //
 // Dependency-free ESM. Node >= 18.
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,6 +49,30 @@ function readTree(dir, rel = '') {
   return files;
 }
 
+const HELD_OPEN = '\uE000';
+const HELD_CLOSE = '\uE001';
+
+function restoreHeld(text, held) {
+  let out = '';
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf(HELD_OPEN, cursor);
+    if (start === -1) {
+      out += text.slice(cursor);
+      break;
+    }
+    out += text.slice(cursor, start);
+    const end = text.indexOf(HELD_CLOSE, start + 1);
+    if (end === -1) {
+      out += text.slice(start);
+      break;
+    }
+    out += held[Number(text.slice(start + 1, end))] ?? '';
+    cursor = end + 1;
+  }
+  return out;
+}
+
 export function contentVariables(text) {
   const variable = new RegExp(CONTENT_VAR_SOURCE, 'g');
   const held = [];
@@ -56,10 +80,10 @@ export function contentVariables(text) {
   // hex digits, so stripping URL escapes before the match would erase it.
   const shielded = String(text).replace(variable, (token) => {
     held.push(token);
-    return `\u0000${held.length - 1}\u0000`;
+    return `${HELD_OPEN}${held.length - 1}${HELD_CLOSE}`;
   });
   const stripped = shielded.replace(/%[0-9A-Fa-f]{2}/g, '');
-  const restored = stripped.replace(/\u0000(\d+)\u0000/g, (_, index) => held[Number(index)]);
+  const restored = restoreHeld(stripped, held);
   return [...restored.matchAll(new RegExp(CONTENT_VAR_SOURCE, 'g'))].map((match) => match[0]);
 }
 
@@ -112,7 +136,10 @@ export function checkLlmsTxt({ docsDir = DEFAULT_DOCS_DIR, requireBuild = false 
   for (const rel of toolPages) {
     const profile = profileForRel(rel);
     const slug = categorySlugForRel(rel);
-    const name = rel.split('/').pop().replace(/\.mdx?$/, '');
+    const name = rel
+      .split('/')
+      .pop()
+      .replace(/\.mdx?$/, '');
     namesByProfile[profile].add(name);
     const categoryFile = generated.find((f) => f.relPath === `${profile}/${slug}.txt`);
     if (!categoryFile) {
@@ -132,7 +159,9 @@ export function checkLlmsTxt({ docsDir = DEFAULT_DOCS_DIR, requireBuild = false 
     if (!namesByProfile.desktop.has(name)) continue;
     const webIndex = generated.find((f) => f.relPath === 'web.txt')?.text ?? '';
     const desktopIndex = generated.find((f) => f.relPath === 'desktop.txt')?.text ?? '';
-    const webRel = toolPages.find((rel) => profileForRel(rel) === 'web' && rel.endsWith(`/${name}.md`));
+    const webRel = toolPages.find(
+      (rel) => profileForRel(rel) === 'web' && rel.endsWith(`/${name}.md`),
+    );
     const desktopRel = toolPages.find(
       (rel) => profileForRel(rel) === 'desktop' && rel.endsWith(`/${name}.md`),
     );
@@ -166,7 +195,8 @@ export function checkLlmsTxt({ docsDir = DEFAULT_DOCS_DIR, requireBuild = false 
     const buildRoot = join(docsDir, 'build/tableau-mcp');
     const builtIndex = join(buildRoot, INDEX_BASENAME);
     if (!existsSync(builtIndex)) err(`build is missing ${builtIndex}`);
-    else if (readFileSync(builtIndex, 'utf8') !== index) err('build/llms.txt does not match canonical');
+    else if (readFileSync(builtIndex, 'utf8') !== index)
+      err('build/llms.txt does not match canonical');
     for (const file of generated) {
       const built = join(buildRoot, 'llms', file.relPath);
       if (!existsSync(built)) err(`build is missing ${built}`);

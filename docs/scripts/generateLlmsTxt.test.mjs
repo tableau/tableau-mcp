@@ -1,20 +1,25 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import {
-  INDEX_BASENAME,
-  generateLlmsTxt,
-} from './generateLlmsTxt.mjs';
-import { categorySlugForRel, profileForRel } from './lib/llmsPages.mjs';
-import { generateToolCatalog } from './generateToolCatalog.mjs';
 import { checkLlmsTxt, contentVariables } from './checkLlmsTxt.mjs';
-import { PAGE_ROOTS, SKIP_BASENAMES } from './lib/docsMarkdown.mjs';
-import { NONPUBLISH_RE } from './lib/nonpublishable.mjs';
+import { generateLlmsTxt, INDEX_BASENAME } from './generateLlmsTxt.mjs';
 import { generateSiteData } from './generateSiteData.mjs';
+import { generateToolCatalog } from './generateToolCatalog.mjs';
+import { PAGE_ROOTS, SKIP_BASENAMES } from './lib/docsMarkdown.mjs';
+import { categorySlugForRel, profileForRel } from './lib/llmsPages.mjs';
+import { NONPUBLISH_RE } from './lib/nonpublishable.mjs';
 
 const realDocs = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -26,7 +31,11 @@ function publishedToolDocPaths(docsDir) {
     for (const ent of readdirSync(dir, { withFileTypes: true })) {
       const abs = join(dir, ent.name);
       if (ent.isDirectory()) walk(abs);
-      else if (ent.name.endsWith('.md') && !SKIP_BASENAMES.has(ent.name) && !NONPUBLISH_RE.test(ent.name)) {
+      else if (
+        ent.name.endsWith('.md') &&
+        !SKIP_BASENAMES.has(ent.name) &&
+        !NONPUBLISH_RE.test(ent.name)
+      ) {
         out.push('/docs/' + relative(docsRoot, abs).replace(/\\/g, '/').replace(/\.md$/, ''));
       }
     }

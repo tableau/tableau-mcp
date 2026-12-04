@@ -31,8 +31,7 @@ export const SITE_SLUG = 'tableau-mcp';
 export const INDEX_BASENAME = 'llms.txt';
 export const SERVER_BASENAME = 'server.txt';
 
-const SITE_SUMMARY =
-  "Tableau's official MCP Server. Helping Agents see and understand data.";
+const SITE_SUMMARY = "Tableau's official MCP Server. Helping Agents see and understand data.";
 
 const OFFICIAL_ORIGIN = 'https://tableau.github.io';
 const DEFAULT_BASE_PATH = '/tableau-mcp';
@@ -103,7 +102,7 @@ function renderProfileIndex(profile, groups, env) {
     '',
     `> ${SITE_SUMMARY}`,
     '',
-    'Open the category file for the task. Each Contracts link is that category\'s tool text.',
+    "Open the category file for the task. Each Contracts link is that category's tool text.",
     `Shared server pages: [server.txt](${absoluteLlmsUrl(SERVER_BASENAME, env)}).`,
     '',
   ];
