@@ -1,7 +1,7 @@
 import { CallToolResult, RequestId } from '@modelcontextprotocol/server';
 
 import { recordToolCall } from '../../activityLog/init.js';
-import { getActivityLogObject } from '../../activityLog/objects.js';
+import { getActivityLogObject, getToolCallTelemetryParameters } from '../../activityLog/objects.js';
 import {
   ArgsValidationError,
   McpToolError,
@@ -32,7 +32,8 @@ import {
 import { extractToolErrorMessage } from '../../utils/extractToolErrorMessage.js';
 import { getExceptionMessage } from '../../utils/getExceptionMessage.js';
 import { getHttpStatus } from '../../utils/getHttpStatus.js';
-import { LogAndExecuteParams, Tool, ToolParams } from '../tool.js';
+import { redactSecretArgs } from '../../utils/redactSecretArgs.js';
+import { getClientTelemetryFields, LogAndExecuteParams, Tool, ToolParams } from '../tool.js';
 import { ToolParamsSchema } from '../toolContext.js';
 import { RegistrationCondition } from './registrationConditions.js';
 import { TableauWebRequestHandlerExtra, TableauWebToolCallback } from './toolContext.js';
@@ -119,6 +120,19 @@ export type ConstrainedResult<T> =
     };
 
 /**
+ * The default success serializer of WebTool.logAndExecute (used when a tool passes no
+ * `getSuccessResult`): the result as JSON text. Exported so a custom `getSuccessResult` that only
+ * adds to the default (e.g. appApprovalSuccessResult's `_meta`) delegates to it instead of
+ * re-implementing it, and cannot silently diverge when the default changes.
+ */
+export function defaultSuccessResult(result: unknown): CallToolResult {
+  return {
+    isError: false,
+    content: [{ type: 'text', text: JSON.stringify(result) }],
+  };
+}
+
+/**
  * The parameters the logAndExecute method
  *
  * @typeParam T - The type of the result the tool's implementation returns
@@ -130,6 +144,8 @@ export type WebToolLogAndExecuteParams<
 > = LogAndExecuteParams<T, WebMcpServer, TableauWebRequestHandlerExtra, Args> & {
   // A function that constrains the success result of the tool
   constrainSuccessResult: (result: T) => ConstrainedResult<T> | Promise<ConstrainedResult<T>>;
+  // Extra fields for the tool_call `parameters` JSON, read from a successful result
+  getTelemetryExtras?: (result: T) => Record<string, string>;
 };
 
 export class WebTool<Args extends undefined | ToolParamsSchema = undefined> extends Tool<
@@ -177,9 +193,11 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
     callback,
     getSuccessResult,
     constrainSuccessResult,
+    getTelemetryExtras,
   }: WebToolLogAndExecuteParams<T, Args>): Promise<CallToolResult> {
     const { config, requestId, sessionId, tableauAuthInfo } = extra;
     const username = tableauAuthInfo?.username;
+    let telemetryExtras: Record<string, string> | undefined;
 
     // The OAuth client_id (a CIMD URL) is carried on tableauAuthInfo only for the Bearer auth path.
     // Embedded OAuth normalizes tableauAuthInfo to 'X-Tableau-Auth' (see accessTokenValidator), but
@@ -192,7 +210,7 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
     this.notifyInvocation({ requestId, args, username });
     log(
       {
-        message: `Tool ${this.name} invoked: requestId=${requestId}, args=${JSON.stringify(args)}`,
+        message: `Tool ${this.name} invoked: requestId=${requestId}, args=${JSON.stringify(redactSecretArgs(args))}`,
         level: 'debug',
         logger: 'tool',
         tool_name: this.name,
@@ -227,12 +245,14 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
         }
 
         success = true;
+        try {
+          telemetryExtras = getTelemetryExtras?.(constrainedResult.result);
+        } catch {
+          telemetryExtras = undefined;
+        }
         toolResult = getSuccessResult
           ? getSuccessResult(constrainedResult.result)
-          : {
-              isError: false,
-              content: [{ type: 'text', text: JSON.stringify(constrainedResult.result) }],
-            };
+          : defaultSuccessResult(constrainedResult.result);
         return toolResult;
       }
 
@@ -306,8 +326,10 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
     } finally {
       const sanitizedClientId = sanitizeClientIdForTelemetry(oauthClientId);
       const clientName = getClientDisplayName(oauthClientId);
+      const object = getActivityLogObject(this.name, args);
       productTelemetryForwarder.send('tool_call', {
         tool_name: this.name,
+        ...getClientTelemetryFields(this.server),
         request_id: requestId.toString(),
         session_id: sessionId ?? '',
         site_luid: extra.getSiteLuid(),
@@ -321,6 +343,7 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
         oauth_client_id: sanitizedClientId,
         oauth_client_display_name: clientName ?? sanitizedClientId,
         auth_type: getAuthTypeForTelemetry(config, tableauAuthInfo),
+        parameters: getToolCallTelemetryParameters(object, telemetryExtras),
       });
       // Read after the callback because sign-in inside it sets the LUIDs. The ZodiosValidationError
       // passthrough isn't a success for telemetry, but the client did get its data.
