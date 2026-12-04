@@ -1579,6 +1579,8 @@ describe('getDatasourceMetadataTool', () => {
     });
 
     it('should return metadata for an embedded datasource when its workbook is allowed', async () => {
+      // No Metadata API match, so classification can only come from the reused scoping fetch.
+      mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.empty);
       const result = await getToolResult({ workbookLuid });
 
       expect(result.isError).toBe(false);
@@ -1590,7 +1592,7 @@ describe('getDatasourceMetadataTool', () => {
       // The scoping check already fetched the data source; it's reused for classification.
       expect(mocks.mockTryQueryDatasource).not.toHaveBeenCalled();
       invariant(result.content[0].type === 'text');
-      expect(JSON.parse(result.content[0].text).datasourceType).toBe('published');
+      expect(JSON.parse(result.content[0].text).datasourceType).toBe('embedded');
     });
 
     it('should not return metadata for an embedded datasource without a workbookLuid', async () => {
