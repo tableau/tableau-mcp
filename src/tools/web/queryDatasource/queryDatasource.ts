@@ -95,14 +95,12 @@ const paramsSchema = {
 const onDemandParams = {
   ...paramsSchema,
   datasourceLuid: paramsSchema.datasourceLuid.describe(
-    'For a query, required unless datasource.datasourceLuid is given. Omit for instructions.',
+    'For a query, required unless datasource.datasourceLuid is given. Optional for instructions.',
   ),
   action: z
     .literal('instructions')
     .optional()
-    .describe(
-      'Pass this field alone to read the query instructions. Omit it when sending a query.',
-    ),
+    .describe('Set to read the query instructions. Omit it when sending a query.'),
   query: querySchema.optional().describe('Required when action is omitted.'),
 };
 
@@ -166,9 +164,11 @@ export const getQueryDatasourceTool = (
           extra,
           args: { action: 'instructions' },
           callback: async () =>
-            Object.keys(args).length === 1
+            Object.keys(args).every((key) => key === 'action' || key === 'datasourceLuid')
               ? new Ok(guide)
-              : new ArgsValidationError('Send {"action":"instructions"} by itself.').toErr(),
+              : new ArgsValidationError(
+                  'Send {"action":"instructions"} alone or with datasourceLuid, without a query or other fields.',
+                ).toErr(),
           constrainSuccessResult: (result) => ({ type: 'success', result }),
           getSuccessResult: (text) => ({ isError: false, content: [{ type: 'text', text }] }),
         });

@@ -218,6 +218,9 @@ describe('queryDatasourceTool', () => {
             { type: 'text', text: expect.stringMatching(/^# Query Tableau Data Source Tool/) },
           ],
         });
+        expect(
+          await call({ action: 'instructions', datasourceLuid: queryArgs.datasourceLuid }),
+        ).toEqual(guide);
         expect(useRestApi).not.toHaveBeenCalled();
         expect(await call(queryArgs)).toEqual(first);
         const otherLuid = 'b64d721a-3400-4387-a660-ab8586c7baec';
