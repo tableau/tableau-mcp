@@ -265,13 +265,34 @@ is applied only by an app-only confirm tool (`confirm-delete-content`,
   and the MCP logging notification for every tool call. There is no suffix rule: pagination and
   progress tokens such as `pageToken`, `nextPageToken`, and `progressToken` are not secrets and are
   logged as-is. A new secret argument name must be added to the list.
-- Audit records are emitted by `guardMutation` as before. The evidence descriptor is now
+- Admin audit records are emitted by `guardMutation`. The evidence descriptor is
   `kind: 'signed-token'` with a fixed `detail` string, never the token. This is an audit schema
   change: `signed-token` is a new value of the `confirmationEvidence.kind` enum (`schemaVersion`
   stays 2, and `registry-nonce` remains valid for older records). Audit consumers that validate
   `kind` against a fixed list must accept `signed-token` before this release is deployed. A rejected
   confirm records `denyReason: 'preview-not-run'` with the state-changed explanation when that is
-  the cause. The standalone flow tools have no admin gate and emit no audit record, as before.
+  the cause.
+- `run-flow`, `run-flow-task`, and `cancel-flow-run` write v3 `mutation-audit` records to the same
+  `audit` logger. Each attempt that enters the audited callback writes one record. An authorized
+  preview records `allowed`. A confirm with a successful REST call records `completed`. A rejected
+  check records `denied` with a reason, such as `expired`, `state-changed`, or `replayed`. Operational
+  and mutation errors record `failed` with a structured error type. Successful run requests include
+  `jobId` and `flowRunId` when Tableau returns them. Successful cancellation requests include the
+  requested `flowRunId`. On a `failed` record, `mutationSubmitted: true` means the write may have
+  reached Tableau. Check Tableau before retrying. If the flag is absent, the write was never
+  attempted or Tableau returned a definite rejection (a 4xx other than 408).
+- Before deploying a server release that emits v3 records, update audit consumers to route records
+  by `data.schemaVersion` and verify that the same stream accepts v2 admin records and v3 flow
+  records. Have the consumer owners record their sign-off in the release work item before rolling
+  out the server.
+- The v3 `confirmationEvidence.tokenHash` field carries a hex HMAC-SHA256 of the token ID, or `null`
+  if no well-formed token was presented or minted. The server derives a separate audit key from the
+  active `MUTATION_TOKEN_SECRET`. Replicas using the same active secret emit the same hash for a
+  token ID. A token minted before rotation can still verify using `MUTATION_TOKEN_SECRET_PREVIOUS`.
+  Its preview and confirm hashes differ if the attempts use different active secrets. Without
+  `MUTATION_TOKEN_SECRET`, each process uses its own random key, so hashes cannot correlate across
+  replicas or restarts. The hash correlates attempts, including confirms rejected before token
+  verification. The records omit raw tokens, token IDs, parameters, and upstream error messages.
 
 ## Known residual risks
 

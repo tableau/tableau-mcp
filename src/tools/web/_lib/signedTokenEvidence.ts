@@ -38,6 +38,8 @@
  *
  * NEVER log the secret, the derived keys, or a token. describeEvidence() returns a fixed string.
  */
+import { createHmac } from 'node:crypto';
+
 import { Config, getConfig } from '../../../config.js';
 import { ConfirmationIdentityMissingError } from '../../../errors/mcpToolError.js';
 import { log } from '../../../logging/logger.js';
@@ -45,12 +47,14 @@ import { ExpiringMap } from '../../../utils/expiringMap.js';
 import {
   APP_APPROVAL_TOKEN_HKDF_INFO,
   BoundTokenFields,
+  CONFIRMATION_AUDIT_HKDF_INFO,
   CONFIRMATION_TOKEN_HKDF_INFO,
   ConfirmationTokenCodec,
   ConfirmationTokenKeys,
   deriveConfirmationTokenKey,
   generateConfirmationTokenKey,
   isWellFormedConfirmationToken,
+  readConfirmationTokenId,
   TokenFields,
   VerifyFailureReason,
 } from './confirmationTokenCodec.js';
@@ -88,9 +92,12 @@ function validateSecret(value: string, envVarName: string): void {
  */
 export type SignedTokenPurpose = 'confirmation' | 'app-approval';
 
-const PURPOSE_HKDF_INFO: Record<SignedTokenPurpose, string> = {
+type KeyPurpose = SignedTokenPurpose | 'audit';
+
+const PURPOSE_HKDF_INFO: Record<KeyPurpose, string> = {
   confirmation: CONFIRMATION_TOKEN_HKDF_INFO,
   'app-approval': APP_APPROVAL_TOKEN_HKDF_INFO,
+  audit: CONFIRMATION_AUDIT_HKDF_INFO,
 };
 
 /**
@@ -101,7 +108,7 @@ const PURPOSE_HKDF_INFO: Record<SignedTokenPurpose, string> = {
  */
 export function resolveConfirmationTokenKeys(
   { secret, previousSecret }: SecretSource,
-  purpose: SignedTokenPurpose = 'confirmation',
+  purpose: KeyPurpose = 'confirmation',
 ): ConfirmationTokenKeys {
   validateSecret(secret, 'MUTATION_TOKEN_SECRET');
   validateSecret(previousSecret, 'MUTATION_TOKEN_SECRET_PREVIOUS');
@@ -120,11 +127,11 @@ export function resolveConfirmationTokenKeys(
 
 // Process-wide singletons, one per purpose. The random keys exist only when no secret is configured,
 // and are created once so every SignedTokenEvidence instance in this process agrees on them.
-const processRandomKeys = new Map<SignedTokenPurpose, Buffer>();
-const processKeys = new Map<SignedTokenPurpose, ConfirmationTokenKeys>();
+const processRandomKeys = new Map<KeyPurpose, Buffer>();
+const processKeys = new Map<KeyPurpose, ConfirmationTokenKeys>();
 let processReplayCache: ExpiringMap<string, true> | undefined;
 
-function getProcessRandomKey(purpose: SignedTokenPurpose): Buffer {
+function getProcessRandomKey(purpose: KeyPurpose): Buffer {
   let key = processRandomKeys.get(purpose);
   if (!key) {
     key = generateConfirmationTokenKey();
@@ -145,13 +152,21 @@ function readSecretSource(config: Config = getConfig()): SecretSource {
   };
 }
 
-function getProcessKeys(purpose: SignedTokenPurpose): ConfirmationTokenKeys {
+function getProcessKeys(purpose: KeyPurpose): ConfirmationTokenKeys {
   let keys = processKeys.get(purpose);
   if (!keys) {
     keys = resolveConfirmationTokenKeys(readSecretSource(), purpose);
     processKeys.set(purpose, keys);
   }
   return keys;
+}
+
+/** Correlates even a rejected token with other attempts that presented the same token ID. */
+export function hashConfirmationTokenForAudit(token: string | undefined): string | null {
+  const tokenId = readConfirmationTokenId(token);
+  return tokenId === undefined
+    ? null
+    : createHmac('sha256', getProcessKeys('audit').current).update(tokenId).digest('hex');
 }
 
 function getProcessReplayCache(): ExpiringMap<string, true> {
@@ -167,7 +182,7 @@ function getProcessReplayCache(): ExpiringMap<string, true> {
  */
 export function initializeConfirmationTokenKeys(config: Config): void {
   const source = readSecretSource(config);
-  for (const purpose of Object.keys(PURPOSE_HKDF_INFO) as SignedTokenPurpose[]) {
+  for (const purpose of Object.keys(PURPOSE_HKDF_INFO) as KeyPurpose[]) {
     processKeys.set(purpose, resolveConfirmationTokenKeys(source, purpose));
   }
   // Resolve the TTL once at startup so an out-of-range MUTATION_PREVIEW_TTL_MINUTES is clamped and
@@ -358,6 +373,10 @@ export class SignedTokenEvidence implements EvidenceStrategy<MutationTarget> {
   /** Only a state change gets an explanation; other failures stay generic ("preview again"). */
   explainRejection(): string | undefined {
     return this.lastRejection === 'state-changed' ? STATE_CHANGED_EXPLANATION : undefined;
+  }
+
+  getRejectionReason(): typeof this.lastRejection {
+    return this.lastRejection;
   }
 
   describeEvidence(): { kind: 'signed-token'; detail?: string } {

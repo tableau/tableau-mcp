@@ -7,6 +7,7 @@ import { deriveConfirmationTokenKey } from './confirmationTokenCodec.js';
 import { EvidenceContext } from './evidence.js';
 import {
   exportedForTesting,
+  hashConfirmationTokenForAudit,
   initializeConfirmationTokenKeys,
   resolveConfirmationTokenKeys,
   SignedTokenEvidence,
@@ -80,6 +81,23 @@ describe('SignedTokenEvidence', () => {
     const make = replica(SECRET);
     const token = await preview(make());
     expect(await make().verify(ctx({ confirmationToken: token }))).toBe(true);
+  });
+
+  it('correlates a token across replicas with the same configured audit key', async () => {
+    const token = await preview(replica(SECRET)());
+    const config = makeConfig({ mutationTokenSecret: SECRET });
+    initializeConfirmationTokenKeys(config);
+    const hash = hashConfirmationTokenForAudit(token);
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+
+    exportedForTesting.reset();
+    initializeConfirmationTokenKeys(config);
+    expect(hashConfirmationTokenForAudit(token)).toBe(hash);
+
+    initializeConfirmationTokenKeys(makeConfig({ mutationTokenSecret: OTHER_SECRET }));
+    expect(hashConfirmationTokenForAudit(token)).not.toBe(hash);
+    expect(hashConfirmationTokenForAudit(undefined)).toBeNull();
+    expect(hashConfirmationTokenForAudit('malformed')).toBeNull();
   });
 
   it('a decimal MUTATION_PREVIEW_TTL_MINUTES (1.17) still mints a token that verifies', async () => {

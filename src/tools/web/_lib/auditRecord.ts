@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { AUDIT_LOGGER, log } from '../../../logging/logger.js';
+
 /**
  * Authoritative audit record for a mutation attempt (allowed or denied) on any in-scope TMCP
  * mutation tool. Emitted by the shared mutation guard exactly once per attempt to a durable log
@@ -73,3 +75,44 @@ export const auditRecordSchema = z.object({
 });
 
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
+
+/** Flow mutation attempts use v3 so consumers can distinguish them from v2 admin records. */
+export const flowMutationAuditRecordSchema = z.strictObject({
+  ...auditRecordSchema.pick({ timestamp: true, actor: true, phase: true, result: true }).shape,
+  schemaVersion: z.literal(3),
+  tool: z.enum(['run-flow', 'run-flow-task', 'cancel-flow-run']),
+  action: z.enum(['run', 'cancel']),
+  target: z.strictObject({
+    id: z.string(),
+    kind: z.enum(['flow', 'flow-task', 'flow-run']),
+  }),
+  confirmationEvidence: z.strictObject({
+    kind: z.literal('signed-token'),
+    // No token ID is available when the attempt had no well-formed token.
+    tokenHash: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .nullable(),
+  }),
+  denyReason: z.string().optional(),
+  failureDetail: z.string().optional(),
+  // Tableau may have applied the write even though the tool returned an error.
+  mutationSubmitted: z.literal(true).optional(),
+  jobId: z.string().optional(),
+  flowRunId: z.string().optional(),
+});
+
+export type FlowMutationAuditRecord = z.infer<typeof flowMutationAuditRecordSchema>;
+
+/** Validates and writes a record to the audit logger, which bypasses LOG_LEVEL filtering. */
+export function emitAuditRecord(
+  record:
+    Omit<AuditRecord, 'schemaVersion' | 'timestamp'> | Omit<FlowMutationAuditRecord, 'timestamp'>,
+): void {
+  const timestamp = new Date().toISOString();
+  const fullRecord =
+    'schemaVersion' in record
+      ? flowMutationAuditRecordSchema.parse({ ...record, timestamp })
+      : auditRecordSchema.parse({ ...record, schemaVersion: 2, timestamp });
+  log({ message: 'mutation-audit', level: 'notice', logger: AUDIT_LOGGER, data: fullRecord });
+}
