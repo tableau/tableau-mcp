@@ -16,7 +16,7 @@ import { log } from '../../logging/logger.js';
 import { DesktopMcpServer } from '../../server.desktop.js';
 import { getProductTelemetry } from '../../telemetry/productTelemetry/telemetryForwarder.js';
 import { getExceptionMessage } from '../../utils/getExceptionMessage.js';
-import { LogAndExecuteParams, Tool, ToolParams } from '../tool.js';
+import { getClientTelemetryFields, LogAndExecuteParams, Tool, ToolParams } from '../tool.js';
 import { ToolParamsSchema } from '../toolContext.js';
 import { getStructuredContent } from './structuredContent.js';
 import { TableauDesktopRequestHandlerExtra, TableauDesktopToolCallback } from './toolContext.js';
@@ -219,6 +219,7 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
     } finally {
       productTelemetryForwarder.send('tool_call', {
         tool_name: this.name,
+        ...getClientTelemetryFields(this.server),
         request_id: requestId.toString(),
         // utilizes the desktop stable session GUID (not sessionID which is a process id that can be reused)
         session_id: extra.config.desktopSessionLuid ?? '',
@@ -234,6 +235,7 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
         // oauth is omitted due to using stdio for desktop
         oauth_client_id: '',
         oauth_client_display_name: '',
+        parameters: '',
       });
     }
   }
