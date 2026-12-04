@@ -177,6 +177,10 @@ const config: Config = {
             from: '/docs/desktop-tools/tableau-agent/refresh-auto-updates',
             to: '/docs/desktop-tools/workbook/refresh-auto-updates',
           },
+          {
+            from: '/docs/desktop-tools/worksheet/scaffold-data-app',
+            to: '/docs/desktop-tools/data-apps/scaffold-data-app',
+          },
         ],
         createRedirects(existingPath: string) {
           const aliases: string[] = [];

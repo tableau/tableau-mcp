@@ -1,5 +1,5 @@
 ---
-sidebar_position: 12
+sidebar_position: 1
 ---
 
 # Scaffold a Desktop data app
@@ -8,25 +8,27 @@ sidebar_position: 12
 <span className="toolAvailability">Available November 2026 and later.</span>
 {/* /availability */}
 
-Prepares a data app package and worksheetFile for an open sheet. The fragment uses that sheet's live name and stamps worksheetId as `simple-id`. Apply with apply-worksheet; pass worksheetId as worksheetName (stable id). Replaces that sheet; does not create or rename.
+Prepares a data app package and worksheet file for an open sheet. The fragment uses that sheet's live name and stamps `worksheetId` as `simple-id`. Apply it with [`apply-worksheet`](../worksheet/apply-worksheet.md); pass `worksheetId` as `worksheetName` (the stable id). This replaces that sheet. It does not create or rename a sheet.
 
 ## APIs called
 
-Talks to the running %product_name% instance through the local **%product_name% %ecapi_name%**.
+This tool acts on the workbook open in the local %product_name% instance, not on the Tableau Cloud or Tableau Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%**. There are no OAuth scopes: each call is authorized by the running %product_name% instance's per-session bearer token over the loopback interface.
 
 - Lists the workbook's datasources to match `datasourceId`.
-  - `GET /v<x>/workbook/datasources`
+  - `GET /v<x>/workbook/datasources` — datasource ids in the open workbook. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/listWorkbookDatasources)
 - Lists the workbook's worksheets to match `worksheetId`.
-  - `GET /v<x>/workbook/worksheets`
+  - `GET /v<x>/workbook/worksheets` — worksheet ids in the open workbook. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
+- Copies the template package into [`TABLEAU_DATA_APP_WORKSPACE_DIR`](../../configuration/mcp-config/env-vars.md#tableau_data_app_workspace_dir) and writes the worksheet fragment to the local cache. Local filesystem; no %ecapi_name% call.
 
 ## Required arguments
 
 ### `datappName`
-Display name for the new data app.
+
+Display name for the new data app. 1–100 characters.
 
 ### `worksheetId`
 
-Stable External API worksheet id; stamped as `simple-id` for apply.
+Stable External API worksheet id. Stamped as `simple-id` for apply.
 
 ### `datasourceId`
 
@@ -36,7 +38,18 @@ External API datasource id.
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; optional if pinned or unique. A session id is the %product_name% process id, for example `12345`.
+
+## Notes and caveats
+
+- **Workspace directory.** The tool refuses until `TABLEAU_DATA_APP_WORKSPACE_DIR` is an absolute directory.
+- **Template package.** The tool refuses when this build does not include `templates/data-app-template.zip`.
+- **Name.** `datappName` must be a data-app name: letters, digits, spaces, dot, underscore, and hyphen only, with no path separators.
+
+## Related
+
+- [`apply-worksheet`](../worksheet/apply-worksheet.md) — applies the worksheet file this tool writes.
+- [`scaffold-data-app`](../../web-tools/data-apps/scaffold-data-app.md) — the web build of this tool, which scaffolds a workspace for a published datasource.
 
 {/* tool-details */}
 ## Derived values
