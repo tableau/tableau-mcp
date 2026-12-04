@@ -288,10 +288,11 @@ is applied only by an app-only confirm tool (`confirm-delete-content`,
 - The v3 `confirmationEvidence.tokenHash` field carries a hex HMAC-SHA256 of the token ID, or `null`
   if no well-formed token was presented or minted. The server derives a separate audit key from the
   active `MUTATION_TOKEN_SECRET`. Replicas using the same active secret emit the same hash for a
-  token ID. A signing-secret rotation also changes the audit key. With no `MUTATION_TOKEN_SECRET`
-  the key is random per process, so hashes do not correlate across replicas or restarts. The hash
-  correlates attempts, including confirms rejected before token verification. The records omit raw
-  tokens, token IDs, parameters, and upstream error messages.
+  token ID. A token minted before rotation can still verify using `MUTATION_TOKEN_SECRET_PREVIOUS`.
+  Its preview and confirm hashes differ if the attempts use different active secrets. Without
+  `MUTATION_TOKEN_SECRET`, each process uses its own random key, so hashes cannot correlate across
+  replicas or restarts. The hash correlates attempts, including confirms rejected before token
+  verification. The records omit raw tokens, token IDs, parameters, and upstream error messages.
 
 ## Known residual risks
 
