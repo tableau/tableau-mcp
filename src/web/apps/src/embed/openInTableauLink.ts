@@ -7,6 +7,22 @@ import { getOrCreateOverlayGroup } from './overlayGroup.js';
 const OPEN_IN_TABLEAU_LINK_ID = 'openInTableauLink';
 
 /**
+ * Telemetry detail used when a view URL can't be parsed for an origin
+ */
+const UNKNOWN_ORIGIN = 'unknown-origin';
+
+/**
+ * Reduces a view URL to just its origin (scheme + host) for telemetry
+ */
+function toTelemetryOrigin(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return UNKNOWN_ORIGIN;
+  }
+}
+
+/**
  * Shows an inline error message when the link fails to open.
  *
  * @param container - Container element to append the error message to
@@ -52,8 +68,10 @@ async function handleOpenLinkClick(
   event.preventDefault();
   // Record the click immediately and unconditionally — the event captures the user's
   // click action, not the request's outcome, so it must fire before the (awaited,
-  // possibly-throwing) openLink call rather than depending on it resolving.
-  recordEvent(app, 'OPEN_IN_TABLEAU_CLICKED', url);
+  // possibly-throwing) openLink call rather than depending on it resolving. Only the
+  // origin (pod) goes to telemetry; the path/query naming the site, workbook, and view
+  // is customer content and must stay off the wire.
+  recordEvent(app, 'OPEN_IN_TABLEAU_CLICKED', toTelemetryOrigin(url));
   try {
     const result = await app.openLink({ url });
     if (result.isError) {

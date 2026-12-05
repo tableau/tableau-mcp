@@ -101,9 +101,12 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
     let success = false;
     // errorCode is McpToolError's HTTP statusCode; errorType its stable `type` slug (e.g.
     // 'args-validation'). Both stay empty unless a typed McpToolError is in play. We send only the
-    // slug as `error_message` — the human-readable message is omitted to keep PII off the wire.
+    // slug as `error_message` — the human-readable message is omitted
     let errorCode = '';
     let errorType = '';
+    // Hand-assigned sub-code for the generic buckets (e.g. 'filter-value-invalid'); empty when the
+    // error carries none. See src/errors/errorSubtypes.ts.
+    let errorSubtype = '';
 
     try {
       const result = await raceDeadline(extra, callback);
@@ -141,6 +144,7 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
       if (result.error instanceof McpToolError) {
         errorCode = String(result.error.statusCode);
         errorType = result.error.type;
+        errorSubtype = result.error.subtype ?? '';
       }
       const structuredContent = getStructuredContent(result.error);
       toolResult = {
@@ -171,6 +175,7 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
       if (error instanceof McpToolError) {
         errorCode = String(error.statusCode);
         errorType = error.type;
+        errorSubtype = error.subtype ?? '';
       }
       log({
         message: timedOut
@@ -228,9 +233,11 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
         chat_id: extra.config.chatId,
         success,
         error_code: errorCode,
-        // Only the error `type` slug (e.g. 'args-validation'); the human-readable message is
-        // omitted to keep PII off the wire.
+        // Only the error `type` slug (e.g. 'args-validation'); omits the raw message
         error_message: errorType,
+        // Fine-grained, stable sub-code for the generic buckets (e.g. 'filter-value-invalid');
+        // empty when the error carries none
+        error_subtype: errorSubtype,
         auth_type: 'desktop',
         // oauth is omitted due to using stdio for desktop
         oauth_client_id: '',

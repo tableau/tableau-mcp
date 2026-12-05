@@ -4,9 +4,11 @@ import { Ok } from 'ts-results-es';
 import { z, ZodError } from 'zod';
 
 import pkg from '../../../package.json';
+import { QueryValidationSubtype } from '../../errors/errorSubtypes.js';
 import {
   AdminOnlyError,
   DatasourceNotAllowedError,
+  QueryValidationError,
   ServiceUnavailableError,
   ZodiosValidationError,
 } from '../../errors/mcpToolError.js';
@@ -481,9 +483,75 @@ describe('Tool', () => {
         expect.objectContaining({
           success: false,
           error_code: '500',
-          error_message: 'requestId: 2, error: Callback failed',
+          error_message: 'unknown',
         }),
       );
+    });
+
+    it('sends the stable type slug (not the message) as error_message, leaving tool output unchanged', async () => {
+      const tool = new WebTool(mockParams);
+
+      const result = await tool.logAndExecute({
+        extra: mockExtra,
+        args: { param1: 'test-value' },
+        callback: () =>
+          Promise.resolve(
+            new DatasourceNotAllowedError('Datasource "Secret Sales" is not allowed').toErr(),
+          ),
+        constrainSuccessResult: (r) => ({ type: 'success', result: r }),
+      });
+
+      expect(mockTelemetrySend).toHaveBeenCalledWith(
+        'tool_call',
+        expect.objectContaining({
+          success: false,
+          error_code: '403',
+          error_message: 'datasource-not-allowed',
+          error_subtype: '',
+        }),
+      );
+
+      // The error text returned to the client is unchanged
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toBe('Datasource "Secret Sales" is not allowed');
+    });
+
+    it('sends the hand-assigned sub-code as error_subtype for a generic-bucket error', async () => {
+      const tool = new WebTool(mockParams);
+
+      const result = await tool.logAndExecute({
+        extra: mockExtra,
+        args: { param1: 'test-value' },
+        callback: () =>
+          Promise.resolve(
+            new QueryValidationError(
+              'Filter validation failed for field "Secret Sales".',
+              QueryValidationSubtype.FilterValueInvalid,
+            ).toErr(),
+          ),
+        constrainSuccessResult: (r) => ({ type: 'success', result: r }),
+      });
+
+      expect(mockTelemetrySend).toHaveBeenCalledWith(
+        'tool_call',
+        expect.objectContaining({
+          success: false,
+          error_code: '400',
+          error_message: 'query-validation',
+          error_subtype: 'filter-value-invalid',
+        }),
+      );
+
+      // The same slug is surfaced on the result's _meta so the app's record-event path can forward
+      // it to telemetry instead of the raw message — which stays in content for the user, unchanged.
+      // The HTTP status rides along too (PII-free), for the untyped-bucket fallback.
+      expect(result._meta).toEqual({
+        'tableau/errorType': 'query-validation',
+        'tableau/errorSubtype': 'filter-value-invalid',
+        'tableau/errorCode': '400',
+      });
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('Secret Sales');
     });
 
     it('should send telemetry with actual HTTP status code on API error', async () => {
@@ -509,7 +577,7 @@ describe('Tool', () => {
       );
     });
 
-    it('should send telemetry with success=false and empty error_code on constrained error', async () => {
+    it('leaves error_code empty on a constrained error that carries no HTTP status', async () => {
       const tool = new WebTool(mockParams);
 
       await tool.logAndExecute({
@@ -524,6 +592,7 @@ describe('Tool', () => {
         expect.objectContaining({
           success: false,
           error_code: '',
+          error_message: 'unknown',
         }),
       );
     });
@@ -857,7 +926,7 @@ describe('Tool', () => {
     it('should default a thrown error with no HTTP status to 500', async () => {
       const tool = new WebTool(mockParams);
 
-      await tool.logAndExecute({
+      const result = await tool.logAndExecute({
         extra: mockExtra,
         args: { param1: 'test-value' },
         callback: () => {
@@ -869,6 +938,13 @@ describe('Tool', () => {
       expect(mockRecordToolCall).toHaveBeenCalledWith(
         expect.objectContaining({ success: false, errorCode: '500' }),
       );
+
+      // Untyped error: _meta carries the generic 'unknown' type plus the HTTP status, so the app's
+      // record-event path can forward 'unknown/500' rather than a bare, signal-free 'unknown'.
+      expect(result._meta).toEqual({
+        'tableau/errorType': 'unknown',
+        'tableau/errorCode': '500',
+      });
     });
 
     it('should record the failure of a typed Err result', async () => {
