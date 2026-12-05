@@ -15,6 +15,7 @@ import {
   isKnowledgeWriteToolsEnabled,
 } from '../../features/knowledgeTools.js';
 import { isMcpWildcardScopeEnabled } from '../../features/mcpWildcardScope.js';
+import { isTableauAgentToolsEnabled } from '../../features/tableauAgentTools.js';
 import { getTableauServerInfo } from '../../getTableauServerInfo.js';
 import { REGISTRATION_CONDITION_API_SCOPES } from '../../tools/web/registrationConditions.js';
 import { isDataAppVersionSupported } from '../../tools/web/scaffoldDataApp/dataAppVersion.js';
@@ -47,7 +48,8 @@ export type McpScope =
   | 'tableau:mcp:users:write'
   | 'tableau:mcp:workbook:write'
   | 'tableau:mcp:knowledge:read'
-  | 'tableau:mcp:knowledge:write';
+  | 'tableau:mcp:knowledge:write'
+  | 'tableau:mcp:cabu:converse';
 
 export type TableauApiScope =
   | 'tableau:content:read'
@@ -55,6 +57,7 @@ export type TableauApiScope =
   | 'tableau:viz_data_service:read'
   | 'tableau:views:download'
   | 'tableau:views:embed'
+  | 'tableau:views:embed_authoring'
   | 'tableau:flows:read'
   | 'tableau:flows:download'
   | 'tableau:flows:run'
@@ -624,6 +627,17 @@ const toolScopeMap: Record<
     mcp: [],
     api: new Set(SCAFFOLD_DATA_APP_API_SCOPES),
   },
+  // Demo/experimental CABU (Tableau Agent) tools -- gated off by default, see
+  // isTableauAgentToolsEnabled. `embed_authoring` is required to establish/continue a CABU
+  // conversation against a dashboard's datasource; see `.work/specs/W-24280234-cabu-tools.md`.
+  'tableau-agent-start-conversation': {
+    mcp: ['tableau:mcp:cabu:converse'],
+    api: new Set(['tableau:views:embed_authoring', ...RESOURCE_ACCESS_CHECKER_REQUIRED_API_SCOPES]),
+  },
+  'tableau-agent-ask': {
+    mcp: ['tableau:mcp:cabu:converse'],
+    api: new Set(['tableau:views:embed_authoring', ...RESOURCE_ACCESS_CHECKER_REQUIRED_API_SCOPES]),
+  },
 };
 
 async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>> {
@@ -642,6 +656,7 @@ async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>>
   const knowledgeToolsEnabled = await isKnowledgeToolsEnabled(config);
   const knowledgeWriteToolsEnabled = await isKnowledgeWriteToolsEnabled(config);
   const adminToolsEnabled = await isAdminToolsEnabled(config);
+  const tableauAgentToolsEnabled = await isTableauAgentToolsEnabled(config);
 
   // Remove disabled tools based on feature flags
   if (!adminToolsEnabled) {
@@ -714,6 +729,11 @@ async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>>
     if (!isDataAppVersionSupported(productVersion)) {
       enabledTools.delete('scaffold-data-app');
     }
+  }
+
+  if (!tableauAgentToolsEnabled) {
+    enabledTools.delete('tableau-agent-start-conversation');
+    enabledTools.delete('tableau-agent-ask');
   }
 
   return enabledTools;
