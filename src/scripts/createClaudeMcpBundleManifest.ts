@@ -688,7 +688,7 @@ const envVars = {
     type: 'boolean',
     title: 'Enable read-only Tableau Prep flow MCP tools',
     description:
-      'list-flows, get-flow, list-flow-runs, list-flow-tasks, describe-flow, and get-flow-task are enabled by default. Set to "false" to disable them. describe-flow also requires Tableau Server 2026.3 or later and the server feature flag features.getFlowDocumentRestApi.',
+      'list-flows, get-flow, list-flow-runs, list-flow-tasks, analyze-flow-datasource-schedules, describe-flow, and get-flow-task are enabled by default. Set to "false" to disable them. describe-flow also requires Tableau Server 2026.3 or later and the server feature flag features.getFlowDocumentRestApi.',
     required: false,
     sensitive: false,
   },

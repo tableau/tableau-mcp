@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseGetFlowRunTasksResponse, parseListExtractRefreshTasksResponse } from './tasksApi.js';
+import {
+  parseGetFlowRunTasksResponse,
+  parseGetLinkedTasksResponse,
+  parseListExtractRefreshTasksResponse,
+} from './tasksApi.js';
 
 describe('parseListExtractRefreshTasksResponse', () => {
   it('accepts Tableau empty tasks: {} by normalizing to task: []', () => {
@@ -87,5 +91,66 @@ describe('parseGetFlowRunTasksResponse', () => {
     };
     const data = parseGetFlowRunTasksResponse({ tasks: { task: entry } });
     expect(data.tasks).toEqual({ task: [entry] });
+  });
+});
+
+describe('parseGetLinkedTasksResponse', () => {
+  it('accepts empty linkedTasks objects', () => {
+    expect(parseGetLinkedTasksResponse({ linkedTasks: {} })).toEqual({ linkedTasks: [] });
+    expect(parseGetLinkedTasksResponse({})).toEqual({ linkedTasks: [] });
+  });
+
+  it('normalizes nested linkedTaskSteps and sorts steps by stepNumber', () => {
+    const parsed = parseGetLinkedTasksResponse({
+      linkedTasks: {
+        linkedTask: {
+          id: 'lt-1',
+          numSteps: '2',
+          schedule: {
+            id: 'sched-1',
+            frequency: 'Daily',
+            state: 'Active',
+            nextRunAt: '2026-12-07T06:00:00Z',
+          },
+          linkedTaskSteps: {
+            linkedTaskStep: [
+              {
+                id: 'step-2',
+                stepNumber: '2',
+                stopDownstreamTasksOnFailure: 'true',
+                task: {
+                  flowRun: {
+                    id: 'fr-2',
+                    flow: { id: 'flow-consumer', name: 'Consumer Flow' },
+                  },
+                },
+              },
+              {
+                id: 'step-1',
+                stepNumber: '1',
+                stopDownstreamTasksOnFailure: 'true',
+                task: {
+                  flowRun: {
+                    id: 'fr-1',
+                    consecutiveFailedCount: '1',
+                    flow: { id: 'flow-writer', name: 'Writer Flow' },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    expect(parsed.linkedTasks).toHaveLength(1);
+    expect(parsed.linkedTasks[0].numSteps).toBe(2);
+    expect(parsed.linkedTasks[0].steps.map((s) => s.stepNumber)).toEqual([1, 2]);
+    expect(parsed.linkedTasks[0].steps[0].flow).toEqual({
+      id: 'flow-writer',
+      name: 'Writer Flow',
+    });
+    expect(parsed.linkedTasks[0].steps[0].flowRunTask?.consecutiveFailedCount).toBe(1);
+    expect(parsed.linkedTasks[0].steps[1].stopDownstreamTasksOnFailure).toBe(true);
   });
 });

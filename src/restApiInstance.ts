@@ -56,6 +56,8 @@ type JwtScopes =
   | 'tableau:datasources:create'
   | 'tableau:jobs:read'
   | 'tableau:flow_tasks:read'
+  // Documented on Get Linked Tasks / Get Linked Task (API 3.27+, Cloud Dec 2025 / Server 2025.3).
+  | 'tableau:linked_tasks:read'
   | 'tableau:users:read'
   | 'tableau:users:update'
   | 'tableau:flows:read'

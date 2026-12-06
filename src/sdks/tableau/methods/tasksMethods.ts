@@ -6,6 +6,7 @@ import { RouteSafetyError } from '../../routeSafety/core.js';
 import { createGuardedZodios } from '../../routeSafety/zodios.js';
 import {
   parseGetFlowRunTasksResponse,
+  parseGetLinkedTasksResponse,
   parseListExtractRefreshTasksResponse,
   tasksApis,
 } from '../apis/tasksApi.js';
@@ -17,6 +18,7 @@ import {
 } from '../types/extractRefreshTask.js';
 import { FlowRunTask } from '../types/flowRunTask.js';
 import { RunFlowJob } from '../types/job.js';
+import { LinkedTask } from '../types/linkedTask.js';
 import AuthenticatedMethods from './authenticatedMethods.js';
 
 /**
@@ -158,6 +160,23 @@ export default class TasksMethods extends AuthenticatedMethods<typeof tasksApis>
     });
     const response = parseGetFlowRunTasksResponse(raw);
     return response.tasks.task.map((t) => t.flowRun);
+  };
+
+  /**
+   * Returns the list of scheduled Prep linked tasks for the site (REST API 3.15+, Data Management).
+   *
+   * Required scopes (Tableau Cloud, API 3.27+): `tableau:linked_tasks:read`
+   *
+   * @param siteId - The Tableau site ID
+   * @link https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_flow.htm#get_linked_tasks
+   */
+  getLinkedTasks = async ({ siteId }: { siteId: string }): Promise<LinkedTask[]> => {
+    const raw = await this._apiClient.getLinkedTasks({
+      params: { siteId },
+      ...this.authHeader,
+    });
+    const response = parseGetLinkedTasksResponse(raw);
+    return response.linkedTasks;
   };
 
   getFlowRunTask = async ({
