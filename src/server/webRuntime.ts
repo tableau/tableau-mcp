@@ -10,6 +10,7 @@ import {
   initializeSessionStore,
 } from '../sessionStore/init.js';
 import { initializeConfirmationTokenKeys } from '../tools/web/_lib/signedTokenEvidence.js';
+import { getTableauApiRoute, getTableauPublicUrl } from './tableauEndpoints.js';
 
 // Minimal shutdown hook: release the session store's backend resources and flush the Activity Log
 // on termination signals. Intentionally NOT a general graceful-drain (no in-flight request
@@ -50,7 +51,9 @@ function registerSessionStoreShutdown(): void {
 export async function initializeWebRuntime(
   config: Config,
 ): Promise<{ serverInfoReady: ReturnType<typeof getTableauServerInfo> }> {
-  RestApi.host = config.server;
+  const tableauApiRoute = getTableauApiRoute(config);
+  RestApi.host = tableauApiRoute.url;
+  RestApi.configureEndpointRouting(tableauApiRoute);
 
   // Fail fast at boot on a too-short MUTATION_TOKEN_SECRET (and warn when stateless with no secret),
   // rather than on the first preview of a mutation tool.
@@ -62,7 +65,9 @@ export async function initializeWebRuntime(
   await connectSessionStore();
   registerSessionStoreShutdown();
 
-  const serverInfoReady = getTableauServerInfo(config.server).catch((error) => {
+  const serverInfoReady = getTableauServerInfo(
+    getTableauPublicUrl(config) || tableauApiRoute.url,
+  ).catch((error) => {
     log({
       message: 'Fatal error initializing server info',
       level: 'error',

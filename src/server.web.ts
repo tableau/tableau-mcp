@@ -34,6 +34,7 @@ import { getTableauAuthInfo } from './server/oauth/getTableauAuthInfo.js';
 import { TableauAuthInfo } from './server/oauth/schemas.js';
 import { isScopeGranted } from './server/oauth/scopes.js';
 import { getRequestOverridesFromHeader, X_TABLEAU_MCP_CONFIG_HEADER } from './server/requestUtils';
+import { getTableauPublicUrl } from './server/tableauEndpoints.js';
 import { registerSkills } from './skills/index.js';
 import { getClientDisplayName } from './telemetry/clientDisplayName.js';
 import { getRequestFields, toStandardSchema } from './tools/toolContext.js';
@@ -508,7 +509,9 @@ export class WebMcpServer extends Server {
       requestOverrides: {}, // request overrides are not relevant when getting tools
     });
 
-    const tableauServerInfo = await getTableauServerInfo(config.server || tableauAuthInfo?.server);
+    const tableauServerInfo = await getTableauServerInfo(
+      getTableauPublicUrl(config, tableauAuthInfo?.server),
+    );
 
     const { includeTools, excludeTools } = configOverrides;
 

@@ -15,11 +15,13 @@ function makeConfig(overrides: {
   auth: BindingConfig['auth'];
   lockSite: boolean;
   server?: string;
+  tableauPublicUrl?: string;
   siteName?: string;
 }): BindingConfig {
   return {
     auth: overrides.auth,
     server: overrides.server ?? 'https://10ay.online.tableau.com',
+    tableauPublicUrl: overrides.tableauPublicUrl,
     siteName: overrides.siteName ?? 'site-b',
     oauth: { lockSite: overrides.lockSite },
   } as BindingConfig;
@@ -96,6 +98,33 @@ describe('checkEmbeddedTokenBinding', () => {
         );
         expect(error).toMatch(/different Tableau server/);
       }
+    });
+
+    it('binds the token to TABLEAU_PUBLIC_URL when it differs from SERVER', () => {
+      const config = makeConfig({
+        auth: 'oauth',
+        lockSite,
+        server: 'https://legacy-tableau.example.com',
+        tableauPublicUrl: 'https://tableau.example.com',
+      });
+
+      expect(
+        checkEmbeddedTokenBinding(
+          config,
+          { tableauServer: 'https://tableau.example.com/', tableauSiteContentUrl: 'site-b' },
+          { name: 'site-b', contentUrl: 'site-b' },
+        ),
+      ).toBeUndefined();
+      expect(
+        checkEmbeddedTokenBinding(
+          config,
+          {
+            tableauServer: 'https://legacy-tableau.example.com',
+            tableauSiteContentUrl: 'site-b',
+          },
+          { name: 'site-b', contentUrl: 'site-b' },
+        ),
+      ).toMatch(/different Tableau server/);
     });
 
     it('accepts the Default site when SITE_NAME is empty', () => {

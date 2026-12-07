@@ -13,6 +13,7 @@ import {
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
 import { View } from '../../../sdks/tableau/types/view.js';
 import { WebMcpServer } from '../../../server.web.js';
+import { getTableauPublicUrl } from '../../../server/tableauEndpoints.js';
 import { getExceptionMessage } from '../../../utils/getExceptionMessage.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
@@ -95,7 +96,7 @@ export const getGetViewTool = (server: WebMcpServer): WebTool<typeof paramsSchem
           });
 
           const url = constructViewWebUrl(
-            extra.config.server,
+            getTableauPublicUrl(extra.config, extra.tableauAuthInfo?.server),
             extra.getSiteName(),
             view.contentUrl,
           );

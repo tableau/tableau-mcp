@@ -18,6 +18,7 @@ import {
   McpScope,
   TableauApiScope,
 } from '../../server/oauth/scopes.js';
+import { getTableauPublicUrl } from '../../server/tableauEndpoints.js';
 import { getAuthTypeForTelemetry } from '../../telemetry/authType.js';
 import {
   getClientDisplayName,
@@ -430,7 +431,7 @@ function getAuthErrorMessage(
   }
 
   const site = extra.getSiteName();
-  const server = extra.config.server || extra.tableauAuthInfo?.server;
+  const server = getTableauPublicUrl(extra.config, extra.tableauAuthInfo?.server);
   return errorCode === '401'
     ? buildAuthenticationErrorMessage({ site, server })
     : buildPermissionErrorMessage({ site, server });
