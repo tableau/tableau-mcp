@@ -255,6 +255,23 @@ describe('fetchSkillFiles', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it('rejects a successful response without a body', async () => {
+    mockFetch.mockResolvedValue(new Response(null));
+    await expect(fetchSkillFiles()).rejects.toThrow('download has no body');
+  });
+
+  it('propagates a stream read failure without retrying', async () => {
+    const failure = new Error('Connection interrupted');
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(failure);
+      },
+    });
+    mockFetch.mockResolvedValue(new Response(body));
+    await expect(fetchSkillFiles()).rejects.toBe(failure);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('propagates an aborted download without retrying', async () => {
     mockFetch.mockRejectedValue(new DOMException('Timed out', 'TimeoutError'));
     await expect(fetchSkillFiles()).rejects.toThrow('Timed out');

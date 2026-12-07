@@ -10,6 +10,8 @@ export const SKILLS_ARCHIVE_URL =
   'https://api.github.com/repos/tableau/tableau-ai-utilities/tarball/main';
 
 const GENERAL_DIRECTORY = 'tableau-mcp-skills/general';
+// Operational budgets, not protocol limits: bound whole-repository buffering,
+// individual skill size/file count, and the initial client registration wait.
 const MAX_DOWNLOAD_BYTES = 32 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 128 * 1024 * 1024;
 const MAX_SKILL_BYTES = 16 * 1024 * 1024;
@@ -24,28 +26,19 @@ async function readDownload(response: Response): Promise<Buffer> {
   }
   const chunks: Uint8Array[] = [];
   let size = 0;
-  const reader = response.body.getReader();
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_DOWNLOAD_BYTES) {
-        throw new Error('Skills repository download exceeds 32 MiB');
-      }
-      chunks.push(value);
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    if (size > MAX_DOWNLOAD_BYTES) {
+      throw new Error('Skills repository download exceeds 32 MiB');
     }
-  } catch (error) {
-    await reader.cancel().catch(() => undefined);
-    throw error;
-  } finally {
-    reader.releaseLock();
+    chunks.push(chunk);
   }
   return Buffer.concat(chunks, size);
 }
 
 /** Parse data only: no archive entry is written to disk or executed. */
 export async function readSkillArchive(archive: Uint8Array): Promise<SkillSourceFiles> {
+  // Also enforce the budget for callers that pass an archive without downloading it here.
   if (archive.byteLength > MAX_DOWNLOAD_BYTES) {
     throw new Error('Skills repository download exceeds 32 MiB');
   }
@@ -99,9 +92,8 @@ export async function readSkillArchive(archive: Uint8Array): Promise<SkillSource
       throw new Error('Duplicate file in skills repository archive');
     }
     const skill = selectedPath.split('/')[0];
-    const total = totals.get(skill) ?? { count: 0, bytes: 0 };
-    total.count++;
-    total.bytes += entry.size;
+    const previous = totals.get(skill) ?? { count: 0, bytes: 0 };
+    const total = { count: previous.count + 1, bytes: previous.bytes + entry.size };
     if (total.count > MAX_SKILL_FILES || total.bytes > MAX_SKILL_BYTES) {
       throw new Error('Skill exceeds 512 files or 16 MiB');
     }
@@ -139,13 +131,9 @@ export async function fetchSkillFiles(): Promise<SkillSourceFiles> {
   if (response.status === 302) {
     const location = response.headers.get('location');
     await response.body?.cancel();
-    let url: URL;
-    try {
-      url = new URL(location ?? '');
-    } catch {
-      throw new Error('Unexpected skills repository download redirect');
-    }
+    const url = URL.parse(location ?? '');
     if (
+      !url ||
       url.origin !== 'https://codeload.github.com' ||
       url.username ||
       url.password ||

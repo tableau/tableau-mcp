@@ -1,3 +1,5 @@
+import { isUtf8 } from 'node:buffer';
+
 import {
   ProtocolError,
   ProtocolErrorCode,
@@ -72,15 +74,8 @@ export async function registerSkills(server: Server): Promise<void> {
     // The URI is unique per file, so it doubles as the resource's registration name.
     mcp.registerResource(uri, uri, { mimeType }, async (): Promise<ReadResourceResult> => {
       const bytes = read();
-      let text: string | undefined;
-      if (isTextMimeType(mimeType)) {
-        try {
-          // Preserve the exact bytes, including a BOM, for advertised digest verification.
-          text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-        } catch {
-          // Invalid UTF-8 must be served losslessly rather than replacing bytes.
-        }
-      }
+      // Validate before decoding: invalid UTF-8 stays binary; valid text retains its BOM.
+      const text = isTextMimeType(mimeType) && isUtf8(bytes) ? bytes.toString('utf-8') : undefined;
       return {
         contents: [
           text !== undefined

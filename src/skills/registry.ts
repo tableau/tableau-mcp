@@ -141,12 +141,19 @@ export function buildSkillRegistry(sourceFiles: SkillSourceFiles): SkillRegistry
       continue;
     }
     const skillResources: SkillResource[] = [];
-    for (const [path, bytes] of [...group].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const sortedFiles = [...group.entries()];
+    sortedFiles.sort(([firstPath], [secondPath]) => {
+      if (firstPath < secondPath) return -1;
+      if (firstPath > secondPath) return 1;
+      return 0;
+    });
+    for (const [path, bytes] of sortedFiles) {
       const uri = `skill://${name}/${path.split('/').map(encodeURIComponent).join('/')}`;
       skillResources.push({ uri, digest: sha256(bytes), size: bytes.byteLength });
       // Return a copy so a caller cannot mutate the bytes behind a published digest.
       files.push({ uri, mimeType: mimeTypeFor(path), read: () => Buffer.from(bytes) });
     }
+    // Add information from a single skill into the list of skillData.
     skillData.push({
       uri: `skill://${name}/${SKILL_MANIFEST}`,
       frontmatter: frontmatter.data,
