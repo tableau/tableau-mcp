@@ -86,14 +86,14 @@ export default class DatasourcesMethods extends AuthenticatedMethods<typeof data
   };
 
   /**
-   * Result-returning variant of {@link queryDatasource} for classifying a data source. Resolves to
-   * the DataSource on success — callers classify published vs embedded from its shape, since
+   * Result-returning variant of {@link queryDatasource} for best-effort reads, such as classifying a
+   * data source or reading its description. Resolves to the DataSource on success — callers
+   * classify published vs embedded from its shape, since
    * WBDS-enabled servers return embedded (workbook) data sources here too (HTTP 200, with
    * `parentType: "Workbook"` and no `project`). Older servers that don't serve embedded data sources
    * via REST return 404 instead, mapped to `Err('not-found')`; for a LUID VDS can otherwise resolve,
    * that too means embedded. Any other failure (permissions, transient) returns `Err('error')`
-   * instead of throwing, so callers using this purely to classify don't break on non-authoritative
-   * errors.
+   * instead of throwing, so best-effort callers don't break on non-authoritative errors.
    *
    * Required scopes: `tableau:content:read`
    *
