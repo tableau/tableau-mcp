@@ -186,12 +186,26 @@ function normalizeIntervals(
   return Array.isArray(raw) ? raw : [raw];
 }
 
-function isScheduleActive(schedule: ExtractRefreshSchedule | undefined): boolean {
+function isStateExplicitlyActive(state: string): boolean {
+  return state.trim().toLowerCase() === 'active';
+}
+
+function isScheduleActive(
+  schedule: ExtractRefreshSchedule | undefined,
+  taskState?: string,
+): boolean {
+  if (taskState && taskState.trim().length > 0 && !isStateExplicitlyActive(taskState)) {
+    return false;
+  }
   if (!schedule) return false;
-  if (!schedule.state) return true;
-  return (
-    schedule.state.toLowerCase() !== 'suspended' && schedule.state.toLowerCase() !== 'disabled'
-  );
+  if (schedule.state && schedule.state.trim().length > 0) {
+    return isStateExplicitlyActive(schedule.state);
+  }
+  return Boolean(schedule.nextRunAt || schedule.frequency || schedule.frequencyDetails?.start);
+}
+
+function isLinkedTaskActive(linkedTask: LinkedTask): boolean {
+  return isScheduleActive(linkedTask.schedule, linkedTask.state);
 }
 
 function normalizeOffsetMinutes(rawDiffMinutes: number): number {
@@ -282,9 +296,18 @@ export function expandScheduleSummary(
   schedule: ExtractRefreshSchedule | undefined,
   windowStartMs: number,
   windowHours = 24,
+  taskState?: string,
 ): NormalizedScheduleSummary {
-  const active = isScheduleActive(schedule);
-  const state = schedule?.state ?? (schedule ? 'Active' : 'Unknown');
+  const active = isScheduleActive(schedule, taskState);
+  const effectiveTaskState = taskState?.trim();
+  const effectiveScheduleState = schedule?.state?.trim();
+  const state =
+    (effectiveTaskState && !isStateExplicitlyActive(effectiveTaskState)
+      ? effectiveTaskState
+      : undefined) ??
+    effectiveScheduleState ??
+    effectiveTaskState ??
+    (schedule ? (active ? 'Active' : 'Inactive') : 'Unknown');
   const frequency = schedule?.frequency;
   const nextRunAt = schedule?.nextRunAt;
   const start = schedule?.frequencyDetails?.start;
@@ -564,9 +587,15 @@ function computeReferenceWindowStartMs({
       futureNextRuns.push(ms);
     }
   };
-  for (const task of flowTasks) collect(task.schedule?.nextRunAt);
-  for (const task of linkedTasks) collect(task.schedule?.nextRunAt);
-  for (const task of extractRefreshTasks) collect(task.schedule?.nextRunAt);
+  for (const task of flowTasks) {
+    if (isScheduleActive(task.schedule)) collect(task.schedule?.nextRunAt);
+  }
+  for (const task of linkedTasks) {
+    if (isLinkedTaskActive(task)) collect(task.schedule?.nextRunAt);
+  }
+  for (const task of extractRefreshTasks) {
+    if (isScheduleActive(task.schedule)) collect(task.schedule?.nextRunAt);
+  }
 
   if (futureNextRuns.length === 0) {
     return nowMs;
@@ -580,16 +609,13 @@ function getSerializedWriterIds(
   consumerStepNumber: number,
   writerFlowIds: Set<string>,
 ): string[] {
-  if (!isScheduleActive(linkedTask.schedule)) return [];
+  if (!isLinkedTaskActive(linkedTask)) return [];
   const ids = new Set<string>();
-  for (const step of linkedTask.steps) {
+  for (let idx = 0; idx < linkedTask.steps.length; idx += 1) {
+    const step = linkedTask.steps[idx];
+    const stepNumber = step.stepNumber ?? idx + 1;
     const flowId = step.flow?.id ?? step.flowRunTask?.flow?.id;
-    if (
-      flowId &&
-      writerFlowIds.has(flowId) &&
-      step.stepNumber !== undefined &&
-      step.stepNumber < consumerStepNumber
-    ) {
+    if (flowId && writerFlowIds.has(flowId) && stepNumber < consumerStepNumber) {
       ids.add(flowId);
     }
   }
@@ -611,22 +637,34 @@ function areEventsInSameLinkedTaskBatch(
     return false;
   }
   const task = linkedTaskById.get(eventA.linkedTaskId);
-  if (!task || !isScheduleActive(task.schedule)) {
+  if (!task || !isLinkedTaskActive(task)) {
     return false;
   }
   const low = Math.min(eventA.linkedTaskStepNumber, eventB.linkedTaskStepNumber);
   const high = Math.max(eventA.linkedTaskStepNumber, eventB.linkedTaskStepNumber);
-  const writerBetween = task.steps.some((step) => {
+  const writerBetween = task.steps.some((step, idx) => {
     const id = step.flow?.id ?? step.flowRunTask?.flow?.id;
-    return (
-      !!id &&
-      writerFlowIds.has(id) &&
-      step.stepNumber !== undefined &&
-      step.stepNumber > low &&
-      step.stepNumber < high
-    );
+    const stepNumber = step.stepNumber ?? idx + 1;
+    return !!id && writerFlowIds.has(id) && stepNumber > low && stepNumber < high;
   });
   return !writerBetween;
+}
+
+function areSchedulesSerializedInLinkedTask(
+  writerSchedule: RefreshSourceSchedule,
+  consumerSchedule: ConsumerFlowScheduleEntry,
+): boolean {
+  return (
+    writerSchedule.sourceType === 'linked_task' &&
+    consumerSchedule.sourceType === 'linked_task' &&
+    writerSchedule.schedule.active &&
+    consumerSchedule.schedule.active &&
+    writerSchedule.linkedTaskId !== undefined &&
+    writerSchedule.linkedTaskId === consumerSchedule.linkedTaskId &&
+    writerSchedule.linkedTaskStepNumber !== undefined &&
+    consumerSchedule.linkedTaskStepNumber !== undefined &&
+    writerSchedule.linkedTaskStepNumber < consumerSchedule.linkedTaskStepNumber
+  );
 }
 
 export type AnalyzeDatasourceSchedulesInput = {
@@ -739,7 +777,12 @@ export function analyzeDatasourceSchedules({
         ...(stepRef.consecutiveFailedCount !== undefined
           ? { consecutiveFailedCount: stepRef.consecutiveFailedCount }
           : {}),
-        schedule: expandScheduleSummary(stepRef.linkedTask.schedule, windowStartMs),
+        schedule: expandScheduleSummary(
+          stepRef.linkedTask.schedule,
+          windowStartMs,
+          24,
+          stepRef.linkedTask.state,
+        ),
       };
       schedules.push(entry);
       allRefreshSchedules.push(entry);
@@ -776,7 +819,6 @@ export function analyzeDatasourceSchedules({
   });
 
   // Build consumer flow analyses.
-  const serializedWriterConsumerPairs = new Set<string>();
   const consumers: ConsumerFlowAnalysis[] = lineage.downstreamFlows.map((flow) => {
     const schedules: ConsumerFlowScheduleEntry[] = [];
     let serializedWithAnyWriter = false;
@@ -801,9 +843,6 @@ export function analyzeDatasourceSchedules({
       );
       if (serializedWriters.length > 0) {
         serializedWithAnyWriter = true;
-        for (const writerId of serializedWriters) {
-          serializedWriterConsumerPairs.add(`${writerId}->${flow.luid}`);
-        }
       }
       schedules.push({
         sourceType: 'linked_task',
@@ -814,7 +853,12 @@ export function analyzeDatasourceSchedules({
           ? { consecutiveFailedCount: stepRef.consecutiveFailedCount }
           : {}),
         serializedWithWriterIds: serializedWriters,
-        schedule: expandScheduleSummary(stepRef.linkedTask.schedule, windowStartMs),
+        schedule: expandScheduleSummary(
+          stepRef.linkedTask.schedule,
+          windowStartMs,
+          24,
+          stepRef.linkedTask.state,
+        ),
       });
     }
 
@@ -1115,7 +1159,7 @@ export function analyzeDatasourceSchedules({
     });
   }
 
-  // 6. Uncoordinated writer -> consumer flow schedules (both active, not serialized in a Linked Task).
+  // 6. Uncoordinated writer -> consumer flow schedules (both have active schedules not serialized together in an active Linked Task).
   const activeScheduledWriters = writers.filter((w) => w.schedules.some((s) => s.schedule.active));
   const activeScheduledConsumers = consumers.filter((c) =>
     c.schedules.some((s) => s.schedule.active),
@@ -1127,8 +1171,13 @@ export function analyzeDatasourceSchedules({
     consumerFlowName: string;
   }> = [];
   for (const writer of activeScheduledWriters) {
+    const writerActiveSchedules = writer.schedules.filter((s) => s.schedule.active);
     for (const consumer of activeScheduledConsumers) {
-      if (!serializedWriterConsumerPairs.has(`${writer.luid}->${consumer.luid}`)) {
+      const consumerActiveSchedules = consumer.schedules.filter((s) => s.schedule.active);
+      const hasUncoordinatedActivePair = writerActiveSchedules.some((ws) =>
+        consumerActiveSchedules.some((cs) => !areSchedulesSerializedInLinkedTask(ws, cs)),
+      );
+      if (hasUncoordinatedActivePair) {
         uncoordinatedPairs.push({
           writerFlowId: writer.luid,
           writerFlowName: writer.name,

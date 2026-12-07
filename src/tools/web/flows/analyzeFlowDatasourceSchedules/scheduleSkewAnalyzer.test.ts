@@ -217,6 +217,132 @@ describe('analyzeDatasourceSchedules', () => {
 
     expect(result.riskLevel).toBe('high');
     expect(result.findings.map((f) => f.code)).toContain('CONSUMER_SCHEDULES_SPLIT_ACROSS_REFRESH');
+    expect(result.findings.map((f) => f.code)).toContain('UNCOORDINATED_FLOW_CHAIN');
+  });
+
+  it.each([
+    [
+      'schedule state is Suspended',
+      {
+        id: 'lt-suspended',
+        numSteps: 2,
+        schedule: { state: 'Suspended', frequency: 'Daily', nextRunAt: '2026-12-06T06:00:00Z' },
+      },
+    ],
+    [
+      'schedule state is Paused',
+      {
+        id: 'lt-paused',
+        numSteps: 2,
+        schedule: { state: 'Paused', frequency: 'Daily', nextRunAt: '2026-12-06T06:00:00Z' },
+      },
+    ],
+    [
+      'linked task top-level state is Suspended while schedule state is omitted',
+      {
+        id: 'lt-task-suspended',
+        state: 'Suspended',
+        numSteps: 2,
+        schedule: { frequency: 'Daily', nextRunAt: '2026-12-06T06:00:00Z' },
+      },
+    ],
+    [
+      'schedule is an empty placeholder with no state or cadence',
+      {
+        id: 'lt-empty-schedule',
+        numSteps: 2,
+        schedule: {},
+      },
+    ],
+  ])(
+    'emits UNCOORDINATED_FLOW_CHAIN when a stopped Linked Task (%s) remains alongside independent active schedules',
+    (_label, linkedTaskBase) => {
+      const lineage = makeLineage({
+        downstreamFlows: [
+          { luid: 'consumer-1', name: 'Finance Flow', lineageRole: 'direct_or_entry' },
+        ],
+        downstreamFlowsTotalCount: 1,
+      });
+      const linkedTasks: LinkedTask[] = [
+        {
+          ...linkedTaskBase,
+          steps: [
+            { stepNumber: 1, flow: { id: 'writer-1', name: 'Orders Writer A' } },
+            { stepNumber: 2, flow: { id: 'consumer-1', name: 'Finance Flow' } },
+          ],
+        },
+      ];
+      const flowTasks: FlowRunTask[] = [
+        {
+          id: 'task-w1',
+          flow: { id: 'writer-1', name: 'Orders Writer A' },
+          schedule: { state: 'Active', frequency: 'Daily', nextRunAt: '2026-12-06T05:00:00Z' },
+        },
+        {
+          id: 'task-c1',
+          flow: { id: 'consumer-1', name: 'Finance Flow' },
+          schedule: { state: 'Active', frequency: 'Daily', nextRunAt: '2026-12-06T08:00:00Z' },
+        },
+      ];
+
+      const result = analyzeDatasourceSchedules({
+        lineage,
+        flowTasks,
+        linkedTasks,
+        extractRefreshTasks: [],
+        nowMs: BASE_WINDOW_START,
+        hasScheduleVisibilityGaps: false,
+        lookbackHours: 168,
+      });
+
+      expect(result.consumers[0].serializedWithAnyWriterInLinkedTask).toBe(false);
+      expect(result.findings.map((f) => f.code)).toContain('UNCOORDINATED_FLOW_CHAIN');
+      expect(result.riskLevel).toBe('medium');
+    },
+  );
+
+  it('emits UNCOORDINATED_FLOW_CHAIN when an active Linked Task coexists with separate active standalone schedules', () => {
+    const lineage = makeLineage({
+      downstreamFlows: [
+        { luid: 'consumer-1', name: 'Finance Flow', lineageRole: 'direct_or_entry' },
+      ],
+      downstreamFlowsTotalCount: 1,
+    });
+    const linkedTasks: LinkedTask[] = [
+      {
+        id: 'lt-active',
+        numSteps: 2,
+        schedule: { state: 'Active', frequency: 'Monthly', nextRunAt: '2026-12-30T06:00:00Z' },
+        steps: [
+          { stepNumber: 1, flow: { id: 'writer-1', name: 'Orders Writer A' } },
+          { stepNumber: 2, flow: { id: 'consumer-1', name: 'Finance Flow' } },
+        ],
+      },
+    ];
+    const flowTasks: FlowRunTask[] = [
+      {
+        id: 'task-w1',
+        flow: { id: 'writer-1', name: 'Orders Writer A' },
+        schedule: { state: 'Active', frequency: 'Daily', nextRunAt: '2026-12-06T05:00:00Z' },
+      },
+      {
+        id: 'task-c1',
+        flow: { id: 'consumer-1', name: 'Finance Flow' },
+        schedule: { state: 'Active', frequency: 'Daily', nextRunAt: '2026-12-06T08:00:00Z' },
+      },
+    ];
+
+    const result = analyzeDatasourceSchedules({
+      lineage,
+      flowTasks,
+      linkedTasks,
+      extractRefreshTasks: [],
+      nowMs: BASE_WINDOW_START,
+      hasScheduleVisibilityGaps: false,
+      lookbackHours: 168,
+    });
+
+    expect(result.findings.map((f) => f.code)).toContain('UNCOORDINATED_FLOW_CHAIN');
   });
 
   it('detects writer flow combined with an extract refresh task on the same datasource', () => {

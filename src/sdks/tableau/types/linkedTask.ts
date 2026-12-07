@@ -33,6 +33,7 @@ export type LinkedTaskStep = z.infer<typeof linkedTaskStepSchema>;
  */
 export const linkedTaskSchema = z.object({
   id: z.string(),
+  state: z.string().optional(),
   numSteps: z.coerce.number().int().nonnegative().optional(),
   schedule: extractRefreshScheduleSchema.optional(),
   steps: z.array(linkedTaskStepSchema),

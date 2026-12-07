@@ -201,6 +201,8 @@ const rawLinkedTaskStepsContainerSchema = z
 const rawLinkedTaskSchema = z
   .object({
     id: z.string(),
+    state: z.string().optional(),
+    status: z.string().optional(),
     numSteps: z.coerce.number().int().nonnegative().optional(),
     schedule: extractRefreshTaskSchema.shape.schedule,
     linkedTaskSteps: z
@@ -264,8 +266,10 @@ function normalizeRawLinkedTask(raw: z.infer<typeof rawLinkedTaskSchema>): Linke
         (a.stepNumber ?? Number.MAX_SAFE_INTEGER) - (b.stepNumber ?? Number.MAX_SAFE_INTEGER),
     );
 
+  const taskState = raw.state ?? raw.status;
   return linkedTaskSchema.parse({
     id: raw.id,
+    ...(taskState !== undefined && { state: taskState }),
     ...(raw.numSteps !== undefined && { numSteps: raw.numSteps }),
     ...(raw.schedule !== undefined && { schedule: raw.schedule }),
     steps,

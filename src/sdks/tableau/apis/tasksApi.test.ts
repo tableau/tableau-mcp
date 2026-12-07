@@ -153,4 +153,30 @@ describe('parseGetLinkedTasksResponse', () => {
     expect(parsed.linkedTasks[0].steps[0].flowRunTask?.consecutiveFailedCount).toBe(1);
     expect(parsed.linkedTasks[0].steps[1].stopDownstreamTasksOnFailure).toBe(true);
   });
+
+  it('preserves task-level state/status on linked tasks when schedule state is omitted', () => {
+    const parsed = parseGetLinkedTasksResponse({
+      linkedTasks: {
+        linkedTask: [
+          {
+            id: 'lt-suspended',
+            state: 'Suspended',
+            schedule: { frequency: 'Daily', nextRunAt: '2026-12-07T06:00:00Z' },
+            linkedTaskSteps: [],
+          },
+          {
+            id: 'lt-paused',
+            status: 'Paused',
+            schedule: { frequency: 'Daily' },
+            linkedTaskSteps: [],
+          },
+        ],
+      },
+    });
+
+    expect(parsed.linkedTasks.map((t) => ({ id: t.id, state: t.state }))).toEqual([
+      { id: 'lt-suspended', state: 'Suspended' },
+      { id: 'lt-paused', state: 'Paused' },
+    ]);
+  });
 });
