@@ -25,6 +25,7 @@ import {
 } from '../../telemetry/clientDisplayName.js';
 import { getTelemetryProvider } from '../../telemetry/init.js';
 import { getProductTelemetry } from '../../telemetry/productTelemetry/telemetryForwarder.js';
+import { getProtocolVersionForTelemetry } from '../../telemetry/protocolVersion.js';
 import {
   buildAuthenticationErrorMessage,
   buildPermissionErrorMessage,
@@ -366,6 +367,7 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
       const clientName = getClientDisplayName(oauthClientId);
       const object = getActivityLogObject(this.name, args);
       productTelemetryForwarder.send('tool_call', {
+        mcp_protocol_version: getProtocolVersionForTelemetry(extra),
         tool_name: this.name,
         ...getClientTelemetryFields(this.server),
         request_id: requestId.toString(),
