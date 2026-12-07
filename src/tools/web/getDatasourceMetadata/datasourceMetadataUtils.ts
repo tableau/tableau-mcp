@@ -6,6 +6,7 @@ import {
   FieldMetadata,
   MetadataResponse,
 } from '../../../sdks/tableau/apis/vizqlDataServiceApi.js';
+import { metadataApiStatusSchema } from './metadataApiFailure.js';
 
 export const fieldSchema = z
   .object({
@@ -110,11 +111,15 @@ export const fieldsResultSchema = z.object({
   parameters: z.array(parameterSchema),
   mcp: z
     .object({
-      resultInfo: z.object({
-        totalFields: z.number(),
-        matchedFields: z.number(),
-        unknownFieldNames: z.array(z.string()),
-      }),
+      resultInfo: z
+        .object({
+          totalFields: z.number(),
+          matchedFields: z.number(),
+          unknownFieldNames: z.array(z.string()),
+        })
+        .optional(),
+      // Set only when the Metadata API enrichment didn't happen, so the result is VDS + REST only.
+      metadataApi: metadataApiStatusSchema.optional(),
     })
     .optional(),
 });

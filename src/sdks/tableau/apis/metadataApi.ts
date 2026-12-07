@@ -60,6 +60,8 @@ export const graphqlResponse = z.object({
       publishedDatasources: z.array(publishedDatasourceSchema).optional(),
     })
     .passthrough(),
+  // GraphQL reports resolver failures here, even on HTTP 200 with partial data.
+  errors: z.array(z.object({ message: z.string() }).passthrough()).optional(),
 });
 
 export type GraphQLResponse = z.infer<typeof graphqlResponse>;

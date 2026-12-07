@@ -353,13 +353,13 @@ describe('getDatasourceMetadataTool', () => {
         search: 'ordered',
       });
       expect(flattenResponseFields(selected).map((field) => field.name)).toEqual(['Quantity']);
-      expect(selected.mcp?.resultInfo.unknownFieldNames).toEqual(['Missing']);
+      expect(selected.mcp?.resultInfo?.unknownFieldNames).toEqual(['Missing']);
     });
 
     it('matches exact captions case-sensitively and reports missing names once', async () => {
       const selected = await metadata({ fieldNames: ['quantity', 'quantity'] });
       expect(selected.fieldGroups).toEqual([]);
-      expect(selected.mcp?.resultInfo.unknownFieldNames).toEqual(['quantity']);
+      expect(selected.mcp?.resultInfo?.unknownFieldNames).toEqual(['quantity']);
     });
 
     it('returns every duplicate-caption match across logical tables', async () => {
@@ -1604,6 +1604,123 @@ describe('getDatasourceMetadataTool', () => {
         'can only be queried by also providing the workbookLuid',
       );
       expect(mocks.mockReadMetadata).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Metadata API unavailable reason', () => {
+    beforeEach(() => {
+      mocks.mockReadMetadata.mockResolvedValue(new Ok(mockReadMetadataResponses.success));
+    });
+
+    async function metadata(
+      params: Parameters<typeof getToolResult>[0] = {},
+    ): Promise<FieldsResult> {
+      const result = await getToolResult(params);
+      expect(result.isError).toBe(false);
+      invariant(result.content[0].type === 'text');
+      return fieldsResultSchema.parse(JSON.parse(result.content[0].text));
+    }
+
+    function warnings(): unknown[] {
+      return vi
+        .mocked(loggerModule.log)
+        .mock.calls.map(([entry]) => entry)
+        .filter((entry) => entry.level === 'warning');
+    }
+
+    it('omits mcp when the Metadata API enriches the result', async () => {
+      mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.success);
+      const result = await metadata();
+      expect(result.mcp).toBeUndefined();
+      expect(warnings()).toEqual([]);
+    });
+
+    it('reports the HTTP status and logs a warning when the Metadata API rejects the call', async () => {
+      const forbidden = new AxiosError('Request failed with status code 403');
+      forbidden.response = {
+        status: 403,
+        data: { error: { code: '403157' } },
+      } as AxiosError['response'];
+      mocks.mockGraphql.mockRejectedValue(forbidden);
+
+      const result = await metadata();
+
+      expect(result.mcp?.metadataApi).toEqual({ unavailableReason: 'http-error', httpStatus: 403 });
+      expect(warnings()).toEqual([
+        expect.objectContaining({
+          logger: 'tool',
+          tool_name: 'get-datasource-metadata',
+          data: {
+            datasourceLuid: 'test-luid',
+            unavailableReason: 'http-error',
+            httpStatus: 403,
+            tableauErrorCode: '403157',
+          },
+        }),
+      ]);
+    });
+
+    it('reports request-failed for an untyped error', async () => {
+      mocks.mockGraphql.mockRejectedValue(new Error('boom'));
+      const result = await metadata();
+      expect(result.mcp?.metadataApi).toEqual({ unavailableReason: 'request-failed' });
+      expect(warnings()).toHaveLength(1);
+    });
+
+    it('reports no-match when a published data source is missing from publishedDatasources', async () => {
+      mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.empty);
+      mocks.mockTryQueryDatasource.mockResolvedValue(
+        Ok({ id: 'test-luid', name: 'Sales', project: { id: 'p', name: 'P' } }),
+      );
+
+      const result = await metadata();
+
+      expect(result.datasourceType).toBe('published');
+      expect(result.mcp?.metadataApi).toEqual({ unavailableReason: 'no-match' });
+      expect(warnings()).toHaveLength(1);
+    });
+
+    it('does not report no-match for an embedded data source', async () => {
+      mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.empty);
+      mocks.mockTryQueryDatasource.mockResolvedValue(Err('not-found'));
+
+      const result = await metadata();
+
+      expect(result.datasourceType).toBe('embedded');
+      expect(result.mcp).toBeUndefined();
+      expect(warnings()).toEqual([]);
+    });
+
+    it('reports graphql-errors when a 200 response has errors and no match', async () => {
+      mocks.mockGraphql.mockResolvedValue({
+        data: { publishedDatasources: [] },
+        errors: [{ message: 'Catalog ingestion incomplete' }],
+      });
+      mocks.mockTryQueryDatasource.mockResolvedValue(Err('not-found'));
+
+      const result = await metadata();
+
+      expect(result.mcp?.metadataApi).toEqual({ unavailableReason: 'graphql-errors' });
+      expect(warnings()).toEqual([
+        expect.objectContaining({
+          data: expect.objectContaining({ graphqlErrors: ['Catalog ingestion incomplete'] }),
+        }),
+      ]);
+    });
+
+    it('reports disabled-by-config without logging a warning', async () => {
+      vi.stubEnv('DISABLE_METADATA_API_REQUESTS', 'true');
+      const result = await metadata();
+      expect(result.mcp?.metadataApi).toEqual({ unavailableReason: 'disabled-by-config' });
+      expect(mocks.mockGraphql).not.toHaveBeenCalled();
+      expect(warnings()).toEqual([]);
+    });
+
+    it('keeps the reason alongside resultInfo when fields are selected', async () => {
+      mocks.mockGraphql.mockRejectedValue(new Error('boom'));
+      const result = await metadata({ search: 'profit' });
+      expect(result.mcp?.metadataApi).toEqual({ unavailableReason: 'request-failed' });
+      expect(result.mcp?.resultInfo?.matchedFields).toBeGreaterThan(0);
     });
   });
 });

@@ -8,6 +8,7 @@ import {
   FeatureDisabledError,
   WorkbookDatasourceNotEnabledError,
 } from '../../../errors/mcpToolError.js';
+import { log } from '../../../logging/logger.js';
 import { useRestApi } from '../../../restApiInstance.js';
 import { luidSchema } from '../../../sdks/routeSafety/ids.js';
 import { RestApi } from '../../../sdks/tableau/restApi.js';
@@ -27,6 +28,12 @@ import {
   nonEmpty,
   simplifyReadMetadataResult,
 } from './datasourceMetadataUtils.js';
+import {
+  describeMetadataApiError,
+  getGraphqlErrorMessages,
+  MetadataApiFailure,
+  MetadataApiStatus,
+} from './metadataApiFailure.js';
 
 export const getGraphqlQuery = (datasourceLuid: string): string => `
   query datasourceFieldInfo {
@@ -239,41 +246,83 @@ export const getGetDatasourceMetadataTool = (
                 isDatasourceAllowedResult.content,
               );
 
-              const readMetadataOnly = (restLookup: RestDatasourceLookup): Ok<FieldsResult> =>
+              const readMetadataOnly = (
+                restLookup: RestDatasourceLookup,
+                metadataApi: MetadataApiStatus,
+              ): Ok<FieldsResult> =>
                 Ok(
-                  simplifyReadMetadataResult(
-                    readMetadataResult.value,
-                    datasourceModelResult?.value,
-                    classifyDatasource(restLookup, false),
-                    resolveDatasourceDescription(restLookup, undefined),
+                  withMetadataApiStatus(
+                    simplifyReadMetadataResult(
+                      readMetadataResult.value,
+                      datasourceModelResult?.value,
+                      classifyDatasource(restLookup, false),
+                      resolveDatasourceDescription(restLookup, undefined),
+                    ),
+                    metadataApi,
                   ),
                 );
 
+              const logFailure = (failure: MetadataApiFailure): void =>
+                log(
+                  {
+                    message: `Metadata API enrichment unavailable (${failure.unavailableReason}); returning VizQL Data Service and REST metadata only`,
+                    level: 'warning',
+                    logger: 'tool',
+                    tool_name: getDatasourceMetadataTool.name,
+                    request_id: extra.requestId.toString(),
+                    data: { datasourceLuid, ...failure },
+                  },
+                  extra,
+                );
+
               if (configWithOverrides.disableMetadataApiRequests) {
-                return readMetadataOnly(await restLookupPromise);
+                return readMetadataOnly(await restLookupPromise, {
+                  unavailableReason: 'disabled-by-config',
+                });
               }
 
-              const [restLookup, listFieldsResult] = await Promise.all([
+              const [restLookup, graphqlOutcome] = await Promise.all([
                 restLookupPromise,
-                // The Metadata API can fail if the service is not enabled; fall back to VDS only.
-                restApi.metadataMethods.graphql(query).catch(() => undefined),
+                // A Metadata API failure must not fail the tool: fall back to VDS + REST only.
+                restApi.metadataMethods.graphql(query).then(
+                  (response) => ({ response }),
+                  (error: unknown) => ({ failure: describeMetadataApiError(error) }),
+                ),
               ]);
 
-              if (!listFieldsResult) {
-                return readMetadataOnly(restLookup);
+              if ('failure' in graphqlOutcome) {
+                logFailure(graphqlOutcome.failure);
+                return readMetadataOnly(restLookup, {
+                  unavailableReason: graphqlOutcome.failure.unavailableReason,
+                  ...(graphqlOutcome.failure.httpStatus !== undefined && {
+                    httpStatus: graphqlOutcome.failure.httpStatus,
+                  }),
+                });
               }
 
+              const listFieldsResult = graphqlOutcome.response;
               const publishedDatasource = listFieldsResult.data.publishedDatasources?.[0];
+              const datasourceType = classifyDatasource(restLookup, !!publishedDatasource);
 
               // Combine the results from the VizQL Data Service API and the Tableau Metadata API.
+              const combined = combineFields(
+                readMetadataResult.value,
+                listFieldsResult,
+                datasourceModelResult?.value,
+                datasourceType,
+                resolveDatasourceDescription(restLookup, publishedDatasource?.description),
+              );
+
+              // No match is expected for an embedded data source: publishedDatasources never has it.
+              const failure = !publishedDatasource
+                ? describeMissingMatch(listFieldsResult.errors, datasourceType)
+                : undefined;
+              if (!failure) {
+                return Ok(combined);
+              }
+              logFailure(failure);
               return Ok(
-                combineFields(
-                  readMetadataResult.value,
-                  listFieldsResult,
-                  datasourceModelResult?.value,
-                  classifyDatasource(restLookup, !!publishedDatasource),
-                  resolveDatasourceDescription(restLookup, publishedDatasource?.description),
-                ),
+                withMetadataApiStatus(combined, { unavailableReason: failure.unavailableReason }),
               );
             },
           });
@@ -314,6 +363,7 @@ function selectFields(source: FieldsResult, fieldNames?: string[], search?: stri
     ...source,
     fieldGroups,
     mcp: {
+      ...source.mcp,
       resultInfo: {
         totalFields: fields.length,
         matchedFields: fieldGroups.reduce((count, group) => count + group.fields.length, 0),
@@ -321,6 +371,21 @@ function selectFields(source: FieldsResult, fieldNames?: string[], search?: stri
       },
     },
   };
+}
+
+function withMetadataApiStatus(result: FieldsResult, metadataApi: MetadataApiStatus): FieldsResult {
+  return { ...result, mcp: { ...result.mcp, metadataApi } };
+}
+
+function describeMissingMatch(
+  graphqlErrors: unknown,
+  datasourceType: DatasourceType | undefined,
+): MetadataApiFailure | undefined {
+  const messages = getGraphqlErrorMessages({ errors: graphqlErrors });
+  if (messages) {
+    return { unavailableReason: 'graphql-errors', graphqlErrors: messages };
+  }
+  return datasourceType === 'embedded' ? undefined : { unavailableReason: 'no-match' };
 }
 
 type RestDatasourceLookup = Result<DataSource, 'not-found' | 'error'>;

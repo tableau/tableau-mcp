@@ -48,7 +48,7 @@ response without `mcp.resultInfo`.
 2. `datasourceModel` (optional)
 3. `fieldGroups`
 4. `parameters`
-5. `mcp` (only when a field selector is supplied)
+5. `mcp` (only when a field selector is supplied, or when Metadata API enrichment was skipped)
 
 `datasourceModel` is available on Tableau versions that support the VDS `get-datasource-model`
 endpoint (2025.3+). On older versions, it is omitted.
