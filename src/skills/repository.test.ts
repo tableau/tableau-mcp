@@ -139,10 +139,7 @@ describe('readSkillArchive', () => {
     );
   });
 
-  it('limits downloaded and decompressed bytes', async () => {
-    await expect(readSkillArchive(new Uint8Array(32 * 1024 * 1024 + 1))).rejects.toThrow(
-      'exceeds 32 MiB',
-    );
+  it('limits decompressed bytes', async () => {
     const bomb = gzipSync(Buffer.alloc(128 * 1024 * 1024 + 1));
     await expect(readSkillArchive(bomb)).rejects.toThrow();
   });

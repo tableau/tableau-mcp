@@ -38,10 +38,6 @@ async function readDownload(response: Response): Promise<Buffer> {
 
 /** Parse data only: no archive entry is written to disk or executed. */
 export async function readSkillArchive(archive: Uint8Array): Promise<SkillSourceFiles> {
-  // Also enforce the budget for callers that pass an archive without downloading it here.
-  if (archive.byteLength > MAX_DOWNLOAD_BYTES) {
-    throw new Error('Skills repository download exceeds 32 MiB');
-  }
   const unpacked = await decompress(archive, { maxOutputLength: MAX_ARCHIVE_BYTES });
   // GitHub produces standard tar blocks with the two-block end marker. Checking
   // framing also rejects truncation that a permissive tar reader could accept.
