@@ -353,13 +353,13 @@ describe('getDatasourceMetadataTool', () => {
         search: 'ordered',
       });
       expect(flattenResponseFields(selected).map((field) => field.name)).toEqual(['Quantity']);
-      expect(selected.mcp?.resultInfo?.unknownFieldNames).toEqual(['Missing']);
+      expect(selected.mcp?.resultInfo.unknownFieldNames).toEqual(['Missing']);
     });
 
     it('matches exact captions case-sensitively and reports missing names once', async () => {
       const selected = await metadata({ fieldNames: ['quantity', 'quantity'] });
       expect(selected.fieldGroups).toEqual([]);
-      expect(selected.mcp?.resultInfo?.unknownFieldNames).toEqual(['quantity']);
+      expect(selected.mcp?.resultInfo.unknownFieldNames).toEqual(['quantity']);
     });
 
     it('returns every duplicate-caption match across logical tables', async () => {
@@ -1607,40 +1607,42 @@ describe('getDatasourceMetadataTool', () => {
     });
   });
 
-  describe('Metadata API unavailable reason', () => {
+  describe('Metadata API failure logging', () => {
     beforeEach(() => {
       mocks.mockReadMetadata.mockResolvedValue(new Ok(mockReadMetadataResponses.success));
     });
 
-    async function metadata(): Promise<FieldsResult> {
-      const result = await getToolResult();
-      invariant(result.content[0].type === 'text');
-      return fieldsResultSchema.parse(JSON.parse(result.content[0].text));
-    }
-
     const warnings = (): unknown[] =>
-      vi.mocked(loggerModule.log).mock.calls.filter(([entry]) => entry.level === 'warning');
+      vi
+        .mocked(loggerModule.log)
+        .mock.calls.map(([entry]) => entry)
+        .filter((entry) => entry.level === 'warning');
 
-    it('omits mcp when the Metadata API enriches the result', async () => {
+    it('does not warn when the Metadata API enriches the result', async () => {
       mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.success);
-      expect((await metadata()).mcp).toBeUndefined();
+      await getToolResult();
       expect(warnings()).toEqual([]);
     });
 
-    it('reports and logs the reason when the Metadata API call fails', async () => {
+    it('warns with the reason when the Metadata API call fails', async () => {
       mocks.mockGraphql.mockRejectedValue(new Error('boom'));
-      expect((await metadata()).mcp?.metadataApi).toEqual({ unavailableReason: 'request-failed' });
-      expect(warnings()).toHaveLength(1);
+      const result = await getToolResult();
+      expect(result.isError).toBe(false);
+      expect(warnings()).toEqual([
+        expect.objectContaining({
+          tool_name: 'get-datasource-metadata',
+          data: { datasourceLuid: 'test-luid', reason: 'request-failed', message: 'boom' },
+        }),
+      ]);
     });
 
     it.each([
       ['published', Ok({ id: 'test-luid', name: 'Sales', project: { id: 'p', name: 'P' } }), 1],
       ['embedded', Err('not-found'), 0],
-    ] as const)('reports no-match only for a %s data source', async (_, rest, expected) => {
+    ] as const)('warns of no-match only for a %s data source', async (_, rest, expected) => {
       mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.empty);
       mocks.mockTryQueryDatasource.mockResolvedValue(rest);
-      const result = await metadata();
-      expect(result.mcp?.metadataApi ? 1 : 0).toBe(expected);
+      await getToolResult();
       expect(warnings()).toHaveLength(expected);
     });
   });

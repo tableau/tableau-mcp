@@ -18,7 +18,7 @@ describe('describeMetadataApiError', () => {
     const error = new AxiosError('Request failed with status code 403');
     error.response = { status: 403, data: { error: { code: '403157' } } } as AxiosError['response'];
     expect(describeMetadataApiError(error)).toEqual({
-      unavailableReason: 'http-error',
+      reason: 'http-error',
       httpStatus: 403,
       tableauErrorCode: '403157',
     });
@@ -27,7 +27,7 @@ describe('describeMetadataApiError', () => {
   it('reports GraphQL errors from a data: null response', () => {
     const error = zodiosErrorFor({ data: null, errors: [{ message: 'Catalog unavailable' }] });
     expect(describeMetadataApiError(error)).toEqual({
-      unavailableReason: 'graphql-errors',
+      reason: 'graphql-errors',
       graphqlErrors: ['Catalog unavailable'],
     });
   });
@@ -40,7 +40,7 @@ describe('describeMetadataApiError', () => {
     });
     const failure = describeMetadataApiError(error);
     expect(failure).toEqual({
-      unavailableReason: 'invalid-response',
+      reason: 'invalid-response',
       invalidPaths: ['data.publishedDatasources.0.owner: invalid_type'],
     });
     expect(JSON.stringify(failure)).not.toContain('secret');
@@ -48,7 +48,7 @@ describe('describeMetadataApiError', () => {
 
   it('falls back to request-failed', () => {
     expect(describeMetadataApiError(new Error('boom'))).toEqual({
-      unavailableReason: 'request-failed',
+      reason: 'request-failed',
       message: 'boom',
     });
   });

@@ -85,11 +85,7 @@ Required to access an embedded (workbook) data source: the LUID of the workbook 
 - Metadata API enrichment is best effort: if the Metadata API request fails (for example, the
   service is not enabled) or is turned off via
   [`DISABLE_METADATA_API_REQUESTS`](../../configuration/mcp-config/env-vars.md#disable_metadata_api_requests),
-  the tool still returns the VizQL Data Service metadata without the extra context. The result
-  then carries `mcp.metadataApi.unavailableReason`: `disabled-by-config`, `http-error` (with
-  `httpStatus`), `graphql-errors`, `invalid-response`, `no-match` (a published data source the
-  Metadata API did not return), or `request-failed`. The server also logs a warning with the
-  details, except for `disabled-by-config`.
+  the tool still returns the VizQL Data Service metadata without the extra context.
 - Descriptions prefer the freshest source, because the Metadata API can lag hours behind a
   publish. A field's description comes from VDS, else the Metadata API. A data source's
   description comes from the REST API, else the Metadata API, else is empty. A blank description

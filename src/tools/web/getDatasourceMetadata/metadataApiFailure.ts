@@ -6,27 +6,13 @@ import { parseTableauApiError } from '../../../sdks/tableau/tableauApiError.js';
 import { isAxiosError } from '../../../utils/axios.js';
 import { getExceptionMessage } from '../../../utils/getExceptionMessage.js';
 
-export const metadataApiUnavailableReasonSchema = z.enum([
-  'disabled-by-config',
-  'http-error',
-  'graphql-errors',
-  'invalid-response',
-  'no-match',
-  'request-failed',
-]);
-export type MetadataApiUnavailableReason = z.infer<typeof metadataApiUnavailableReasonSchema>;
-
-// What the tool result carries. Details that help support but not the model stay in the log.
-export const metadataApiStatusSchema = z.object({
-  unavailableReason: metadataApiUnavailableReasonSchema,
-  httpStatus: z.number().optional(),
-});
-export type MetadataApiStatus = z.infer<typeof metadataApiStatusSchema>;
-
-export type MetadataApiFailure = MetadataApiStatus & {
+// Logged when Metadata API enrichment is skipped. Zod issue paths and codes only: values can be
+// customer data (descriptions, formulas).
+export type MetadataApiFailure = {
+  reason: 'http-error' | 'graphql-errors' | 'invalid-response' | 'no-match' | 'request-failed';
+  httpStatus?: number;
   tableauErrorCode?: string;
   graphqlErrors?: string[];
-  // Zod issue paths and codes only: values can be customer data (descriptions, formulas).
   invalidPaths?: string[];
   message?: string;
 };
@@ -50,7 +36,7 @@ export function describeMetadataApiError(error: unknown): MetadataApiFailure {
   if (isAxiosError(error) && error.response) {
     const tableauError = parseTableauApiError(error);
     return {
-      unavailableReason: 'http-error',
+      reason: 'http-error',
       httpStatus: error.response.status,
       ...(tableauError?.code && { tableauErrorCode: tableauError.code }),
       ...withGraphqlErrors(error.response.data),
@@ -60,11 +46,11 @@ export function describeMetadataApiError(error: unknown): MetadataApiFailure {
   if (error instanceof ZodiosError) {
     const graphqlErrors = getGraphqlErrorMessages(error.data);
     if (graphqlErrors) {
-      return { unavailableReason: 'graphql-errors', graphqlErrors };
+      return { reason: 'graphql-errors', graphqlErrors };
     }
     if (isZodErrorLike(error.cause)) {
       return {
-        unavailableReason: 'invalid-response',
+        reason: 'invalid-response',
         invalidPaths: error.cause.issues
           .slice(0, MAX_DETAILS)
           .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.code}`),
@@ -73,7 +59,7 @@ export function describeMetadataApiError(error: unknown): MetadataApiFailure {
   }
 
   return {
-    unavailableReason: 'request-failed',
+    reason: 'request-failed',
     message: getExceptionMessage(error).slice(0, MAX_MESSAGE_LENGTH),
   };
 }
