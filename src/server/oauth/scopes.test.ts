@@ -178,6 +178,38 @@ describe('scopes', () => {
     it('requires no Tableau API permissions to request an S3 upload URL', () => {
       expect(getRequiredApiScopesForTool('request-datasource-upload')).toEqual([]);
     });
+
+    // Regression: Tableau's Update Cloud Extract Refresh Task JWT scope is `tableau:tasks:update`
+    // (REST 3.27). `tableau:tasks:write` does not exist, so requesting it left the update
+    // unauthorized under scoped (JWT / OAuth) tokens. The MCP scope stays `tableau:mcp:tasks:write`.
+    it.each([
+      'update-cloud-extract-refresh-task',
+      'confirm-update-cloud-extract-refresh-task',
+    ] as const)('%s requests tableau:tasks:update and tableau:tasks:read', (toolName) => {
+      mockGetConfig.mockReturnValue({ oauth: { enforceScopes: true } } as any);
+      const api: ReadonlyArray<string> = getRequiredApiScopesForTool(toolName);
+      // tasks:read: the confirmation token's schedule pre-state (Get Extract Refresh Tasks) is read
+      // on both phases; without it the state silently resolves to '' under scoped tokens.
+      expect(api).toEqual(['tableau:tasks:update', 'tableau:tasks:read', 'tableau:users:read']);
+      expect(getRequiredMcpScopesForTool(toolName)).toEqual(['tableau:mcp:tasks:write']);
+    });
+
+    // The signed confirmation tokens of run-flow / run-flow-task bind the flow's newest runs, so the
+    // tools read flow runs (and run-flow-task reads the task to find its flow) on preview and confirm.
+    it('grants the flow run tools the read scopes their confirmation pre-state needs', () => {
+      expect(getRequiredApiScopesForTool('run-flow')).toEqual([
+        'tableau:flows:run',
+        'tableau:flows:read',
+        'tableau:flow_runs:read',
+        'tableau:mcp_site_settings:read',
+      ]);
+      expect(getRequiredApiScopesForTool('run-flow-task')).toEqual([
+        'tableau:flow_tasks:run',
+        'tableau:flow_tasks:read',
+        'tableau:flow_runs:read',
+        'tableau:mcp_site_settings:read',
+      ]);
+    });
   });
 
   describe('getSupportedMcpScopes', () => {
@@ -400,27 +432,6 @@ describe('scopes', () => {
       expect(scopes).toContain('tableau:mcp:workbook:create');
     });
 
-    it('should exclude tableau:mcp:workbook:write when data-apps is disabled', async () => {
-      mockGetConfig.mockReturnValue({
-        adminToolsEnabled: false,
-      } as any);
-
-      const scopes = await getSupportedMcpScopes(claudeClientId);
-      expect(scopes).not.toContain('tableau:mcp:workbook:write');
-    });
-
-    it('should include tableau:mcp:workbook:write when data-apps is enabled', async () => {
-      mocks.mockIsFeatureEnabled.mockImplementation(async (featureName: string) => {
-        return featureName === 'data-apps';
-      });
-      mockGetConfig.mockReturnValue({
-        adminToolsEnabled: false,
-      } as any);
-
-      const scopes = await getSupportedMcpScopes(claudeClientId);
-      expect(scopes).toContain('tableau:mcp:workbook:write');
-    });
-
     it('should always include other MCP scopes regardless of adminToolsEnabled', async () => {
       mockGetConfig.mockReturnValue({
         adminToolsEnabled: false,
@@ -473,22 +484,19 @@ describe('scopes', () => {
 
   describe('getSupportedApiScopes', () => {
     it.each([
-      { enabled: false, clientId: claudeClientId, expected: true },
-      { enabled: true, clientId: claudeClientId, expected: true },
-      { enabled: true, clientId: undefined, expected: true },
-      { enabled: true, clientId: slackClientId, expected: false },
+      { clientId: claudeClientId, expected: true },
+      { clientId: undefined, expected: true },
+      { clientId: slackClientId, expected: false },
       {
-        enabled: true,
         clientId: slackClientId,
         authoringWithSlack: true,
         expected: true,
       },
     ])(
-      'advertises permissions scope only for enabled publishing: $enabled, $clientId, $authoringWithSlack',
-      async ({ enabled, clientId, authoringWithSlack, expected }) => {
+      'advertises permissions scope only for enabled publishing: $clientId, $authoringWithSlack',
+      async ({ clientId, authoringWithSlack, expected }) => {
         mockGetConfig.mockReturnValue({} as ReturnType<typeof configModule.getConfig>);
         mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => {
-          if (flag === 'data-apps') return enabled;
           if (flag === 'authoring-with-slack') return authoringWithSlack ?? false;
           return false;
         });
@@ -499,19 +507,13 @@ describe('scopes', () => {
       },
     );
 
-    it.each([false, true])(
-      'omits optional permissions scope when requested, data-apps=%s',
-      async (enabled) => {
-        mockGetConfig.mockReturnValue({} as ReturnType<typeof configModule.getConfig>);
-        mocks.mockIsFeatureEnabled.mockImplementation(
-          async (flag) => flag === 'data-apps' && enabled,
-        );
-        const scopes = await getSupportedApiScopes(claudeClientId, {
-          includeOptionalScopes: false,
-        });
-        expect(scopes).not.toContain('tableau:permissions:read');
-      },
-    );
+    it('omits optional permissions scope when requested', async () => {
+      mockGetConfig.mockReturnValue({} as ReturnType<typeof configModule.getConfig>);
+      const scopes = await getSupportedApiScopes(claudeClientId, {
+        includeOptionalScopes: false,
+      });
+      expect(scopes).not.toContain('tableau:permissions:read');
+    });
 
     it('should advertise only the Knowledge read API scope when write tools are off', async () => {
       mocks.mockIsFeatureEnabled.mockImplementation(
@@ -569,7 +571,7 @@ describe('scopes', () => {
 
       const scopes = await getSupportedApiScopes();
       expect(scopes).toContain('tableau:tasks:read');
-      expect(scopes).toContain('tableau:tasks:write');
+      expect(scopes).toContain('tableau:tasks:update');
       expect(scopes).toContain('tableau:jobs:read');
       expect(scopes).toContain('tableau:users:read');
       expect(scopes).toContain('tableau:users:update');
@@ -584,7 +586,7 @@ describe('scopes', () => {
       expect(scopes).not.toContain('tableau:tasks:read');
     });
 
-    it('should include tableau:tasks:write when adminToolsEnabled and admin-tools are both on', async () => {
+    it('should include tableau:tasks:update when adminToolsEnabled and admin-tools are both on', async () => {
       mocks.mockIsFeatureEnabled.mockImplementation(
         async (featureName: string) => featureName === 'admin-tools',
       );
@@ -593,16 +595,16 @@ describe('scopes', () => {
       } as any);
 
       const scopes = await getSupportedApiScopes();
-      expect(scopes).toContain('tableau:tasks:write');
+      expect(scopes).toContain('tableau:tasks:update');
     });
 
-    it('should exclude tableau:tasks:write when adminToolsEnabled is false', async () => {
+    it('should exclude tableau:tasks:update when adminToolsEnabled is false', async () => {
       mockGetConfig.mockReturnValue({
         adminToolsEnabled: false,
       } as any);
 
       const scopes = await getSupportedApiScopes();
-      expect(scopes).not.toContain('tableau:tasks:write');
+      expect(scopes).not.toContain('tableau:tasks:update');
     });
 
     it('should include tableau:jobs:read when adminToolsEnabled and admin-tools are both on', async () => {
@@ -751,15 +753,6 @@ describe('scopes', () => {
       expect(scopes).toContain('tableau:workbooks:create');
     });
 
-    it('should exclude tableau:workbooks:update when data-apps is disabled', async () => {
-      mockGetConfig.mockReturnValue({
-        adminToolsEnabled: false,
-      } as any);
-
-      const scopes = await getSupportedApiScopes(claudeClientId);
-      expect(scopes).not.toContain('tableau:workbooks:update');
-    });
-
     it.each([
       { mcpApps: true, interactiveViz: false, expected: false },
       { mcpApps: true, interactiveViz: true, expected: true },
@@ -779,40 +772,29 @@ describe('scopes', () => {
       },
     );
 
-    it('should include tableau:workbooks:update when data-apps is enabled', async () => {
-      mocks.mockIsFeatureEnabled.mockImplementation(async (featureName: string) => {
-        return featureName === 'data-apps';
-      });
-      mockGetConfig.mockReturnValue({
-        adminToolsEnabled: false,
-      } as any);
-
-      const scopes = await getSupportedApiScopes(claudeClientId);
-      expect(scopes).toContain('tableau:workbooks:update');
-    });
-
     it.each([
-      { clientId: claudeClientId, flags: ['data-apps'], version: '2026.3.0', expected: true },
-      { clientId: undefined, flags: ['data-apps'], version: '2026.3.0', expected: true },
-      { clientId: slackClientId, flags: ['data-apps'], version: '2026.3.0', expected: false },
+      { clientId: claudeClientId, flags: [], version: '2026.3.0', expected: true },
+      { clientId: undefined, flags: [], version: '2026.3.0', expected: true },
+      { clientId: slackClientId, flags: [], version: '2026.3.0', expected: false },
       {
         clientId: slackClientId,
-        flags: ['data-apps', 'authoring-with-slack'],
+        flags: ['authoring-with-slack'],
         version: '2026.3.0',
         expected: true,
       },
-      { clientId: claudeClientId, flags: [], version: '2026.3.0', expected: false },
-      { clientId: claudeClientId, flags: ['data-apps'], version: '2026.2.0', expected: false },
+      { clientId: claudeClientId, flags: [], version: '2026.2.0', expected: false },
       {
         clientId: slackClientId,
-        flags: ['data-apps', 'authoring-with-slack'],
+        flags: ['authoring-with-slack'],
         version: '2026.2.0',
         expected: false,
       },
     ])(
       'advertises scaffold-data-app scope: $clientId, flags=$flags, version=$version',
       async ({ clientId, flags, version, expected }) => {
-        mocks.mockIsFeatureEnabled.mockImplementation(async (flag: string) => flags.includes(flag));
+        mocks.mockIsFeatureEnabled.mockImplementation(async (flag: string) =>
+          (flags as string[]).includes(flag),
+        );
         mocks.mockGetTableauServerInfo.mockResolvedValue({
           productVersion: { value: version, build: '' },
         });
@@ -1134,7 +1116,7 @@ describe('scopes', () => {
       expect(scopes).not.toContain('tableau:mcp:tasks:write');
       expect(scopes).not.toContain('tableau:mcp:jobs:read');
       expect(scopes).not.toContain('tableau:tasks:read');
-      expect(scopes).not.toContain('tableau:tasks:write');
+      expect(scopes).not.toContain('tableau:tasks:update');
       expect(scopes).not.toContain('tableau:jobs:read');
       expect(scopes).not.toContain('tableau:users:read');
       expect(scopes).not.toContain('tableau:mcp:users:write');
@@ -1345,25 +1327,6 @@ describe('scopes', () => {
       } as any);
 
       await expect(isValidScope('tableau:mcp:workbook:create', slackClientId)).resolves.toBe(true);
-    });
-
-    it('should return false for tableau:mcp:workbook:write when data-apps is disabled', async () => {
-      mockGetConfig.mockReturnValue({
-        adminToolsEnabled: false,
-      } as any);
-
-      await expect(isValidScope('tableau:mcp:workbook:write', claudeClientId)).resolves.toBe(false);
-    });
-
-    it('should return true for tableau:mcp:workbook:write when data-apps is enabled', async () => {
-      mocks.mockIsFeatureEnabled.mockImplementation(async (featureName: string) => {
-        return featureName === 'data-apps';
-      });
-      mockGetConfig.mockReturnValue({
-        adminToolsEnabled: false,
-      } as any);
-
-      await expect(isValidScope('tableau:mcp:workbook:write', claudeClientId)).resolves.toBe(true);
     });
 
     it('should return false for invalid scopes', async () => {

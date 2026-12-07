@@ -433,7 +433,28 @@ describe('handleToolResult', () => {
     expect(container?.querySelector('.mcp-app-error')).toBeNull();
   });
 
-  it('reports telemetry with the tool error message when a tool error occurs', async () => {
+  it('forwards the slug from _meta (not the raw message) on a tool error', async () => {
+    const errorResult: CallToolResult = {
+      isError: true,
+      content: [{ type: 'text', text: 'requestId: 1, error: Field "Sales" was not found.' }],
+      _meta: {
+        'tableau/errorType': 'query-validation',
+        'tableau/errorSubtype': 'field-not-found',
+      },
+    };
+
+    await handleToolResult(mockApp, errorResult);
+    await new Promise((r) => setTimeout(r, 0));
+
+    // Only the stable slug reaches telemetry; the raw error text must never be forwarded.
+    expect(vi.mocked(recordEvent)).toHaveBeenCalledWith(
+      mockApp,
+      'TOOL_ERROR',
+      'query-validation/field-not-found',
+    );
+  });
+
+  it('forwards no detail when a tool error carries no slug in _meta', async () => {
     const errorResult: CallToolResult = {
       isError: true,
       content: [{ type: 'text', text: 'Tool execution failed' }],
@@ -442,12 +463,7 @@ describe('handleToolResult', () => {
     await handleToolResult(mockApp, errorResult);
     await new Promise((r) => setTimeout(r, 0));
 
-    // showError passes the cause as the event detail, which populates the telemetry message.
-    expect(vi.mocked(recordEvent)).toHaveBeenCalledWith(
-      mockApp,
-      'TOOL_ERROR',
-      'Tool execution failed',
-    );
+    expect(vi.mocked(recordEvent)).toHaveBeenCalledWith(mockApp, 'TOOL_ERROR', undefined);
   });
 
   it('reports telemetry with undefined cause when the tool result is null', async () => {

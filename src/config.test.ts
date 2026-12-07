@@ -367,6 +367,20 @@ describe('Config', () => {
   );
 
   it.each([
+    { value: undefined, expected: '' },
+    { value: '', expected: '' },
+    { value: ' \n\t ', expected: '' },
+    { value: '  padded-test-value\n', expected: 'padded-test-value' },
+  ])('trims MUTATION_TOKEN_SECRET(_PREVIOUS) ($value)', ({ value, expected }) => {
+    vi.stubEnv('MUTATION_TOKEN_SECRET', value);
+    vi.stubEnv('MUTATION_TOKEN_SECRET_PREVIOUS', value);
+
+    const config = new Config();
+    expect(config.mutationTokenSecret).toBe(expected);
+    expect(config.mutationTokenSecretPrevious).toBe(expected);
+  });
+
+  it.each([
     { value: undefined, expected: undefined },
     { value: '', expected: undefined },
     { value: 'yes', expected: undefined },
@@ -729,7 +743,6 @@ describe('Config', () => {
       dnsServers: ['1.1.1.1', '1.0.0.1'],
       enforceScopes: true,
       advertiseApiScopes: false,
-      disableStrictScopeMatch: false,
       external: null,
       ...defaultOAuthTimeoutMs,
     } as const;
@@ -751,7 +764,6 @@ describe('Config', () => {
         dnsServers: ['1.1.1.1', '1.0.0.1'],
         enforceScopes: true,
         advertiseApiScopes: false,
-        disableStrictScopeMatch: false,
         external: null,
         ...defaultOAuthTimeoutMs,
       });
@@ -1137,25 +1149,6 @@ describe('Config', () => {
       });
     });
 
-    describe('DISABLE_STRICT_SCOPE_MATCH', () => {
-      it('defaults disableStrictScopeMatch to false', () => {
-        const config = new Config();
-        expect(config.oauth.disableStrictScopeMatch).toBe(false);
-      });
-
-      it('sets disableStrictScopeMatch to true when DISABLE_STRICT_SCOPE_MATCH is "true"', () => {
-        vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true');
-        const config = new Config();
-        expect(config.oauth.disableStrictScopeMatch).toBe(true);
-      });
-
-      it('treats any non-"true" DISABLE_STRICT_SCOPE_MATCH as false', () => {
-        vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'yes');
-        const config = new Config();
-        expect(config.oauth.disableStrictScopeMatch).toBe(false);
-      });
-    });
-
     // Scope defaults (enforced, not advertised, site settings on) must boot: requiring the
     // site-settings scope with API scopes unadvertised once made this config refuse to start.
     it('starts the embedded authz server with the default scope settings', () => {
@@ -1168,7 +1161,6 @@ describe('Config', () => {
         embeddedAuthzServer: true,
         enforceScopes: true,
         advertiseApiScopes: false,
-        disableStrictScopeMatch: false,
       });
       expect(config.enableMcpSiteSettings).toBe(true);
     });
