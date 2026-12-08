@@ -39,10 +39,10 @@ export const EXPERTISE_TOOL_NAMES: ReadonlySet<DesktopToolName> = new Set<Deskto
 ]);
 
 const CONSULT_EXPERTISE_SENTENCE =
-  'Before authoring, consult the expertise docs via `search-expertise`. ';
+  'Before authoring, consult the expertise docs via search-expertise. ';
 
 export const TEMPLATE_FALLBACK_SEQUENCE =
-  '`list-templates` -> `list-available-fields` -> `build-worksheets-from-templates` -> `apply-worksheet`';
+  'list-templates -> list-available-fields -> build-worksheets-from-templates -> apply-worksheet';
 
 // Claude Code shows only the first 4,096 characters of server instructions by default, so the entries every client needs are ordered first.
 export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
@@ -107,7 +107,7 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     id: 'plain-chart',
     trigger:
       'a single-view visualization request with enough analytic intent or field cues to recognize, including explicit chart names and common semantic asks',
-    action: `route precedence: Preview/no-change or open multi-chart asks skip \`bind-template\` and use the artifact flow. An explicitly named existing blank worksheet is a chart-creation target, not an edit: call \`bind-template\` with target_worksheet set to that sheet. Existing-sheet edits on populated worksheets stay on the edit-in-place route. Unnamed derived metrics stay on the derived-metric route. Otherwise call \`bind-template\` with the user's exact ask and auto_apply:true first; an explicit chart name may bind immediately, while a semantic ask may return one bounded proposal. If call 1 proposes, make one second \`bind-template\` call with one exact call_2_contract proposal. Call 2 must preserve every named measure, breakdown, and filter from the exact ask; if the contract cannot resolve one, call \`ask-user\` instead of substituting a measure or dropping a filter. On a blocked Call 2 with retained filters, call \`ask-user\` and keep the proposal. Use the guarded artifact fallback only for a block without retained filters, or when Call 2 still proposes or escalates: ${TEMPLATE_FALLBACK_SEQUENCE}. Terminal only with applied:true plus clean host verification, or a verified fallback apply receipt (passed or warnings); Never rephrase or resubmit the bare ask. Put named channels in requiredChannels. Preview artifacts stop before \`apply-worksheet\`; artifacts coexist. Open intent builds several distinct worksheets. Apply exact templatePlan sequentially; never replay uncertain apply.`,
+    action: `route precedence: Preview/no-change or open multi-chart asks skip bind-template and use the artifact flow. An explicitly named existing blank worksheet is a chart-creation target, not an edit: call bind-template with target_worksheet set to that sheet. Existing-sheet edits on populated worksheets stay on the edit-in-place route. Unnamed derived metrics stay on the derived-metric route. Otherwise call bind-template with the user's exact ask and auto_apply:true first; an explicit chart name may bind immediately, while a semantic ask may return one bounded proposal. If call 1 proposes, make one second bind-template call with one exact call_2_contract proposal. Call 2 must preserve every named measure, breakdown, and filter from the exact ask; if the contract cannot resolve one, call ask-user instead of substituting a measure or dropping a filter. On a blocked Call 2 with retained filters, call ask-user and keep the proposal. Use the guarded artifact fallback only for a block without retained filters, or when Call 2 still proposes or escalates: ${TEMPLATE_FALLBACK_SEQUENCE}. Terminal only with applied:true plus clean host verification, or a verified fallback apply receipt (passed or warnings); Never rephrase or resubmit the bare ask. Put named channels in requiredChannels. Preview artifacts stop before apply-worksheet; artifacts coexist. Open intent builds several distinct worksheets. Apply exact templatePlan sequentially; never replay uncertain apply.`,
     toolSequence: [
       'bind-template',
       'ask-user',
@@ -119,7 +119,7 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     stopConditions: [
       'Terminal only with applied:true plus clean host verification, or a verified fallback apply receipt (passed or warnings)',
       'Never rephrase or resubmit the bare ask',
-      'stop before `apply-worksheet`',
+      'stop before apply-worksheet',
       'Apply exact templatePlan sequentially',
       'never replay uncertain apply',
     ],
@@ -140,7 +140,7 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     id: 'derived-metric',
     trigger:
       'an explicit request to create or change a conventional derived metric, or a visualization using one, with no named chart type (margin %, ratio/rate/per, growth/change %)',
-    action: `Do not create or change workbook content for an analytical question alone. Author the conventional calculation with \`author-calc\`. For a field-only request, stop after the requested field's readback. For a visualization request, then use ${TEMPLATE_FALLBACK_SEQUENCE}.`,
+    action: `Do not create or change workbook content for an analytical question alone. Author the conventional calculation with author-calc. For a field-only request, stop after the requested field's readback. For a visualization request, then use ${TEMPLATE_FALLBACK_SEQUENCE}.`,
     toolSequence: [
       'author-calc',
       'list-templates',
@@ -150,7 +150,7 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     ],
     stopConditions: [
       'Do not create or change workbook content for an analytical question alone',
-      'Author the conventional calculation with `author-calc`',
+      'Author the conventional calculation with author-calc',
       "For a field-only request, stop after the requested field's readback",
     ],
     requiredEvidence: [
@@ -262,7 +262,7 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     id: 'dynamic-authoring',
     trigger:
       'an explicit request to create or change a dynamic construct or non-conventional calculated field, or a visualization using one (examples include running total, LOD, and interactivity on mark interaction such as by selecting or hovering over marks or selecting a link in a tooltip menu)',
-    action: `Do not create or change workbook content for an analytical question alone. ${CONSULT_EXPERTISE_SENTENCE}Use only the author-* verbs the request needs: \`author-parameter\`, \`author-set\`, \`author-calc\`, \`author-action\`, and \`format-worksheets\`. When a requested construct depends on a parameter, author and verify that parameter before its dependents. For an author-only request, verify every requested author-* result and stop after all requested constructs have read back successfully. For a visualization request, then use ${TEMPLATE_FALLBACK_SEQUENCE}.`,
+    action: `Do not create or change workbook content for an analytical question alone. ${CONSULT_EXPERTISE_SENTENCE}Use only the author-* verbs the request needs: author-parameter, author-set, author-calc, author-action, and format-worksheets. When a requested construct depends on a parameter, author and verify that parameter before its dependents. For an author-only request, verify every requested author-* result and stop after all requested constructs have read back successfully. For a visualization request, then use ${TEMPLATE_FALLBACK_SEQUENCE}.`,
     toolSequence: [
       'search-expertise',
       'author-parameter',
