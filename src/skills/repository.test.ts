@@ -219,23 +219,31 @@ describe('fetchSkillFiles', () => {
     vi.clearAllMocks();
   });
 
-  it('follows the GitHub archive redirect once without per-file requests or credentials', async () => {
-    const bytes = await validArchive();
-    mockFetch
-      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: DOWNLOAD } }))
-      .mockResolvedValueOnce(new Response(bytes));
-    const files = await fetchSkillFiles();
-    expect(files.size).toBe(3);
-    expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(mockFetch.mock.calls[0][0]).toBe(SKILLS_ARCHIVE_URL);
-    expect(mockFetch.mock.calls[0][1]).toMatchObject({
-      redirect: 'manual',
-      signal: expect.any(AbortSignal),
-    });
-    expect(mockFetch.mock.calls[1][0].toString()).toBe(DOWNLOAD);
-    expect(mockFetch.mock.calls[1][1]).not.toHaveProperty('headers');
-    expect(mockFetch.mock.calls[1][1]?.signal).toBe(mockFetch.mock.calls[0][1]?.signal);
-  });
+  it.each([301, 302, 303, 307, 308])(
+    'follows HTTP %s once without per-file requests or credentials',
+    async (status) => {
+      const bytes = await validArchive();
+      mockFetch
+        .mockResolvedValueOnce(new Response(null, { status, headers: { location: DOWNLOAD } }))
+        .mockResolvedValueOnce(new Response(bytes));
+      const files = await fetchSkillFiles();
+      expect(files.size).toBe(3);
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(mockFetch.mock.calls[0][0]).toBe(SKILLS_ARCHIVE_URL);
+      expect(mockFetch.mock.calls[0][1]).toMatchObject({
+        redirect: 'manual',
+        signal: expect.any(AbortSignal),
+      });
+      expect(mockFetch.mock.calls[1][0].toString()).toBe(DOWNLOAD);
+      expect(mockFetch.mock.calls[1][1]).toMatchObject({
+        redirect: 'manual',
+        headers: { 'User-Agent': 'tableau-mcp' },
+      });
+      expect(mockFetch.mock.calls[1][1]?.headers).toEqual({ 'User-Agent': 'tableau-mcp' });
+      expect(mockFetch.mock.calls[0][1]?.headers).toMatchObject({ 'User-Agent': 'tableau-mcp' });
+      expect(mockFetch.mock.calls[1][1]?.signal).toBe(mockFetch.mock.calls[0][1]?.signal);
+    },
+  );
 
   it.each([
     'http://codeload.github.com/tableau/tableau-ai-utilities/main',
@@ -245,6 +253,19 @@ describe('fetchSkillFiles', () => {
   ])('does not follow an unexpected redirect: %s', async (location) => {
     mockFetch.mockResolvedValue(new Response(null, { status: 302, headers: { location } }));
     await expect(fetchSkillFiles()).rejects.toThrow('Unexpected');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([301, 302, 303, 307, 308])('validates the destination for HTTP %s', async (status) => {
+    mockFetch.mockResolvedValue(
+      new Response(null, {
+        status,
+        headers: { location: 'https://untrusted.example/archive' },
+      }),
+    );
+    await expect(fetchSkillFiles()).rejects.toThrow(
+      'Unexpected skills repository download redirect',
+    );
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
@@ -260,19 +281,20 @@ describe('fetchSkillFiles', () => {
     },
   );
 
-  it.each([301, 307, 308])('does not follow HTTP %s', async (status) => {
+  it.each([300, 304, 305, 306])('does not follow HTTP %s', async (status) => {
     mockFetch.mockResolvedValue(new Response(null, { status, headers: { location: DOWNLOAD } }));
     await expect(fetchSkillFiles()).rejects.toThrow(`HTTP ${status}`);
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
-  it('does not follow a second redirect', async () => {
-    mockFetch.mockResolvedValue(
-      new Response(null, { status: 302, headers: { location: DOWNLOAD } }),
-    );
-    await expect(fetchSkillFiles()).rejects.toThrow('HTTP 302');
-    expect(mockFetch).toHaveBeenCalledTimes(2);
-  });
+  it.each([301, 302, 303, 307, 308])(
+    'does not follow a second HTTP %s redirect',
+    async (status) => {
+      mockFetch.mockResolvedValue(new Response(null, { status, headers: { location: DOWNLOAD } }));
+      await expect(fetchSkillFiles()).rejects.toThrow(`HTTP ${status}`);
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it('ignores links outside the selected subtree', async () => {
     mockFetch.mockResolvedValue(

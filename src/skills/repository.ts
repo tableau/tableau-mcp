@@ -145,7 +145,7 @@ export async function fetchSkillFiles(): Promise<SkillSourceFiles> {
       'User-Agent': 'tableau-mcp',
     },
   });
-  if (response.status === 302) {
+  if ([301, 302, 303, 307, 308].includes(response.status)) {
     const location = response.headers.get('location');
     await response.body?.cancel();
     const url = URL.parse(location ?? '');
@@ -158,7 +158,11 @@ export async function fetchSkillFiles(): Promise<SkillSourceFiles> {
     ) {
       throw new Error('Unexpected skills repository download redirect');
     }
-    response = await fetch(url, { redirect: 'manual', signal });
+    response = await fetch(url, {
+      redirect: 'manual',
+      signal,
+      headers: { 'User-Agent': 'tableau-mcp' },
+    });
   }
   if (!response.ok) {
     await response.body?.cancel();
