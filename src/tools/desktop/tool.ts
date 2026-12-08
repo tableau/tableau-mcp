@@ -15,8 +15,9 @@ import { McpToolError } from '../../errors/mcpToolError.js';
 import { log } from '../../logging/logger.js';
 import { DesktopMcpServer } from '../../server.desktop.js';
 import { getProductTelemetry } from '../../telemetry/productTelemetry/telemetryForwarder.js';
+import { getProtocolVersionForTelemetry } from '../../telemetry/protocolVersion.js';
 import { getExceptionMessage } from '../../utils/getExceptionMessage.js';
-import { LogAndExecuteParams, Tool, ToolParams } from '../tool.js';
+import { getClientTelemetryFields, LogAndExecuteParams, Tool, ToolParams } from '../tool.js';
 import { ToolParamsSchema } from '../toolContext.js';
 import { getStructuredContent } from './structuredContent.js';
 import { TableauDesktopRequestHandlerExtra, TableauDesktopToolCallback } from './toolContext.js';
@@ -101,9 +102,12 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
     let success = false;
     // errorCode is McpToolError's HTTP statusCode; errorType its stable `type` slug (e.g.
     // 'args-validation'). Both stay empty unless a typed McpToolError is in play. We send only the
-    // slug as `error_message` — the human-readable message is omitted to keep PII off the wire.
+    // slug as `error_message` — the human-readable message is omitted
     let errorCode = '';
     let errorType = '';
+    // Hand-assigned sub-code for the generic buckets (e.g. 'filter-value-invalid'); empty when the
+    // error carries none. See src/errors/errorSubtypes.ts.
+    let errorSubtype = '';
 
     try {
       const result = await raceDeadline(extra, callback);
@@ -141,6 +145,7 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
       if (result.error instanceof McpToolError) {
         errorCode = String(result.error.statusCode);
         errorType = result.error.type;
+        errorSubtype = result.error.subtype ?? '';
       }
       const structuredContent = getStructuredContent(result.error);
       toolResult = {
@@ -171,6 +176,7 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
       if (error instanceof McpToolError) {
         errorCode = String(error.statusCode);
         errorType = error.type;
+        errorSubtype = error.subtype ?? '';
       }
       log({
         message: timedOut
@@ -218,7 +224,9 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
       return toolResult;
     } finally {
       productTelemetryForwarder.send('tool_call', {
+        mcp_protocol_version: getProtocolVersionForTelemetry(extra),
         tool_name: this.name,
+        ...getClientTelemetryFields(this.server),
         request_id: requestId.toString(),
         // utilizes the desktop stable session GUID (not sessionID which is a process id that can be reused)
         session_id: extra.config.desktopSessionLuid ?? '',
@@ -227,13 +235,16 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
         chat_id: extra.config.chatId,
         success,
         error_code: errorCode,
-        // Only the error `type` slug (e.g. 'args-validation'); the human-readable message is
-        // omitted to keep PII off the wire.
+        // Only the error `type` slug (e.g. 'args-validation'); omits the raw message
         error_message: errorType,
+        // Fine-grained, stable sub-code for the generic buckets (e.g. 'filter-value-invalid');
+        // empty when the error carries none
+        error_subtype: errorSubtype,
         auth_type: 'desktop',
         // oauth is omitted due to using stdio for desktop
         oauth_client_id: '',
         oauth_client_display_name: '',
+        parameters: '',
       });
     }
   }
