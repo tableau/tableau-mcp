@@ -70,6 +70,10 @@ The executable, `tableau-mcp-desktop` (`tableau-mcp-desktop.exe` on Windows), is
   `<root>/Tableau/Tableau/ExternalApi/<pid>.json`. See
   [`TABLEAU_EXTERNAL_API_DISCOVERY_DIR`](../configuration/mcp-config/env-vars.md#tableau_external_api_discovery_dir)
   for the root on each platform.
+- [`scaffold-data-app`](../desktop-tools/worksheet/scaffold-data-app.md) writes data app packages to
+  the `DataApps` folder in My Tableau Repository. To use another folder, set
+  [`TABLEAU_DATA_APP_WORKSPACE_DIR`](../configuration/mcp-config/env-vars.md#tableau_data_app_workspace_dir)
+  to an absolute path in the server's `env`.
 - With more than one instance open, call [`list-instances`](../desktop-tools/session/list-instances.md)
   and pass the returned session id (the instance's process id, for example `"12345"`) as the
   `session` argument. With exactly one instance open, you can omit `session`.

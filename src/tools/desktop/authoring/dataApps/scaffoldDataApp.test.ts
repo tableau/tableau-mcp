@@ -9,7 +9,12 @@ import {
   resolveDataAppTemplateZipPath,
   SEA_TEMPLATE_ASSET_KEY,
 } from '../../../web/scaffoldDataApp/templateZip.js';
-import { resetTemplatePackageCache, resolveTemplatePackageDir } from './scaffoldDataApp.js';
+import {
+  dataAppWorkspaceRoot,
+  DEFAULT_DATA_APP_DIRNAME,
+  resetTemplatePackageCache,
+  resolveTemplatePackageDir,
+} from './scaffoldDataApp.js';
 
 const mocks = vi.hoisted(() => ({
   hideDiskZip: false,
@@ -99,5 +104,31 @@ describe('resolveTemplatePackageDir', () => {
     expect(second).not.toBe(first);
     const manifest = await readFile(join(second!, 'manifest.json'), 'utf8');
     expect(manifest).toContain('TODO-MANIFEST-ID');
+  });
+});
+
+describe('dataAppWorkspaceRoot', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('uses the configured folder first', () => {
+    vi.stubEnv('TABLEAU_REPOSITORY_DIR', '/env-repo');
+    expect(dataAppWorkspaceRoot('/configured', '/repo')).toBe('/configured');
+  });
+
+  it('defaults to DataApps in the repository Desktop reports', () => {
+    vi.stubEnv('TABLEAU_REPOSITORY_DIR', '/env-repo');
+    expect(dataAppWorkspaceRoot(undefined, '/repo')).toBe(join('/repo', DEFAULT_DATA_APP_DIRNAME));
+  });
+
+  it('falls back to TABLEAU_REPOSITORY_DIR when Desktop reports no repository', () => {
+    vi.stubEnv('TABLEAU_REPOSITORY_DIR', '/env-repo');
+    expect(dataAppWorkspaceRoot(undefined, '')).toBe(join('/env-repo', DEFAULT_DATA_APP_DIRNAME));
+  });
+
+  it('returns undefined when there is no folder to use', () => {
+    vi.stubEnv('TABLEAU_REPOSITORY_DIR', '');
+    expect(dataAppWorkspaceRoot(undefined, undefined)).toBeUndefined();
   });
 });
