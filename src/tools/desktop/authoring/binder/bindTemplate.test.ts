@@ -3090,8 +3090,8 @@ describe('bindTemplateTool', () => {
     expect(body.guidance).toBe(
       'Escalated (field-not-found). No worksheet was produced. Blockers: ' +
         '[field-not-found] slot \'val\' No field named "Revenue".. Next: use the guarded ' +
-        'artifact path: list-templates, list-available-fields, build-worksheets-from-templates, ' +
-        'then apply-worksheet. This is a normal path, not a failure.',
+        'artifact path: list-templates -> list-available-fields -> build-worksheets-from-templates -> ' +
+        'apply-worksheet. This is a normal path, not a failure.',
     );
     expect(body.call_2_contract).toBeUndefined();
     expectStructuredBlock(result, {
