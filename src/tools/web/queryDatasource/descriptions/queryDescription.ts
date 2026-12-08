@@ -2,7 +2,43 @@ export const queryDatasourceToolDescription = `# Query Tableau Data Source Tool
 
 Executes VizQL queries against Tableau data sources to answer business questions from published data. This tool allows you to retrieve aggregated and filtered data with proper sorting and grouping.
 
+## Error Prevention
+- **Profile first** (COUNT) for "all records" asks, high-cardinality fields without filters, or likely row-level results on large tables
+- **Suggest aggregation** when a profile returns more than 10,000 records or a summary answers the question
+- **Don't call this tool** when the needed fields or data are not in this data source, or field types don't fit the operation. Use metadata tools instead, and suggest a question the available data can answer
+
+## Limitations
+- **QUANTITATIVE_NUMERICAL min/max operators are inclusive** - For strictly greater-than or less-than logic, use a small offset (for example, min: 10.01 for > 10, or max: 9.99 for < 10).
+- **SET, MATCH, and DATE filters cannot apply functions to a field** - SET, MATCH, and DATE filters must reference a field name, unlike TOP and QUANTITATIVE filters, these filters can not filter on fields with functions applied to them.
+- **SET, MATCH, and DATE filters cannot use ad hoc calculations** - SET, MATCH, and DATE filters must reference a field name, not field.calculation. This means boolean/string calculations used directly in a SET filter will fail. Workarounds: leverage a numeric calc that evaluates to 0 or 1 for boolean logic and filter with QUANTITATIVE_NUMERICAL. For example:
+\`\`\`json
+{
+  "query": {
+    "fields": [
+      {
+        "fieldCaption": "Order ID",
+        "fieldAlias": "Order"
+      }
+    ],
+    "filters": [
+      {
+        "field": {
+          "calculation": "IF [Order Date] > #2021-05-05# AND [Order Date] < #2023-07-07# THEN 1 ELSE 0 END"
+        },
+        "filterType": "QUANTITATIVE_NUMERICAL",
+        "quantitativeFilterType": "MIN",
+        "min": 1
+      }
+    ]
+  }
+}
+\`\`\`
+
 ## Best Practices
+
+### Field Usage Guidelines
+- **Prefer existing fields** - Use fields already modeled in the data source rather than creating custom calculations
+- **Validate field availability** - Always check field metadata before constructing queries
 
 ### Data Volume Management
 - **Always prefer aggregation** - Use aggregated fields (SUM, COUNT, AVG, etc.) instead of raw row-level data to reduce response size
@@ -22,9 +58,11 @@ Executes VizQL queries against Tableau data sources to answer business questions
 - **Apply restrictive filters** - Use SET, QUANTITATIVE, or DATE filters to reduce data volume before processing
 - **Avoid row-level queries when possible** - Only retrieve individual records when specifically requested and the business need is clear
 
-### Field Usage Guidelines
-- **Prefer existing fields** - Use fields already modeled in the data source rather than creating custom calculations
-- **Validate field availability** - Always check field metadata before constructing queries
+### Query Construction
+- **Group by meaningful dimensions** - Ensure grouping supports the business question being asked
+- **Order results logically** - Use sortDirection and sortPriority to present data in a meaningful way
+- **Use appropriate date functions** - Choose the right date aggregation (YEAR, QUARTER, MONTH, WEEK, DAY, or TRUNC_* variants)
+- **Leverage filter capabilities** - Use the extensive filter options to narrow results
 
 ### Calculation Usage Guidelines
 
@@ -43,12 +81,6 @@ Executes VizQL queries against Tableau data sources to answer business questions
 - Combining existing fields and filters together
 
 Note: Calculated Fields created as part of a query cannot be referenced in other calculations or filters.
-
-### Query Construction
-- **Group by meaningful dimensions** - Ensure grouping supports the business question being asked
-- **Order results logically** - Use sortDirection and sortPriority to present data in a meaningful way
-- **Use appropriate date functions** - Choose the right date aggregation (YEAR, QUARTER, MONTH, WEEK, DAY, or TRUNC_* variants)
-- **Leverage filter capabilities** - Use the extensive filter options to narrow results
 
 ## Data Profiling Strategy
 
@@ -144,32 +176,13 @@ Filter relative date periods:
 }
 \`\`\`
 
-## Limitations
-- **QUANTITATIVE_NUMERICAL min/max operators are inclusive** - For strictly greater-than or less-than logic, use a small offset (for example, min: 10.01 for > 10, or max: 9.99 for < 10).
-- **SET, MATCH, and DATE filters cannot apply functions to a field** - SET, MATCH, and DATE filters must reference a field name, unlike TOP and QUANTITATIVE filters, these filters can not filter on fields with functions applied to them.
-- **SET, MATCH, and DATE filters cannot use ad hoc calculations** - SET, MATCH, and DATE filters must reference a field name, not field.calculation. This means boolean/string calculations used directly in a SET filter will fail. Workarounds: leverage a numeric calc that evaluates to 0 or 1 for boolean logic and filter with QUANTITATIVE_NUMERICAL. For example:
-\`\`\`json
-{
-  "query": {
-    "fields": [
-      {
-        "fieldCaption": "Order ID",
-        "fieldAlias": "Order"
-      }
-    ],
-    "filters": [
-      {
-        "field": {
-          "calculation": "IF [Order Date] > #2021-05-05# AND [Order Date] < #2023-07-07# THEN 1 ELSE 0 END"
-        },
-        "filterType": "QUANTITATIVE_NUMERICAL",
-        "quantitativeFilterType": "MIN",
-        "min": 1
-      }
-    ]
-  }
-}
-\`\`\`
+## Running a Stored VDS Request
+To run a VizQL Data Service QueryRequest, pass its \`datasource\`, \`query\`, and \`options\` as-is. Unknown keys at any level are rejected.
+- Forwarded options: \`disaggregate\`. \`bypassMetadataCache\` needs Tableau 2025.3 or later, and \`withNewSession\` 2026.2 or later.
+- \`options.rowLimit\` is applied by the tool on this server, not by VDS.
+- \`options.rowLimit\` acts like \`limit\`; the smaller wins.
+- The tool always sets \`returnFormat\`, \`debug\`, and \`returnServerSentEvents\` itself. Differing values are ignored with a warning in \`mcp.warnings\`, as are \`datasource.connections\` and \`datasource.workbookDatasourceId\`.
+- \`disaggregate: true\` returns one row per underlying record and ignores aggregation functions, though column names still show them (e.g. \`SUM(Sales)\` holds one record's value). Profile the record count first.
 
 ## Example Queries
 
@@ -240,17 +253,4 @@ Filter relative date periods:
     ]
   }
 }
-\`\`\`
-
-## Running a Stored VDS Request
-To run a VizQL Data Service QueryRequest, pass its \`datasource\`, \`query\`, and \`options\` as-is. Unknown keys at any level are rejected.
-- Forwarded options: \`disaggregate\`. \`bypassMetadataCache\` needs Tableau 2025.3 or later, and \`withNewSession\` 2026.2 or later.
-- \`options.rowLimit\` is applied by the tool on this server, not by VDS.
-- \`options.rowLimit\` acts like \`limit\`; the smaller wins.
-- The tool always sets \`returnFormat\`, \`debug\`, and \`returnServerSentEvents\` itself. Differing values are ignored with a warning in \`mcp.warnings\`, as are \`datasource.connections\` and \`datasource.workbookDatasourceId\`.
-- \`disaggregate: true\` returns one row per underlying record and ignores aggregation functions, though column names still show them (e.g. \`SUM(Sales)\` holds one record's value). Profile the record count first.
-
-## Error Prevention
-- **Profile first** (COUNT) for "all records" asks, high-cardinality fields without filters, or likely row-level results on large tables
-- **Suggest aggregation** when a profile returns more than 10,000 records or a summary answers the question
-- **Don't call this tool** when the needed fields or data are not in this data source, or field types don't fit the operation. Use metadata tools instead, and suggest a question the available data can answer`;
+\`\`\``;
