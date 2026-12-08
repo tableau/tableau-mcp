@@ -41,12 +41,7 @@ import { DesktopTool } from './tools/desktop/tool.js';
 import { TableauDesktopRequestHandlerExtra } from './tools/desktop/toolContext.js';
 import { DesktopToolName } from './tools/desktop/toolName.js';
 import { desktopToolFactories, episodeToolFactories } from './tools/desktop/tools.js';
-import {
-  getRequestFields,
-  toInputJsonSchema,
-  toStandardSchema,
-  toToolInputSchema,
-} from './tools/toolContext.js';
+import { getRequestFields, toInputJsonSchema, toStandardSchema } from './tools/toolContext.js';
 import { Provider } from './utils/provider.js';
 
 const serverName = DESKTOP_MCP_NAME;
@@ -380,7 +375,7 @@ export class DesktopMcpServer extends Server {
         {
           title: await Provider.from(title),
           description: await Provider.from(description),
-          inputSchema: toToolInputSchema(await Provider.from(paramsSchema)),
+          inputSchema: toStandardSchema(await Provider.from(paramsSchema)),
           annotations: await Provider.from(annotations),
           ...getDesktopToolMeta(name),
         },
