@@ -15,6 +15,7 @@ import {
   isKnowledgeWriteToolsEnabled,
 } from '../../features/knowledgeTools.js';
 import { isMcpWildcardScopeEnabled } from '../../features/mcpWildcardScope.js';
+import { isScopeGroupingsEnabled } from '../../features/scopeGroupings.js';
 import { getTableauServerInfo } from '../../getTableauServerInfo.js';
 import { REGISTRATION_CONDITION_API_SCOPES } from '../../tools/web/registrationConditions.js';
 import { isDataAppVersionSupported } from '../../tools/web/scaffoldDataApp/dataAppVersion.js';
@@ -257,6 +258,90 @@ export function collapseMcpScopes(
   return grantsAllMcpScopes
     ? [MCP_WILDCARD_SCOPE, ...scopes.filter((scope) => !isMcpScope(scope))]
     : [...scopes];
+}
+
+export type GroupScope = 'tableau:insights:embed';
+
+/**
+ * Each group is one Tableau API scope that grants every scope listed for it. Advertised in place of
+ * those scopes when scope groupings are on, so the list clients request stays short.
+ */
+export const GROUP_SCOPES: Readonly<Record<GroupScope, ReadonlyArray<string>>> = {
+  'tableau:insights:embed': [
+    'tableau:content:read',
+    'tableau:insight_definitions_metrics:read',
+    'tableau:insight_metrics:create',
+    'tableau:insight_metrics:read',
+    'tableau:insights:read',
+    'tableau:insights_summary:read',
+    'tableau:insights_summary:create',
+    'tableau:insights_qna:create',
+    'tableau:insights_gai_premium:create',
+    'tableau:insight_brief:create',
+    'tableau:insight_datasources:list',
+    'tableau:insights_alerts:read',
+    'tableau:labels:read',
+    'tableau:metric_subscriptions:create',
+    'tableau:metric_subscriptions:read',
+    'tableau:metric_subscriptions:update',
+    'tableau:metric_subscriptions:delete',
+    'tableau:user_preferences:read',
+    'tableau:entitlements:read',
+    'tableau:permissions:update',
+    'tableau:permissions:delete',
+    'tableau:permissions:read',
+  ],
+};
+
+function isGroupScope(scope: string): scope is GroupScope {
+  return Object.hasOwn(GROUP_SCOPES, scope);
+}
+
+/**
+ * Whether a group scope in `grantedScopes` grants `scope`. Does not check whether scope groupings
+ * are on; callers must.
+ */
+export function isScopeGrantedByGroup(
+  scope: string,
+  grantedScopes: ReadonlyArray<string>,
+): boolean {
+  return grantedScopes.some(
+    (granted) => isGroupScope(granted) && GROUP_SCOPES[granted].includes(scope),
+  );
+}
+
+/**
+ * Lists a group scope in place of its members wherever two or more of them appear, and drops members
+ * a listed group already covers. A lone member stays as it is.
+ */
+export function collapseGroupScopes(scopes: ReadonlyArray<string>): string[] {
+  let collapsed = scopes.filter((scope) => !isScopeGrantedByGroup(scope, scopes));
+  for (const [group, members] of Object.entries(GROUP_SCOPES)) {
+    const listedMembers = collapsed.filter((scope) => members.includes(scope));
+    if (collapsed.includes(group) || listedMembers.length < 2) {
+      continue;
+    }
+
+    collapsed = collapsed.flatMap((scope) =>
+      scope === listedMembers[0] ? [group] : members.includes(scope) ? [] : [scope],
+    );
+  }
+
+  return collapsed;
+}
+
+/**
+ * Returns whether `grantedScopes` grant a scope: explicitly, through {@link MCP_WILDCARD_SCOPE} when
+ * the wildcard is on, or through a group scope when scope groupings are on.
+ */
+export async function getScopeGrantChecker(
+  grantedScopes: ReadonlyArray<string>,
+): Promise<(scope: string) => boolean> {
+  const wildcardEnabled = await isMcpWildcardScopeEnabled();
+  const groupingsEnabled = await isScopeGroupingsEnabled(getConfig());
+  return (scope) =>
+    (wildcardEnabled ? isScopeGranted(scope, grantedScopes) : grantedScopes.includes(scope)) ||
+    (groupingsEnabled && isScopeGrantedByGroup(scope, grantedScopes));
 }
 
 /**
@@ -782,10 +867,11 @@ export async function getScopeInfo(clientId?: string): Promise<{
 /**
  * Every scope the embedded authorization server accepts in an authorize or token request: each
  * explicit MCP scope, the MCP wildcard when enabled, and (when `includeApiScopes`) the Tableau API
- * scopes. A request for any other scope is rejected with `invalid_scope`.
+ * scopes plus the group scopes when scope groupings are on. A request for any other scope is rejected
+ * with `invalid_scope`.
  *
- * With the wildcard enabled, this is broader than {@link getAdvertisedScopes}, which offers only the
- * wildcard for MCP, so clients that request explicit MCP scopes or a subset still get a token.
+ * With the wildcard or groupings on, this is broader than {@link getAdvertisedScopes}, which collapses
+ * scopes, so clients that request explicit scopes or a subset still get a token.
  */
 export async function getSupportedScopes({
   includeApiScopes,
@@ -798,13 +884,19 @@ export async function getSupportedScopes({
   const mcpScopes = (await isMcpWildcardScopeEnabled())
     ? [MCP_WILDCARD_SCOPE, ...explicitMcpScopes]
     : explicitMcpScopes;
+  if (!includeApiScopes) {
+    return mcpScopes;
+  }
+
   const apiScopes = await getSupportedApiScopes(clientId);
-  return includeApiScopes ? [...mcpScopes, ...apiScopes] : mcpScopes;
+  const groupScopes = (await isScopeGroupingsEnabled(getConfig())) ? Object.keys(GROUP_SCOPES) : [];
+  return [...mcpScopes, ...apiScopes, ...groupScopes];
 }
 
 /**
  * The scopes advertised to clients and granted by default: the MCP wildcard in place of the
- * explicit MCP scopes when enabled, plus (when `includeApiScopes`) the Tableau API scopes.
+ * explicit MCP scopes when enabled, plus (when `includeApiScopes`) the Tableau API scopes, with group
+ * scopes in place of their members when scope groupings are on.
  */
 export async function getAdvertisedScopes({
   includeApiScopes,
@@ -813,13 +905,18 @@ export async function getAdvertisedScopes({
   includeApiScopes: boolean;
   clientId?: string;
 }): Promise<string[]> {
-  if (!(await isMcpWildcardScopeEnabled())) {
-    return getSupportedScopes({ includeApiScopes, clientId });
+  const mcpScopes = (await isMcpWildcardScopeEnabled())
+    ? [MCP_WILDCARD_SCOPE]
+    : await getSupportedMcpScopes(clientId);
+  if (!includeApiScopes) {
+    return mcpScopes;
   }
 
-  return includeApiScopes
-    ? [MCP_WILDCARD_SCOPE, ...(await getSupportedApiScopes(clientId))]
-    : [MCP_WILDCARD_SCOPE];
+  const apiScopes = await getSupportedApiScopes(clientId);
+  return [
+    ...mcpScopes,
+    ...((await isScopeGroupingsEnabled(getConfig())) ? collapseGroupScopes(apiScopes) : apiScopes),
+  ];
 }
 
 /**

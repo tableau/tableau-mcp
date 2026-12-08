@@ -2,15 +2,19 @@ import { describe, expect, it, vi } from 'vitest';
 
 import * as configModule from '../../config.js';
 import {
+  collapseGroupScopes,
   collapseMcpScopes,
   getAdvertisedScopes,
   getRequiredApiScopesForTool,
   getRequiredMcpScopesForTool,
+  getScopeGrantChecker,
   getScopeInfo,
   getSupportedApiScopes,
   getSupportedMcpScopes,
   getSupportedScopes,
+  GROUP_SCOPES,
   isScopeGranted,
+  isScopeGrantedByGroup,
   isValidScope,
   MCP_WILDCARD_SCOPE,
 } from './scopes.js';
@@ -1229,6 +1233,197 @@ describe('scopes', () => {
 
     it('adds no wildcard when the server supports no MCP scopes', () => {
       expect(collapseMcpScopes([apiScope], [])).toEqual([apiScope]);
+    });
+  });
+
+  describe('scope groupings', () => {
+    const G = 'tableau:insights:embed';
+    const groupingsOn = async (featureName: string): Promise<boolean> =>
+      featureName === 'scope-groupings';
+
+    beforeEach(() => {
+      mockGetConfig.mockReturnValue({ adminToolsEnabled: false } as any);
+    });
+
+    describe('GROUP_SCOPES', () => {
+      it('maps tableau:insights:embed to its member scopes', () => {
+        expect(GROUP_SCOPES[G]).toEqual([
+          'tableau:content:read',
+          'tableau:insight_definitions_metrics:read',
+          'tableau:insight_metrics:create',
+          'tableau:insight_metrics:read',
+          'tableau:insights:read',
+          'tableau:insights_summary:read',
+          'tableau:insights_summary:create',
+          'tableau:insights_qna:create',
+          'tableau:insights_gai_premium:create',
+          'tableau:insight_brief:create',
+          'tableau:insight_datasources:list',
+          'tableau:insights_alerts:read',
+          'tableau:labels:read',
+          'tableau:metric_subscriptions:create',
+          'tableau:metric_subscriptions:read',
+          'tableau:metric_subscriptions:update',
+          'tableau:metric_subscriptions:delete',
+          'tableau:user_preferences:read',
+          'tableau:entitlements:read',
+          'tableau:permissions:update',
+          'tableau:permissions:delete',
+          'tableau:permissions:read',
+        ]);
+      });
+    });
+
+    describe('isScopeGrantedByGroup', () => {
+      it('grants a member of a granted group', () => {
+        expect(isScopeGrantedByGroup('tableau:insight_metrics:read', [G])).toBe(true);
+      });
+
+      it('does not grant a scope outside the group', () => {
+        expect(isScopeGrantedByGroup('tableau:viz_data_service:read', [G])).toBe(false);
+        expect(isScopeGrantedByGroup('tableau:mcp_site_settings:read', [G])).toBe(false);
+      });
+
+      it('does not grant a member when the group is not granted', () => {
+        expect(
+          isScopeGrantedByGroup('tableau:insight_metrics:read', ['tableau:content:read']),
+        ).toBe(false);
+      });
+    });
+
+    describe('collapseGroupScopes', () => {
+      it('replaces two or more members with the group, in place of the first', () => {
+        expect(
+          collapseGroupScopes([
+            'tableau:viz_data_service:read',
+            'tableau:content:read',
+            'tableau:mcp_site_settings:read',
+            'tableau:insights:read',
+          ]),
+        ).toEqual(['tableau:viz_data_service:read', G, 'tableau:mcp_site_settings:read']);
+      });
+
+      it('keeps a lone member as an individual scope', () => {
+        expect(
+          collapseGroupScopes(['tableau:content:read', 'tableau:viz_data_service:read']),
+        ).toEqual(['tableau:content:read', 'tableau:viz_data_service:read']);
+      });
+
+      it('drops members a listed group already covers', () => {
+        expect(
+          collapseGroupScopes(['tableau:content:read', G, 'tableau:viz_data_service:read']),
+        ).toEqual([G, 'tableau:viz_data_service:read']);
+      });
+
+      it('leaves a list with no members alone', () => {
+        expect(collapseGroupScopes([MCP_WILDCARD_SCOPE, 'tableau:viz_data_service:read'])).toEqual([
+          MCP_WILDCARD_SCOPE,
+          'tableau:viz_data_service:read',
+        ]);
+      });
+    });
+
+    describe('getSupportedScopes', () => {
+      it('accepts group scopes alongside individual API scopes when scope-groupings is on', async () => {
+        mocks.mockIsFeatureEnabled.mockImplementation(groupingsOn);
+
+        const scopes = await getSupportedScopes({ includeApiScopes: true });
+        expect(scopes).toContain(G);
+        expect(scopes).toContain('tableau:insight_metrics:read');
+      });
+
+      it('accepts group scopes when ENABLE_SCOPE_GROUPINGS is on', async () => {
+        mockGetConfig.mockReturnValue({
+          adminToolsEnabled: false,
+          enableScopeGroupings: true,
+        } as any);
+
+        await expect(getSupportedScopes({ includeApiScopes: true })).resolves.toContain(G);
+      });
+
+      it('does not accept group scopes without API scopes', async () => {
+        mocks.mockIsFeatureEnabled.mockImplementation(groupingsOn);
+
+        await expect(getSupportedScopes({ includeApiScopes: false })).resolves.not.toContain(G);
+      });
+
+      it('does not accept group scopes when scope-groupings is off', async () => {
+        await expect(getSupportedScopes({ includeApiScopes: true })).resolves.not.toContain(G);
+      });
+    });
+
+    describe('getAdvertisedScopes', () => {
+      it('advertises group scopes in place of their members when scope-groupings is on', async () => {
+        mocks.mockIsFeatureEnabled.mockImplementation(groupingsOn);
+
+        const scopes = await getAdvertisedScopes({ includeApiScopes: true });
+        expect(scopes).toEqual([
+          ...(await getSupportedMcpScopes()),
+          ...collapseGroupScopes(await getSupportedApiScopes()),
+        ]);
+        expect(scopes).toContain(G);
+        expect(scopes).not.toContain('tableau:insight_metrics:read');
+      });
+
+      it('collapses both the MCP wildcard and group scopes when both are on', async () => {
+        mocks.mockIsFeatureEnabled.mockImplementation(
+          async (featureName: string) =>
+            featureName === 'scope-groupings' || featureName === 'mcp-wildcard-scope',
+        );
+
+        await expect(getAdvertisedScopes({ includeApiScopes: true })).resolves.toEqual([
+          MCP_WILDCARD_SCOPE,
+          ...collapseGroupScopes(await getSupportedApiScopes()),
+        ]);
+      });
+
+      it('advertises no group scope without API scopes', async () => {
+        mocks.mockIsFeatureEnabled.mockImplementation(groupingsOn);
+
+        await expect(getAdvertisedScopes({ includeApiScopes: false })).resolves.not.toContain(G);
+      });
+    });
+
+    describe('getScopeGrantChecker', () => {
+      it('grants only listed scopes when both are off', async () => {
+        const isGranted = await getScopeGrantChecker([
+          MCP_WILDCARD_SCOPE,
+          G,
+          'tableau:viz_data_service:read',
+        ]);
+
+        expect(isGranted('tableau:viz_data_service:read')).toBe(true);
+        expect(isGranted('tableau:mcp:datasource:read')).toBe(false);
+        expect(isGranted('tableau:insight_metrics:read')).toBe(false);
+      });
+
+      it('honors group scopes when scope-groupings is on', async () => {
+        mocks.mockIsFeatureEnabled.mockImplementation(groupingsOn);
+
+        const isGranted = await getScopeGrantChecker([G]);
+        expect(isGranted('tableau:insight_metrics:read')).toBe(true);
+        expect(isGranted('tableau:viz_data_service:read')).toBe(false);
+      });
+
+      it('honors group scopes when ENABLE_SCOPE_GROUPINGS is on', async () => {
+        mockGetConfig.mockReturnValue({
+          adminToolsEnabled: false,
+          enableScopeGroupings: true,
+        } as any);
+
+        const isGranted = await getScopeGrantChecker([G]);
+        expect(isGranted('tableau:insight_metrics:read')).toBe(true);
+      });
+
+      it('honors the MCP wildcard only when its flag is on', async () => {
+        mocks.mockIsFeatureEnabled.mockImplementation(
+          async (featureName: string) => featureName === 'mcp-wildcard-scope',
+        );
+
+        const isGranted = await getScopeGrantChecker([MCP_WILDCARD_SCOPE, G]);
+        expect(isGranted('tableau:mcp:datasource:read')).toBe(true);
+        expect(isGranted('tableau:insight_metrics:read')).toBe(false);
+      });
     });
   });
 

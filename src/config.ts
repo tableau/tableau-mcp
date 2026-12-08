@@ -110,6 +110,7 @@ export class Config extends BaseConfig {
   knowledgeToolsEnabled: boolean | undefined;
   knowledgeWriteToolsEnabled: boolean | undefined;
   insightsToolsEnabled: boolean;
+  enableScopeGroupings: boolean;
   cspAllowedDomains: string[];
   bucketS3: {
     enabled: boolean;
@@ -169,6 +170,7 @@ export class Config extends BaseConfig {
       OAUTH_CLIENT_ID_SECRET_PAIRS: oauthClientIdSecretPairs,
       OAUTH_CIMD_DNS_SERVERS: dnsServers,
       ADVERTISE_API_SCOPES: advertiseApiScopes,
+      ENABLE_SCOPE_GROUPINGS: enableScopeGroupings,
       OAUTH_AUTHORIZATION_CODE_TIMEOUT_MS: authzCodeTimeoutMs,
       OAUTH_ACCESS_TOKEN_TIMEOUT_MS: accessTokenTimeoutMs,
       OAUTH_REFRESH_TOKEN_TIMEOUT_MS: refreshTokenTimeoutMs,
@@ -430,6 +432,7 @@ export class Config extends BaseConfig {
     // the insights rollout is staged (keeps hosts like Slackbot stable); set
     // INSIGHTS_TOOLS_ENABLED=true to register them.
     this.insightsToolsEnabled = insightsToolsEnabled === 'true';
+    this.enableScopeGroupings = enableScopeGroupings === 'true';
 
     // S3 offload: when MCP_S3_BUCKET is set, view-image and view-data tools
     // upload the payload (rendered image or CSV) to S3 and return a short-lived
