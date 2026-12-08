@@ -100,6 +100,7 @@ function makeRegistry(sortedEntries: SkillData[], fileEntries: SkillFile[]): Ski
 /** Build a registry from one snapshot; malformed skills are skipped with a warning. */
 export function buildSkillRegistry(sourceFiles: SkillSourceFiles): SkillRegistry {
   const groups = new Map<string, Map<string, Buffer>>();
+  const invalidSkills = new Set<string>();
   for (const [path, bytes] of sourceFiles) {
     const [name, ...parts] = path.split('/');
     if (!parts.length || [name, ...parts].some((part) => part.startsWith('.'))) continue;
@@ -110,11 +111,22 @@ export function buildSkillRegistry(sourceFiles: SkillSourceFiles): SkillRegistry
           !part || [...part].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127),
       )
     ) {
-      throw new Error('Invalid skill resource path');
+      invalidSkills.add(name);
+      continue;
     }
     const group = groups.get(name) ?? new Map<string, Buffer>();
+    // Own the snapshot bytes so source mutations cannot invalidate resource digests.
     group.set(parts.join('/'), Buffer.from(bytes));
     groups.set(name, group);
+  }
+
+  for (const name of invalidSkills) {
+    groups.delete(name);
+    log({
+      level: 'warning',
+      message: `Skill ${JSON.stringify(name)} has an invalid resource path; skipping.`,
+      logger: LOGGER,
+    });
   }
 
   const skillData: SkillData[] = [];

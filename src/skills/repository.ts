@@ -51,6 +51,8 @@ export async function readSkillArchive(archive: Uint8Array): Promise<SkillSource
   const { entries } = await import('tar');
   const files = new Map<string, Uint8Array>();
   const totals = new Map<string, { count: number; bytes: number }>();
+  const linkedSkills = new Set<string>();
+  const selectedPaths = new Set<string>();
   let root: string | undefined;
   let foundGeneral = false;
 
@@ -76,18 +78,26 @@ export async function readSkillArchive(archive: Uint8Array): Promise<SkillSource
     }
     foundGeneral = true;
     if (entry.type === 'Directory') continue;
-    if (entry.type !== 'File' && entry.type !== 'OldFile') {
+    if (relative === GENERAL_DIRECTORY) {
+      throw new Error('Skills repository contains a non-regular general root');
+    }
+    const selectedParts = parts.slice(3);
+    if (selectedParts.some((part) => part.startsWith('.'))) continue;
+    const selectedPath = selectedParts.join('/');
+    const skill = selectedParts[0];
+    if (entry.type !== 'File' && entry.type !== 'OldFile' && entry.type !== 'SymbolicLink') {
       throw new Error('Skills repository contains a non-regular skill file');
     }
-    const selectedPath = parts.slice(3).join('/');
-    // A skill consists of its own directory and one or more files.
-    if (!selectedPath.includes('/') || selectedPath.split('/').some((p) => p.startsWith('.'))) {
-      continue;
-    }
-    if (files.has(selectedPath)) {
+    // A top-level symlink may replace a skill directory; regular category files are ignored.
+    if (selectedParts.length < 2 && entry.type !== 'SymbolicLink') continue;
+    if (selectedPaths.has(selectedPath)) {
       throw new Error('Duplicate file in skills repository archive');
     }
-    const skill = selectedPath.split('/')[0];
+    selectedPaths.add(selectedPath);
+    if (entry.type === 'SymbolicLink') {
+      linkedSkills.add(skill);
+      continue;
+    }
     const previous = totals.get(skill) ?? { count: 0, bytes: 0 };
     const total = { count: previous.count + 1, bytes: previous.bytes + entry.size };
     if (total.count > MAX_SKILL_FILES || total.bytes > MAX_SKILL_BYTES) {
@@ -102,6 +112,17 @@ export async function readSkillArchive(archive: Uint8Array): Promise<SkillSource
   }
   if (!foundGeneral) {
     throw new Error('Skills repository archive has no tableau-mcp-skills/general directory');
+  }
+  // Exclude every file of a linked skill, regardless of archive entry order.
+  for (const path of files.keys()) {
+    if (linkedSkills.has(path.split('/')[0])) files.delete(path);
+  }
+  for (const skill of linkedSkills) {
+    log({
+      level: 'warning',
+      logger: 'skills',
+      message: `Skill ${JSON.stringify(skill)} contains a symbolic link; skipping.`,
+    });
   }
   log({
     level: 'info',

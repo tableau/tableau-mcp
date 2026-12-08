@@ -97,15 +97,59 @@ describe('readSkillArchive', () => {
     await expect(readSkillArchive(await archive([file(path)]))).rejects.toThrow();
   });
 
-  it.each(['SymbolicLink', 'Link', 'FIFO'] as const)(
-    'rejects %s entries in general',
-    async (type) => {
-      const data = await archive([
-        new WriteEntry({ path: `${GENERAL}/inventory/link`, type, linkpath: '../../outside' }),
-      ]);
-      await expect(readSkillArchive(data)).rejects.toThrow('non-regular');
+  it.each(['Link', 'FIFO'] as const)('rejects %s entries in general', async (type) => {
+    const data = await archive([
+      new WriteEntry({ path: `${GENERAL}/inventory/link`, type, linkpath: '../../outside' }),
+    ]);
+    await expect(readSkillArchive(data)).rejects.toThrow('non-regular');
+  });
+
+  it.each(['inventory/assets', 'inventory'])(
+    'excludes a symlink-containing skill at %s in either entry order',
+    async (path) => {
+      const entries = [
+        file(`${GENERAL}/inventory/SKILL.md`),
+        new WriteEntry({ path: `${GENERAL}/${path}`, type: 'SymbolicLink', linkpath: '../shared' }),
+        file(`${GENERAL}/inventory/reference.md`, 'Reference'),
+      ];
+      for (const ordered of [entries, [...entries].reverse()]) {
+        const result = await readSkillArchive(
+          await archive([...ordered, file(`${GENERAL}/valid/SKILL.md`)]),
+        );
+        expect([...result.keys()]).toEqual(['valid/SKILL.md']);
+        expect(log).toHaveBeenCalledWith(
+          expect.objectContaining({
+            level: 'warning',
+            message: expect.stringContaining('symbolic link'),
+          }),
+        );
+      }
     },
   );
+
+  it('ignores hidden symlinks without excluding a valid skill', async () => {
+    const result = await readSkillArchive(
+      await archive([
+        file(`${GENERAL}/inventory/SKILL.md`),
+        new WriteEntry({
+          path: `${GENERAL}/inventory/.cache`,
+          type: 'SymbolicLink',
+          linkpath: '../shared',
+        }),
+      ]),
+    );
+    expect([...result.keys()]).toEqual(['inventory/SKILL.md']);
+  });
+
+  it('rejects a linked general root', async () => {
+    await expect(
+      readSkillArchive(
+        await archive([
+          new WriteEntry({ path: GENERAL, type: 'SymbolicLink', linkpath: '../shared' }),
+        ]),
+      ),
+    ).rejects.toThrow('non-regular');
+  });
 
   it('rejects duplicate selected files and multiple archive roots', async () => {
     await expect(

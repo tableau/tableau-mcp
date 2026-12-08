@@ -254,14 +254,40 @@ describe('registry', () => {
     ).toBe('Reference');
   });
 
-  it.each(['bad name/SKILL.md', 'example/ref\n.md', 'example//ref.md'])(
-    'rejects an invalid resource path: %s',
-    (path) => {
-      expect(() => buildSkillRegistry(new Map([[path, Buffer.from('content')]]))).toThrow(
-        'Invalid skill resource path',
-      );
+  it.each(['bad name', 'example'])(
+    'skips the whole invalid skill %s in either file order',
+    (name) => {
+      const invalidPath = name === 'example' ? `${name}/ref\n.md` : `${name}/SKILL.md`;
+      const invalidFiles: Array<[string, Buffer]> = [
+        [`${name}/SKILL.md`, Buffer.from(skillManifest(name))],
+        [invalidPath, Buffer.from('Invalid resource')],
+        [`${name}/reference.md`, Buffer.from('Reference')],
+      ];
+      for (const entries of [invalidFiles, [...invalidFiles].reverse()]) {
+        vi.clearAllMocks();
+        const registry = buildSkillRegistry(
+          new Map([...entries, ['valid/SKILL.md', Buffer.from(skillManifest('valid'))]]),
+        );
+        expect(registry.list().skills.map((skill) => skill.uri)).toEqual([
+          'skill://valid/SKILL.md',
+        ]);
+        expect(registry.files().map((file) => file.uri)).toEqual(['skill://valid/SKILL.md']);
+        expect(mockLogs('warning')).toHaveLength(1);
+        expect(mockLogs('warning')[0].message).toContain('invalid resource path');
+      }
     },
   );
+
+  it('excludes a skill with an empty resource path segment', () => {
+    const registry = buildSkillRegistry(
+      new Map([
+        ['example/SKILL.md', Buffer.from(skillManifest('example'))],
+        ['example//ref.md', Buffer.from('Invalid resource')],
+      ]),
+    );
+    expect(registry.list().skills).toEqual([]);
+    expect(registry.files()).toEqual([]);
+  });
 
   describe('discovery, sorting, and lookup', () => {
     it('loads multiple skills sorted by URI and ignores non-directory entries', () => {
