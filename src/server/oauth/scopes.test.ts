@@ -948,7 +948,7 @@ describe('scopes', () => {
 
       const mcp = await getSupportedMcpScopes();
       const api = await getSupportedApiScopes();
-      const enabled = env ?? flag;
+      const enabled = flag && (env ?? true);
       expect(mcp.includes('tableau:mcp:cabu:converse')).toBe(enabled);
       expect(api.includes('tableau:views:embed_authoring')).toBe(enabled);
     });

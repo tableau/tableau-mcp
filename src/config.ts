@@ -428,9 +428,8 @@ export class Config extends BaseConfig {
     this.flowWriteToolsEnabled = parseOptionalBoolean(flowWriteToolsEnabled);
     this.knowledgeToolsEnabled = parseOptionalBoolean(knowledgeToolsEnabled);
     this.knowledgeWriteToolsEnabled = parseOptionalBoolean(knowledgeWriteToolsEnabled);
-    // CABU (Tableau Agent dashboard/datasource Q&A) tools are demo/experimental and off by
-    // default; set TABLEAU_AGENT_TOOLS_ENABLED=true to register them, following the same
-    // config-override-first, then-feature-flag pattern as the flow/knowledge tool gates above.
+    // Tableau Agent tools also need the tableau-agent-tools flag: TABLEAU_AGENT_TOOLS_ENABLED can
+    // only turn them off. See isTableauAgentToolsEnabled.
     this.tableauAgentToolsEnabled = parseOptionalBoolean(tableauAgentToolsEnabled);
     // Insight-cards tools (generate-insight-cards) are gated off by default while
     // the insights rollout is staged (keeps hosts like Slackbot stable); set

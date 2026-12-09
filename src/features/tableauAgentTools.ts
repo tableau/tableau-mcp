@@ -2,15 +2,16 @@ import { Config } from '../config.js';
 import { getFeatureGate } from './init.js';
 
 /**
- * Tableau Agent tools (CABU dashboard/datasource Q&A: `tableau-agent-start-conversation`, `tableau-agent-ask`) are
- * demo/experimental and off by default. They follow `TABLEAU_AGENT_TOOLS_ENABLED` when it is set
- * to `true` or `false`; otherwise they follow the `tableau-agent-tools` feature flag.
+ * Tableau Agent tools (`tableau-agent-start-conversation`, `tableau-agent-ask`) are off by default.
+ * They need the `tableau-agent-tools` feature flag. `TABLEAU_AGENT_TOOLS_ENABLED=false` turns them
+ * off even when the flag is on, but the env var can't turn them on by itself: until the license and
+ * permission gates land, the flag is the only gate.
  */
 export async function isTableauAgentToolsEnabled(
   config: Pick<Config, 'tableauAgentToolsEnabled'>,
 ): Promise<boolean> {
-  return (
-    config.tableauAgentToolsEnabled ??
-    (await getFeatureGate().isFeatureEnabled('tableau-agent-tools'))
-  );
+  if (config.tableauAgentToolsEnabled === false) {
+    return false;
+  }
+  return await getFeatureGate().isFeatureEnabled('tableau-agent-tools');
 }

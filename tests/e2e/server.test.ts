@@ -37,7 +37,8 @@ describe('server', () => {
     knowledgeReadExpected = config.knowledgeToolsEnabled ?? knowledgeToolsEnabled;
     knowledgeWriteExpected =
       knowledgeReadExpected && (config.knowledgeWriteToolsEnabled ?? knowledgeWriteToolsEnabled);
-    tableauAgentToolsExpected = config.tableauAgentToolsEnabled ?? tableauAgentToolsFlagEnabled;
+    tableauAgentToolsExpected =
+      tableauAgentToolsFlagEnabled && (config.tableauAgentToolsEnabled ?? true);
   });
   afterAll(resetEnv);
 
@@ -103,7 +104,7 @@ describe('server', () => {
         'inspect-knowledge-context',
         'manage-knowledge-context',
       ];
-      // CABU tools follow TABLEAU_AGENT_TOOLS_ENABLED when set, otherwise the tableau-agent-tools flag.
+      // Tableau Agent tools need the tableau-agent-tools flag; TABLEAU_AGENT_TOOLS_ENABLED=false turns them off.
       const tableauAgentTools: ReadonlyArray<WebToolName> = [
         'tableau-agent-start-conversation',
         'tableau-agent-ask',
@@ -344,7 +345,7 @@ describe('server', () => {
         'inspect-knowledge-context',
         'manage-knowledge-context',
       ];
-      // CABU tools follow TABLEAU_AGENT_TOOLS_ENABLED when set, otherwise the tableau-agent-tools flag.
+      // Tableau Agent tools need the tableau-agent-tools flag; TABLEAU_AGENT_TOOLS_ENABLED=false turns them off.
       const tableauAgentTools: ReadonlyArray<WebToolName> = [
         'tableau-agent-start-conversation',
         'tableau-agent-ask',

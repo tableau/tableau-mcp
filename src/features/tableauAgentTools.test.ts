@@ -9,7 +9,7 @@ vi.mock('./init.js', () => ({
 }));
 
 const cases = [undefined, false, true].flatMap((env) =>
-  [false, true].map((flag) => ({ env, flag, expected: env ?? flag })),
+  [false, true].map((flag) => ({ env, flag, expected: flag && (env ?? true) })),
 );
 
 describe('isTableauAgentToolsEnabled', () => {
@@ -30,20 +30,12 @@ describe('isTableauAgentToolsEnabled', () => {
     },
   );
 
-  it.each([false, true])(
-    'does not consult the feature gate when TABLEAU_AGENT_TOOLS_ENABLED=%s',
-    async (env) => {
-      await isTableauAgentToolsEnabled({ tableauAgentToolsEnabled: env });
+  it('does not let TABLEAU_AGENT_TOOLS_ENABLED=true turn the tools on without the flag', async () => {
+    mocks.mockIsFeatureEnabled.mockResolvedValue(false);
 
-      expect(mocks.mockIsFeatureEnabled).not.toHaveBeenCalled();
-    },
-  );
-
-  it('defers to the tableau-agent-tools flag when TABLEAU_AGENT_TOOLS_ENABLED is unset', async () => {
-    mocks.mockIsFeatureEnabled.mockResolvedValue(true);
-
-    await isTableauAgentToolsEnabled({ tableauAgentToolsEnabled: undefined });
-
+    await expect(isTableauAgentToolsEnabled({ tableauAgentToolsEnabled: true })).resolves.toBe(
+      false,
+    );
     expect(mocks.mockIsFeatureEnabled).toHaveBeenCalledWith('tableau-agent-tools');
   });
 });
