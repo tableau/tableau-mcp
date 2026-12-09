@@ -5,8 +5,8 @@
 // A name registered in both builds appears in both profile indexes.
 //
 // Always checks docs/llms/ and the static/ copies Docusaurus will serve.
-// Pass --build (CI, after `npm run build`) to also require the router in
-// build/tableau-mcp/.
+// Pass --build (CI, after `npm run build`) to also require the router and
+// every generated llms file in build/tableau-mcp/.
 //
 // Dependency-free ESM. Node >= 18.
 
@@ -14,8 +14,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { INDEX_BASENAME } from './generateLlmsTxt.mjs';
-import { isPublishablePageName } from './lib/docsMarkdown.mjs';
+import { absoluteLlmsUrl, absolutePageUrl, INDEX_BASENAME } from './generateLlmsTxt.mjs';
+import { docPathForRel, isPublishablePageName } from './lib/docsMarkdown.mjs';
 import { categorySlugForRel, profileForRel } from './lib/llmsPages.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -87,9 +87,27 @@ export function contentVariables(text) {
   return [...restored.matchAll(new RegExp(CONTENT_VAR_SOURCE, 'g'))].map((match) => match[0]);
 }
 
+function pageName(rel) {
+  return rel
+    .replace(/\\/g, '/')
+    .replace(/\.(mdx|md)$/, '')
+    .split('/')
+    .pop();
+}
+
+/** Contract files quote the page as `Source: <absolute url>` on its own line. */
+export function contractMarker(docPath) {
+  return `Source: ${absolutePageUrl(docPath)}\n`;
+}
+
+/** Profile indexes quote the page as a markdown link target. */
+export function indexMarker(docPath) {
+  return `](${absolutePageUrl(docPath)})`;
+}
+
 /**
  * Each tool page's contract must live in its own category file and nowhere else.
- * A single hit in some other file is still wrong.
+ * The match is the whole source line, so `/get-view` is not found inside `/get-view-data`.
  */
 export function categoryFileErrors(generated, toolPageRels) {
   const errors = [];
@@ -102,9 +120,9 @@ export function categoryFileErrors(generated, toolPageRels) {
       errors.push(`${rel} has no category file ${expected}`);
       continue;
     }
-    const docPath = `/docs/${rel.replace(/\.mdx?$/, '')}`;
+    const marker = contractMarker(docPathForRel(rel));
     const hits = generated.filter(
-      (f) => f.relPath.includes('/') && f.relPath.endsWith('.txt') && f.text.includes(docPath),
+      (f) => f.relPath.includes('/') && f.relPath.endsWith('.txt') && f.text.includes(marker),
     );
     if (hits.length !== 1 || hits[0].relPath !== categoryFile.relPath) {
       const found = hits.map((f) => f.relPath).join(', ') || 'none';
@@ -150,48 +168,58 @@ export function checkLlmsTxt({ docsDir = DEFAULT_DOCS_DIR, requireBuild = false 
     if (!existsSync(served)) err(`missing served copy ${served}`);
     else if (readFileSync(served, 'utf8') !== file.text) err(`${served} does not match canonical`);
   }
-  if (generated.length && corpusBytes < MIN_CORPUS_BYTES) {
+  if (corpusBytes < MIN_CORPUS_BYTES) {
     err(`llms corpus is ${corpusBytes} bytes; expected at least ${MIN_CORPUS_BYTES}`);
   }
 
   const docsRoot = join(docsDir, 'docs');
-  const toolPages = walkPages(docsRoot)
-    .map((abs) => relative(docsRoot, abs).replace(/\\/g, '/'))
-    .filter((rel) => profileForRel(rel) !== 'server');
+  const pageRels = walkPages(docsRoot).map((abs) => relative(docsRoot, abs).replace(/\\/g, '/'));
+  const toolPages = pageRels.filter((rel) => profileForRel(rel) !== 'server');
+  const serverPages = pageRels.filter((rel) => profileForRel(rel) === 'server');
 
-  const namesByProfile = { web: new Set(), desktop: new Set() };
-  for (const rel of toolPages) {
-    const profile = profileForRel(rel);
-    const name = rel
-      .split('/')
-      .pop()
-      .replace(/\.mdx?$/, '');
-    namesByProfile[profile].add(name);
+  const textOf = (relPath) => generated.find((f) => f.relPath === relPath)?.text ?? '';
+  const webIndex = textOf('web.txt');
+  const desktopIndex = textOf('desktop.txt');
+  const serverText = textOf('server.txt');
+
+  for (const rel of serverPages) {
+    if (!serverText.includes(contractMarker(docPathForRel(rel)))) {
+      err(`${rel} is missing from server.txt`);
+    }
   }
+
+  for (const profile of ['web', 'desktop']) {
+    const indexText = profile === 'web' ? webIndex : desktopIndex;
+    const slugs = new Set(
+      toolPages
+        .filter((rel) => profileForRel(rel) === profile)
+        .map((rel) => categorySlugForRel(rel)),
+    );
+    for (const slug of slugs) {
+      const marker = `](${absoluteLlmsUrl(`${profile}/${slug}.txt`)})`;
+      if (!indexText.includes(marker)) {
+        err(`${profile}.txt does not link ${profile}/${slug}.txt`);
+      }
+    }
+  }
+
   for (const message of categoryFileErrors(generated, toolPages)) err(message);
 
-  for (const name of namesByProfile.web) {
-    if (!namesByProfile.desktop.has(name)) continue;
-    const webIndex = generated.find((f) => f.relPath === 'web.txt')?.text ?? '';
-    const desktopIndex = generated.find((f) => f.relPath === 'desktop.txt')?.text ?? '';
-    const webRel = toolPages.find(
-      (rel) => profileForRel(rel) === 'web' && rel.endsWith(`/${name}.md`),
-    );
-    const desktopRel = toolPages.find(
-      (rel) => profileForRel(rel) === 'desktop' && rel.endsWith(`/${name}.md`),
-    );
-    const webPath = webRel ? `/docs/${webRel.replace(/\.mdx?$/, '')}` : '';
-    const desktopPath = desktopRel ? `/docs/${desktopRel.replace(/\.mdx?$/, '')}` : '';
-    if (!webPath || !webIndex.includes(webPath)) {
-      err(`dual-registered ${name} is missing from the web index`);
-    }
-    if (!desktopPath || !desktopIndex.includes(desktopPath)) {
+  const relByName = { web: new Map(), desktop: new Map() };
+  for (const rel of toolPages) relByName[profileForRel(rel)].set(pageName(rel), rel);
+  for (const [name, webRel] of relByName.web) {
+    const desktopRel = relByName.desktop.get(name);
+    if (!desktopRel) continue;
+    const webMark = indexMarker(docPathForRel(webRel));
+    const desktopMark = indexMarker(docPathForRel(desktopRel));
+    if (!webIndex.includes(webMark)) err(`dual-registered ${name} is missing from the web index`);
+    if (!desktopIndex.includes(desktopMark)) {
       err(`dual-registered ${name} is missing from the desktop index`);
     }
-    if (webPath && desktopIndex.includes(webPath)) {
+    if (desktopIndex.includes(webMark)) {
       err(`dual-registered ${name} web page is linked from the desktop index`);
     }
-    if (desktopPath && webIndex.includes(desktopPath)) {
+    if (webIndex.includes(desktopMark)) {
       err(`dual-registered ${name} desktop page is linked from the web index`);
     }
   }

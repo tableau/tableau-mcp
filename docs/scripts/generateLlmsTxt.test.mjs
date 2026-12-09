@@ -13,7 +13,12 @@ import { dirname, join, relative } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { categoryFileErrors, checkLlmsTxt, contentVariables } from './checkLlmsTxt.mjs';
+import {
+  categoryFileErrors,
+  checkLlmsTxt,
+  contentVariables,
+  contractMarker,
+} from './checkLlmsTxt.mjs';
 import { generateLlmsTxt, INDEX_BASENAME } from './generateLlmsTxt.mjs';
 import { generateSiteData } from './generateSiteData.mjs';
 import { generateToolCatalog } from './generateToolCatalog.mjs';
@@ -46,22 +51,31 @@ function publishedToolDocPaths(docsDir) {
 
 describe('categoryFileErrors', () => {
   const page = 'web-tools/views/get-view.md';
-  const docPath = '/docs/web-tools/views/get-view';
+  const own = contractMarker('/docs/web-tools/views/get-view');
 
   it('accepts a page that appears only in its own category file', () => {
-    const generated = [{ relPath: 'web/views.txt', text: docPath }];
+    const generated = [{ relPath: 'web/views.txt', text: own }];
     assert.deepEqual(categoryFileErrors(generated, [page]), []);
   });
 
   it('rejects a page whose only contract text is in the other product', () => {
     const generated = [
       { relPath: 'web/views.txt', text: '' },
-      { relPath: 'desktop/views.txt', text: docPath },
+      { relPath: 'desktop/views.txt', text: own },
     ];
     const errors = categoryFileErrors(generated, [page]);
     assert.equal(errors.length, 1);
     assert.match(errors[0], /web\/views\.txt/);
     assert.match(errors[0], /desktop\/views\.txt/);
+  });
+
+  it('does not treat a longer page address as the shorter page', () => {
+    const generated = [
+      { relPath: 'web/views.txt', text: contractMarker('/docs/web-tools/views/get-view-data') },
+    ];
+    const errors = categoryFileErrors(generated, [page]);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /found none/);
   });
 });
 
@@ -132,6 +146,9 @@ describe('generateLlmsTxt fixture tree', () => {
     assert.match(index, /desktop\.txt/);
     assert.match(index, /server\.txt/);
     assert.match(server, /# Introduction/);
+    assert.ok(server.includes(contractMarker('/docs/intro')));
+    assert.ok(server.includes(contractMarker('/docs/guides')));
+    assert.ok(server.includes(contractMarker('/docs/guides/hello')));
     assert.match(server, /Tableau Studio/);
     assert.doesNotMatch(server, /%product_name%/);
     assert.doesNotMatch(index, /abdd5aa26851/);

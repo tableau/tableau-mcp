@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 import { readJson } from './lib/docsMarkdown.mjs';
 import { desktopContractPreamble, toContractMarkdown } from './lib/llmsContract.mjs';
-import { buildLlmsSections, flattenPages } from './lib/llmsPages.mjs';
+import { collectLlmsPages } from './lib/llmsPages.mjs';
 import { projectReleaseNotesMarkdown } from './lib/projectReleaseNotes.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -58,6 +58,16 @@ function clearGeneratedDir(dir) {
   if (!existsSync(dir)) return;
   for (const name of readdirSync(dir)) {
     rmSync(join(dir, name), { recursive: true, force: true });
+  }
+}
+
+function writeGeneratedDir(dir, files) {
+  clearGeneratedDir(dir);
+  mkdirSync(dir, { recursive: true });
+  for (const [relPath, body] of files) {
+    const abs = join(dir, relPath);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, body);
   }
 }
 
@@ -143,20 +153,17 @@ function renderContractFile(pages, env, docsDir) {
 }
 
 function groupByCategory(pages) {
-  const order = [];
   const bySlug = new Map();
   for (const page of pages) {
-    const slug = page.categorySlug || 'uncategorized';
-    if (!bySlug.has(slug)) {
-      bySlug.set(slug, []);
-      order.push(slug);
-    }
+    const slug = page.categorySlug;
+    if (!bySlug.has(slug)) bySlug.set(slug, []);
     bySlug.get(slug).push(page);
   }
-  return order.map((slug) => {
-    const groupPages = bySlug.get(slug);
-    return { slug, label: groupPages[0].category || slug, pages: groupPages };
-  });
+  return [...bySlug].map(([slug, groupPages]) => ({
+    slug,
+    label: groupPages[0].category || slug,
+    pages: groupPages,
+  }));
 }
 
 export function generateLlmsTxt({
@@ -166,8 +173,7 @@ export function generateLlmsTxt({
   env = process.env,
 } = {}) {
   const docsRoot = join(docsDir, 'docs');
-  const sections = buildLlmsSections(docsRoot, env);
-  const pages = flattenPages(sections);
+  const pages = collectLlmsPages(docsRoot, env);
   if (pages.length === 0) {
     throw new Error('generateLlmsTxt: no published pages found');
   }
@@ -197,25 +203,12 @@ export function generateLlmsTxt({
     files.set(`desktop/${group.slug}.txt`, renderContractFile(group.pages, env, docsDir));
   }
 
-  clearGeneratedDir(outDir);
-  mkdirSync(outDir, { recursive: true });
-  for (const [relPath, body] of files) {
-    const abs = join(outDir, relPath);
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, body);
-  }
+  writeGeneratedDir(outDir, files);
 
   if (staticDir) {
-    const staticLlmsDir = join(staticDir, 'llms');
-    clearGeneratedDir(staticLlmsDir);
-    mkdirSync(staticLlmsDir, { recursive: true });
     for (const leftover of LEFTOVER_STATIC_ROOT) unlinkIfExists(join(staticDir, leftover));
+    writeGeneratedDir(join(staticDir, 'llms'), files);
     writeFileSync(join(staticDir, INDEX_BASENAME), files.get(INDEX_BASENAME));
-    for (const [relPath, body] of files) {
-      const abs = join(staticLlmsDir, relPath);
-      mkdirSync(dirname(abs), { recursive: true });
-      writeFileSync(abs, body);
-    }
   }
 
   const combined = [...files.values()].join('');

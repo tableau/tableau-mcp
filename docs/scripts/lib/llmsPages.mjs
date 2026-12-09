@@ -5,8 +5,7 @@
 // sorted by label (see docs/src/sidebar/sortToolsSidebar.mjs). Does not guess
 // permalinks from filenames — README.md / index.md become the folder URL.
 //
-// Generated-index category landings have no source file and are omitted; their
-// children still appear under the category heading.
+// Generated-index category landings have no source file and are omitted.
 //
 // Dependency-free ESM. Node >= 18.
 
@@ -22,7 +21,6 @@ import {
   normalizeForAgents,
   readJson,
   sidebarPositionOf,
-  stripHtml,
 } from './docsMarkdown.mjs';
 
 const ALPHA_SORTED_DIR_NAMES = new Set(['web-tools', 'desktop-tools']);
@@ -39,7 +37,6 @@ function categoryMeta(dir) {
   return {
     label: cat.label || titleCase(basename(dir)),
     position: cat.position ?? 999,
-    description: cat.link && cat.link.description ? stripHtml(cat.link.description) : '',
   };
 }
 
@@ -128,7 +125,6 @@ function walkDir(dir, docsRoot) {
       abs,
       name,
       label: categoryMeta(abs).label,
-      description: categoryMeta(abs).description,
       children: nested,
     };
     if (!subtreeHasPages(node)) continue;
@@ -149,7 +145,6 @@ export function walkDocsNav(docsRoot) {
         abs,
         name: ent.name,
         label: meta.label,
-        description: meta.description,
         position: meta.position,
         children: walkDir(abs, docsRoot),
       };
@@ -169,80 +164,20 @@ export function walkDocsNav(docsRoot) {
   return items;
 }
 
-function collectPages(node, docsRoot, env, out) {
-  if (node.type === 'page') {
-    out.push(pageRecord(node.abs, docsRoot, env));
-    return;
-  }
-  for (const child of node.children ?? []) collectPages(child, docsRoot, env, out);
-}
-
-/**
- * Sections for llms.txt: one H2 per top-level nav item. Nested tool categories
- * become H3s. Generated-index landings are headings only (no page of their own).
- */
-export function buildLlmsSections(docsRoot, env = process.env) {
-  const nav = walkDocsNav(docsRoot);
-  const sections = [];
-  for (const item of nav) {
-    if (item.type === 'page') {
-      const page = pageRecord(item.abs, docsRoot, env);
-      sections.push({ heading: page.title, level: 2, description: '', pages: [page] });
-      continue;
-    }
-    const nested = (item.children ?? []).filter((c) => c.type === 'category' && subtreeHasPages(c));
-    const direct = (item.children ?? []).filter((c) => c.type === 'page');
-    if (nested.length) {
-      if (direct.length) {
-        const pages = [];
-        for (const d of direct) collectPages(d, docsRoot, env, pages);
-        sections.push({
-          heading: item.label,
-          level: 2,
-          description: item.description,
-          pages,
-        });
-      } else {
-        sections.push({
-          heading: item.label,
-          level: 2,
-          description: item.description,
-          pages: [],
-        });
-      }
-      for (const n of nested) {
-        const pages = [];
-        collectPages(n, docsRoot, env, pages);
-        sections.push({
-          heading: n.label,
-          level: 3,
-          description: n.description,
-          pages,
-        });
-      }
-      continue;
-    }
-    const pages = [];
-    collectPages(item, docsRoot, env, pages);
-    sections.push({
-      heading: item.label,
-      level: 2,
-      description: item.description,
-      pages,
-    });
-  }
-  return sections;
-}
-
-export function flattenPages(sections) {
+/** Published pages in left-nav order. The same doc path is kept once. */
+export function collectLlmsPages(docsRoot, env = process.env) {
   const seen = new Set();
   const pages = [];
-  for (const section of sections) {
-    for (const page of section.pages) {
-      if (seen.has(page.docPath)) continue;
+  const visit = (node) => {
+    if (node.type === 'page') {
+      const page = pageRecord(node.abs, docsRoot, env);
+      if (seen.has(page.docPath)) return;
       seen.add(page.docPath);
       pages.push(page);
+      return;
     }
-  }
+    for (const child of node.children ?? []) visit(child);
+  };
+  for (const item of walkDocsNav(docsRoot)) visit(item);
   return pages;
 }
