@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('./features/init.js', () => ({
   getFeatureGate: vi.fn(() => ({
-    isFeatureEnabled: vi.fn((name: string) => name === 'enforce-role-requirements'),
+    isFeatureEnabled: vi.fn(() => false),
   })),
 }));
 
@@ -40,9 +40,18 @@ describe('combined initialize instruction visibility', () => {
     vi.unstubAllEnvs();
   });
 
-  it.each([false, true])(
-    'fits the raised limit with admin guidance and a registration warning, sessionPinned=%s',
-    async (sessionPinned) => {
+  // Two worst cases for instruction length: the admin block (role resolved as admin), and the
+  // role-fetch warning that names every omitted tool (role unavailable). The admin block is only
+  // sent when admin tools are actually registered, so the two never appear together (W-24892243).
+  it.each([
+    { sessionPinned: false, siteRole: 'SiteAdministratorCreator' },
+    { sessionPinned: true, siteRole: 'SiteAdministratorCreator' },
+    { sessionPinned: false, siteRole: undefined },
+    { sessionPinned: true, siteRole: undefined },
+  ])(
+    'fits the raised limit, sessionPinned=$sessionPinned siteRole=$siteRole',
+    async ({ sessionPinned, siteRole }) => {
+      mocks.siteRole.mockResolvedValue(siteRole);
       vi.stubEnv('TABLEAU_DESKTOP_SESSION_ID', sessionPinned ? '4242' : undefined);
       const config = getDesktopConfig();
       const baseInstructions = buildCombinedInstructions({
@@ -66,9 +75,15 @@ describe('combined initialize instruction visibility', () => {
         await client.connect(clientTransport);
 
         const instructions = client.getInstructions() ?? '';
-        expect(instructions).toContain('site-administration capabilities');
-        expect(instructions).toContain('site role could not be determined');
-        expect(instructions).toContain('Disconnect and reconnect to retry');
+        if (siteRole) {
+          expect(instructions).toContain('site-administration capabilities');
+          expect(instructions).not.toContain('site role could not be determined');
+        } else {
+          expect(instructions).not.toContain('site-administration capabilities');
+          expect(instructions).toContain('site role could not be determined');
+          expect(instructions).toContain('query-admin-insights');
+          expect(instructions).toContain('Disconnect and reconnect to retry');
+        }
         expect(instructions.startsWith(baseInstructions)).toBe(true);
         expect(instructions.length).toBeLessThanOrEqual(16_384);
       } finally {

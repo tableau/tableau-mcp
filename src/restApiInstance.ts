@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { RequestId } from '@modelcontextprotocol/server';
 
 import { getConfig } from './config.js';
@@ -23,6 +25,7 @@ import { TableauWebRequestHandlerExtra } from './tools/web/toolContext.js';
 import { isAxiosError } from './utils/axios.js';
 import { getExceptionMessage } from './utils/getExceptionMessage.js';
 import invariant from './utils/invariant.js';
+import { KeyedMutex } from './utils/keyedMutex.js';
 
 type JwtScopes =
   | 'tableau:projects:read'
@@ -39,7 +42,7 @@ type JwtScopes =
   | 'tableau:mcp_site_settings:read'
   | 'tableau:tasks:read'
   | 'tableau:tasks:delete'
-  | 'tableau:tasks:write'
+  | 'tableau:tasks:update'
   | 'tableau:workbook_tags:update'
   | 'tableau:workbook_tags:delete'
   | 'tableau:workbooks:download'
@@ -183,11 +186,91 @@ const getNewRestApiInstanceAsync = async (
   return { restApi, signOutWhenCompleted };
 };
 
+/**
+ * Serializes PAT sessions per credential.
+ *
+ * A Tableau personal access token allows only ONE active REST session: signing in again with the
+ * same PAT invalidates the previous session token (its next request, and its sign-out, get a 401).
+ * Because every `useRestApi` call signs in, runs, and signs out, two overlapping calls on the same
+ * PAT race, and the loser fails mid-call. At registration time that failure hid every role-gated tool
+ * (W-24892243). Holding a per-PAT lock across the whole sign-in → callback → sign-out lifecycle makes
+ * the calls take turns instead.
+ *
+ * In-process only: another server process (or a script) using the same PAT can still invalidate our
+ * session. Use one PAT per process.
+ */
+const patSessionMutex = new KeyedMutex();
+
+// The PAT session a `useRestApi` callback is running in. `active` is cleared before sign-out so work
+// that escapes the callback (fire-and-forget) signs in afresh instead of using a dead session.
+type ActivePatSession = { key: string; restApi: RestApi; active: boolean };
+const activePatSessions = new AsyncLocalStorage<ReadonlyArray<ActivePatSession>>();
+
+/**
+ * Whether a `useRestApi` call signs in with the configured PAT. Under `AUTH=pat`, a Passthrough
+ * caller reuses its own existing token instead, so it does not.
+ */
+export function signsInWithPat({
+  config,
+  tableauAuthInfo,
+}: Pick<RestApiArgs, 'config' | 'tableauAuthInfo'>): boolean {
+  return config.auth === 'pat' && tableauAuthInfo?.type !== 'Passthrough';
+}
+
+/**
+ * The lock key for calls that sign in with a PAT, or `undefined` when the call does not sign in with
+ * a PAT (oauth/passthrough reuse an existing token; direct-trust/uat mint a fresh JWT per sign-in).
+ * The PAT secret is never part of the key.
+ */
+function getPatSessionLockKey(args: RestApiArgs): string | undefined {
+  if (!signsInWithPat(args)) {
+    return undefined;
+  }
+
+  const { config, tableauAuthInfo } = args;
+  const tableauServer = config.server || tableauAuthInfo?.server || '';
+  return JSON.stringify([tableauServer, config.siteName, config.patName]);
+}
+
 export const useRestApi = async <T>(
   args: RestApiArgs & {
     jwtScopes: ReadonlyArray<JwtScopes>;
     callback: (restApi: RestApi) => Promise<T>;
   },
+): Promise<T> => {
+  const lockKey = getPatSessionLockKey(args);
+  if (lockKey === undefined) {
+    return await runWithRestApi(args);
+  }
+
+  // A call nested inside another call's callback on the same PAT (e.g. a bounded-context access check
+  // or a per-item Pulse request made mid-tool) reuses that call's session. Signing in again would
+  // replace the outer session, so the outer callback's next request and its sign-out would get a 401.
+  // The key covers server, site and PAT, so the session is the one this call would sign in to; PAT
+  // sign-in takes no scopes. The outer call owns the sign-out.
+  const outer = activePatSessions
+    .getStore()
+    ?.find((session) => session.key === lockKey && session.active);
+  if (outer) {
+    args.signal.throwIfAborted();
+    args.setSiteLuid?.(outer.restApi.siteId);
+    args.setUserLuid?.(outer.restApi.userId);
+    return await args.callback(outer.restApi);
+  }
+
+  return await patSessionMutex.runExclusive(
+    lockKey,
+    () => runWithRestApi(args, lockKey),
+    args.signal,
+  );
+};
+
+const runWithRestApi = async <T>(
+  args: RestApiArgs & {
+    jwtScopes: ReadonlyArray<JwtScopes>;
+    callback: (restApi: RestApi) => Promise<T>;
+  },
+  patSessionKey?: string,
 ): Promise<T> => {
   const { callback, ...remaining } = args;
   const { restApi, signOutWhenCompleted } = await getNewRestApiInstanceAsync({
@@ -195,9 +278,19 @@ export const useRestApi = async <T>(
     jwtScopes: new Set(args.jwtScopes),
   });
   const logCtx = { getSiteLuid: args.getSiteLuid, getUserLuid: args.getUserLuid };
+  const session: ActivePatSession | undefined =
+    patSessionKey === undefined ? undefined : { key: patSessionKey, restApi, active: true };
   try {
-    return await callback(restApi);
+    if (!session) {
+      return await callback(restApi);
+    }
+    return await activePatSessions.run([...(activePatSessions.getStore() ?? []), session], () =>
+      callback(restApi),
+    );
   } finally {
+    if (session) {
+      session.active = false;
+    }
     if (signOutWhenCompleted) {
       // Tableau REST sessions for 'pat' and 'direct-trust' are intentionally ephemeral.
       // Sessions for 'oauth' and 'passthrough' are not. Signing out would invalidate the session,
@@ -406,3 +499,8 @@ function logResponse(
 
   notifier.info(server.mcpServer, messageObj, { notifier: 'rest-api', requestId });
 }
+
+export const exportedForTesting = {
+  getPatSessionLockKey,
+  getPatSessionLockCount: (): number => patSessionMutex.size,
+};

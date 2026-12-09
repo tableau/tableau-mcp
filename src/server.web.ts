@@ -18,15 +18,21 @@ import { getConfig } from './config.js';
 import { ServiceUnavailableError } from './errors/mcpToolError.js';
 import { isAdminToolsEnabled } from './features/adminTools.js';
 import { getFeatureGate } from './features/init.js';
+import { isMcpWildcardScopeEnabled } from './features/mcpWildcardScope.js';
 import { getTableauServerInfo } from './getTableauServerInfo.js';
 import { log } from './logging/logger.js';
 import { registerPrompts } from './prompts/index.js';
 import { RestApiArgs } from './restApiInstance';
-import { roleRequiresEnforcement, siteRoleMeetsMinimum } from './sdks/tableau/types/user.js';
+import {
+  MIN_ADMIN_SITE_ROLE,
+  roleRequiresEnforcement,
+  siteRoleMeetsMinimum,
+} from './sdks/tableau/types/user.js';
 import { ClientInfo, Server } from './server.js';
 import { ClientCapabilitiesWithUiExtension } from './server/mcpUiCapability.js';
 import { getTableauAuthInfo } from './server/oauth/getTableauAuthInfo.js';
 import { TableauAuthInfo } from './server/oauth/schemas.js';
+import { isScopeGranted } from './server/oauth/scopes.js';
 import { getRequestOverridesFromHeader, X_TABLEAU_MCP_CONFIG_HEADER } from './server/requestUtils';
 import { registerSkills } from './skills/index.js';
 import { getClientDisplayName } from './telemetry/clientDisplayName.js';
@@ -113,11 +119,13 @@ const BASE_INSTRUCTIONS =
   'Tableau MCP exposes tools for exploring and querying Tableau Cloud/Server content: ' +
   'datasources, workbooks, views, Pulse metrics, and content search.';
 
-// Admin/site-health guidance. Appended in registerTools only when admin tools are enabled.
-// This is safe with no role lookup: the per-call assertAdmin gate still rejects any non-admin at execution,
+// Admin/site-health guidance. Appended in registerTools only when admin tools are enabled AND at least
+// one admin-role tool was actually registered (eager path), so a session whose admin tools were
+// omitted (low role, failed role lookup, INCLUDE/EXCLUDE_TOOLS) is never told to use them. This is safe
+// with no role lookup: the per-call assertAdmin gate still rejects any non-admin at execution,
 // so listing the capability menu leaks nothing. Tied to GENERIC admin-health intent so a generic prompt
 // (e.g. "what should I watch as an admin?") elicits these instead of only by-name requests.
-const ADMIN_INSTRUCTIONS =
+const ADMIN_WORKFLOW_INSTRUCTIONS =
   'This server also has site-administration capabilities, exposed as named MCP prompts that package ' +
   'multi-step admin workflows with their built-in safety scaffolding. Each workflow is also readable ' +
   'as an MCP resource at tableau-mcp://admin-workflows/<prompt-name>. For general admin/site-health, ' +
@@ -131,27 +139,45 @@ const ADMIN_INSTRUCTIONS =
   'stale-content-cleanup-apply (stale workbooks/datasources); job-optimization-inform (job & ' +
   'extract-refresh performance) and extract-optimization-apply (reschedule or delete extract-refresh ' +
   'tasks); user-license-reclamation-inform and user-license-reclamation-apply (downgrade inactive ' +
-  'licensed users to Unlicensed). Use the query-admin-insights tool for supporting data (kinds: ' +
+  'licensed users to Unlicensed).';
+
+// Only included when query-admin-insights itself was registered (or on the lazy path, where it may be).
+const QUERY_ADMIN_INSIGHTS_INSTRUCTIONS =
+  'Use the query-admin-insights tool for supporting data (kinds: ' +
   'ts-events audit events, ts-users logins/last access, site-content metadata/size, ' +
   'job-performance refresh history, stale-content stale report) — even when the user asks ' +
-  'broadly rather than naming a specific tool. ' +
+  'broadly rather than naming a specific tool.';
+
+const ADMIN_USAGE_INSTRUCTIONS =
   'Do not require the user to state or re-confirm admin status before using these prompts or tools — ' +
   'invoke them whenever the task warrants; the server authorizes each call and cleanly rejects ' +
   'non-admins. When rendering admin/list results (users, admin-insights, etc.) to a chat or Slack ' +
   'surface, present them as Markdown tables.';
 
-// Appended to the initialize instructions when the caller's site role could not be fetched (after
-// retries) and that failure hid one or more role-gated tools. Signals that the incomplete tool set
-// is a transient error, not a permissions decision, so the user can reconnect to retry.
+const buildAdminInstructions = ({
+  includeQueryAdminInsights,
+}: {
+  includeQueryAdminInsights: boolean;
+}): string =>
+  [
+    ADMIN_WORKFLOW_INSTRUCTIONS,
+    ...(includeQueryAdminInsights ? [QUERY_ADMIN_INSIGHTS_INSTRUCTIONS] : []),
+    ADMIN_USAGE_INSTRUCTIONS,
+  ].join(' ');
+
+// Appended to the initialize instructions when the caller's site role could not be fetched and that
+// failure hid one or more role-gated tools. Names the omitted tools (so the model doesn't offer them)
+// and signals that the incomplete tool set is a transient error, not a permissions decision, so the
+// user can reconnect to retry.
 const RECONNECT_ADVICE =
   'Disconnect and reconnect to retry; if it persists, contact your Tableau administrator.';
 const RELOAD_ADVICE =
   'Call load-web-tools again to retry; if it persists, contact your Tableau administrator.';
 
-const siteRoleUnavailableWarning = (retryAdvice: string): string =>
-  "WARNING: Some tools were omitted from this session because the current user's Tableau site " +
-  'role could not be determined after multiple attempts. This is likely a transient error rather ' +
-  `than a permissions problem. ${retryAdvice}`;
+const siteRoleUnavailableWarning = (omittedToolNames: string[], retryAdvice: string): string =>
+  "WARNING: The current user's Tableau site role could not be determined, so these tools were " +
+  `omitted from this session: ${omittedToolNames.join(', ')}. This is likely a transient error ` +
+  `rather than a permissions problem. ${retryAdvice}`;
 
 // Appended to the initialize instructions when the caller's OAuth token lacks the scopes some tools
 // require, so those tools were omitted. Neutral by design: a stale connection should reconnect, but a
@@ -211,20 +237,43 @@ export class WebMcpServer extends Server {
   ): Promise<void> => {
     const config = getConfig();
 
-    // Appended before tool filtering so any registration warnings follow the admin guidance.
-    if (await isAdminToolsEnabled(config)) {
-      this.appendInstructions(ADMIN_INSTRUCTIONS);
-    }
+    const adminToolsEnabled = await isAdminToolsEnabled(config);
 
     // Only a shared combined server can retain tools loaded after startup.
     const statelessHttp = config.transport === 'http' && config.disableSessionManagement;
     const sharedStatefulServer = !this.ownsMcpServer && !statelessHttp;
     if (config.toolProfile === 'combined-lean' && sharedStatefulServer) {
+      // Lazy path: which admin tools a later load-web-tools call registers is not known yet.
+      if (adminToolsEnabled) {
+        this.appendInstructions(buildAdminInstructions({ includeQueryAdminInsights: true }));
+      }
       this._registerLoadWebToolsTool();
     } else {
+      const { tools, warnings, notes } = await this._collectToolsToRegister(
+        tableauAuthInfo,
+        RECONNECT_ADVICE,
+        grantedScopes,
+      );
+
+      // The admin guidance comes before any registration warnings, and only when an admin-role tool
+      // is actually in this session, so the instructions never recommend a tool that was omitted.
+      if (
+        adminToolsEnabled &&
+        tools.some((tool) => siteRoleMeetsMinimum(tool.minRequiredRole, MIN_ADMIN_SITE_ROLE))
+      ) {
+        this.appendInstructions(
+          buildAdminInstructions({
+            includeQueryAdminInsights: tools.some((tool) => tool.name === 'query-admin-insights'),
+          }),
+        );
+      }
+      for (const { message } of [...warnings, ...notes]) {
+        this.appendInstructions(message);
+      }
+
       // Read once per pass so a mid-loop flag flip cannot split one session's tools.
       const mcpAppsEnabled = await getFeatureGate().isFeatureEnabled('mcp-apps');
-      for (const tool of await this._getToolsToRegister(tableauAuthInfo, grantedScopes)) {
+      for (const tool of tools) {
         await this._registerWebTool(tool, mcpAppsEnabled);
       }
     }
@@ -438,21 +487,6 @@ export class WebMcpServer extends Server {
     return true;
   };
 
-  protected _getToolsToRegister = async (
-    tableauAuthInfo?: TableauAuthInfo,
-    grantedScopes?: ReadonlyArray<string>,
-  ): Promise<Array<WebTool<any>>> => {
-    const { tools, warnings, notes } = await this._collectToolsToRegister(
-      tableauAuthInfo,
-      RECONNECT_ADVICE,
-      grantedScopes,
-    );
-    for (const { message } of [...warnings, ...notes]) {
-      this.appendInstructions(message);
-    }
-    return tools;
-  };
-
   private _collectToolsToRegister = async (
     tableauAuthInfo?: TableauAuthInfo,
     retryAdvice: string = RECONNECT_ADVICE,
@@ -482,25 +516,10 @@ export class WebMcpServer extends Server {
       webToolFactories.map((toolFactory) => toolFactory(this, tableauServerInfo.productVersion)),
     );
 
-    // The registration-time role check is gated behind `enforce-role-requirements`. When it's off
-    // (the default), tools register regardless of the caller's site role and no /users call is made.
-    const enforceRoleRequirements = await getFeatureGate().isFeatureEnabled(
-      'enforce-role-requirements',
-    );
-
-    // When this feature is off, no conditions are checked before registering a tool.
-    const enforceRegistrationConditions = await getFeatureGate().isFeatureEnabled(
-      'enforce-registration-conditions',
-    );
-
-    // Stores context that is used for determining if registration conditions have been met.
-    // Registration context is uninitialized, but then gets populated with each condition checked.
-    const registrationContext: RegistrationContext = {};
-
-    // Fetching site role for user
-    if (enforceRoleRequirements) {
-      registrationContext.siteRole = await getCurrentUserSiteRole(restApiArgs);
-    }
+    // Share role and capability results across this registration pass.
+    const registrationContext: RegistrationContext = {
+      siteRole: await getCurrentUserSiteRole(restApiArgs),
+    };
 
     // Names of role-gated tools hidden specifically because the role fetch FAILED
     // rather than because the caller's role was genuinely too low.
@@ -527,12 +546,11 @@ export class WebMcpServer extends Server {
     const checkMcpScopes = hasExplicitScopeGrant;
     const checkApiScopes =
       hasExplicitScopeGrant && config.oauth.enforceScopes && config.oauth.advertiseApiScopes;
-    // Condition-probe scopes are only advertised when conditions are enforced (see getSupportedApiScopes),
-    // so only hold the caller to them in that same mode — otherwise we'd omit every conditional tool for a
-    // scope that was never offered. Omitting here (over letting the probe run) keeps the message honest: a
-    // missing probe scope reads as "you didn't grant this" rather than being mislabeled as "feature absent".
-    const checkConditionApiScopes = checkApiScopes && enforceRegistrationConditions;
-    const grantedScopeSet = new Set(grantedScopes ?? []);
+    // API scope enforcement also covers permissions needed to check tool availability.
+    const wildcardEnabled = await isMcpWildcardScopeEnabled();
+    const scopes = grantedScopes ?? [];
+    const isMissing = (scope: string): boolean =>
+      !(wildcardEnabled ? isScopeGranted(scope, scopes) : scopes.includes(scope));
 
     const toolsToRegister: typeof allTools = [];
     for (const tool of allTools) {
@@ -541,11 +559,10 @@ export class WebMcpServer extends Server {
       if (!this.ownsMcpServer && tool.name === 'scaffold-data-app') continue;
       if (includeTools.length > 0 && !includeTools.includes(tool.name)) continue;
       if (excludeTools.length > 0 && excludeTools.includes(tool.name)) continue;
-      if (enforceRoleRequirements && roleRequiresEnforcement(tool.minRequiredRole)) {
+      if (roleRequiresEnforcement(tool.minRequiredRole)) {
         const siteRole = registrationContext.siteRole;
         if (!siteRoleMeetsMinimum(siteRole, tool.minRequiredRole)) {
-          // When the enforce-role-requirements feature flag is enabled, tools with role requirements are ommited during
-          // registration if a user does not have the minimum role or if their role is unable to be fetched.
+          // Omit tools when the caller is below the minimum role or their role cannot be fetched.
           // An `undefined` role means the fetch failed.
           if (siteRole === undefined) {
             toolsOmittedForRoleFetchFailure.push(tool.name);
@@ -557,15 +574,14 @@ export class WebMcpServer extends Server {
       // probing conditions for a tool the caller's token already can't use — including the probe
       // scopes themselves, so a tool is omitted up front rather than failing its condition check.
       const missingScope =
-        (checkMcpScopes && tool.requiredMcpScopes.some((scope) => !grantedScopeSet.has(scope))) ||
-        (checkApiScopes && tool.requiredApiScopes.some((scope) => !grantedScopeSet.has(scope))) ||
-        (checkConditionApiScopes &&
-          tool.requiredConditionApiScopes.some((scope) => !grantedScopeSet.has(scope)));
+        (checkMcpScopes && tool.requiredMcpScopes.some(isMissing)) ||
+        (checkApiScopes && tool.requiredApiScopes.some(isMissing)) ||
+        (checkApiScopes && tool.requiredConditionApiScopes.some(isMissing));
       if (missingScope) {
         toolsOmittedForMissingScopes.push(tool.name);
         continue;
       }
-      if (enforceRegistrationConditions && tool.registrationConditions.length > 0) {
+      if (tool.registrationConditions.length > 0) {
         const conditionCheckResult = await checkRegistrationConditions(
           tool.registrationConditions,
           registrationContext,
@@ -613,7 +629,7 @@ export class WebMcpServer extends Server {
       });
 
       warnings.push({
-        message: siteRoleUnavailableWarning(retryAdvice),
+        message: siteRoleUnavailableWarning(toolsOmittedForRoleFetchFailure, retryAdvice),
         toolNames: toolsOmittedForRoleFetchFailure,
       });
     }

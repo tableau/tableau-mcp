@@ -41,6 +41,7 @@ import {
   type ExecuteCommandWarning,
 } from '../../../../desktop/externalApi/executorTypes.js';
 import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
+import { TEMPLATE_FALLBACK_SEQUENCE } from '../../../../desktop/instructions.js';
 import {
   parseCanonicalColumnRef,
   resolveUniqueDatasourceName,
@@ -218,10 +219,7 @@ type AppliedDefault = Pick<
 >;
 
 type CompletionCaveat =
-  | 'unconverted_currency'
-  | 'field_validation_unverified'
-  | 'query_render_unverified'
-  | 'summary_preview_unavailable';
+  'unconverted_currency' | 'query_render_unverified' | 'summary_preview_unavailable';
 
 type CompletionEvidence = {
   version: 2;
@@ -779,7 +777,9 @@ function bareResubmitFallbackResult(
 ): StructuredBindTemplateToolResult {
   return blockedResult(
     'fallback_required',
-    'Blocked: bind-template received two consecutive calls without the required proposal. Stop calling bind-template. Use the template artifact fallback: list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet. If a user decision is still required, use ask-user and present the retained call_2_contract choices; do not choose a measure.',
+    'Blocked: bind-template received two consecutive calls without the required proposal. Stop calling bind-template. Use the template artifact fallback: ' +
+      TEMPLATE_FALLBACK_SEQUENCE +
+      '. If a user decision is still required, use ask-user and present the retained call_2_contract choices; do not choose a measure.',
     'Use template artifact fallback',
     proposalContext,
   );
@@ -795,7 +795,9 @@ function correctionFallbackResult(pieDetail?: string): StructuredBindTemplateToo
   }
   return blockedResult(
     'fallback_required',
-    'Blocked: the single structured bind correction did not bind and apply. Stop calling bind-template. Use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet.',
+    'Blocked: the single structured bind correction did not bind and apply. Stop calling bind-template. Use ' +
+      TEMPLATE_FALLBACK_SEQUENCE +
+      '.',
     'Use template artifact fallback',
   );
 }
@@ -1466,7 +1468,9 @@ function recoveryGateBlock(
     }
     return blockedResult(
       'fallback_required',
-      'Blocked: bind-template already determined this ask is not recoverable in the fast path. Use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet; ask-user only if the fallback path needs a user decision.',
+      'Blocked: bind-template already determined this ask is not recoverable in the fast path. Use ' +
+        TEMPLATE_FALLBACK_SEQUENCE +
+        '; ask-user only if the fallback path needs a user decision.',
       'Use fallback authoring path',
     );
   }
@@ -1528,7 +1532,9 @@ function recoveryGateBlock(
   ) {
     return blockedResult(
       'retry_budget_exhausted',
-      'Blocked: this proposal repeats an attempted signature or the bounded distinct correction limit is exhausted. Stop cycling bind-template; ask-user if more information is needed, or use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet.',
+      'Blocked: this proposal repeats an attempted signature or the bounded distinct correction limit is exhausted. Stop cycling bind-template; ask-user if more information is needed, or use ' +
+        TEMPLATE_FALLBACK_SEQUENCE +
+        '.',
       'Use fallback path or ask user',
     );
   }
@@ -1539,7 +1545,9 @@ function recoveryGateBlock(
   ) {
     return blockedResult(
       'unchanged_proposal',
-      'Blocked: this proposal is semantically unchanged from the failed bind attempt. Title/confidence only changes do not count; change a binding, derivation, sort, or top_n based on evidence, otherwise ask-user or use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet.',
+      'Blocked: this proposal is semantically unchanged from the failed bind attempt. Title/confidence only changes do not count; change a binding, derivation, sort, or top_n based on evidence, otherwise ask-user or use ' +
+        TEMPLATE_FALLBACK_SEQUENCE +
+        '.',
       'Change proposal or ask user',
     );
   }
@@ -1547,7 +1555,9 @@ function recoveryGateBlock(
   if (proposalProgress === 'repeat') {
     return blockedResult(
       'retry_budget_exhausted',
-      'Blocked: this proposal repeats an earlier attempted signature. Stop cycling bind-template; ask-user if more information is needed, or use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet.',
+      'Blocked: this proposal repeats an earlier attempted signature. Stop cycling bind-template; ask-user if more information is needed, or use ' +
+        TEMPLATE_FALLBACK_SEQUENCE +
+        '.',
       'Use fallback path or ask user',
     );
   }
@@ -1570,10 +1580,18 @@ function renderBlockers(blockers: Blocker[]): string {
 }
 
 function renderEscalationGuidance(reason: EscalateReason, blockers: Blocker[]): string {
+  if (reason === 'no-datasource-fields') {
+    return (
+      'Escalated (no-datasource-fields). No worksheet was produced: the workbook has no connected data, ' +
+      'so no template can bind. Tell the user and ask them to connect a datasource, then retry the same ask. ' +
+      'Do not list fields or build worksheets until data is connected.'
+    );
+  }
   return (
     `Escalated (${reason}). No worksheet was produced. Blockers: ${renderBlockers(blockers)}. ` +
-    'Next: use the guarded artifact path: list-templates, list-available-fields, ' +
-    'build-worksheets-from-templates, then apply-worksheet. This is a normal path, not a failure.'
+    'Next: use the guarded artifact path: ' +
+    TEMPLATE_FALLBACK_SEQUENCE +
+    '. This is a normal path, not a failure.'
   );
 }
 
@@ -3055,10 +3073,7 @@ async function performAutoApply({
     (finding) =>
       finding.source === 'used-field-validity' && receiptInput.readback?.status === 'skipped',
   );
-  const postApplyUncertain =
-    !readbackRan ||
-    (usedFieldValidityUnknown !== undefined &&
-      usedFieldValidityUnknown.reason !== 'unsupported-api');
+  const postApplyUncertain = !readbackRan || usedFieldValidityUnknown !== undefined;
   // Rewriter warnings describe work the tool dropped (for example, an unresolved optional
   // computed sort). They still prevent a clean readback from minting "done" or sheet memory.
   const pieSliceWarning =
@@ -3115,13 +3130,6 @@ async function performAutoApply({
             : `${receiptText} ${terminalGuidance}`
   }${documentWarnings.length > 0 ? ` ${DESKTOP_WARNINGS_GUIDANCE}${formatDesktopWarnings(documentWarnings)}` : ''}${emptySummaryReadback ? ` ${EMPTY_SUMMARY_ROWS_GUIDANCE}` : ''}${summaryReadbackTimedOut ? ` ${SUMMARY_ROWS_TIMEOUT_GUIDANCE}` : ''}${defaultGuidance}${currencyGuidance ? ` ${currencyGuidance}` : ''}${readbackEvidence}${promiseCheck}`;
   const nativeFindings = verificationReport.findings ?? [];
-  const nativeFieldUnverified =
-    verificationReport.ok === true &&
-    verificationReport.status === 'skipped' &&
-    nativeFindings.length === 1 &&
-    nativeFindings[0].severity === 'warning' &&
-    nativeFindings[0].source === 'used-field-validity' &&
-    nativeFindings[0].reason === 'unsupported-api';
   const nativeFieldVerified =
     verificationReport.ok === true &&
     verificationReport.status === 'passed' &&
@@ -3147,7 +3155,7 @@ async function performAutoApply({
     verification?.ok === true &&
     verification.status === 'passed' &&
     verification.findings.length === 0 &&
-    (nativeFieldVerified || nativeFieldUnverified) &&
+    nativeFieldVerified &&
     res.encodings !== undefined &&
     res.encodings.unfilled.length === 0 &&
     (heterogeneityCaveat === null || heterogeneityCaveat.completionCaveat !== null) &&
@@ -3155,7 +3163,6 @@ async function performAutoApply({
   const completionEligible = completionEligibleBesidesPie && pieSliceWarning === undefined;
   const caveats: CompletionCaveat[] = [];
   if (heterogeneityCaveat?.completionCaveat) caveats.push(heterogeneityCaveat.completionCaveat);
-  if (nativeFieldUnverified) caveats.push('field_validation_unverified');
   caveats.push('query_render_unverified');
   if (summaryPreviewUnavailable) caveats.push('summary_preview_unavailable');
   const operationEligibleBesidesPie =
@@ -3175,7 +3182,7 @@ async function performAutoApply({
     verification?.ok === true &&
     verification.status === 'passed' &&
     verification.findings.length === 0 &&
-    (nativeFieldVerified || nativeFieldUnverified);
+    nativeFieldVerified;
   const operationEligible = operationEligibleBesidesPie && pieSliceWarning === undefined;
   const evidenceEligible = completionEligible || operationEligible;
   const completionEvidenceWithheld = res.requestCoverage !== undefined && !completionEligible;
@@ -4062,6 +4069,26 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                   /* fail-open */
                 }
                 return new Ok(completeRequestDecline(ask));
+              }
+              if (res.status === 'escalate' && res.reason === 'no-datasource-fields') {
+                // Nothing was attempted, so leave no recovery state: once the user connects data,
+                // the same ask must bind normally instead of hitting the terminal fallback gate.
+                try {
+                  sessionRouteState.releaseBindRecoveryReservation(
+                    resolvedSession,
+                    askKey,
+                    admission.reservationId,
+                  );
+                  sessionRouteState.clearCurrentAsk(resolvedSession, askKey);
+                } catch {
+                  /* fail-open */
+                }
+                return new Ok(
+                  withNextAction(
+                    { ...res, guidance: renderEscalationGuidance(res.reason, res.blockers) },
+                    prefillNextAction('Ask the user to connect data'),
+                  ),
+                );
               }
 
               // ── One structured correction boundary ─────────────────────────
