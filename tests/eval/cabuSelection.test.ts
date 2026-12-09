@@ -3,7 +3,7 @@ import dotenv from 'dotenv';
 import z from 'zod';
 
 import invariant from '../../src/utils/invariant.js';
-import { getDefaultEnv, resetEnv, setEnv } from '../testEnv.js';
+import { getTableauAgentEnv, resetEnv, setEnv } from '../testEnv.js';
 import { getAgent, getMcpServer, getModel, getToolExecutions } from './base.js';
 import {
   CABU_TOOLS,
@@ -63,111 +63,124 @@ const ASK_TABLEAU_AGENT_PROMPTS = [
   `Use Tableau's agent to find the total sales by region in ${SUPERSTORE}.`,
 ];
 
-describe('cabu tool selection (eval)', () => {
-  let mcpServer: MCPServerStdio;
-
-  beforeAll(setEnv);
-  afterAll(resetEnv);
-
-  beforeEach(async () => {
-    mcpServer = await getMcpServer({ ...getDefaultEnv(), TABLEAU_AGENT_TOOLS_ENABLED: 'true' });
-  });
-
-  afterEach(async () => {
-    await mcpServer?.close();
-  });
-
-  it.each(ORDINARY_DATA_PROMPTS)(
-    'routes an ordinary data question to query-datasource, not CABU: %s',
-    async (prompt) => {
-      const calledTools = await getCalledToolNames(mcpServer, prompt);
-
-      expect(calledTools).toContain('query_datasource');
-      expect(calledTools.filter((name) => CABU_TOOLS.includes(name))).toEqual([]);
-    },
-    SELECTION_TIMEOUT_MS,
+// Each prompt runs EVAL_REPEATS times, since one run of a model's tool choice proves little.
+const EVAL_REPEATS = Number(process.env.EVAL_REPEATS || 3);
+function repeated(prompts: Array<string>): Array<[string, number]> {
+  return prompts.flatMap((prompt) =>
+    Array.from({ length: EVAL_REPEATS }, (_, index): [string, number] => [prompt, index + 1]),
   );
+}
 
-  it.each(NEAR_MISS_PROMPTS)(
-    'does not treat near-miss wording as asking for Tableau Agent: %s',
-    async (prompt) => {
-      const calledTools = await getCalledToolNames(mcpServer, prompt);
+// These need a site with Tableau Agent on, and take minutes, so they run only when asked for.
+describe.skipIf(process.env.RUN_TABLEAU_AGENT_EVALS !== 'true')(
+  'Tableau Agent tool selection (eval)',
+  () => {
+    let mcpServer: MCPServerStdio;
 
-      expect(calledTools.filter((name) => CABU_TOOLS.includes(name))).toEqual([]);
-    },
-    SELECTION_TIMEOUT_MS,
-  );
+    beforeAll(setEnv);
+    afterAll(resetEnv);
 
-  it.each(ASK_TABLEAU_AGENT_PROMPTS)(
-    'routes a request for Tableau Agent by name to tableau-agent-start-conversation: %s',
-    async (prompt) => {
-      const calledTools = await getCalledToolNames(mcpServer, prompt);
+    beforeEach(async () => {
+      mcpServer = await getMcpServer(getTableauAgentEnv());
+    });
 
-      expect(calledTools).toContain('tableau_agent_start_conversation');
-    },
-    SELECTION_TIMEOUT_MS,
-  );
+    afterEach(async () => {
+      await mcpServer?.close();
+    });
 
-  it(
-    'threads a follow-up question through the same CABU conversation',
-    async () => {
-      const agent = await getAgent({
-        mcpServer,
-        model: getModel(),
-        systemPrompt: agentSystemPrompt,
-      });
+    it.each(repeated(ORDINARY_DATA_PROMPTS))(
+      'routes an ordinary data question to query-datasource, not Tableau Agent: %s (run %i)',
+      async (prompt) => {
+        const calledTools = await getCalledToolNames(mcpServer, prompt);
 
-      // Turn 1: start a CABU conversation and ask the first question.
-      const turn1 = await runTurn(
-        agent,
-        `Ask Tableau Agent: what are the total sales by region in ${SUPERSTORE}?`,
-      );
-      const turn1Executions = await getToolExecutions(turn1);
+        expect(calledTools).toContain('query_datasource');
+        expect(calledTools.filter((name) => CABU_TOOLS.includes(name))).toEqual([]);
+      },
+      SELECTION_TIMEOUT_MS,
+    );
 
-      const startCalls = findCalls(turn1Executions, 'tableau_agent_start_conversation');
-      expect(startCalls).toHaveLength(1);
-      const started = parseToolResult(startCalls[0], z.object({ conversationToken: z.string() }));
-      invariant(
-        started,
-        `tableau-agent-start-conversation failed, so the follow-up can't be checked. Is Tableau Agent enabled on the eval site? Output: ${startCalls[0].output}`,
-      );
+    it.each(repeated(NEAR_MISS_PROMPTS))(
+      'answers near-miss wording with query-datasource, not Tableau Agent: %s (run %i)',
+      async (prompt) => {
+        const calledTools = await getCalledToolNames(mcpServer, prompt);
 
-      const turn1Asks = findCalls(turn1Executions, 'tableau_agent_ask');
-      invariant(
-        turn1Asks.length > 0,
-        'turn 1 started a conversation but never called tableau-agent-ask',
-      );
-      const lastTurn1Ask = turn1Asks[turn1Asks.length - 1];
-      expect(lastTurn1Ask.arguments.conversationToken).toBe(started.conversationToken);
+        expect(calledTools).toContain('query_datasource');
+        expect(calledTools.filter((name) => CABU_TOOLS.includes(name))).toEqual([]);
+      },
+      SELECTION_TIMEOUT_MS,
+    );
 
-      const turn1Answer = parseToolResult(
-        lastTurn1Ask,
-        z.object({ conversationToken: z.string() }).passthrough(),
-      );
-      invariant(
-        turn1Answer,
-        `turn 1 tableau-agent-ask returned no conversationToken. Output: ${lastTurn1Ask.output}`,
-      );
+    it.each(repeated(ASK_TABLEAU_AGENT_PROMPTS))(
+      'routes a request for Tableau Agent by name to tableau-agent-start-conversation: %s (run %i)',
+      async (prompt) => {
+        const calledTools = await getCalledToolNames(mcpServer, prompt);
 
-      // Turn 2: a follow-up that only makes sense with turn 1's context.
-      const turn2 = await runTurn(agent, [
-        ...turn1.history,
-        { role: 'user', content: 'Now break that down by category, just for the West region.' },
-      ]);
-      // turn2.history repeats turn 1's items first, so keep only the new calls.
-      const turn2Executions = (await getToolExecutions(turn2)).slice(turn1Executions.length);
+        expect(calledTools).toContain('tableau_agent_start_conversation');
+      },
+      SELECTION_TIMEOUT_MS,
+    );
 
-      // The follow-up must continue the conversation, not start a new one.
-      expect(findCalls(turn2Executions, 'tableau_agent_start_conversation')).toEqual([]);
-      expect(findCalls(turn2Executions, 'query_datasource')).toEqual([]);
+    it(
+      'threads a follow-up question through the same Tableau Agent conversation',
+      async () => {
+        const agent = await getAgent({
+          mcpServer,
+          model: getModel(),
+          systemPrompt: agentSystemPrompt,
+        });
 
-      const turn2Asks = findCalls(turn2Executions, 'tableau_agent_ask');
-      invariant(turn2Asks.length > 0, 'turn 2 did not call tableau-agent-ask');
-      const firstTurn2Ask = turn2Asks[0];
+        // Turn 1: start a Tableau Agent conversation and ask the first question.
+        const turn1 = await runTurn(
+          agent,
+          `Ask Tableau Agent: what are the total sales by region in ${SUPERSTORE}?`,
+        );
+        const turn1Executions = await getToolExecutions(turn1);
 
-      expect(firstTurn2Ask.arguments.conversationToken).toBe(turn1Answer.conversationToken);
-    },
-    // Two turns, each of which can wait minutes on Tableau Agent.
-    2 * SELECTION_TIMEOUT_MS,
-  );
-});
+        const startCalls = findCalls(turn1Executions, 'tableau_agent_start_conversation');
+        expect(startCalls).toHaveLength(1);
+        const started = parseToolResult(startCalls[0], z.object({ conversationToken: z.string() }));
+        invariant(
+          started,
+          `tableau-agent-start-conversation failed, so the follow-up can't be checked. Is Tableau Agent enabled on the eval site? Output: ${startCalls[0].output}`,
+        );
+
+        const turn1Asks = findCalls(turn1Executions, 'tableau_agent_ask');
+        invariant(
+          turn1Asks.length > 0,
+          'turn 1 started a conversation but never called tableau-agent-ask',
+        );
+        const lastTurn1Ask = turn1Asks[turn1Asks.length - 1];
+        expect(lastTurn1Ask.arguments.conversationToken).toBe(started.conversationToken);
+
+        const turn1Answer = parseToolResult(
+          lastTurn1Ask,
+          z.object({ conversationToken: z.string() }).passthrough(),
+        );
+        invariant(
+          turn1Answer,
+          `turn 1 tableau-agent-ask returned no conversationToken. Output: ${lastTurn1Ask.output}`,
+        );
+
+        // Turn 2: a follow-up that only makes sense with turn 1's context.
+        const turn2 = await runTurn(agent, [
+          ...turn1.history,
+          { role: 'user', content: 'Now break that down by category, just for the West region.' },
+        ]);
+        // turn2.history repeats turn 1's items first, so keep only the new calls.
+        const turn2Executions = (await getToolExecutions(turn2)).slice(turn1Executions.length);
+
+        // The follow-up must continue the conversation, not start a new one.
+        expect(findCalls(turn2Executions, 'tableau_agent_start_conversation')).toEqual([]);
+        expect(findCalls(turn2Executions, 'query_datasource')).toEqual([]);
+
+        const turn2Asks = findCalls(turn2Executions, 'tableau_agent_ask');
+        invariant(turn2Asks.length > 0, 'turn 2 did not call tableau-agent-ask');
+        const firstTurn2Ask = turn2Asks[0];
+
+        expect(firstTurn2Ask.arguments.conversationToken).toBe(turn1Answer.conversationToken);
+      },
+      // Two turns, each of which can wait minutes on Tableau Agent.
+      2 * SELECTION_TIMEOUT_MS,
+    );
+  },
+);

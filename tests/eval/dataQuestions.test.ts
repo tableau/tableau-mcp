@@ -2,7 +2,7 @@ import { MCPServerStdio } from '@openai/agents';
 import dotenv from 'dotenv';
 import z from 'zod';
 
-import { getDefaultEnv, resetEnv, setEnv } from '../testEnv.js';
+import { getTableauAgentEnv, resetEnv, setEnv } from '../testEnv.js';
 import { getAgent, getMcpServer, getModel, log } from './base.js';
 import {
   CABU_TOOLS,
@@ -132,12 +132,13 @@ function checkTableauAgentTools(turns: Array<ConversationTurn>): Array<string> {
   return problems;
 }
 
-describe('data questions (eval)', () => {
+// These need a site with Tableau Agent on, and take minutes, so they run only when asked for.
+describe.skipIf(process.env.RUN_TABLEAU_AGENT_EVALS !== 'true')('data questions (eval)', () => {
   let mcpServer: MCPServerStdio;
 
   beforeAll(async () => {
     setEnv();
-    mcpServer = await getMcpServer({ ...getDefaultEnv(), TABLEAU_AGENT_TOOLS_ENABLED: 'true' });
+    mcpServer = await getMcpServer(getTableauAgentEnv());
   });
 
   afterAll(async () => {

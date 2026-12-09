@@ -35,7 +35,8 @@ const turns = DATA_QUESTION_CASES.flatMap((abCase) =>
   }),
 );
 
-describe('data question oracles', () => {
+// Checks the Tableau Agent eval cases' expected answers; runs only with those evals.
+describe.skipIf(process.env.RUN_TABLEAU_AGENT_EVALS !== 'true')('data question oracles', () => {
   let mcpServer: MCPServerStdio;
 
   beforeAll(async () => {
