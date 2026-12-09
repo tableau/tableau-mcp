@@ -141,11 +141,13 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
               ).toErr();
             }
 
+            const progress = createProgressReporter(extra);
             const streamResult = await cabu.streamUtterance(
               conversationId,
               utteranceResponse.utteranceId,
-              { deadline },
+              { deadline, onEvent: progress.onEvent },
             );
+            await progress.flush();
 
             if (streamResult.status === 'error') {
               return new CabuResponseError(
@@ -191,6 +193,50 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
 
   return cabuAskTool;
 };
+
+const PROGRESS_MESSAGES: Record<string, string> = {
+  classification_complete: 'Tableau Agent classified the question',
+  reasoning_complete: 'Tableau Agent finished reasoning',
+  action_complete: 'Tableau Agent queried the data',
+};
+
+/**
+ * Turns Tableau Agent's milestone events into MCP progress notifications, so a client can show
+ * that a long ask is still moving. The stream calls `onEvent` synchronously, so notifications are
+ * chained to keep their order; `flush` waits for the last one.
+ */
+function createProgressReporter(extra: TableauWebRequestHandlerExtra): {
+  onEvent: (eventName: string) => void;
+  flush: () => Promise<void>;
+} {
+  const progressToken = extra._meta?.progressToken;
+  let progress = 0;
+  let pending = Promise.resolve();
+  return {
+    onEvent: (eventName) => {
+      const message = PROGRESS_MESSAGES[eventName];
+      if (progressToken === undefined || !message) {
+        return;
+      }
+      progress += 1;
+      const params = { progressToken, progress, message };
+      pending = pending.then(async () => {
+        try {
+          await extra.sendNotification({ method: 'notifications/progress', params });
+        } catch (error) {
+          // Progress is presentation-only: a client that can't take it must not fail the ask.
+          log({
+            level: 'warning',
+            logger: 'tableau-agent-ask',
+            message: 'tableau-agent-ask progress notification failed',
+            data: error,
+          });
+        }
+      });
+    },
+    flush: () => pending,
+  };
+}
 
 function nextParentLuid(
   decoded: ConversationTokenFields,

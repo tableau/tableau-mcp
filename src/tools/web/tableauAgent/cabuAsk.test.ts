@@ -112,6 +112,7 @@ describe('cabuAskTool', () => {
     // The POST and the stream share one deadline.
     expect(mocks.mockStreamUtterance).toHaveBeenCalledWith('conversation-1', 'utterance-1', {
       deadline: mocks.deadline,
+      onEvent: expect.any(Function),
     });
 
     invariant(result.content[0].type === 'text');
@@ -157,6 +158,81 @@ describe('cabuAskTool', () => {
         message: 'Tableau Agent returned an answer without a chatLuid',
       }),
     );
+  });
+
+  describe('progress notifications', () => {
+    beforeEach(() => {
+      mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-1' });
+      mocks.mockStreamUtterance.mockImplementation(async (_c, _u, { onEvent }) => {
+        for (const name of [
+          'traceId',
+          'classification_complete',
+          'reasoning_complete',
+          'action_complete',
+          'response_complete',
+          'complete',
+        ]) {
+          onEvent(name);
+        }
+        return { status: 'complete', responseComplete: { node: 'response', response: 'ok' } };
+      });
+    });
+
+    it('sends one progress notification per Tableau Agent milestone when the client asks for progress', async () => {
+      const extra = getMockRequestHandlerExtra({ _meta: { progressToken: 'progress-1' } });
+
+      const result = await getToolResult({ conversationToken: VALID_TOKEN, question: 'q' }, extra);
+
+      expect(result.isError).toBe(false);
+      expect(vi.mocked(extra.sendNotification).mock.calls.map(([n]) => n)).toEqual([
+        {
+          method: 'notifications/progress',
+          params: {
+            progressToken: 'progress-1',
+            progress: 1,
+            message: 'Tableau Agent classified the question',
+          },
+        },
+        {
+          method: 'notifications/progress',
+          params: {
+            progressToken: 'progress-1',
+            progress: 2,
+            message: 'Tableau Agent finished reasoning',
+          },
+        },
+        {
+          method: 'notifications/progress',
+          params: {
+            progressToken: 'progress-1',
+            progress: 3,
+            message: 'Tableau Agent queried the data',
+          },
+        },
+      ]);
+    });
+
+    it('sends none without a progressToken', async () => {
+      const extra = getMockRequestHandlerExtra();
+
+      await getToolResult({ conversationToken: VALID_TOKEN, question: 'q' }, extra);
+
+      expect(extra.sendNotification).not.toHaveBeenCalled();
+    });
+
+    it('still answers when a progress notification fails', async () => {
+      const extra = getMockRequestHandlerExtra({
+        _meta: { progressToken: 'progress-1' },
+        sendNotification: vi.fn().mockRejectedValue(new Error('client gone')),
+      });
+
+      const result = await getToolResult({ conversationToken: VALID_TOKEN, question: 'q' }, extra);
+
+      expect(result.isError).toBe(false);
+      expect(loggerModule.log).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'tableau-agent-ask progress notification failed' }),
+      );
+    });
   });
 
   it('maps a stream error event to a clear error', async () => {
@@ -513,8 +589,11 @@ describe('cabuAskTool', () => {
   });
 });
 
-async function getToolResult(params: any): Promise<CallToolResult> {
+async function getToolResult(
+  params: any,
+  extra = getMockRequestHandlerExtra(),
+): Promise<CallToolResult> {
   const tool = getCabuAskTool(new WebMcpServer());
   const callback = await Provider.from(tool.callback);
-  return await callback(params, getMockRequestHandlerExtra());
+  return await callback(params, extra);
 }
