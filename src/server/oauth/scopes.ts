@@ -233,14 +233,23 @@ export function isMcpScope(scope: string): boolean {
   return scope.startsWith(MCP_SCOPE_PREFIX);
 }
 
+export type ScopeGrantOptIns = { wildcard: boolean; groupings: boolean };
+
 /**
- * Whether `grantedScopes` grant a scope: explicitly, or for an MCP scope through
- * {@link MCP_WILDCARD_SCOPE}. Does not check the wildcard feature flag; callers must.
+ * Whether `grantedScopes` grant a scope: explicitly, for an MCP scope through
+ * {@link MCP_WILDCARD_SCOPE} when `wildcard` is on, or through a group scope when `groupings` is on.
+ * Takes the opt-ins instead of reading them so it stays synchronous; {@link getScopeGrantChecker}
+ * reads them once per grant.
  */
-export function isScopeGranted(scope: string, grantedScopes: ReadonlyArray<string>): boolean {
+export function isScopeGranted(
+  scope: string,
+  grantedScopes: ReadonlyArray<string>,
+  { wildcard, groupings }: ScopeGrantOptIns,
+): boolean {
   return (
     grantedScopes.includes(scope) ||
-    (isMcpScope(scope) && grantedScopes.includes(MCP_WILDCARD_SCOPE))
+    (wildcard && isMcpScope(scope) && grantedScopes.includes(MCP_WILDCARD_SCOPE)) ||
+    (groupings && isScopeGrantedByGroup(scope, grantedScopes))
   );
 }
 
@@ -254,7 +263,9 @@ export function collapseMcpScopes(
 ): string[] {
   const grantsAllMcpScopes =
     supportedMcpScopes.length > 0 &&
-    supportedMcpScopes.every((scope) => isScopeGranted(scope, scopes));
+    supportedMcpScopes.every((scope) =>
+      isScopeGranted(scope, scopes, { wildcard: true, groupings: false }),
+    );
   return grantsAllMcpScopes
     ? [MCP_WILDCARD_SCOPE, ...scopes.filter((scope) => !isMcpScope(scope))]
     : [...scopes];
@@ -297,14 +308,7 @@ function isGroupScope(scope: string): scope is GroupScope {
   return Object.hasOwn(GROUP_SCOPES, scope);
 }
 
-/**
- * Whether a group scope in `grantedScopes` grants `scope`. Does not check whether scope groupings
- * are on; callers must.
- */
-export function isScopeGrantedByGroup(
-  scope: string,
-  grantedScopes: ReadonlyArray<string>,
-): boolean {
+function isScopeGrantedByGroup(scope: string, grantedScopes: ReadonlyArray<string>): boolean {
   return grantedScopes.some(
     (granted) => isGroupScope(granted) && GROUP_SCOPES[granted].includes(scope),
   );
@@ -331,17 +335,17 @@ export function collapseGroupScopes(scopes: ReadonlyArray<string>): string[] {
 }
 
 /**
- * Returns whether `grantedScopes` grant a scope: explicitly, through {@link MCP_WILDCARD_SCOPE} when
- * the wildcard is on, or through a group scope when scope groupings are on.
+ * {@link isScopeGranted} for `grantedScopes` with the wildcard and scope-groupings opt-ins read once,
+ * so checking many scopes doesn't query the feature gate for each.
  */
 export async function getScopeGrantChecker(
   grantedScopes: ReadonlyArray<string>,
 ): Promise<(scope: string) => boolean> {
-  const wildcardEnabled = await isMcpWildcardScopeEnabled();
-  const groupingsEnabled = await isScopeGroupingsEnabled(getConfig());
-  return (scope) =>
-    (wildcardEnabled ? isScopeGranted(scope, grantedScopes) : grantedScopes.includes(scope)) ||
-    (groupingsEnabled && isScopeGrantedByGroup(scope, grantedScopes));
+  const optIns: ScopeGrantOptIns = {
+    wildcard: await isMcpWildcardScopeEnabled(),
+    groupings: await isScopeGroupingsEnabled(getConfig()),
+  };
+  return (scope) => isScopeGranted(scope, grantedScopes, optIns);
 }
 
 /**

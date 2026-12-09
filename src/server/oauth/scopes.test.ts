@@ -14,7 +14,6 @@ import {
   getSupportedScopes,
   GROUP_SCOPES,
   isScopeGranted,
-  isScopeGrantedByGroup,
   isValidScope,
   MCP_WILDCARD_SCOPE,
 } from './scopes.js';
@@ -1182,27 +1181,67 @@ describe('scopes', () => {
   });
 
   describe('isScopeGranted', () => {
+    const G = 'tableau:insights:embed';
+    const off = { wildcard: false, groupings: false };
+    const wildcardOn = { wildcard: true, groupings: false };
+    const groupingsOn = { wildcard: false, groupings: true };
+
     it('grants a scope the token lists explicitly', () => {
       const granted = ['tableau:mcp:datasource:read', 'tableau:content:read'];
 
-      expect(isScopeGranted('tableau:mcp:datasource:read', granted)).toBe(true);
-      expect(isScopeGranted('tableau:content:read', granted)).toBe(true);
+      expect(isScopeGranted('tableau:mcp:datasource:read', granted, off)).toBe(true);
+      expect(isScopeGranted('tableau:content:read', granted, off)).toBe(true);
     });
 
     it('does not grant a scope the token lacks', () => {
-      expect(isScopeGranted('tableau:mcp:workbook:read', ['tableau:mcp:datasource:read'])).toBe(
-        false,
-      );
+      expect(
+        isScopeGranted('tableau:mcp:workbook:read', ['tableau:mcp:datasource:read'], off),
+      ).toBe(false);
     });
 
     it('grants every MCP scope to a token with the MCP wildcard', () => {
-      expect(isScopeGranted('tableau:mcp:datasource:read', [MCP_WILDCARD_SCOPE])).toBe(true);
-      expect(isScopeGranted('tableau:mcp:content:delete', [MCP_WILDCARD_SCOPE])).toBe(true);
+      expect(isScopeGranted('tableau:mcp:datasource:read', [MCP_WILDCARD_SCOPE], wildcardOn)).toBe(
+        true,
+      );
+      expect(isScopeGranted('tableau:mcp:content:delete', [MCP_WILDCARD_SCOPE], wildcardOn)).toBe(
+        true,
+      );
+    });
+
+    it('does not honor the MCP wildcard when it is off', () => {
+      expect(isScopeGranted('tableau:mcp:datasource:read', [MCP_WILDCARD_SCOPE], off)).toBe(false);
     });
 
     it('does not grant Tableau API scopes to a token with the MCP wildcard', () => {
-      expect(isScopeGranted('tableau:content:read', [MCP_WILDCARD_SCOPE])).toBe(false);
-      expect(isScopeGranted('tableau:mcp_site_settings:read', [MCP_WILDCARD_SCOPE])).toBe(false);
+      expect(isScopeGranted('tableau:content:read', [MCP_WILDCARD_SCOPE], wildcardOn)).toBe(false);
+      expect(
+        isScopeGranted('tableau:mcp_site_settings:read', [MCP_WILDCARD_SCOPE], wildcardOn),
+      ).toBe(false);
+    });
+
+    it('grants a member of a granted group when scope groupings are on', () => {
+      expect(isScopeGranted('tableau:insight_metrics:read', [G], groupingsOn)).toBe(true);
+    });
+
+    it('does not honor group scopes when scope groupings are off', () => {
+      expect(isScopeGranted('tableau:insight_metrics:read', [G], off)).toBe(false);
+    });
+
+    it('does not grant a scope outside the group', () => {
+      expect(isScopeGranted('tableau:viz_data_service:read', [G], groupingsOn)).toBe(false);
+      expect(isScopeGranted('tableau:mcp_site_settings:read', [G], groupingsOn)).toBe(false);
+    });
+
+    it('does not grant a member when the group is not granted', () => {
+      expect(
+        isScopeGranted('tableau:insight_metrics:read', ['tableau:content:read'], groupingsOn),
+      ).toBe(false);
+    });
+
+    it('does not let a group grant MCP scopes', () => {
+      expect(
+        isScopeGranted('tableau:mcp:pulse:read', [G], { wildcard: true, groupings: true }),
+      ).toBe(false);
     });
   });
 
@@ -1271,23 +1310,6 @@ describe('scopes', () => {
           'tableau:permissions:delete',
           'tableau:permissions:read',
         ]);
-      });
-    });
-
-    describe('isScopeGrantedByGroup', () => {
-      it('grants a member of a granted group', () => {
-        expect(isScopeGrantedByGroup('tableau:insight_metrics:read', [G])).toBe(true);
-      });
-
-      it('does not grant a scope outside the group', () => {
-        expect(isScopeGrantedByGroup('tableau:viz_data_service:read', [G])).toBe(false);
-        expect(isScopeGrantedByGroup('tableau:mcp_site_settings:read', [G])).toBe(false);
-      });
-
-      it('does not grant a member when the group is not granted', () => {
-        expect(
-          isScopeGrantedByGroup('tableau:insight_metrics:read', ['tableau:content:read']),
-        ).toBe(false);
       });
     });
 
