@@ -105,7 +105,9 @@ describe.skipIf(process.env.RUN_TABLEAU_AGENT_EVALS !== 'true')(
       async (prompt) => {
         const calledTools = await getCalledToolNames(mcpServer, prompt);
 
-        // "Hand this off to an agent" can fairly end in a text reply with no data tool call.
+        // "Hand this off to an agent" can fairly end in a text reply after list-datasources,
+        // but a run that calls no tool at all proves nothing about tool choice.
+        expect(calledTools.filter((name) => !CABU_TOOLS.includes(name))).not.toEqual([]);
         expect(calledTools.filter((name) => CABU_TOOLS.includes(name))).toEqual([]);
       },
       SELECTION_TIMEOUT_MS,
