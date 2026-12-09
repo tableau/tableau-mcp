@@ -52,7 +52,6 @@ export async function readSkillArchive(archive: Uint8Array): Promise<SkillSource
   const files = new Map<string, Uint8Array>();
   const totals = new Map<string, { count: number; bytes: number }>();
   const linkedSkills = new Set<string>();
-  const selectedPaths = new Set<string>();
   let root: string | undefined;
   let foundGeneral = false;
 
@@ -90,10 +89,6 @@ export async function readSkillArchive(archive: Uint8Array): Promise<SkillSource
     }
     // A top-level symlink may replace a skill directory; regular category files are ignored.
     if (selectedParts.length < 2 && entry.type !== 'SymbolicLink') continue;
-    if (selectedPaths.has(selectedPath)) {
-      throw new Error('Duplicate file in skills repository archive');
-    }
-    selectedPaths.add(selectedPath);
     if (entry.type === 'SymbolicLink') {
       linkedSkills.add(skill);
       continue;

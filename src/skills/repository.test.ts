@@ -151,15 +151,7 @@ describe('readSkillArchive', () => {
     ).rejects.toThrow('non-regular');
   });
 
-  it('rejects duplicate selected files and multiple archive roots', async () => {
-    await expect(
-      readSkillArchive(
-        await archive([
-          file(`${GENERAL}/inventory/SKILL.md`),
-          file(`${GENERAL}/inventory/SKILL.md`),
-        ]),
-      ),
-    ).rejects.toThrow('Duplicate');
+  it('rejects multiple archive roots', async () => {
     await expect(
       readSkillArchive(
         await archive([

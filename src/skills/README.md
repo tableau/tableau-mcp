@@ -24,5 +24,5 @@ boundary for the instructions served to agents. Skill updates do not require an 
 running processes currently need a restart to fetch them; reconnecting a client is insufficient.
 
 Malformed skills and skills containing symbolic links are skipped with a warning. Unsafe paths,
-duplicate files, unexpected archive entry types, and exceeded size or file-count limits reject the
-snapshot. Downloaded files are never extracted to disk or executed.
+unexpected archive entry types, and exceeded size or file-count limits reject the snapshot.
+Downloaded files are never extracted to disk or executed.
