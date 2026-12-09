@@ -1606,6 +1606,46 @@ describe('getDatasourceMetadataTool', () => {
       expect(mocks.mockReadMetadata).not.toHaveBeenCalled();
     });
   });
+
+  describe('Metadata API failure logging', () => {
+    beforeEach(() => {
+      mocks.mockReadMetadata.mockResolvedValue(new Ok(mockReadMetadataResponses.success));
+    });
+
+    const warnings = (): unknown[] =>
+      vi
+        .mocked(loggerModule.log)
+        .mock.calls.map(([entry]) => entry)
+        .filter((entry) => entry.level === 'warning');
+
+    it('does not warn when the Metadata API enriches the result', async () => {
+      mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.success);
+      await getToolResult();
+      expect(warnings()).toEqual([]);
+    });
+
+    it('warns with the reason when the Metadata API call fails', async () => {
+      mocks.mockGraphql.mockRejectedValue(new Error('boom'));
+      const result = await getToolResult();
+      expect(result.isError).toBe(false);
+      expect(warnings()).toEqual([
+        expect.objectContaining({
+          tool_name: 'get-datasource-metadata',
+          data: { datasourceLuid: 'test-luid', reason: 'request-failed', message: 'boom' },
+        }),
+      ]);
+    });
+
+    it.each([
+      ['published', Ok({ id: 'test-luid', name: 'Sales', project: { id: 'p', name: 'P' } }), 1],
+      ['embedded', Err('not-found'), 0],
+    ] as const)('warns of no-match only for a %s data source', async (_, rest, expected) => {
+      mocks.mockGraphql.mockResolvedValue(mockListFieldsResponses.empty);
+      mocks.mockTryQueryDatasource.mockResolvedValue(rest);
+      await getToolResult();
+      expect(warnings()).toHaveLength(expected);
+    });
+  });
 });
 
 async function getToolResult(
