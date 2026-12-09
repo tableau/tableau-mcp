@@ -1,5 +1,5 @@
 import { ZodiosEndpointDefinitions } from '@zodios/core';
-import { Readable } from 'stream';
+import { addAbortSignal, Readable } from 'stream';
 
 import { AxiosRequestConfig, isAxiosError } from '../../../utils/axios.js';
 import { milliseconds } from '../../../utils/milliseconds.js';
@@ -145,12 +145,42 @@ export default class CabuMethods extends AuthenticatedMethods<typeof cabuApis> {
       });
       return response.data;
     } catch (error) {
-      // On a 4xx/5xx, axios leaves the unread error body stream open, holding the socket.
+      // On a 4xx/5xx, axios leaves the error body as an unread stream that holds the socket. Read
+      // it so callers can tell CES's 403s apart, then close it.
       if (isAxiosError(error) && error.response?.data instanceof Readable) {
-        error.response.data.destroy();
+        error.response.data = await readErrorBody(error.response.data, signal);
       }
       throw error;
     }
+  }
+}
+
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
+const ERROR_BODY_TIMEOUT_MS = 5_000;
+
+/** Reads a small error body as JSON (or text), giving up on a slow or oversized one. */
+async function readErrorBody(stream: Readable, signal: AbortSignal): Promise<unknown> {
+  addAbortSignal(AbortSignal.any([signal, AbortSignal.timeout(ERROR_BODY_TIMEOUT_MS)]), stream);
+  const chunks: Array<Buffer> = [];
+  let size = 0;
+  try {
+    for await (const chunk of stream) {
+      chunks.push(Buffer.from(chunk));
+      size += chunk.length;
+      if (size >= MAX_ERROR_BODY_BYTES) {
+        break;
+      }
+    }
+  } catch {
+    // An unreadable body leaves just the status to go on.
+  } finally {
+    stream.destroy();
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text || undefined;
   }
 }
 

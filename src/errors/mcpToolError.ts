@@ -517,15 +517,16 @@ export class DataAppTemplateUnavailableError extends McpToolError {
   }
 }
 
-/** A CABU turn's SSE stream reported a CES-side `error` event (`error_code`/`error_details`). */
-export class CabuResponseError extends McpToolError {
+/** Tableau Agent reported an `error` event, or finished without an answer. */
+export class TableauAgentResponseError extends McpToolError {
   constructor(errorCode?: string, errorDetails?: string) {
     super({
-      type: 'cabu-response-error',
+      type: 'tableau-agent-response-error',
       message: [
-        'CABU could not answer this question.',
+        'Tableau Agent could not answer this question.',
         errorCode ? `Error code: ${errorCode}.` : undefined,
         errorDetails,
+        'Tell the user Tableau Agent could not answer. You may rephrase the question and ask again.',
       ]
         .filter(Boolean)
         .join(' '),
@@ -537,23 +538,58 @@ export class CabuResponseError extends McpToolError {
 }
 
 /**
- * A CABU turn's SSE stream ended without ever emitting a terminal `complete` or `error` event --
- * e.g. a dropped connection. There is no protocol error to report, just an unconfirmed answer.
+ * Tableau Agent's answer stream ended, or ran out of time, before its terminal `complete` or
+ * `error` event. Tableau Agent may still be working, so a retry would ask the question twice.
  */
-export class CabuStreamIncompleteError extends McpToolError {
+export class TableauAgentStreamIncompleteError extends McpToolError {
   constructor() {
     super({
-      type: 'cabu-stream-incomplete',
+      type: 'tableau-agent-stream-incomplete',
       message:
-        'The CABU response stream ended before completing. The answer is unconfirmed; try asking again.',
+        'Tableau Agent did not finish answering in time, or the connection dropped. Do not retry automatically: Tableau Agent may still be working on the question. Tell the user the request timed out.',
       statusCode: 504,
     });
   }
 }
 
+/** A 403 from Tableau Agent other than "not enabled for this site". */
+export class TableauAgentForbiddenError extends McpToolError {
+  constructor(errorMsg?: string) {
+    super({
+      type: 'tableau-agent-forbidden',
+      message:
+        'Tableau Agent refused the request (HTTP 403). The sign-in may be missing a scope Tableau Agent needs, the user may lack permission on the data source or workbook, or the conversation may belong to another user. Do not retry with the same input. Tell the user Tableau Agent refused the request.',
+      statusCode: 403,
+      internalErrorDetails: errorMsg,
+    });
+  }
+}
+
+/** CES answers 404 on an ask when it has no usable context for the conversation. */
+export class TableauAgentConversationNotFoundError extends McpToolError {
+  constructor() {
+    super({
+      type: 'tableau-agent-conversation-not-found',
+      message:
+        'Tableau Agent no longer has this conversation; it may have expired. Start a new one with tableau-agent-start-conversation, then ask the question again with the conversationToken it returns.',
+      statusCode: 404,
+    });
+  }
+}
+
+export class TableauAgentBusyError extends McpToolError {
+  constructor() {
+    super({
+      type: 'tableau-agent-busy',
+      message: 'Tableau Agent is busy (HTTP 429). Wait a moment, then try again.',
+      statusCode: 429,
+    });
+  }
+}
+
 /**
- * CES answers 403 when Tableau Agent is off for the site, either by site setting or by a
- * server-side feature flag we cannot read ahead of time.
+ * CES answers 403 with a recognisable message when Tableau Agent is off for the site, either by
+ * site setting or by a server-side feature flag we cannot read ahead of time.
  */
 export class TableauAgentNotEnabledError extends McpToolError {
   constructor() {
@@ -565,6 +601,6 @@ export class TableauAgentNotEnabledError extends McpToolError {
   }
 
   override getErrorText(): string {
-    return 'Tableau Agent refused the request (HTTP 403). Tableau Agent is most likely not enabled for this Tableau site; a site administrator must turn it on before these tools can be used. Do not retry. Tell the user Tableau Agent is unavailable on this site, and offer to answer with `get-datasource-metadata` and `query-datasource` instead.';
+    return 'Tableau Agent is not enabled for this Tableau site; a site administrator must turn it on before these tools can be used. Do not retry. Tell the user Tableau Agent is unavailable on this site, and offer to answer with `get-datasource-metadata` and `query-datasource` instead.';
   }
 }

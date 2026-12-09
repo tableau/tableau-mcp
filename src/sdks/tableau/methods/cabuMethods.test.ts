@@ -216,9 +216,11 @@ describe('CabuMethods.streamUtterance', () => {
     expect(stream.destroyed).toBe(true);
   });
 
-  it('destroys the unread error body and rethrows when the stream request fails', async () => {
+  it('reads and closes the error body, then rethrows when the stream request fails', async () => {
     const cabuMethods = makeMethods();
-    const errorBody = new Readable({ read() {} });
+    const errorBody = fakeStream([
+      '{"errorId":"e1","errorMsg":"403 FORBIDDEN \\"CABU WAII functionality is disabled\\""}',
+    ]);
     const error = new AxiosError('Forbidden', 'ERR_BAD_REQUEST', undefined, undefined, {
       status: 403,
       statusText: 'Forbidden',
@@ -230,6 +232,31 @@ describe('CabuMethods.streamUtterance', () => {
     cabuMethods._apiClient.axios.get = vi.fn().mockRejectedValue(error);
 
     await expect(cabuMethods.streamUtterance('conv-1', 'utt-1')).rejects.toBe(error);
+    expect(errorBody.destroyed).toBe(true);
+    expect(error.response?.data).toEqual({
+      errorId: 'e1',
+      errorMsg: '403 FORBIDDEN "CABU WAII functionality is disabled"',
+    });
+  });
+
+  it('gives up on an error body that never ends once the deadline passes', async () => {
+    const cabuMethods = makeMethods();
+    const errorBody = new Readable({ read() {} });
+    errorBody.push(Buffer.from('partial'));
+    const error = new AxiosError('Forbidden', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 403,
+      statusText: 'Forbidden',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data: errorBody,
+    });
+    // @ts-expect-error - Replacing the Axios client for transport configuration coverage.
+    cabuMethods._apiClient.axios.get = vi.fn().mockRejectedValue(error);
+
+    // The deadline aborts the body read, so the stream reports incomplete rather than the 403.
+    await expect(
+      cabuMethods.streamUtterance('conv-1', 'utt-1', { deadline: Date.now() + 20 }),
+    ).resolves.toEqual({ status: 'incomplete' });
     expect(errorBody.destroyed).toBe(true);
   });
 });

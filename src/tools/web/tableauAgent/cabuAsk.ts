@@ -5,10 +5,10 @@ import { z } from 'zod';
 import { getConfig } from '../../../config.js';
 import {
   ArgsValidationError,
-  CabuResponseError,
-  CabuStreamIncompleteError,
   DatasourceNotAllowedError,
   McpToolError,
+  TableauAgentResponseError,
+  TableauAgentStreamIncompleteError,
   UnknownError,
   WorkbookNotAllowedError,
 } from '../../../errors/mcpToolError.js';
@@ -29,7 +29,7 @@ import {
   decodeConversationToken,
   encodeConversationToken,
 } from './cabuConversationToken.js';
-import { asTableauAgentNotEnabledError } from './cabuErrors.js';
+import { asTableauAgentError } from './cabuErrors.js';
 import { findWorkbookConnections } from './cabuWorkbookConnection.js';
 
 const paramsSchema = {
@@ -105,9 +105,9 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
                 }
                 return await askAndStream(restApi);
               } catch (error) {
-                const notEnabled = asTableauAgentNotEnabledError(error);
-                if (notEnabled) {
-                  return notEnabled.toErr();
+                const tableauAgentError = asTableauAgentError(error, { tool: 'ask' });
+                if (tableauAgentError) {
+                  return tableauAgentError.toErr();
                 }
                 throw error;
               }
@@ -150,20 +150,20 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
             await progress.flush();
 
             if (streamResult.status === 'error') {
-              return new CabuResponseError(
+              return new TableauAgentResponseError(
                 streamResult.error.error_code ?? undefined,
                 streamResult.error.error_details ?? undefined,
               ).toErr();
             }
 
             if (streamResult.status === 'incomplete') {
-              return new CabuStreamIncompleteError().toErr();
+              return new TableauAgentStreamIncompleteError().toErr();
             }
 
             const { responseComplete } = streamResult;
             // CES can signal an error even inside a nominally-"complete" stream.
             if (responseComplete?.error_code) {
-              return new CabuResponseError(
+              return new TableauAgentResponseError(
                 responseComplete.error_code,
                 responseComplete.error_details ?? undefined,
               ).toErr();
@@ -171,7 +171,7 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
 
             // A stream that completes without an answer is a failure, not an empty success.
             if (!responseComplete) {
-              return new CabuResponseError(
+              return new TableauAgentResponseError(
                 undefined,
                 'The response stream completed without an answer.',
               ).toErr();

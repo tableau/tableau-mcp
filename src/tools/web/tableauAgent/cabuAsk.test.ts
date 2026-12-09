@@ -259,6 +259,7 @@ describe('cabuAskTool', () => {
   ])('maps a CES 403 on %s to a Tableau-Agent-not-enabled error', async (_label, failingCall) => {
     const forbidden = new AxiosError('Forbidden', '403', undefined, undefined, {
       status: 403,
+      data: { errorMsg: '403 FORBIDDEN "CABU WAII functionality is disabled"' },
     } as never);
     if (failingCall === 'ask') {
       mocks.mockAskUtterance.mockRejectedValue(forbidden);
@@ -274,7 +275,23 @@ describe('cabuAskTool', () => {
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('Tableau Agent is most likely not enabled');
+    expect(result.content[0].text).toContain('Tableau Agent is not enabled for this Tableau site');
+  });
+
+  it.each([
+    [403, 'Tableau Agent refused the request (HTTP 403)'],
+    [404, 'Start a new one with tableau-agent-start-conversation'],
+    [429, 'Tableau Agent is busy'],
+  ])('maps a CES %i on ask to a recovery message', async (status, expected) => {
+    mocks.mockAskUtterance.mockRejectedValue(
+      new AxiosError('failed', String(status), undefined, undefined, { status } as never),
+    );
+
+    const result = await getToolResult({ conversationToken: VALID_TOKEN, question: 'q' });
+
+    expect(result.isError).toBe(true);
+    invariant(result.content[0].type === 'text');
+    expect(result.content[0].text).toContain(expected);
   });
 
   it('does not treat a non-403 CES failure as Tableau Agent being disabled', async () => {
@@ -289,7 +306,7 @@ describe('cabuAskTool', () => {
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).not.toContain('Tableau Agent is most likely not enabled');
+    expect(result.content[0].text).not.toContain('Tableau Agent is not enabled');
   });
 
   it('maps an incomplete stream (no terminal event) to a clear error', async () => {
@@ -303,7 +320,7 @@ describe('cabuAskTool', () => {
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toMatch(/stream ended before completing/i);
+    expect(result.content[0].text).toContain('Do not retry automatically');
   });
 
   it('maps a response_complete event carrying an error_code to a clear error, even on a complete stream', async () => {

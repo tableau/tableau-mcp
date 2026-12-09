@@ -1,15 +1,47 @@
-import { TableauAgentNotEnabledError } from '../../../errors/mcpToolError.js';
+import {
+  McpToolError,
+  TableauAgentBusyError,
+  TableauAgentConversationNotFoundError,
+  TableauAgentForbiddenError,
+  TableauAgentNotEnabledError,
+} from '../../../errors/mcpToolError.js';
 import { isAxiosError } from '../../../utils/axios.js';
 
+// CES's 403 for Tableau Agent being off: "CABU WAII functionality is disabled" (server flag) or
+// "The Tableau Agent Dashboard site setting is not enabled for this site." (site setting).
+const NOT_ENABLED_MESSAGES = ['functionality is disabled', 'site setting is not enabled'];
+
 /**
- * Turns CES's 403 into a typed error. Without this, `WebTool` reports a raw 403 as a generic
- * sign-in/permissions problem, which sends the client down the wrong path.
+ * Turns a CES error status into a typed error that tells the client how to recover. Without
+ * this, `WebTool` reports a raw 403 or 404 as a generic sign-in or not-found problem.
  */
-export function asTableauAgentNotEnabledError(
+export function asTableauAgentError(
   error: unknown,
-): TableauAgentNotEnabledError | undefined {
-  if (isAxiosError(error) && error.response?.status === 403) {
-    return new TableauAgentNotEnabledError();
+  { tool }: { tool: 'start' | 'ask' },
+): McpToolError | undefined {
+  if (!isAxiosError(error) || !error.response) {
+    return undefined;
   }
-  return undefined;
+  const errorMsg = getErrorMsg(error.response.data);
+  switch (error.response.status) {
+    case 403:
+      return errorMsg && NOT_ENABLED_MESSAGES.some((message) => errorMsg.includes(message))
+        ? new TableauAgentNotEnabledError()
+        : new TableauAgentForbiddenError(errorMsg);
+    case 404:
+      // Start-conversation's 404s are about its inputs, which WebTool already reports well.
+      return tool === 'ask' ? new TableauAgentConversationNotFoundError() : undefined;
+    case 429:
+      return new TableauAgentBusyError();
+    default:
+      return undefined;
+  }
+}
+
+/** CES's error body is `{ errorId, errorMsg, errorCode, ... }`. */
+function getErrorMsg(data: unknown): string | undefined {
+  if (typeof data === 'object' && data !== null && 'errorMsg' in data) {
+    return typeof data.errorMsg === 'string' ? data.errorMsg : undefined;
+  }
+  return typeof data === 'string' ? data : undefined;
 }

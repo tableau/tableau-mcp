@@ -20,7 +20,7 @@ import { Provider } from '../../../utils/provider.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
 import { encodeConversationToken } from './cabuConversationToken.js';
-import { asTableauAgentNotEnabledError } from './cabuErrors.js';
+import { asTableauAgentError } from './cabuErrors.js';
 import { findWorkbookConnections } from './cabuWorkbookConnection.js';
 
 // CES samples field values in the background using this request's session, which `useRestApi`
@@ -129,9 +129,9 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
                   embedded: false,
                 });
               } catch (error) {
-                const notEnabled = asTableauAgentNotEnabledError(error);
-                if (notEnabled) {
-                  return notEnabled.toErr();
+                const tableauAgentError = asTableauAgentError(error, { tool: 'start' });
+                if (tableauAgentError) {
+                  return tableauAgentError.toErr();
                 }
                 throw error;
               }
