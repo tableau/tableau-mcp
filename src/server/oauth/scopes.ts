@@ -315,20 +315,23 @@ function isScopeGrantedByGroup(scope: string, grantedScopes: ReadonlyArray<strin
 }
 
 /**
- * Lists a group scope in place of its members wherever two or more of them appear, and drops members
+ * Lists a group scope instead of its members wherever two or more of them appear, and drops members
  * a listed group already covers. A lone member stays as it is.
  */
 export function collapseGroupScopes(scopes: ReadonlyArray<string>): string[] {
-  let collapsed = scopes.filter((scope) => !isScopeGrantedByGroup(scope, scopes));
+  let collapsed = [...scopes];
+  // Overlapping groups may collapse differently by order, but the granted access never shrinks.
   for (const [group, members] of Object.entries(GROUP_SCOPES)) {
-    const listedMembers = collapsed.filter((scope) => members.includes(scope));
-    if (collapsed.includes(group) || listedMembers.length < 2) {
+    const isMember = (scope: string): boolean => members.includes(scope);
+    const hasGroup = collapsed.includes(group);
+    if (!hasGroup && collapsed.filter(isMember).length < 2) {
       continue;
     }
 
-    collapsed = collapsed.flatMap((scope) =>
-      scope === listedMembers[0] ? [group] : members.includes(scope) ? [] : [scope],
-    );
+    collapsed = collapsed.filter((scope) => !isMember(scope));
+    if (!hasGroup) {
+      collapsed.push(group);
+    }
   }
 
   return collapsed;

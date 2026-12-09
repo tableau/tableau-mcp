@@ -1314,7 +1314,7 @@ describe('scopes', () => {
     });
 
     describe('collapseGroupScopes', () => {
-      it('replaces two or more members with the group, in place of the first', () => {
+      it('replaces two or more members with the group', () => {
         expect(
           collapseGroupScopes([
             'tableau:viz_data_service:read',
@@ -1322,7 +1322,7 @@ describe('scopes', () => {
             'tableau:mcp_site_settings:read',
             'tableau:insights:read',
           ]),
-        ).toEqual(['tableau:viz_data_service:read', G, 'tableau:mcp_site_settings:read']);
+        ).toEqual(['tableau:viz_data_service:read', 'tableau:mcp_site_settings:read', G]);
       });
 
       it('keeps a lone member as an individual scope', () => {
