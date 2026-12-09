@@ -22,10 +22,10 @@ const MAX_JSON_CHARS = 2000;
  */
 export function buildCabuAnswer(event: CabuResponseCompleteEvent): CabuAnswer {
   return {
-    response: event.response,
+    response: event.response ?? undefined,
     datatables: event.datatables?.map(renderDatatable),
-    dataDetails: event.dataDetails,
-    nextParentLuid: event.chatLuid,
+    dataDetails: event.dataDetails ?? undefined,
+    nextParentLuid: event.chatLuid ?? undefined,
   };
 }
 

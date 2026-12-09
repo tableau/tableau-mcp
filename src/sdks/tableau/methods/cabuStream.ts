@@ -1,5 +1,7 @@
-import { Readable } from 'stream';
+import { addAbortSignal, Readable } from 'stream';
+import { z } from 'zod';
 
+import { log } from '../../../logging/logger.js';
 import { SseParser } from '../../../utils/sse.js';
 import {
   CabuResponseCompleteEvent,
@@ -13,90 +15,98 @@ export type CabuStreamResult =
   | { status: 'error'; error: CabuStreamErrorEvent }
   | { status: 'incomplete'; responseComplete?: CabuResponseCompleteEvent };
 
+export type DrainOptions = {
+  /**
+   * Ends the drain. A `TimeoutError` reason (from `AbortSignal.timeout`) resolves `incomplete`;
+   * any other reason, such as the caller cancelling the tool call, rejects.
+   */
+  signal?: AbortSignal;
+  /** Called with each event's name as it arrives, e.g. to report progress. */
+  onEvent?: (eventName: string) => void;
+};
+
 /**
  * Drains CABU's `/stream` SSE body to its terminal event. Event order is `traceId` →
  * `classification_complete`(?) → `reasoning_complete` → `action_complete` → `response_complete`
- * → terminal `complete` (`{}`) or `error` -- see `.work/specs/W-24280234-cabu-tools.md`. Only
- * `response_complete` (the answer payload) and the terminal events are parsed; the progress
- * events are drained and otherwise ignored, matching the CES `ResponseNode`/`ResponseFormatter`
- * contract that `response_complete` already carries the fully-assembled answer.
+ * → terminal `complete` (`{}`) or `error`. Only `response_complete` (the answer payload) and the
+ * terminal events are parsed.
  *
- * A stream that ends (`end`) without ever seeing `complete`/`error` resolves `status: 'incomplete'`
- * rather than rejecting -- there is no protocol error to report, just an answer the caller should
- * treat as unconfirmed. A transport-level failure (`error` on the stream itself -- an abort, a
- * socket reset) rejects the returned promise instead, since that is a real request failure.
- *
- * `timeoutMs` bounds the whole drain, separately from axios's own `timeout` on the originating
- * request: for a `responseType: 'stream'` request, axios's `timeout` only covers the wait for the
- * response to start, not the time spent reading the body, so a CES turn that starts streaming and
- * then stalls would otherwise hang forever -- see `.work/specs/W-24280234-cabu-tools.md`. A stall is
- * treated the same as a clean `end` with no terminal event: `status: 'incomplete'`, not a rejection.
+ * A stream that ends without `complete`/`error`, or runs out of time, resolves `incomplete`: the
+ * caller should treat any answer as unconfirmed. A transport failure (socket reset, caller abort)
+ * rejects.
  */
-export function drainSseStream(stream: Readable, timeoutMs: number): Promise<CabuStreamResult> {
-  return new Promise((resolve, reject) => {
-    const parser = new SseParser();
-    let responseComplete: CabuResponseCompleteEvent | undefined;
-    let settled = false;
+export async function drainSseStream(
+  stream: Readable,
+  { signal, onEvent }: DrainOptions = {},
+): Promise<CabuStreamResult> {
+  // Decode as UTF-8 across chunks, so a multi-byte character split between two chunks survives.
+  stream.setEncoding('utf8');
+  if (signal) {
+    addAbortSignal(signal, stream);
+  }
 
-    const finish = (result: CabuStreamResult): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      stream.removeAllListeners('data');
-      stream.removeAllListeners('end');
-      stream.removeAllListeners('error');
-      stream.destroy();
-      resolve(result);
-    };
+  const parser = new SseParser();
+  let responseComplete: CabuResponseCompleteEvent | undefined;
 
-    const timer = setTimeout(() => {
-      finish({ status: 'incomplete', responseComplete });
-    }, timeoutMs);
-
-    stream.on('data', (chunk: Buffer | string) => {
-      if (settled) {
-        return;
-      }
-      const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-      for (const event of parser.push(text)) {
+  try {
+    // Returning from inside the loop destroys the stream.
+    for await (const chunk of stream as AsyncIterable<string>) {
+      for (const event of parser.push(chunk)) {
+        onEvent?.(event.event);
         if (event.event === 'response_complete') {
-          try {
-            responseComplete = cabuResponseCompleteEventSchema.parse(JSON.parse(event.data));
-          } catch {
-            // Malformed response_complete payload: keep draining and let the terminal event
-            // decide the outcome, rather than failing the whole turn on a parse error.
-          }
+          responseComplete = parseEvent(
+            'response_complete',
+            cabuResponseCompleteEventSchema,
+            event.data,
+          );
         } else if (event.event === 'complete') {
-          finish({ status: 'complete', responseComplete });
-          return;
+          return { status: 'complete', responseComplete };
         } else if (event.event === 'error') {
-          let error: CabuStreamErrorEvent = {};
-          try {
-            error = cabuStreamErrorEventSchema.parse(JSON.parse(event.data));
-          } catch {
-            // Malformed error payload: surface an empty error object rather than throwing.
-          }
-          finish({ status: 'error', error });
-          return;
+          return {
+            status: 'error',
+            error: parseEvent('error', cabuStreamErrorEventSchema, event.data) ?? {},
+          };
         }
-        // Other named events (traceId, classification_complete, reasoning_complete,
-        // action_complete) are intentionally drained, not parsed -- see cabu.ts's doc comment.
       }
-    });
+    }
+  } catch (error) {
+    if (isTimeoutAbort(signal)) {
+      return { status: 'incomplete', responseComplete };
+    }
+    throw error;
+  }
 
-    stream.on('end', () => {
-      finish({ status: 'incomplete', responseComplete });
-    });
+  return { status: 'incomplete', responseComplete };
+}
 
-    stream.on('error', (err: Error) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      reject(err);
-    });
+/** True when `signal` fired because an `AbortSignal.timeout` ran out, not because a caller cancelled. */
+export function isTimeoutAbort(signal: AbortSignal | undefined): boolean {
+  return (
+    !!signal?.aborted && signal.reason instanceof Error && signal.reason.name === 'TimeoutError'
+  );
+}
+
+function parseEvent<T>(eventName: string, schema: z.ZodType<T>, data: string): T | undefined {
+  let json: unknown;
+  try {
+    json = JSON.parse(data);
+  } catch (error) {
+    logParseFailure(eventName, error);
+    return undefined;
+  }
+  const result = schema.safeParse(json);
+  if (!result.success) {
+    logParseFailure(eventName, result.error);
+    return undefined;
+  }
+  return result.data;
+}
+
+function logParseFailure(eventName: string, error: unknown): void {
+  log({
+    level: 'warning',
+    logger: 'rest-api',
+    message: `Tableau Agent sent a ${eventName} event that failed to parse`,
+    data: { error: error instanceof Error ? error.message : String(error) },
   });
 }

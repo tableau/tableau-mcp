@@ -117,14 +117,22 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
 
           async function askAndStream(restApi: RestApi): Promise<Result<CabuAnswer, McpToolError>> {
             const { conversationId } = decoded;
-            const utteranceResponse = await restApi.cabuMethods.askUtterance(conversationId, {
-              utterance: { content: question, source: 'user' },
-              localization: decoded.localization,
-              scope: decoded.scope,
-              datasources: decoded.datasources,
-              parentLuid,
-              embedded: decoded.embedded,
-            });
+            // `cabuMethods` is a getter that builds a new instance on each access.
+            const cabu = restApi.cabuMethods;
+            // One budget for the whole turn, so the POST and the stream can't each take a full timeout.
+            const deadline = cabu.newDeadline();
+            const utteranceResponse = await cabu.askUtterance(
+              conversationId,
+              {
+                utterance: { content: question, source: 'user' },
+                localization: decoded.localization,
+                scope: decoded.scope,
+                datasources: decoded.datasources,
+                parentLuid,
+                embedded: decoded.embedded,
+              },
+              deadline,
+            );
 
             if (!utteranceResponse.utteranceId) {
               return new UnknownError(
@@ -132,15 +140,16 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
               ).toErr();
             }
 
-            const streamResult = await restApi.cabuMethods.streamUtterance(
+            const streamResult = await cabu.streamUtterance(
               conversationId,
               utteranceResponse.utteranceId,
+              { deadline },
             );
 
             if (streamResult.status === 'error') {
               return new CabuResponseError(
-                streamResult.error.error_code,
-                streamResult.error.error_details,
+                streamResult.error.error_code ?? undefined,
+                streamResult.error.error_details ?? undefined,
               ).toErr();
             }
 
@@ -148,17 +157,24 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
               return new CabuStreamIncompleteError().toErr();
             }
 
+            const { responseComplete } = streamResult;
             // CES can signal an error even inside a nominally-"complete" stream.
-            if (streamResult.responseComplete?.error_code) {
+            if (responseComplete?.error_code) {
               return new CabuResponseError(
-                streamResult.responseComplete.error_code,
-                streamResult.responseComplete.error_details,
+                responseComplete.error_code,
+                responseComplete.error_details ?? undefined,
               ).toErr();
             }
 
-            return new Ok(
-              streamResult.responseComplete ? buildCabuAnswer(streamResult.responseComplete) : {},
-            );
+            // A stream that completes without an answer is a failure, not an empty success.
+            if (!responseComplete) {
+              return new CabuResponseError(
+                undefined,
+                'The response stream completed without an answer.',
+              ).toErr();
+            }
+
+            return new Ok(buildCabuAnswer(responseComplete));
           }
         },
         constrainSuccessResult: (result) => ({ type: 'success', result }),

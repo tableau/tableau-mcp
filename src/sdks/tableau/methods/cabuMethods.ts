@@ -1,6 +1,7 @@
 import { ZodiosEndpointDefinitions } from '@zodios/core';
+import { Readable } from 'stream';
 
-import { AxiosRequestConfig } from '../../../utils/axios.js';
+import { AxiosRequestConfig, isAxiosError } from '../../../utils/axios.js';
 import { milliseconds } from '../../../utils/milliseconds.js';
 import { buildRestPath } from '../../routeSafety/core.js';
 import { createGuardedZodios } from '../../routeSafety/zodios.js';
@@ -14,44 +15,39 @@ import {
   cabuUtteranceResponseSchema,
 } from '../types/cabu.js';
 import AuthenticatedMethods from './authenticatedMethods.js';
-import { CabuStreamResult, drainSseStream } from './cabuStream.js';
+import { CabuStreamResult, drainSseStream, isTimeoutAbort } from './cabuStream.js';
 
-// CABU's `/stream` endpoint is guarded by `StreamEndpointFilter`, which requires a `Cookie:
+// CABU's `/stream` endpoints are guarded by `StreamEndpointFilter`, which requires a `Cookie:
 // XSRF-TOKEN=...` paired with a matching `X-XSRF-TOKEN` header. The filter checks the two match
 // each other, not any particular value, so this is a fixed double-submit token, not a secret.
 const XSRF_TOKEN_VALUE = 'tableau-mcp';
 
-// Every CABU call below is a plain POST/GET with no further benefit from a typed Zodios alias
-// (the stream GET needs a raw streaming response) -- see `datasourcesMethods.ts`'s
-// `publishDatasource` / `viewsMethods.ts`'s `getViewData` for the established precedent of giving
-// a raw-only method zero entries in its `apis/*.ts` file, taken here to its limit: with no method
-// using the typed alias path, there is nothing to declare, so there is no separate
-// `apis/cabuApi.ts` file.
+// Every CABU call is a raw POST/GET (the stream GETs need a raw streaming response), so there
+// are no typed Zodios aliases to declare.
 const cabuApis = [] as const satisfies ZodiosEndpointDefinitions;
 
 /**
- * CABU (Tableau Agent dashboard/datasource Q&A) methods of the CES REST API.
- *
- * Conversation context (CES's server-minted `cabuCtx` cookie) is carried entirely server-side via
- * CES's Redis-backed `RoutingConversationContextStore`, keyed by `conversationId` -- confirmed by
- * the Phase 0 spike (fresh PAT sign-in per call, no cookie ever replayed, turn 2 still correctly
- * answered a question dependent on turn 1's context). So no cookie is captured, stored, or
- * replayed by this class or its callers; `conversationId` alone is sufficient.
- *
- * @export
- * @class CabuMethods
+ * A point in time (`Date.now()` ms) by which a whole multi-request operation must finish. One
+ * deadline shared across a turn's POST and stream GET keeps the turn within one timeout budget.
+ */
+export type Deadline = number;
+
+/**
+ * CABU (Tableau Agent) methods of the CES REST API. CES keeps conversation context server-side,
+ * keyed by `conversationId`, so no cookie is captured or replayed between calls.
  */
 export default class CabuMethods extends AuthenticatedMethods<typeof cabuApis> {
-  // Mirrors the request's own `maxRequestTimeoutMs` so `streamUtterance`'s SSE body read is bounded
-  // by the same budget as every other CES call, rather than by axios's `timeout` -- which, for a
-  // `responseType: 'stream'` request, only covers the wait for the response to start. See
-  // `drainSseStream`'s doc comment.
-  private _streamTimeoutMs: number;
+  private readonly _timeoutMs: number;
+  private readonly _signal?: AbortSignal;
 
   constructor(baseUrl: string, creds: RestApiCredentials, axiosConfig: AxiosRequestConfig) {
     super(createGuardedZodios(baseUrl, cabuApis, { axiosConfig }), creds);
-    this._streamTimeoutMs = axiosConfig.timeout ?? milliseconds.fromMinutes(10);
+    this._timeoutMs = axiosConfig.timeout || milliseconds.fromMinutes(10);
+    this._signal = axiosConfig.signal instanceof AbortSignal ? axiosConfig.signal : undefined;
   }
+
+  /** A deadline one request timeout from now. */
+  newDeadline = (): Deadline => Date.now() + this._timeoutMs;
 
   /** Starts a CABU conversation and returns the server's `conversationId` plus the datasource entries it resolved. */
   startConversation = async (body: CabuConversationRequest): Promise<CabuConversationResponse> => {
@@ -66,37 +62,31 @@ export default class CabuMethods extends AuthenticatedMethods<typeof cabuApis> {
   askUtterance = async (
     conversationId: string,
     body: CabuUtteranceRequest,
+    deadline: Deadline = this.newDeadline(),
   ): Promise<CabuUtteranceResponse> => {
     const response = await this._apiClient.axios.post(
       buildRestPath('conversations', conversationId, 'utterances'),
       body,
-      { headers: this.authHeader.headers },
+      { headers: this.authHeader.headers, timeout: remainingMs(deadline) },
     );
 
     return cabuUtteranceResponseSchema.parse(response.data);
   };
 
-  /**
-   * Opens the SSE stream for one utterance and drains it to its terminal event. Sends only the
-   * constant XSRF double-submit cookie/header this endpoint's `StreamEndpointFilter` requires.
-   */
+  /** Opens the SSE stream for one utterance and drains it to its terminal event or the deadline. */
   streamUtterance = async (
     conversationId: string,
     utteranceId: string,
+    {
+      deadline = this.newDeadline(),
+      onEvent,
+    }: { deadline?: Deadline; onEvent?: (eventName: string) => void } = {},
   ): Promise<CabuStreamResult> => {
-    const response = await this._apiClient.axios.get(
-      buildRestPath('conversations', conversationId, 'utterances', utteranceId, 'stream'),
-      {
-        headers: {
-          ...this.authHeader.headers,
-          Cookie: `XSRF-TOKEN=${XSRF_TOKEN_VALUE}`,
-          'X-XSRF-TOKEN': XSRF_TOKEN_VALUE,
-        },
-        responseType: 'stream',
-      },
+    return this._drain(
+      ['conversations', conversationId, 'utterances', utteranceId, 'stream'],
+      deadline,
+      onEvent,
     );
-
-    return drainSseStream(response.data, this._streamTimeoutMs);
   };
 
   /**
@@ -108,19 +98,62 @@ export default class CabuMethods extends AuthenticatedMethods<typeof cabuApis> {
     conversationId: string,
     timeoutMs: number,
   ): Promise<CabuStreamResult> => {
-    const response = await this._apiClient.axios.get(
-      buildRestPath('conversations', conversationId, 'sampling', 'stream'),
-      {
+    return this._drain(
+      ['conversations', conversationId, 'sampling', 'stream'],
+      Date.now() + timeoutMs,
+    );
+  };
+
+  private async _drain(
+    pathSegments: Array<string>,
+    deadline: Deadline,
+    onEvent?: (eventName: string) => void,
+  ): Promise<CabuStreamResult> {
+    const signal = this._deadlineSignal(deadline);
+    let stream: Readable;
+    try {
+      stream = await this._getStream(pathSegments, signal);
+    } catch (error) {
+      // The deadline can run out before the response headers arrive.
+      if (isTimeoutAbort(signal)) {
+        return { status: 'incomplete' };
+      }
+      throw error;
+    }
+    return drainSseStream(stream, { signal, onEvent });
+  }
+
+  // For a `responseType: 'stream'` request, axios's `timeout` covers only the wait for the
+  // response to start. An abort signal covers both the headers and the body.
+  private _deadlineSignal(deadline: Deadline): AbortSignal {
+    const timeoutSignal = AbortSignal.timeout(remainingMs(deadline));
+    return this._signal ? AbortSignal.any([this._signal, timeoutSignal]) : timeoutSignal;
+  }
+
+  private async _getStream(pathSegments: Array<string>, signal: AbortSignal): Promise<Readable> {
+    try {
+      const response = await this._apiClient.axios.get(buildRestPath(...pathSegments), {
         headers: {
           ...this.authHeader.headers,
           Cookie: `XSRF-TOKEN=${XSRF_TOKEN_VALUE}`,
           'X-XSRF-TOKEN': XSRF_TOKEN_VALUE,
         },
         responseType: 'stream',
-        timeout: timeoutMs,
-      },
-    );
+        // The signal enforces the deadline; turn off the instance-wide timeout.
+        timeout: 0,
+        signal,
+      });
+      return response.data;
+    } catch (error) {
+      // On a 4xx/5xx, axios leaves the unread error body stream open, holding the socket.
+      if (isAxiosError(error) && error.response?.data instanceof Readable) {
+        error.response.data.destroy();
+      }
+      throw error;
+    }
+  }
+}
 
-    return drainSseStream(response.data, timeoutMs);
-  };
+function remainingMs(deadline: Deadline): number {
+  return Math.max(deadline - Date.now(), 1);
 }

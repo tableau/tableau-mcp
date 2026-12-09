@@ -10,6 +10,7 @@ import { getCabuAskTool } from './cabuAsk.js';
 import { getCabuStartConversationTool } from './cabuStartConversation.js';
 
 const mocks = vi.hoisted(() => ({
+  deadline: 1_000_000,
   mockStartConversation: vi.fn(),
   mockAskUtterance: vi.fn(),
   mockStreamUtterance: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('../../../restApiInstance.js', () => ({
     callback({
       cabuMethods: {
         startConversation: mocks.mockStartConversation,
+        newDeadline: () => mocks.deadline,
         askUtterance: mocks.mockAskUtterance,
         streamUtterance: mocks.mockStreamUtterance,
       },
@@ -88,16 +90,26 @@ describe('a Tableau Agent conversation across tool calls', () => {
       datasources: [{ datasourceLuid: DATASOURCE_LUID }],
       embedded: false,
     };
-    expect(mocks.mockAskUtterance).toHaveBeenNthCalledWith(1, 'conversation-1', {
-      ...expectedBody,
-      utterance: { content: 'What were total sales?', source: 'user' },
-      parentLuid: undefined,
-    });
-    expect(mocks.mockAskUtterance).toHaveBeenNthCalledWith(2, 'conversation-1', {
-      ...expectedBody,
-      utterance: { content: 'Now just the West region.', source: 'user' },
-      parentLuid: 'aaaaaaaa-1111-2222-3333-444444444444',
-    });
+    expect(mocks.mockAskUtterance).toHaveBeenNthCalledWith(
+      1,
+      'conversation-1',
+      {
+        ...expectedBody,
+        utterance: { content: 'What were total sales?', source: 'user' },
+        parentLuid: undefined,
+      },
+      mocks.deadline,
+    );
+    expect(mocks.mockAskUtterance).toHaveBeenNthCalledWith(
+      2,
+      'conversation-1',
+      {
+        ...expectedBody,
+        utterance: { content: 'Now just the West region.', source: 'user' },
+        parentLuid: 'aaaaaaaa-1111-2222-3333-444444444444',
+      },
+      mocks.deadline,
+    );
   });
 });
 

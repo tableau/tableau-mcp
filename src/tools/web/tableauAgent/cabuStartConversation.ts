@@ -163,7 +163,7 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
 
               const conversationToken = encodeConversationToken({
                 conversationId: response.conversationId,
-                scope: response.scope,
+                scope: response.scope ?? undefined,
                 datasources: response.datasources ?? [],
                 localization: DEFAULT_LOCALIZATION,
                 embedded: false,

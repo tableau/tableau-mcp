@@ -1,3 +1,4 @@
+import { AxiosError, AxiosHeaders } from 'axios';
 import { Readable } from 'stream';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -12,12 +13,16 @@ function fakeStream(chunks: Array<string>): Readable {
   return stream;
 }
 
-const makeMethods = (): CabuMethods =>
-  new CabuMethods(
-    'https://tableau.example/content-exploration/analytics-assistant/cabu',
-    { type: 'Bearer', token: 'token' },
-    {},
-  );
+const BASE_URL = 'https://tableau.example/content-exploration/analytics-assistant/cabu';
+
+const makeMethods = (axiosConfig = {}): CabuMethods =>
+  new CabuMethods(BASE_URL, { type: 'Bearer', token: 'token' }, axiosConfig);
+
+const STREAM_HEADERS = {
+  Authorization: 'Bearer token',
+  Cookie: 'XSRF-TOKEN=tableau-mcp',
+  'X-XSRF-TOKEN': 'tableau-mcp',
+};
 
 describe('CabuMethods.startConversation', () => {
   it('posts the conversation request and returns the parsed response', async () => {
@@ -66,7 +71,7 @@ describe('CabuMethods.startConversation', () => {
             vdsDatasourceLuid: null,
           },
         ],
-        b3TraceId: 'trace-1',
+        b3TraceId: null,
       },
       headers: {},
     });
@@ -86,11 +91,12 @@ describe('CabuMethods.startConversation', () => {
         vdsDatasourceLuid: null,
       },
     ]);
+    expect(result.b3TraceId).toBeNull();
   });
 });
 
 describe('CabuMethods.askUtterance', () => {
-  it('posts the utterance request and returns the parsed response, with no cookie handling', async () => {
+  it('posts the utterance request with the time left before the deadline as its timeout', async () => {
     const cabuMethods = makeMethods();
     const post = vi.fn().mockResolvedValue({
       data: { utteranceId: 'utt-1', b3TraceId: 'trace-2' },
@@ -99,11 +105,15 @@ describe('CabuMethods.askUtterance', () => {
     // @ts-expect-error - Replacing the Axios client for transport configuration coverage.
     cabuMethods._apiClient.axios.post = post;
 
-    const result = await cabuMethods.askUtterance('conv-1', {
-      utterance: { content: 'How many orders in the West region?' },
-      localization: { locale: 'en_US', language: 'en' },
-      datasources: [{ datasourceLuid: 'ds-1' }],
-    });
+    const result = await cabuMethods.askUtterance(
+      'conv-1',
+      {
+        utterance: { content: 'How many orders in the West region?' },
+        localization: { locale: 'en_US', language: 'en' },
+        datasources: [{ datasourceLuid: 'ds-1' }],
+      },
+      Date.now() + 60_000,
+    );
 
     expect(result).toEqual({ utteranceId: 'utt-1', b3TraceId: 'trace-2' });
     expect(post).toHaveBeenCalledWith(
@@ -113,13 +123,33 @@ describe('CabuMethods.askUtterance', () => {
         localization: { locale: 'en_US', language: 'en' },
         datasources: [{ datasourceLuid: 'ds-1' }],
       },
-      { headers: { Authorization: 'Bearer token' } },
+      { headers: { Authorization: 'Bearer token' }, timeout: expect.any(Number) },
     );
+    const { timeout } = post.mock.calls[0][2];
+    expect(timeout).toBeGreaterThan(59_000);
+    expect(timeout).toBeLessThanOrEqual(60_000);
+  });
+
+  it('parses explicit nulls in the response', async () => {
+    const cabuMethods = makeMethods();
+    // @ts-expect-error - Replacing the Axios client for transport configuration coverage.
+    cabuMethods._apiClient.axios.post = vi.fn().mockResolvedValue({
+      data: { utteranceId: null, b3TraceId: null },
+      headers: {},
+    });
+
+    await expect(
+      cabuMethods.askUtterance('conv-1', {
+        utterance: { content: 'q' },
+        localization: { locale: 'en_US', language: 'en' },
+        datasources: [{ datasourceLuid: 'ds-1' }],
+      }),
+    ).resolves.toEqual({ utteranceId: null, b3TraceId: null });
   });
 });
 
 describe('CabuMethods.streamUtterance', () => {
-  it('requests the stream with only the constant XSRF cookie/header, and drains it', async () => {
+  it('requests the stream with the constant XSRF cookie/header and an abort signal, and drains it', async () => {
     const cabuMethods = makeMethods();
     const stream = fakeStream([
       'event: response_complete\ndata: {"node":"response","response":"42 orders"}\n\n',
@@ -128,43 +158,79 @@ describe('CabuMethods.streamUtterance', () => {
     const get = vi.fn().mockResolvedValue({ data: stream });
     // @ts-expect-error - Replacing the Axios client for transport configuration coverage.
     cabuMethods._apiClient.axios.get = get;
+    const onEvent = vi.fn();
 
-    const result = await cabuMethods.streamUtterance('conv-1', 'utt-1');
+    const result = await cabuMethods.streamUtterance('conv-1', 'utt-1', { onEvent });
 
     expect(result).toEqual({
       status: 'complete',
       responseComplete: { node: 'response', response: '42 orders' },
     });
     expect(get).toHaveBeenCalledWith('/conversations/conv-1/utterances/utt-1/stream', {
-      headers: {
-        Authorization: 'Bearer token',
-        Cookie: 'XSRF-TOKEN=tableau-mcp',
-        'X-XSRF-TOKEN': 'tableau-mcp',
-      },
+      headers: STREAM_HEADERS,
       responseType: 'stream',
+      timeout: 0,
+      signal: expect.any(AbortSignal),
     });
+    expect(onEvent).toHaveBeenCalledWith('response_complete');
   });
 
-  it('resolves incomplete once the configured timeout elapses on a body that never ends', async () => {
-    vi.useFakeTimers();
-    try {
-      const cabuMethods = new CabuMethods(
-        'https://tableau.example/content-exploration/analytics-assistant/cabu',
-        { type: 'Bearer', token: 'token' },
-        { timeout: 5000 },
-      );
-      const stream = new Readable({ read() {} });
-      const get = vi.fn().mockResolvedValue({ data: stream });
-      // @ts-expect-error - Replacing the Axios client for transport configuration coverage.
-      cabuMethods._apiClient.axios.get = get;
+  it('resolves incomplete when the deadline passes on a body that never ends', async () => {
+    const cabuMethods = makeMethods();
+    const stream = new Readable({ read() {} });
+    // @ts-expect-error - Replacing the Axios client for transport configuration coverage.
+    cabuMethods._apiClient.axios.get = vi.fn().mockResolvedValue({ data: stream });
 
-      const promise = cabuMethods.streamUtterance('conv-1', 'utt-1');
-      await vi.advanceTimersByTimeAsync(5000);
+    await expect(
+      cabuMethods.streamUtterance('conv-1', 'utt-1', { deadline: Date.now() + 20 }),
+    ).resolves.toEqual({ status: 'incomplete', responseComplete: undefined });
+    expect(stream.destroyed).toBe(true);
+  });
 
-      await expect(promise).resolves.toEqual({ status: 'incomplete', responseComplete: undefined });
-    } finally {
-      vi.useRealTimers();
-    }
+  it('resolves incomplete when the deadline passes before the response headers arrive', async () => {
+    const cabuMethods = makeMethods();
+    // @ts-expect-error - Replacing the Axios client for transport configuration coverage.
+    cabuMethods._apiClient.axios.get = vi.fn(
+      (_path: string, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('canceled')));
+        }),
+    );
+
+    await expect(
+      cabuMethods.streamUtterance('conv-1', 'utt-1', { deadline: Date.now() + 20 }),
+    ).resolves.toEqual({ status: 'incomplete' });
+  });
+
+  it('rejects when the request signal is aborted by the caller', async () => {
+    const controller = new AbortController();
+    const cabuMethods = makeMethods({ signal: controller.signal });
+    const stream = new Readable({ read() {} });
+    // @ts-expect-error - Replacing the Axios client for transport configuration coverage.
+    cabuMethods._apiClient.axios.get = vi.fn().mockResolvedValue({ data: stream });
+
+    const promise = cabuMethods.streamUtterance('conv-1', 'utt-1');
+    controller.abort();
+
+    await expect(promise).rejects.toThrow();
+    expect(stream.destroyed).toBe(true);
+  });
+
+  it('destroys the unread error body and rethrows when the stream request fails', async () => {
+    const cabuMethods = makeMethods();
+    const errorBody = new Readable({ read() {} });
+    const error = new AxiosError('Forbidden', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 403,
+      statusText: 'Forbidden',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data: errorBody,
+    });
+    // @ts-expect-error - Replacing the Axios client for transport configuration coverage.
+    cabuMethods._apiClient.axios.get = vi.fn().mockRejectedValue(error);
+
+    await expect(cabuMethods.streamUtterance('conv-1', 'utt-1')).rejects.toBe(error);
+    expect(errorBody.destroyed).toBe(true);
   });
 });
 
@@ -184,13 +250,10 @@ describe('CabuMethods.waitForSampling', () => {
 
     expect(result).toEqual({ status: 'complete', responseComplete: undefined });
     expect(get).toHaveBeenCalledWith('/conversations/conv-1/sampling/stream', {
-      headers: {
-        Authorization: 'Bearer token',
-        Cookie: 'XSRF-TOKEN=tableau-mcp',
-        'X-XSRF-TOKEN': 'tableau-mcp',
-      },
+      headers: STREAM_HEADERS,
       responseType: 'stream',
-      timeout: 10_000,
+      timeout: 0,
+      signal: expect.any(AbortSignal),
     });
   });
 });

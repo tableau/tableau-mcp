@@ -23,20 +23,16 @@ export const dashboardDatasourceMetadataSchema = z
   .partial();
 export type DashboardDatasourceMetadata = z.infer<typeof dashboardDatasourceMetadataSchema>;
 
-// `workbookDatasourceId`, `datasourceName`, and `vdsDatasourceLuid` come back as explicit `null`
-// (not omitted) for a PDS-only (non-workbook-embedded) conversation -- confirmed against a live
-// CES response via the Phase 2 MCP Inspector smoke test. `.nullable()` is required in addition to
-// the `.partial()` below: Zod's `.optional()` accepts a missing/`undefined` field, not an explicit
-// `null`.
-export const datasourceEntrySchema = z
-  .object({
-    sdmName: z.string(),
-    workbookDatasourceId: z.string().nullable(),
-    datasourceLuid: z.string(),
-    datasourceName: z.string().nullable(),
-    vdsDatasourceLuid: z.string().nullable(),
-  })
-  .partial();
+// CES sends explicit `null` (not an omitted field) for fields it has no value for, e.g.
+// `workbookDatasourceId`, `datasourceName` and `vdsDatasourceLuid` in a PDS-only conversation.
+// Zod's `.optional()` rejects `null`, so every response field below is `.nullish()`.
+export const datasourceEntrySchema = z.object({
+  sdmName: z.string().nullish(),
+  workbookDatasourceId: z.string().nullish(),
+  datasourceLuid: z.string().nullish(),
+  datasourceName: z.string().nullish(),
+  vdsDatasourceLuid: z.string().nullish(),
+});
 export type DatasourceEntry = z.infer<typeof datasourceEntrySchema>;
 
 export const localizationSchema = z.object({
@@ -71,14 +67,12 @@ export const cabuConversationRequestSchema = z.object({
 });
 export type CabuConversationRequest = z.infer<typeof cabuConversationRequestSchema>;
 
-export const cabuConversationResponseSchema = z
-  .object({
-    conversationId: z.string(),
-    scope: z.string(),
-    datasources: z.array(datasourceEntrySchema),
-    b3TraceId: z.string(),
-  })
-  .partial();
+export const cabuConversationResponseSchema = z.object({
+  conversationId: z.string().nullish(),
+  scope: z.string().nullish(),
+  datasources: z.array(datasourceEntrySchema).nullish(),
+  b3TraceId: z.string().nullish(),
+});
 export type CabuConversationResponse = z.infer<typeof cabuConversationResponseSchema>;
 
 // --- POST conversations/{id}/utterances ---
@@ -98,12 +92,10 @@ export const cabuUtteranceRequestSchema = z.object({
 });
 export type CabuUtteranceRequest = z.infer<typeof cabuUtteranceRequestSchema>;
 
-export const cabuUtteranceResponseSchema = z
-  .object({
-    utteranceId: z.string(),
-    b3TraceId: z.string(),
-  })
-  .partial();
+export const cabuUtteranceResponseSchema = z.object({
+  utteranceId: z.string().nullish(),
+  b3TraceId: z.string().nullish(),
+});
 export type CabuUtteranceResponse = z.infer<typeof cabuUtteranceResponseSchema>;
 
 // --- GET conversations/{id}/utterances/{utteranceId}/stream (SSE) ---
@@ -119,18 +111,18 @@ export type CabuDatatable = z.infer<typeof cabuDatatableSchema>;
 // success) -- see `ResponseNode.emitResponseCompleteEvent`.
 export const cabuResponseCompleteEventSchema = z.object({
   node: z.literal('response'),
-  response: z.string().optional(),
-  datatables: z.array(cabuDatatableSchema).optional(),
-  dataDetails: z.string().optional(),
-  chatLuid: z.string().optional(),
-  error_code: z.string().optional(),
-  error_details: z.string().optional(),
+  response: z.string().nullish(),
+  datatables: z.array(cabuDatatableSchema).nullish(),
+  dataDetails: z.string().nullish(),
+  chatLuid: z.string().nullish(),
+  error_code: z.string().nullish(),
+  error_details: z.string().nullish(),
 });
 export type CabuResponseCompleteEvent = z.infer<typeof cabuResponseCompleteEventSchema>;
 
 // The terminal `error` event body.
 export const cabuStreamErrorEventSchema = z.object({
-  error_code: z.string().optional(),
-  error_details: z.string().optional(),
+  error_code: z.string().nullish(),
+  error_details: z.string().nullish(),
 });
 export type CabuStreamErrorEvent = z.infer<typeof cabuStreamErrorEventSchema>;

@@ -10,6 +10,7 @@ import { getCabuAskTool } from './cabuAsk.js';
 import { encodeConversationToken } from './cabuConversationToken.js';
 
 const mocks = vi.hoisted(() => ({
+  deadline: 1_000_000,
   mockAskUtterance: vi.fn(),
   mockStreamUtterance: vi.fn(),
   mockIsFeatureEnabled: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock('../../../restApiInstance.js', () => ({
   useRestApi: vi.fn().mockImplementation(async ({ callback }) =>
     callback({
       cabuMethods: {
+        newDeadline: () => mocks.deadline,
         askUtterance: mocks.mockAskUtterance,
         streamUtterance: mocks.mockStreamUtterance,
       },
@@ -91,15 +93,22 @@ describe('cabuAskTool', () => {
     });
 
     expect(result.isError).toBe(false);
-    expect(mocks.mockAskUtterance).toHaveBeenCalledWith('conversation-1', {
-      utterance: { content: 'Which region had the highest sales?', source: 'user' },
-      localization: { locale: 'en-US', language: 'en' },
-      scope: 'tenant-123',
-      datasources: [{ datasourceLuid: '11111111-1111-1111-1111-111111111111' }],
-      parentLuid: undefined,
-      embedded: false,
+    expect(mocks.mockAskUtterance).toHaveBeenCalledWith(
+      'conversation-1',
+      {
+        utterance: { content: 'Which region had the highest sales?', source: 'user' },
+        localization: { locale: 'en-US', language: 'en' },
+        scope: 'tenant-123',
+        datasources: [{ datasourceLuid: '11111111-1111-1111-1111-111111111111' }],
+        parentLuid: undefined,
+        embedded: false,
+      },
+      mocks.deadline,
+    );
+    // The POST and the stream share one deadline.
+    expect(mocks.mockStreamUtterance).toHaveBeenCalledWith('conversation-1', 'utterance-1', {
+      deadline: mocks.deadline,
     });
-    expect(mocks.mockStreamUtterance).toHaveBeenCalledWith('conversation-1', 'utterance-1');
 
     invariant(result.content[0].type === 'text');
     const parsed = JSON.parse(result.content[0].text);
@@ -129,6 +138,7 @@ describe('cabuAskTool', () => {
       1,
       'conversation-1',
       expect.objectContaining({ parentLuid: undefined }),
+      mocks.deadline,
     );
 
     mocks.mockAskUtterance.mockResolvedValueOnce({ utteranceId: 'utterance-2' });
@@ -156,8 +166,11 @@ describe('cabuAskTool', () => {
       2,
       'conversation-1',
       expect.objectContaining({ parentLuid: 'aaaaaaaa-1111-2222-3333-444444444444' }),
+      mocks.deadline,
     );
-    expect(mocks.mockStreamUtterance).toHaveBeenNthCalledWith(2, 'conversation-1', 'utterance-2');
+    expect(mocks.mockStreamUtterance).toHaveBeenNthCalledWith(2, 'conversation-1', 'utterance-2', {
+      deadline: mocks.deadline,
+    });
     expect(turn2Parsed.response).toBe('In the West region, sales were $400,000.');
   });
 
@@ -251,6 +264,57 @@ describe('cabuAskTool', () => {
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toContain('WAII_NO_DATA');
+  });
+
+  it('returns an error, not an empty success, when a complete stream carries no answer', async () => {
+    mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-1' });
+    mocks.mockStreamUtterance.mockResolvedValue({ status: 'complete' });
+
+    const result = await getToolResult({
+      conversationToken: VALID_TOKEN,
+      question: 'What were total sales?',
+    });
+
+    expect(result.isError).toBe(true);
+    invariant(result.content[0].type === 'text');
+    expect(result.content[0].text).toMatch(/completed without an answer/);
+  });
+
+  it('treats explicit nulls in the answer as absent', async () => {
+    mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-1' });
+    mocks.mockStreamUtterance.mockResolvedValue({
+      status: 'complete',
+      responseComplete: {
+        node: 'response',
+        response: 'Total sales were $2.3M.',
+        datatables: null,
+        dataDetails: null,
+        error_code: null,
+      },
+    });
+
+    const result = await getToolResult({
+      conversationToken: VALID_TOKEN,
+      question: 'What were total sales?',
+    });
+
+    expect(result.isError).toBe(false);
+    invariant(result.content[0].type === 'text');
+    expect(JSON.parse(result.content[0].text)).toEqual({ response: 'Total sales were $2.3M.' });
+  });
+
+  it('returns a clear error when CES sends an explicit null utteranceId', async () => {
+    mocks.mockAskUtterance.mockResolvedValue({ utteranceId: null, b3TraceId: null });
+
+    const result = await getToolResult({
+      conversationToken: VALID_TOKEN,
+      question: 'What were total sales?',
+    });
+
+    expect(result.isError).toBe(true);
+    invariant(result.content[0].type === 'text');
+    expect(result.content[0].text).toMatch(/did not return an utteranceId/);
+    expect(mocks.mockStreamUtterance).not.toHaveBeenCalled();
   });
 
   it('returns a datasource-not-allowed error and never asks CABU when the decoded datasource is outside tool-scoping', async () => {
