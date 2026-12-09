@@ -13,9 +13,11 @@ import { datasourceEntrySchema, localizationSchema } from '../../../sdks/tableau
 const conversationTokenFieldsSchema = z.object({
   conversationId: z.string().nonempty(),
   scope: z.string().optional(),
-  datasources: z.array(datasourceEntrySchema),
+  datasources: z.array(datasourceEntrySchema).nonempty(),
   localization: localizationSchema,
   embedded: z.boolean().optional(),
+  // Not sent to CES: lets tableau-agent-ask re-check the workbook behind `vdsDatasourceLuid`.
+  workbookLuid: z.string().optional(),
 });
 export type ConversationTokenFields = z.infer<typeof conversationTokenFieldsSchema>;
 

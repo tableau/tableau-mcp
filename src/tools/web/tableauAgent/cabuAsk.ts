@@ -10,6 +10,7 @@ import {
   DatasourceNotAllowedError,
   McpToolError,
   UnknownError,
+  WorkbookNotAllowedError,
 } from '../../../errors/mcpToolError.js';
 import { isTableauAgentToolsEnabled } from '../../../features/tableauAgentTools.js';
 import { useRestApi } from '../../../restApiInstance.js';
@@ -21,9 +22,11 @@ import { getExceptionMessage } from '../../../utils/getExceptionMessage.js';
 import { Provider } from '../../../utils/provider.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
+import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 import { buildCabuAnswer, CabuAnswer } from './cabuAnswer.js';
-import { decodeConversationToken } from './cabuConversationToken.js';
+import { ConversationTokenFields, decodeConversationToken } from './cabuConversationToken.js';
 import { asTableauAgentNotEnabledError } from './cabuErrors.js';
+import { findWorkbookConnections } from './cabuWorkbookConnection.js';
 
 const paramsSchema = {
   conversationToken: z.string().trim().nonempty(),
@@ -83,20 +86,10 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
           }
 
           // The token is unsigned and round-tripped by the caller, so it doesn't prove that
-          // tableau-agent-start-conversation checked these datasources. Re-check them here.
-          for (const { datasourceLuid } of decoded.datasources) {
-            if (!datasourceLuid) {
-              return new DatasourceNotAllowedError(
-                'conversationToken is missing a datasourceLuid for one of its datasources. Start a new conversation with tableau-agent-start-conversation and use the conversationToken it returns.',
-              ).toErr();
-            }
-            const isDatasourceAllowedResult = await resourceAccessChecker.isDatasourceAllowed({
-              datasourceLuid,
-              extra,
-            });
-            if (!isDatasourceAllowedResult.allowed) {
-              return new DatasourceNotAllowedError(isDatasourceAllowedResult.message).toErr();
-            }
+          // tableau-agent-start-conversation checked these datasources. Re-check every ID in it.
+          const tokenError = await recheckTokenAccess(decoded, extra);
+          if (tokenError) {
+            return tokenError.toErr();
           }
 
           return await useRestApi({
@@ -104,6 +97,10 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
             jwtScopes: cabuAskTool.requiredApiScopes,
             callback: async (restApi) => {
               try {
+                const connectionError = await recheckWorkbookConnections(decoded, restApi);
+                if (connectionError) {
+                  return connectionError.toErr();
+                }
                 return await askAndStream(restApi);
               } catch (error) {
                 const notEnabled = asTableauAgentNotEnabledError(error);
@@ -184,3 +181,77 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
 
   return cabuAskTool;
 };
+
+const RESTART_HINT =
+  'Start a new conversation with tableau-agent-start-conversation and use the conversationToken it returns.';
+
+/** Checks the token's data sources and workbook against the server's tool scoping. */
+async function recheckTokenAccess(
+  decoded: ConversationTokenFields,
+  extra: TableauWebRequestHandlerExtra,
+): Promise<McpToolError | undefined> {
+  for (const { datasourceLuid, workbookDatasourceId, vdsDatasourceLuid } of decoded.datasources) {
+    if (!datasourceLuid) {
+      return new DatasourceNotAllowedError(
+        `conversationToken is missing a datasourceLuid for one of its datasources. ${RESTART_HINT}`,
+      );
+    }
+    // CES uses workbookDatasourceId only for a workbook opened in a VizQL session, which these
+    // tools never have, so a token that carries one was not issued by them.
+    if (workbookDatasourceId) {
+      return new DatasourceNotAllowedError(
+        `conversationToken carries a workbookDatasourceId, which tableau-agent-start-conversation never sets. ${RESTART_HINT}`,
+      );
+    }
+    if (vdsDatasourceLuid && !decoded.workbookLuid) {
+      return new DatasourceNotAllowedError(
+        `conversationToken carries a vdsDatasourceLuid without a workbookLuid. ${RESTART_HINT}`,
+      );
+    }
+    const isDatasourceAllowedResult = await resourceAccessChecker.isDatasourceAllowed({
+      datasourceLuid,
+      extra,
+    });
+    if (!isDatasourceAllowedResult.allowed) {
+      return new DatasourceNotAllowedError(isDatasourceAllowedResult.message);
+    }
+  }
+
+  if (decoded.workbookLuid) {
+    const isWorkbookAllowedResult = await resourceAccessChecker.isWorkbookAllowed({
+      workbookId: decoded.workbookLuid,
+      extra,
+    });
+    if (!isWorkbookAllowedResult.allowed) {
+      return new WorkbookNotAllowedError(isWorkbookAllowedResult.message);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * `vdsDatasourceLuid` is the ID of the workbook's own connection to the data source, not a
+ * published data source LUID, so it can't go through `isDatasourceAllowed`. Instead, confirm it
+ * is the token's workbook's connection to the token's (already checked) data source.
+ */
+async function recheckWorkbookConnections(
+  decoded: ConversationTokenFields,
+  restApi: RestApi,
+): Promise<McpToolError | undefined> {
+  const { workbookLuid } = decoded;
+  if (!workbookLuid) {
+    return undefined;
+  }
+  for (const { datasourceLuid, vdsDatasourceLuid } of decoded.datasources) {
+    if (!datasourceLuid || !vdsDatasourceLuid) {
+      continue;
+    }
+    const lookup = await findWorkbookConnections({ restApi, datasourceLuid, workbookLuid });
+    if (lookup.status !== 'found' || !lookup.connectionDatasourceIds.includes(vdsDatasourceLuid)) {
+      return new DatasourceNotAllowedError(
+        `conversationToken's vdsDatasourceLuid is not workbook ${workbookLuid}'s connection to data source ${datasourceLuid}. ${RESTART_HINT}`,
+      );
+    }
+  }
+  return undefined;
+}

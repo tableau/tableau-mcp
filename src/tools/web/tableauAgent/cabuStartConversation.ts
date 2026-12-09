@@ -16,12 +16,12 @@ import type CabuMethods from '../../../sdks/tableau/methods/cabuMethods.js';
 import { Localization } from '../../../sdks/tableau/types/cabu.js';
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
 import { WebMcpServer } from '../../../server.web.js';
-import { getHttpStatus } from '../../../utils/getHttpStatus.js';
 import { Provider } from '../../../utils/provider.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
 import { encodeConversationToken } from './cabuConversationToken.js';
 import { asTableauAgentNotEnabledError } from './cabuErrors.js';
+import { findWorkbookConnections } from './cabuWorkbookConnection.js';
 
 // CES samples field values in the background using this request's session, which `useRestApi`
 // signs out when the callback returns. Sampling a data source takes about 2 s.
@@ -102,35 +102,23 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
               if (workbookLuid) {
                 // CES finds the workbook's connection to this datasource by name, so pass the name
                 // it will look for -- and fail here, not silently in CES, when there is none.
-                const [datasource, connections] = await Promise.all([
-                  restApi.datasourcesMethods.queryDatasource({
-                    siteId: restApi.siteId,
-                    datasourceId: datasourceLuid,
-                  }),
-                  restApi.workbooksMethods
-                    .queryWorkbookConnections({
-                      siteId: restApi.siteId,
-                      workbookId: workbookLuid,
-                    })
-                    .catch((error: unknown) => {
-                      // Clients often pass a view's LUID here. Say how to recover instead of a bare 404.
-                      if (error instanceof Error && getHttpStatus(error) === '404') {
-                        return undefined;
-                      }
-                      throw error;
-                    }),
-                ]);
-                if (!connections) {
+                const lookup = await findWorkbookConnections({
+                  restApi,
+                  datasourceLuid,
+                  workbookLuid,
+                });
+                if (lookup.status === 'workbook-not-found') {
+                  // Clients often pass a view's LUID here. Say how to recover instead of a bare 404.
                   return new ArgsValidationError(
                     `Workbook ${workbookLuid} was not found. If it is a view's LUID, pass that view's workbook.id from list-views or get-view instead, or omit workbookLuid.`,
                   ).toErr();
                 }
-                name = datasource.name;
-                if (!connections.some((connection) => connection.datasource?.name === name)) {
+                if (lookup.status === 'no-connection') {
                   return new ArgsValidationError(
-                    `Workbook ${workbookLuid} does not connect to the data source "${name}" (${datasourceLuid}). Pass a workbook built on this data source, or omit workbookLuid.`,
+                    `Workbook ${workbookLuid} does not connect to the data source "${lookup.datasourceName}" (${datasourceLuid}). Pass a workbook built on this data source, or omit workbookLuid.`,
                   ).toErr();
                 }
+                name = lookup.datasourceName;
               }
 
               let response;
@@ -161,12 +149,21 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
                 await waitForSampling(restApi.cabuMethods, response.conversationId);
               }
 
+              const [firstDatasource, ...otherDatasources] = response.datasources ?? [];
+              if (!firstDatasource) {
+                return new UnknownError(
+                  'Tableau Agent did not return any data sources for this conversation.',
+                ).toErr();
+              }
+
               const conversationToken = encodeConversationToken({
                 conversationId: response.conversationId,
                 scope: response.scope ?? undefined,
-                datasources: response.datasources ?? [],
+                datasources: [firstDatasource, ...otherDatasources],
                 localization: DEFAULT_LOCALIZATION,
                 embedded: false,
+                // tableau-agent-ask re-checks the workbook and its connection on every turn.
+                ...(workbookLuid && { workbookLuid }),
               });
 
               return new Ok({ conversationToken });

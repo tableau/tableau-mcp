@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   deadline: 1_000_000,
   mockAskUtterance: vi.fn(),
   mockStreamUtterance: vi.fn(),
+  mockQueryDatasource: vi.fn(),
+  mockQueryWorkbookConnections: vi.fn(),
   mockIsFeatureEnabled: vi.fn(),
 }));
 
@@ -24,6 +26,8 @@ vi.mock('../../../restApiInstance.js', () => ({
         askUtterance: mocks.mockAskUtterance,
         streamUtterance: mocks.mockStreamUtterance,
       },
+      datasourcesMethods: { queryDatasource: mocks.mockQueryDatasource },
+      workbooksMethods: { queryWorkbookConnections: mocks.mockQueryWorkbookConnections },
       siteId: 'test-site-id',
     }),
   ),
@@ -315,6 +319,148 @@ describe('cabuAskTool', () => {
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toMatch(/did not return an utteranceId/);
     expect(mocks.mockStreamUtterance).not.toHaveBeenCalled();
+  });
+
+  describe('re-checking the token', () => {
+    const datasourceLuid = '11111111-1111-1111-1111-111111111111';
+    const workbookLuid = '22222222-2222-2222-2222-222222222222';
+    const tokenWith = (fields: Partial<Parameters<typeof encodeConversationToken>[0]>): string =>
+      encodeConversationToken({
+        conversationId: 'conversation-1',
+        scope: 'tenant-123',
+        datasources: [{ datasourceLuid }],
+        localization: { locale: 'en-US', language: 'en' },
+        embedded: false,
+        ...fields,
+      });
+
+    beforeEach(() => {
+      mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-1' });
+      mocks.mockStreamUtterance.mockResolvedValue({
+        status: 'complete',
+        responseComplete: { node: 'response', response: 'ok' },
+      });
+      mocks.mockQueryDatasource.mockResolvedValue({ id: datasourceLuid, name: 'Superstore' });
+      mocks.mockQueryWorkbookConnections.mockResolvedValue([
+        { id: 'connection-1', datasource: { id: 'connection-ds-1', name: 'Superstore' } },
+        { id: 'connection-2', datasource: { id: 'connection-ds-2', name: 'Other' } },
+      ]);
+    });
+
+    it('rejects a token with no datasources', async () => {
+      const token = Buffer.from(
+        JSON.stringify({
+          conversationId: 'conversation-1',
+          datasources: [],
+          localization: { locale: 'en-US', language: 'en' },
+        }),
+      ).toString('base64');
+
+      const result = await getToolResult({ conversationToken: token, question: 'q' });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toMatch(/conversationToken is invalid/);
+      expect(mocks.mockAskUtterance).not.toHaveBeenCalled();
+    });
+
+    it('asks when vdsDatasourceLuid is the workbook connection to the datasource', async () => {
+      const result = await getToolResult({
+        conversationToken: tokenWith({
+          workbookLuid,
+          datasources: [{ datasourceLuid, vdsDatasourceLuid: 'connection-ds-1' }],
+        }),
+        question: 'q',
+      });
+
+      expect(result.isError).toBe(false);
+      expect(mocks.mockQueryWorkbookConnections).toHaveBeenCalledWith({
+        siteId: 'test-site-id',
+        workbookId: workbookLuid,
+      });
+      expect(mocks.mockAskUtterance).toHaveBeenCalled();
+    });
+
+    it('rejects an allowed datasourceLuid paired with the connection to a different datasource', async () => {
+      const result = await getToolResult({
+        conversationToken: tokenWith({
+          workbookLuid,
+          datasources: [{ datasourceLuid, vdsDatasourceLuid: 'connection-ds-2' }],
+        }),
+        question: 'q',
+      });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('vdsDatasourceLuid is not workbook');
+      expect(mocks.mockAskUtterance).not.toHaveBeenCalled();
+    });
+
+    it('rejects a vdsDatasourceLuid without a workbookLuid', async () => {
+      const result = await getToolResult({
+        conversationToken: tokenWith({
+          datasources: [{ datasourceLuid, vdsDatasourceLuid: 'connection-ds-1' }],
+        }),
+        question: 'q',
+      });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('without a workbookLuid');
+      expect(mocks.mockAskUtterance).not.toHaveBeenCalled();
+    });
+
+    it('rejects a workbookDatasourceId, which these tools never set', async () => {
+      const result = await getToolResult({
+        conversationToken: tokenWith({
+          datasources: [{ datasourceLuid, workbookDatasourceId: 'federated.abc' }],
+        }),
+        question: 'q',
+      });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('workbookDatasourceId');
+      expect(mocks.mockAskUtterance).not.toHaveBeenCalled();
+    });
+
+    it('rejects a token whose workbook is outside tool-scoping', async () => {
+      vi.stubEnv('INCLUDE_WORKBOOK_IDS', 'some-other-workbook-luid');
+
+      const result = await getToolResult({
+        conversationToken: tokenWith({
+          workbookLuid,
+          datasources: [{ datasourceLuid, vdsDatasourceLuid: 'connection-ds-1' }],
+        }),
+        question: 'q',
+      });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain(
+        `Querying the workbook with LUID ${workbookLuid} is not allowed.`,
+      );
+      expect(mocks.mockAskUtterance).not.toHaveBeenCalled();
+    });
+
+    it('re-checks every datasource in the token, not just the first', async () => {
+      vi.stubEnv('INCLUDE_DATASOURCE_IDS', datasourceLuid);
+
+      const result = await getToolResult({
+        conversationToken: tokenWith({
+          datasources: [
+            { datasourceLuid },
+            { datasourceLuid: '33333333-3333-3333-3333-333333333333' },
+          ],
+        }),
+        question: 'q',
+      });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('33333333-3333-3333-3333-333333333333');
+      expect(mocks.mockAskUtterance).not.toHaveBeenCalled();
+    });
   });
 
   it('returns a datasource-not-allowed error and never asks CABU when the decoded datasource is outside tool-scoping', async () => {

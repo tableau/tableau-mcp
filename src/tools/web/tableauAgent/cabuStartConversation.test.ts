@@ -125,6 +125,17 @@ describe('cabuStartConversationTool', () => {
       });
     });
 
+    it('puts the workbookLuid in the token, so tableau-agent-ask can re-check it', async () => {
+      const result = await getToolResult({ datasourceLuid, workbookLuid });
+
+      invariant(result.content[0].type === 'text');
+      const { conversationToken } = JSON.parse(result.content[0].text);
+      expect(decodeConversationToken(conversationToken)).toMatchObject({
+        workbookLuid,
+        datasources: [{ datasourceLuid, vdsDatasourceLuid: 'embedded-copy-luid' }],
+      });
+    });
+
     it('waits for field sampling before returning, so the session outlives it', async () => {
       const result = await getToolResult({ datasourceLuid, workbookLuid });
 
@@ -210,6 +221,23 @@ describe('cabuStartConversationTool', () => {
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toContain('conversationId');
+  });
+
+  it.each([
+    ['an empty list', []],
+    ['null', null],
+  ])('returns a clear error when CES returns %s for datasources', async (_, datasources) => {
+    mocks.mockStartConversation.mockResolvedValue({
+      conversationId: 'conversation-1',
+      scope: 'tenant-123',
+      datasources,
+    });
+
+    const result = await getToolResult({ datasourceLuid: '11111111-1111-1111-1111-111111111111' });
+
+    expect(result.isError).toBe(true);
+    invariant(result.content[0].type === 'text');
+    expect(result.content[0].text).toContain('did not return any data sources');
   });
 
   it('handles API errors gracefully', async () => {
