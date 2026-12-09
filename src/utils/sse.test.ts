@@ -67,4 +67,54 @@ describe('SseParser', () => {
       { event: 'error', data: '{"error_code":"BAD_REQUEST","error_details":"bad"}' },
     ]);
   });
+
+  it('parses CRLF-framed records', () => {
+    const parser = new SseParser();
+
+    const events = parser.push(
+      'event: response_complete\r\ndata: {"ok":true}\r\n\r\nevent: complete\r\ndata: {}\r\n\r\n',
+    );
+
+    expect(events).toEqual([
+      { event: 'response_complete', data: '{"ok":true}' },
+      { event: 'complete', data: '{}' },
+    ]);
+  });
+
+  it('parses CR-framed records', () => {
+    const parser = new SseParser();
+
+    const events = parser.push('event: complete\rdata: {}\r\r');
+
+    expect(events).toEqual([{ event: 'complete', data: '{}' }]);
+  });
+
+  it('treats a CRLF pair split across pushes as one line ending', () => {
+    const parser = new SseParser();
+
+    expect(parser.push('event: complete\r\ndata: {}\r')).toEqual([]);
+    expect(parser.push('\n\r\n')).toEqual([{ event: 'complete', data: '{}' }]);
+  });
+
+  it('ends a record on a CR at the end of a push, without waiting for the next one', () => {
+    const parser = new SseParser();
+
+    expect(parser.push('event: complete\rdata: {}\r\r')).toEqual([
+      { event: 'complete', data: '{}' },
+    ]);
+  });
+
+  it('strips exactly one space after the field colon', () => {
+    const parser = new SseParser();
+
+    const events = parser.push('event:complete\ndata:  two spaces\n\n');
+
+    expect(events).toEqual([{ event: 'complete', data: ' two spaces' }]);
+  });
+
+  it('throws when an unterminated record exceeds the buffer cap', () => {
+    const parser = new SseParser(10);
+
+    expect(() => parser.push('data: 0123456789')).toThrow(/exceeded 10 characters/);
+  });
 });
