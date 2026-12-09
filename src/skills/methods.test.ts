@@ -11,6 +11,8 @@ import {
 import type { McpServer } from '@modelcontextprotocol/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { readSkillFixture } from './testFixtures.mock.js';
+
 vi.mock('../logging/logger.js', () => ({
   log: vi.fn(),
 }));
@@ -145,7 +147,7 @@ describe('skills/list pagination', () => {
       writeFileSync(join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: tiny\n---\n`);
       writeFileSync(join(dir, name, 'extra.md'), name);
     }
-    return buildSkillRegistry(dir);
+    return buildSkillRegistry(readSkillFixture(dir));
   };
 
   const fetchPages = async (registry: SkillRegistry): Promise<ListPage[]> => {

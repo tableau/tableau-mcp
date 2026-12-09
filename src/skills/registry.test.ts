@@ -5,9 +5,13 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { readSkillFixture } from './testFixtures.mock.js';
+
 vi.mock('../logging/logger.js', () => ({
   log: vi.fn(),
 }));
+
+vi.mock('./repository.js', () => ({ fetchSkillFiles: vi.fn() }));
 
 import { log } from '../logging/logger.js';
 import { InvalidSkillsCursorError } from './cursor.js';
@@ -18,6 +22,7 @@ import {
   resetSkillRegistry,
   type SkillRegistry,
 } from './registry.js';
+import { fetchSkillFiles } from './repository.js';
 
 // SHA-256 digest in the `sha256:<hex>` form the registry emits.
 const registryDigest = (content: string | Buffer): string =>
@@ -99,6 +104,7 @@ describe('registry', () => {
     skillsDir = mkdtempSync(join(tmpdir(), 'skills-registry-'));
     vi.clearAllMocks();
     resetSkillRegistry();
+    vi.mocked(fetchSkillFiles).mockResolvedValue(new Map());
   });
 
   afterEach(() => {
@@ -109,7 +115,7 @@ describe('registry', () => {
     it('parses the name and description from a test-skill-style manifest', () => {
       writeTestSkill('test-skill');
 
-      const { skills } = buildSkillRegistry(skillsDir).list();
+      const { skills } = buildSkillRegistry(readSkillFixture(skillsDir)).list();
 
       expect(skills).toHaveLength(1);
       expect(skills[0].frontmatter).toEqual({ name: 'test-skill', description: DESCRIPTION });
@@ -118,7 +124,7 @@ describe('registry', () => {
     it('skips a skill whose SKILL.md is missing required frontmatter', () => {
       createSkillManifest('test-skill', manifest({ name: 'test-skill' }, body('test-skill'))); // no description
 
-      const registry = buildSkillRegistry(skillsDir);
+      const registry = buildSkillRegistry(readSkillFixture(skillsDir));
 
       expect(registry.list().skills).toHaveLength(0);
       // An invalid skill contributes no files to be served as resources either.
@@ -134,7 +140,7 @@ describe('registry', () => {
         manifest({ name: 'test-skill', description: DESCRIPTION, license: 'MIT' }),
       );
 
-      const { skills } = buildSkillRegistry(skillsDir).list();
+      const { skills } = buildSkillRegistry(readSkillFixture(skillsDir)).list();
 
       expect(skills[0].frontmatter).toEqual({
         name: 'test-skill',
@@ -146,7 +152,7 @@ describe('registry', () => {
     it('skips a skill with no frontmatter block at all', () => {
       createSkillManifest('test-skill', '# test-skill\n\nNo frontmatter here.\n');
 
-      const { skills } = buildSkillRegistry(skillsDir).list();
+      const { skills } = buildSkillRegistry(readSkillFixture(skillsDir)).list();
 
       expect(skills).toHaveLength(0);
       expect(mockLogs('warning')).toHaveLength(1);
@@ -155,7 +161,7 @@ describe('registry', () => {
     it('skips a directory that has no SKILL.md', () => {
       writeMockFile(join('test-skill', 'README.md'), readme('test-skill')); // README but no manifest
 
-      const { skills } = buildSkillRegistry(skillsDir).list();
+      const { skills } = buildSkillRegistry(readSkillFixture(skillsDir)).list();
 
       expect(skills).toHaveLength(0);
       expect(mockLogs('warning')[0].message).toContain('has no SKILL.md');
@@ -167,7 +173,9 @@ describe('registry', () => {
       const manifestText = skillManifest('test-skill');
       writeTestSkill('test-skill');
 
-      const entry = buildSkillRegistry(skillsDir).get('skill://test-skill/SKILL.md');
+      const entry = buildSkillRegistry(readSkillFixture(skillsDir)).get(
+        'skill://test-skill/SKILL.md',
+      );
 
       expect(entry).toBeDefined();
       expect(entry!.resources).toHaveLength(3);
@@ -186,7 +194,7 @@ describe('registry', () => {
     it('includes nested files with forward-slash relative URIs', () => {
       writeTestSkill('test-skill');
 
-      const uris = buildSkillRegistry(skillsDir)
+      const uris = buildSkillRegistry(readSkillFixture(skillsDir))
         .get('skill://test-skill/SKILL.md')!
         .resources.map((r) => r.uri);
 
@@ -195,10 +203,10 @@ describe('registry', () => {
   });
 
   describe('files()', () => {
-    it('returns a path and mime type for every skill file', () => {
+    it('returns snapshot bytes and a mime type for every skill file', () => {
       writeTestSkill('test-skill', { LICENSE: 'MIT' }); // extensionless → binary fallback
 
-      const files = buildSkillRegistry(skillsDir).files();
+      const files = buildSkillRegistry(readSkillFixture(skillsDir)).files();
       const byUri = Object.fromEntries(files.map((f) => [f.uri, f]));
 
       expect(byUri['skill://test-skill/SKILL.md'].mimeType).toBe('text/markdown');
@@ -206,11 +214,79 @@ describe('registry', () => {
       expect(byUri['skill://test-skill/skill-expertise/list-workbooks.md'].mimeType).toBe(
         'text/markdown',
       );
-      expect(byUri['skill://test-skill/SKILL.md'].path).toBe(
-        join(skillsDir, 'test-skill', 'SKILL.md'),
+      expect(byUri['skill://test-skill/SKILL.md'].read().toString()).toBe(
+        skillManifest('test-skill'),
       );
       expect(byUri['skill://test-skill/LICENSE'].mimeType).toBe('application/octet-stream');
     });
+  });
+
+  it('serves the same bytes as the digest after source or returned buffers change', () => {
+    const bytes = Buffer.from(skillManifest('snapshot'));
+    const original = Buffer.from(bytes);
+    const source = new Map([['snapshot/SKILL.md', bytes]]);
+    const registry = buildSkillRegistry(source);
+    bytes.fill(0);
+    source.clear();
+    registry.files()[0].read().fill(0);
+    expect(registry.files()[0].read()).toEqual(original);
+    expect(registry.list().skills[0].resources[0]).toMatchObject({
+      digest: registryDigest(original),
+      size: original.byteLength,
+    });
+  });
+
+  it('encodes special characters in nested resource paths consistently', () => {
+    const registry = buildSkillRegistry(
+      new Map([
+        ['example/SKILL.md', Buffer.from(skillManifest('example'))],
+        ['example/references/café #1?%.md', Buffer.from('Reference')],
+      ]),
+    );
+    const uri = 'skill://example/references/caf%C3%A9%20%231%3F%25.md';
+    expect(registry.get('skill://example/SKILL.md')!.resources.map((r) => r.uri)).toContain(uri);
+    expect(
+      registry
+        .files()
+        .find((f) => f.uri === uri)!
+        .read()
+        .toString(),
+    ).toBe('Reference');
+  });
+
+  it.each(['bad name', 'example'])(
+    'skips the whole invalid skill %s in either file order',
+    (name) => {
+      const invalidPath = name === 'example' ? `${name}/ref\n.md` : `${name}/SKILL.md`;
+      const invalidFiles: Array<[string, Buffer]> = [
+        [`${name}/SKILL.md`, Buffer.from(skillManifest(name))],
+        [invalidPath, Buffer.from('Invalid resource')],
+        [`${name}/reference.md`, Buffer.from('Reference')],
+      ];
+      for (const entries of [invalidFiles, [...invalidFiles].reverse()]) {
+        vi.clearAllMocks();
+        const registry = buildSkillRegistry(
+          new Map([...entries, ['valid/SKILL.md', Buffer.from(skillManifest('valid'))]]),
+        );
+        expect(registry.list().skills.map((skill) => skill.uri)).toEqual([
+          'skill://valid/SKILL.md',
+        ]);
+        expect(registry.files().map((file) => file.uri)).toEqual(['skill://valid/SKILL.md']);
+        expect(mockLogs('warning')).toHaveLength(1);
+        expect(mockLogs('warning')[0].message).toContain('invalid resource path');
+      }
+    },
+  );
+
+  it('excludes a skill with an empty resource path segment', () => {
+    const registry = buildSkillRegistry(
+      new Map([
+        ['example/SKILL.md', Buffer.from(skillManifest('example'))],
+        ['example//ref.md', Buffer.from('Invalid resource')],
+      ]),
+    );
+    expect(registry.list().skills).toEqual([]);
+    expect(registry.files()).toEqual([]);
   });
 
   describe('discovery, sorting, and lookup', () => {
@@ -219,7 +295,7 @@ describe('registry', () => {
       writeTestSkill('another-skill');
       writeMockFile('stray.txt', 'not a skill'); // top-level file must be ignored
 
-      const registry = buildSkillRegistry(skillsDir);
+      const registry = buildSkillRegistry(readSkillFixture(skillsDir));
 
       expect(registry.list().skills.map((s) => s.uri)).toEqual([
         'skill://another-skill/SKILL.md',
@@ -234,7 +310,7 @@ describe('registry', () => {
     it('get() returns the entry for a known URI and undefined otherwise', () => {
       writeTestSkill('test-skill');
 
-      const registry = buildSkillRegistry(skillsDir);
+      const registry = buildSkillRegistry(readSkillFixture(skillsDir));
 
       expect(registry.get('skill://test-skill/SKILL.md')?.uri).toBe('skill://test-skill/SKILL.md');
       expect(registry.get('skill://nope/SKILL.md')).toBeUndefined();
@@ -255,7 +331,7 @@ describe('registry', () => {
         'skill-expertise/.list-workbooks.md.swp': 'vim swap',
       });
 
-      const registry = buildSkillRegistry(skillsDir);
+      const registry = buildSkillRegistry(readSkillFixture(skillsDir));
 
       expect(registry.files().map((f) => f.uri)).toEqual(REAL_URIS);
       expect(
@@ -270,7 +346,7 @@ describe('registry', () => {
       writeTestSkill('test-skill');
       writeMockFile('.git/HEAD', 'ref: refs/heads/main');
 
-      const registry = buildSkillRegistry(skillsDir);
+      const registry = buildSkillRegistry(readSkillFixture(skillsDir));
 
       expect(registry.list().skills.map((s) => s.uri)).toEqual(['skill://test-skill/SKILL.md']);
       expect(mockLogs('warning')).toHaveLength(0);
@@ -279,22 +355,10 @@ describe('registry', () => {
 
   describe('empty and missing directories', () => {
     it('returns an empty registry for an empty skills directory', () => {
-      const registry = buildSkillRegistry(skillsDir);
+      const registry = buildSkillRegistry(readSkillFixture(skillsDir));
 
       expect(registry.list().skills).toEqual([]);
       expect(registry.files()).toEqual([]);
-    });
-
-    it('returns an empty registry when the skills directory is missing', () => {
-      const missing = join(skillsDir, 'does-not-exist');
-
-      const registry = buildSkillRegistry(missing);
-
-      expect(registry.list().skills).toEqual([]);
-      expect(registry.files()).toEqual([]);
-      expect(mockLogs('info').some((e) => e.message.includes('No skills directory found'))).toBe(
-        true,
-      );
     });
   });
 
@@ -335,7 +399,7 @@ describe('registry', () => {
     ])('pages %i skills as %j with no gaps or duplicates', (count, pageSizes) => {
       writeTinySkills(count);
 
-      const pages = collectPages(buildSkillRegistry(skillsDir));
+      const pages = collectPages(buildSkillRegistry(readSkillFixture(skillsDir)));
 
       expect(pages.map((p) => p.skills.length)).toEqual(pageSizes);
       pages.forEach((page, i) => {
@@ -349,7 +413,7 @@ describe('registry', () => {
 
     it('returns the same page for the same cursor', () => {
       writeTinySkills(2 * N + 1);
-      const registry = buildSkillRegistry(skillsDir);
+      const registry = buildSkillRegistry(readSkillFixture(skillsDir));
       const { nextCursor } = registry.list();
 
       expect(registry.list(nextCursor)).toEqual(registry.list(nextCursor));
@@ -358,7 +422,7 @@ describe('registry', () => {
 
     it('keeps get() and files() complete beyond the first page', () => {
       writeTinySkills(N + 1);
-      const registry = buildSkillRegistry(skillsDir);
+      const registry = buildSkillRegistry(readSkillFixture(skillsDir));
 
       expect(registry.list().skills.map((s) => s.uri)).not.toContain(tinyUri(N));
       expect(registry.get(tinyUri(N))?.uri).toBe(tinyUri(N));
@@ -371,7 +435,7 @@ describe('registry', () => {
       );
       createSkillManifest('big', manifest({ name: 'big', description: 'many files' }), extra);
 
-      const entry = buildSkillRegistry(skillsDir).list().skills[0];
+      const entry = buildSkillRegistry(readSkillFixture(skillsDir)).list().skills[0];
 
       expect(entry.uri).toBe('skill://big/SKILL.md');
       expect(entry.resources).toHaveLength(121);
@@ -380,13 +444,47 @@ describe('registry', () => {
     it('rejects an invalid cursor with the cursor module error', () => {
       writeTinySkills(N + 1);
 
-      expect(() => buildSkillRegistry(skillsDir).list('invalid!')).toThrow(
+      expect(() => buildSkillRegistry(readSkillFixture(skillsDir)).list('invalid!')).toThrow(
         InvalidSkillsCursorError,
       );
     });
   });
 
   describe('getSkillRegistry / resetSkillRegistry', () => {
+    it('shares one in-flight download across concurrent callers and later reads', async () => {
+      const files = new Map([['inventory/SKILL.md', Buffer.from(skillManifest('inventory'))]]);
+      let finish!: (value: typeof files) => void;
+      vi.mocked(fetchSkillFiles).mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      const first = getSkillRegistry();
+      const second = getSkillRegistry();
+      expect(fetchSkillFiles).toHaveBeenCalledTimes(1);
+      finish(files);
+      const registry = await first;
+      expect(await second).toBe(registry);
+      const entry = registry.list().skills[0];
+      expect(registry.get(entry.uri)).toBe(entry);
+      expect(registry.files()[0].read().toString()).toBe(skillManifest('inventory'));
+      expect(await getSkillRegistry()).toBe(registry);
+      expect(fetchSkillFiles).toHaveBeenCalledTimes(1);
+    });
+
+    it('caches a failed download without retries until reset', async () => {
+      const failure = new Error('download unavailable');
+      vi.mocked(fetchSkillFiles).mockRejectedValue(failure);
+      await expect(getSkillRegistry()).rejects.toBe(failure);
+      await expect(getSkillRegistry()).rejects.toBe(failure);
+      expect(fetchSkillFiles).toHaveBeenCalledTimes(1);
+      expect(mockLogs('warning')).toHaveLength(1);
+      resetSkillRegistry();
+      vi.mocked(fetchSkillFiles).mockResolvedValue(new Map());
+      expect((await getSkillRegistry()).list().skills).toEqual([]);
+      expect(fetchSkillFiles).toHaveBeenCalledTimes(2);
+    });
+
     it('memoizes the registry across calls and rebuilds after reset', async () => {
       const first = await getSkillRegistry();
       const second = await getSkillRegistry();

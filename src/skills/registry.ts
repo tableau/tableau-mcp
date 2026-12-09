@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
-import { type Dirent, readdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
 
 import { lookup } from 'mime-types';
 
 import { log } from '../logging/logger.js';
 import { formatZodError } from '../utils/formatZodError.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
+import { fetchSkillFiles, type SkillSourceFiles } from './repository.js';
 import {
   type SkillEntry as SkillData,
   SkillFrontmatterSchema,
@@ -16,12 +15,12 @@ import {
 /** Representation of a single skill file */
 export type SkillFile = {
   uri: string;
-  path: string;
+  read: () => Buffer;
   mimeType: string;
 };
 
 /**
- * Read-only view over the skills discovered on disk. Built once and memoized (see
+ * Read-only view over a snapshot of skill files. Built once and memoized (see
  * `getSkillRegistry`). The accessor methods close over the immutable, pre-sorted data.
  */
 export type SkillRegistry = {
@@ -40,13 +39,6 @@ export const MAX_SKILLS_PAGE_SIZE = 30;
 // for unknown/extensionless files, so fall back to a binary type.
 function mimeTypeFor(filePath: string): string {
   return lookup(filePath) || 'application/octet-stream';
-}
-
-// TODO W-24281166: Skills currently live under `src/skills/mockSkills` until we can read from
-// the public repository. Once skills are synced from there, the sync must also refresh the cached
-// registry (`resetSkillRegistry`) and re-register resources, or reads will hit stale paths.
-function getSkillsDir(): string {
-  return resolve(process.cwd(), 'src', 'skills', 'mockSkills');
 }
 
 /**
@@ -83,24 +75,6 @@ function parseFrontmatter(content: string): Record<string, unknown> {
   return frontmatter;
 }
 
-/** Recursively collect every non-dotfile (not directory) under `dir`, as absolute paths. */
-function walkFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    // Skip dotfiles and dot-directories (.DS_Store, .git, .*.swp, ...)
-    if (entry.name.startsWith('.')) {
-      continue;
-    }
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      out.push(...walkFiles(full));
-    } else if (entry.isFile()) {
-      out.push(full);
-    }
-  }
-  return out;
-}
-
 function sha256(bytes: Buffer): string {
   return `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 }
@@ -123,45 +97,43 @@ function makeRegistry(sortedEntries: SkillData[], fileEntries: SkillFile[]): Ski
   };
 }
 
-/**
- * Build a skill registry by traversing through src/skills/mockSkills.
- * Every file in the directory (including `SKILL.md`) becomes a resource with a SHA-256 digest
- * and byte size. Malformed or incomplete skills are skipped with a warning; a missing skills
- * directory yields an empty registry. Pure/uncached; callers memoize via `getSkillRegistry`.
- */
-export function buildSkillRegistry(skillsDir: string = getSkillsDir()): SkillRegistry {
-  let directories: Dirent[];
-  try {
-    directories = readdirSync(skillsDir, { withFileTypes: true });
-  } catch (error) {
-    // If there are no skills found, return an empty registry
+/** Build a registry from one snapshot; malformed skills are skipped with a warning. */
+export function buildSkillRegistry(sourceFiles: SkillSourceFiles): SkillRegistry {
+  const groups = new Map<string, Map<string, Buffer>>();
+  const invalidSkills = new Set<string>();
+  for (const [path, bytes] of sourceFiles) {
+    const [name, ...parts] = path.split('/');
+    if (!parts.length || [name, ...parts].some((part) => part.startsWith('.'))) continue;
+    if (
+      !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) ||
+      parts.some(
+        (part) =>
+          !part || [...part].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127),
+      )
+    ) {
+      invalidSkills.add(name);
+      continue;
+    }
+    const group = groups.get(name) ?? new Map<string, Buffer>();
+    // Own the snapshot bytes so source mutations cannot invalidate resource digests.
+    group.set(parts.join('/'), Buffer.from(bytes));
+    groups.set(name, group);
+  }
+
+  for (const name of invalidSkills) {
+    groups.delete(name);
     log({
-      level: 'info',
-      message: `No skills directory found at ${skillsDir}; serving 0 skills.`,
+      level: 'warning',
+      message: `Skill ${JSON.stringify(name)} has an invalid resource path; skipping.`,
       logger: LOGGER,
-      data: error,
     });
-    return makeRegistry([], []);
   }
 
   const skillData: SkillData[] = [];
-  // files represents a lookup table for all skill-related resources/scripts/assets
   const files: SkillFile[] = [];
-
-  for (const directory of directories) {
-    if (!directory.isDirectory() || directory.name.startsWith('.')) {
-      continue;
-    }
-
-    const name = directory.name;
-    const skillPath = join(skillsDir, name);
-    const manifestPath = join(skillPath, SKILL_MANIFEST);
-
-    let manifest: string;
-    try {
-      // Retrieve contents of SKILL.md file
-      manifest = readFileSync(manifestPath, 'utf-8');
-    } catch {
+  for (const [name, group] of groups) {
+    const manifest = group.get(SKILL_MANIFEST);
+    if (!manifest) {
       log({
         level: 'warning',
         message: `Skill "${name}" has no ${SKILL_MANIFEST}; skipping.`,
@@ -169,9 +141,9 @@ export function buildSkillRegistry(skillsDir: string = getSkillsDir()): SkillReg
       });
       continue;
     }
-
-    // Validate the required "name" and "description" frontmatter before collecting any files
-    const frontmatter = SkillFrontmatterSchema.safeParse(parseFrontmatter(manifest));
+    const frontmatter = SkillFrontmatterSchema.safeParse(
+      parseFrontmatter(manifest.toString('utf-8')),
+    );
     if (!frontmatter.success) {
       log({
         level: 'warning',
@@ -180,50 +152,55 @@ export function buildSkillRegistry(skillsDir: string = getSkillsDir()): SkillReg
       });
       continue;
     }
-
     const skillResources: SkillResource[] = [];
-    for (const absPath of walkFiles(skillPath).sort()) {
-      const relPath = relative(skillPath, absPath).split(sep).join('/');
-      const uri = `skill://${name}/${relPath}`;
-      const bytes = readFileSync(absPath);
+    const sortedFiles = [...group.entries()];
+    sortedFiles.sort(([firstPath], [secondPath]) => {
+      if (firstPath < secondPath) return -1;
+      if (firstPath > secondPath) return 1;
+      return 0;
+    });
+    for (const [path, bytes] of sortedFiles) {
+      const uri = `skill://${name}/${path.split('/').map(encodeURIComponent).join('/')}`;
       skillResources.push({ uri, digest: sha256(bytes), size: bytes.byteLength });
-      files.push({ uri, path: absPath, mimeType: mimeTypeFor(absPath) });
+      // Return a copy so a caller cannot mutate the bytes behind a published digest.
+      files.push({ uri, mimeType: mimeTypeFor(path), read: () => Buffer.from(bytes) });
     }
-
-    // Add information from a single skill into the list of skillData
+    // Add information from a single skill into the list of skillData.
     skillData.push({
       uri: `skill://${name}/${SKILL_MANIFEST}`,
       frontmatter: frontmatter.data,
       resources: skillResources,
     });
   }
-
   skillData.sort(byUriAsc);
   files.sort(byUriAsc);
-
   log({
     level: 'info',
-    message: `Loaded ${skillData.length} skill(s) from ${skillsDir}.`,
+    message: `Loaded ${skillData.length} skill(s) from the skills snapshot.`,
     logger: LOGGER,
   });
-
   return makeRegistry(skillData, files);
 }
 
-let cached: SkillRegistry | undefined;
+let cached: Promise<SkillRegistry> | undefined;
 
-/**
- * Module-level singleton skill registry, built once from the resolved skills directory and
- * memoized.
- */
-export async function getSkillRegistry(): Promise<SkillRegistry> {
-  if (!cached) {
-    cached = buildSkillRegistry();
-  }
+/** Share one initialization, including failures, across all client sessions in this process. */
+export function getSkillRegistry(): Promise<SkillRegistry> {
+  cached ??= fetchSkillFiles()
+    .then(buildSkillRegistry)
+    .catch((error: unknown) => {
+      log({
+        level: 'warning',
+        message: 'Could not load the public skills repository; restart the server to retry.',
+        logger: LOGGER,
+        data: error,
+      });
+      throw error;
+    });
   return cached;
 }
 
-/** Test-only: clears the memoized registry so the next `getSkillRegistry()` rebuilds. */
+/** Test-only: clear the process snapshot. Production refreshes by restarting. */
 export function resetSkillRegistry(): void {
   cached = undefined;
 }

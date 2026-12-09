@@ -1,3 +1,12 @@
+vi.mock('./skills/repository.js', () => ({
+  fetchSkillFiles: vi.fn(
+    async () =>
+      new Map([
+        ['fixture/SKILL.md', Buffer.from('---\nname: fixture\ndescription: Test skill\n---\n')],
+      ]),
+  ),
+}));
+
 import { McpServer, type ServerContext } from '@modelcontextprotocol/server';
 import type { MockedFunction } from 'vitest';
 
@@ -19,6 +28,8 @@ import {
   getRequiredMcpScopesForTool,
   MCP_WILDCARD_SCOPE,
 } from './server/oauth/scopes.js';
+import { resetSkillRegistry } from './skills/registry.js';
+import { fetchSkillFiles } from './skills/repository.js';
 import { stubDefaultEnvVars, testProductVersion } from './testShared.js';
 import { toStandardSchema } from './tools/toolContext.js';
 import { getInspectKnowledgeContextTool } from './tools/web/knowledge/inspectKnowledgeContext.js';
@@ -267,6 +278,56 @@ describe('server', () => {
     await server.registerTools();
 
     expect(server.mcpServer.server.registerCapabilities).not.toHaveBeenCalled();
+  });
+
+  it('registers ordinary tools before a slow skills download finishes', async () => {
+    resetSkillRegistry();
+    let finish!: (files: Map<string, Uint8Array>) => void;
+    vi.mocked(fetchSkillFiles).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'skills-over-mcp',
+    );
+    const server = getServer();
+    let settled = false;
+    const registration = server.registerTools().finally(() => {
+      settled = true;
+    });
+    try {
+      await vi.waitFor(() => expect(fetchSkillFiles).toHaveBeenCalled());
+      expect(server.mcpServer.registerTool).toHaveBeenCalled();
+      expect(settled).toBe(false);
+    } finally {
+      finish(new Map());
+      await registration;
+      resetSkillRegistry();
+    }
+  });
+
+  it('keeps Tableau tools available when the public skills repository cannot be loaded', async () => {
+    resetSkillRegistry();
+    vi.mocked(fetchSkillFiles).mockRejectedValueOnce(new Error('Repository unavailable'));
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'skills-over-mcp',
+    );
+    const server = getServer();
+    try {
+      await expect(server.registerTools()).resolves.toBeUndefined();
+      expect(server.mcpServer.registerTool).toHaveBeenCalledWith(
+        'list-workbooks',
+        expect.anything(),
+        expect.any(Function),
+      );
+      const call = vi
+        .mocked(server.mcpServer.server.setRequestHandler)
+        .mock.calls.find(([method]) => method === 'skills/list');
+      expect(call).toBeDefined();
+    } finally {
+      resetSkillRegistry();
+    }
   });
 
   const adminPromptNamesInInstructions = [

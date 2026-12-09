@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { isUtf8 } from 'node:buffer';
 
 import {
   ProtocolError,
@@ -9,9 +9,8 @@ import {
 import { getFeatureGate } from '../features/init.js';
 import { log } from '../logging/logger.js';
 import { type Server } from '../server.js';
-import { getExceptionMessage } from '../utils/getExceptionMessage.js';
 import { registerSkillMethodHandlers } from './methods.js';
-import { getSkillRegistry } from './registry.js';
+import { getSkillRegistry, type SkillRegistry } from './registry.js';
 
 const LOGGER = 'skills';
 
@@ -45,7 +44,18 @@ export async function registerSkills(server: Server): Promise<void> {
   // desktop registerTools() paths and must register only once.
   registeredServer.add(mcp);
 
-  const registry = await getSkillRegistry();
+  let registry: SkillRegistry;
+  try {
+    registry = await getSkillRegistry();
+  } catch {
+    // A failed download must not prevent unrelated tools from registering, or look
+    // like a successfully loaded empty catalog. The process caches the failure.
+    const unavailable = (): never => {
+      throw new ProtocolError(ProtocolErrorCode.InternalError, 'Skills repository unavailable.');
+    };
+    registerSkillMethodHandlers(mcp, { list: unavailable, get: unavailable, files: () => [] });
+    return;
+  }
   // Registered even when the catalog is empty: an empty skills/list is a valid response.
   registerSkillMethodHandlers(mcp, registry);
 
@@ -60,33 +70,16 @@ export async function registerSkills(server: Server): Promise<void> {
     return;
   }
 
-  for (const { uri, path, mimeType } of files) {
+  for (const { uri, read, mimeType } of files) {
     // The URI is unique per file, so it doubles as the resource's registration name.
     mcp.registerResource(uri, uri, { mimeType }, async (): Promise<ReadResourceResult> => {
-      let bytes: Buffer;
-      try {
-        bytes = await readFile(path);
-      } catch (error) {
-        // If the file is moved/removed after the skillRegistry is created, log the details
-        // server-side; the client only sees the skill:// URI, never the absolute path.
-        log({
-          level: 'warning',
-          message: `Failed to read skill resource ${uri} at ${path}: ${getExceptionMessage(error)}`,
-          logger: LOGGER,
-        });
-        if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
-          // Same code and message the SDK uses for an unknown resource URI.
-          throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Resource ${uri} not found`);
-        }
-        throw new ProtocolError(
-          ProtocolErrorCode.InternalError,
-          `Failed to read skill resource ${uri}`,
-        );
-      }
+      const bytes = read();
+      // Validate before decoding: invalid UTF-8 stays binary; valid text retains its BOM.
+      const text = isTextMimeType(mimeType) && isUtf8(bytes) ? bytes.toString('utf-8') : undefined;
       return {
         contents: [
-          isTextMimeType(mimeType)
-            ? { uri, mimeType, text: bytes.toString('utf-8') }
+          text !== undefined
+            ? { uri, mimeType, text }
             : { uri, mimeType, blob: bytes.toString('base64') },
         ],
       };
