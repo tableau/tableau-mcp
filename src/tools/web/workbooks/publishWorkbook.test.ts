@@ -1110,6 +1110,36 @@ describe('publishWorkbookTool', () => {
     },
   );
 
+  it.each([
+    { groupings: true, expected: true },
+    { groupings: false, expected: false },
+  ])(
+    'counts a group scope as granting the optional scope when scope groupings are $groupings',
+    async ({ groupings, expected }) => {
+      vi.stubEnv('ENABLE_SCOPE_GROUPINGS', String(groupings));
+      mocks.mockValidateWorkbookAndUpload.mockResolvedValue({
+        timestamp: '2026-06-10T14:32:18.456Z',
+        uploadId: 'validated-upload-id',
+      });
+      const extra = getMockExtra();
+      extra.config.oauth = { ...extra.config.oauth, enforceScopes: true, advertiseApiScopes: true };
+      extra.authInfo = {
+        token: 'test-token',
+        clientId: 'test-client',
+        scopes: ['tableau:insights:embed'],
+      };
+      const callback = await Provider.from(getPublishWorkbookTool(new WebMcpServer()).callback);
+
+      const result = await callback(
+        { ...validArgs, workbookFilePath: undefined, personalSpace: true, overwrite: false },
+        extra,
+      );
+
+      expect(result.isError).toBe(false);
+      expect(mocks.mockQueryWorkbookPermissions).toHaveBeenCalledTimes(expected ? 1 : 0);
+    },
+  );
+
   it('does not fetch permissions for a Personal Space publish', async () => {
     mocks.mockIsFeatureEnabled.mockResolvedValue(true);
     mocks.mockValidateWorkbookAndUpload.mockResolvedValue({

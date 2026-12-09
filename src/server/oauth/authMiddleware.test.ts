@@ -1104,6 +1104,127 @@ describe('MCP wildcard scope', () => {
   });
 });
 
+describe('scope groupings', () => {
+  const clientId = 'test-client';
+  const G = 'tableau:insights:embed';
+  const tool = 'list-pulse-metrics-from-metric-ids';
+
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+    stubDefaultEnvVars();
+    vi.stubEnv('OAUTH_DISABLE_SCOPES', 'false');
+    vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+    vi.stubEnv('OAUTH_RESOURCE_URI', 'https://mcp.example.com');
+    mocks.isFeatureEnabled.mockImplementation(async (flag: string) => flag === 'scope-groupings');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    stubDefaultEnvVars();
+    mocks.isFeatureEnabled.mockResolvedValue(false);
+  });
+
+  // `scopes` undefined sends no bearer token.
+  async function drive(
+    scopes: string[] | undefined,
+    body: unknown,
+  ): Promise<{ res: any; next: ReturnType<typeof vi.fn> }> {
+    const middleware = authMiddleware(makeValidator(new Ok({ scopes, clientId })));
+    const req = {
+      headers: scopes ? { authorization: 'Bearer valid-token' } : {},
+      method: 'POST',
+      body,
+    } as unknown as AuthenticatedRequest;
+    const res = makeRes();
+    const next = vi.fn();
+    await middleware(req, res, next);
+    return { res, next };
+  }
+
+  const challengeScopes = (res: any): string[] =>
+    /scope="([^"]*)"/.exec(res.headers['WWW-Authenticate'])![1].split(' ');
+
+  const initializeBody = {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'test-client', version: '1.0.0' },
+    },
+  };
+  const callBody = (name: string): Record<string, unknown> => ({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name, arguments: {} },
+  });
+
+  it('accepts a group scope in place of the member API scopes a tool needs', async () => {
+    const { next } = await drive(
+      ['tableau:mcp:pulse:read', G, MCP_SITE_SETTINGS_READ_SCOPE],
+      callBody(tool),
+    );
+
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('still requires the site-settings scope alongside a group scope', async () => {
+    const { res, next } = await drive(['tableau:mcp:pulse:read', G], callBody(tool));
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(403);
+    expect(res.body.error_description).toContain(MCP_SITE_SETTINGS_READ_SCOPE);
+  });
+
+  it('asks for the group in place of its members when no token is present', async () => {
+    const { res } = await drive(undefined, initializeBody);
+
+    expect(res.statusCode).toBe(401);
+    expect(challengeScopes(res)).toEqual(expect.arrayContaining([G, MCP_SITE_SETTINGS_READ_SCOPE]));
+    expect(challengeScopes(res)).not.toContain('tableau:insight_metrics:read');
+    expect(challengeScopes(res)).not.toContain('tableau:content:read');
+  });
+
+  it('keeps the held group in a step-up challenge instead of its members', async () => {
+    const { res } = await drive(
+      ['tableau:mcp:datasource:read', G, MCP_SITE_SETTINGS_READ_SCOPE],
+      callBody('query-datasource'),
+    );
+
+    expect(res.statusCode).toBe(403);
+    expect(challengeScopes(res)).toEqual(
+      expect.arrayContaining([G, 'tableau:viz_data_service:read']),
+    );
+    expect(challengeScopes(res)).not.toContain('tableau:content:read');
+  });
+
+  it('honors ENABLE_SCOPE_GROUPINGS with the flag off', async () => {
+    mocks.isFeatureEnabled.mockResolvedValue(false);
+    vi.stubEnv('ENABLE_SCOPE_GROUPINGS', 'true');
+
+    const { next } = await drive(
+      ['tableau:mcp:pulse:read', G, MCP_SITE_SETTINGS_READ_SCOPE],
+      callBody(tool),
+    );
+
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a group-only grant when scope groupings are off', async () => {
+    mocks.isFeatureEnabled.mockResolvedValue(false);
+
+    const { res, next } = await drive(
+      ['tableau:mcp:pulse:read', G, MCP_SITE_SETTINGS_READ_SCOPE],
+      callBody(tool),
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(403);
+  });
+});
+
 // W-25002517: the signed confirmation tokens hash a pre-state read into the token, so run-flow,
 // run-flow-task and the extract-refresh-task update tools gained API scopes for that read
 // (flow_runs:read, flow_tasks:read, tasks:read), and tableau:tasks:write (not a Tableau scope) was
