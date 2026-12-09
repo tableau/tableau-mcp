@@ -7,7 +7,7 @@ import invariant from '../../../utils/invariant.js';
 import { Provider } from '../../../utils/provider.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import { getCabuAskTool } from './cabuAsk.js';
-import { encodeConversationToken } from './cabuConversationToken.js';
+import { decodeConversationToken, encodeConversationToken } from './cabuConversationToken.js';
 
 const mocks = vi.hoisted(() => ({
   deadline: 1_000_000,
@@ -64,8 +64,8 @@ describe('cabuAskTool', () => {
     expect(tool.paramsSchema).toMatchObject({
       conversationToken: expect.any(Object),
       question: expect.any(Object),
-      parentLuid: expect.any(Object),
     });
+    expect(tool.paramsSchema).not.toHaveProperty('parentLuid');
   });
 
   it('returns a clear error when conversationToken is invalid or corrupted', async () => {
@@ -117,65 +117,46 @@ describe('cabuAskTool', () => {
     invariant(result.content[0].type === 'text');
     const parsed = JSON.parse(result.content[0].text);
     expect(parsed.response).toBe('Sales were highest in the West region.');
-    expect(parsed.nextParentLuid).toBe('aaaaaaaa-1111-2222-3333-444444444444');
+    expect(parsed).not.toHaveProperty('nextParentLuid');
+    expect(decodeConversationToken(parsed.conversationToken)).toEqual({
+      ...decodeConversationToken(VALID_TOKEN),
+      parentLuid: 'aaaaaaaa-1111-2222-3333-444444444444',
+    });
   });
 
-  it('threads parentLuid across two simulated turns', async () => {
-    mocks.mockAskUtterance.mockResolvedValueOnce({ utteranceId: 'utterance-1' });
-    mocks.mockStreamUtterance.mockResolvedValueOnce({
+  it("sends the token's parentLuid, and keeps it when the answer has no chatLuid", async () => {
+    const warn = vi.spyOn(loggerModule, 'log');
+    mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-2' });
+    mocks.mockStreamUtterance.mockResolvedValue({
       status: 'complete',
-      responseComplete: {
-        node: 'response',
-        response: 'Total sales were $1,000,000.',
-        chatLuid: 'aaaaaaaa-1111-2222-3333-444444444444',
-      },
+      responseComplete: { node: 'response', response: 'In the West region, sales were $400,000.' },
+    });
+    const token = encodeConversationToken({
+      ...decodeConversationToken(VALID_TOKEN),
+      parentLuid: 'aaaaaaaa-1111-2222-3333-444444444444',
     });
 
-    const turn1 = await getToolResult({
-      conversationToken: VALID_TOKEN,
-      question: 'What were total sales?',
-    });
-    invariant(turn1.content[0].type === 'text');
-    const turn1Parsed = JSON.parse(turn1.content[0].text);
-
-    expect(mocks.mockAskUtterance).toHaveBeenNthCalledWith(
-      1,
-      'conversation-1',
-      expect.objectContaining({ parentLuid: undefined }),
-      mocks.deadline,
-    );
-
-    mocks.mockAskUtterance.mockResolvedValueOnce({ utteranceId: 'utterance-2' });
-    mocks.mockStreamUtterance.mockResolvedValueOnce({
-      status: 'complete',
-      responseComplete: {
-        node: 'response',
-        response: 'In the West region, sales were $400,000.',
-        chatLuid: 'bbbbbbbb-1111-2222-3333-444444444444',
-      },
-    });
-
-    const turn2 = await getToolResult({
-      conversationToken: VALID_TOKEN,
+    const result = await getToolResult({
+      conversationToken: token,
       question: 'Now just the West region.',
-      parentLuid: turn1Parsed.nextParentLuid,
     });
-    invariant(turn2.content[0].type === 'text');
-    const turn2Parsed = JSON.parse(turn2.content[0].text);
 
-    // Turn 2 must have threaded turn 1's nextParentLuid forward as this turn's parentLuid --
-    // conversation continuity itself is carried by CES server-side (keyed by conversationId), not
-    // by anything replayed from this process.
-    expect(mocks.mockAskUtterance).toHaveBeenNthCalledWith(
-      2,
+    expect(mocks.mockAskUtterance).toHaveBeenCalledWith(
       'conversation-1',
       expect.objectContaining({ parentLuid: 'aaaaaaaa-1111-2222-3333-444444444444' }),
       mocks.deadline,
     );
-    expect(mocks.mockStreamUtterance).toHaveBeenNthCalledWith(2, 'conversation-1', 'utterance-2', {
-      deadline: mocks.deadline,
-    });
-    expect(turn2Parsed.response).toBe('In the West region, sales were $400,000.');
+    invariant(result.content[0].type === 'text');
+    const parsed = JSON.parse(result.content[0].text);
+    expect(decodeConversationToken(parsed.conversationToken).parentLuid).toBe(
+      'aaaaaaaa-1111-2222-3333-444444444444',
+    );
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'warning',
+        message: 'Tableau Agent returned an answer without a chatLuid',
+      }),
+    );
   });
 
   it('maps a stream error event to a clear error', async () => {
@@ -304,7 +285,10 @@ describe('cabuAskTool', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text)).toEqual({ response: 'Total sales were $2.3M.' });
+    expect(JSON.parse(result.content[0].text)).toEqual({
+      response: 'Total sales were $2.3M.',
+      conversationToken: expect.any(String),
+    });
   });
 
   it('returns a clear error when CES sends an explicit null utteranceId', async () => {

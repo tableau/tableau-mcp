@@ -13,8 +13,8 @@ import {
   WorkbookNotAllowedError,
 } from '../../../errors/mcpToolError.js';
 import { isTableauAgentToolsEnabled } from '../../../features/tableauAgentTools.js';
+import { log } from '../../../logging/logger.js';
 import { useRestApi } from '../../../restApiInstance.js';
-import { luidSchema } from '../../../sdks/routeSafety/ids.js';
 import { RestApi } from '../../../sdks/tableau/restApi.js';
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
 import { WebMcpServer } from '../../../server.web.js';
@@ -24,15 +24,21 @@ import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
 import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 import { buildCabuAnswer, CabuAnswer } from './cabuAnswer.js';
-import { ConversationTokenFields, decodeConversationToken } from './cabuConversationToken.js';
+import {
+  ConversationTokenFields,
+  decodeConversationToken,
+  encodeConversationToken,
+} from './cabuConversationToken.js';
 import { asTableauAgentNotEnabledError } from './cabuErrors.js';
 import { findWorkbookConnections } from './cabuWorkbookConnection.js';
 
 const paramsSchema = {
   conversationToken: z.string().trim().nonempty(),
   question: z.string().trim().nonempty(),
-  parentLuid: luidSchema.optional(),
 };
+
+/** One turn's answer plus the token to pass to the next turn. */
+export type CabuAskResult = CabuAnswer & { conversationToken: string };
 
 export const getCabuAskTool = (server: WebMcpServer): WebTool<typeof paramsSchema> => {
   const config = getConfig();
@@ -42,25 +48,24 @@ export const getCabuAskTool = (server: WebMcpServer): WebTool<typeof paramsSchem
     disabled: new Provider(async () => !(await isTableauAgentToolsEnabled(config))),
     minRequiredRole: SiteRole.VIEWER,
     description: `
-**Call this tool only after the user names Tableau Agent.** Use it only in a conversation that \`tableau-agent-start-conversation\` started because the user's message contained "Ask Tableau Agent", "use Tableau Agent", or "use Tableau's agent" ("Tableau's agent" means Tableau Agent). The word right before "agent" must be "Tableau" or "Tableau's": a request for an agent that doesn't say "Tableau", such as "ask an agent" or "hand this off to an agent", or to "use CABU" does not count. After that, send every follow-up question about that data source here, even when the user doesn't name Tableau Agent again (for example "now just the West region" or "break that down by category"). Do not switch those follow-ups to \`query-datasource\`, and do not start a new conversation for them. Stop using this tool if the user asks to stop using Tableau Agent. Without an open conversation, answer data questions with \`get-datasource-metadata\` and \`query-datasource\`.
+**Call this tool only after the user names Tableau Agent.** Use it only in a conversation that \`tableau-agent-start-conversation\` started because the user's message contained "Ask Tableau Agent", "use Tableau Agent", or "use Tableau's agent" ("Tableau's agent" means Tableau Agent). The word right before "agent" must be "Tableau" or "Tableau's": a request for an agent that doesn't say "Tableau", such as "ask an agent" or "hand this off to an agent" does not count. After that, send every follow-up question about that data source here, even when the user doesn't name Tableau Agent again (for example "now just the West region" or "break that down by category"). Do not switch those follow-ups to \`query-datasource\`, and do not start a new conversation for them. Stop using this tool if the user asks to stop using Tableau Agent. Without an open conversation, answer data questions with \`get-datasource-metadata\` and \`query-datasource\`.
 
 Asks Tableau Agent a question in a conversation started by \`tableau-agent-start-conversation\`. Tableau Agent is an agent that answers analytical questions about a published data source, server-side.
 
 **How it works.** Tableau Agent is like a sub-agent: it sees only the questions you send it in this conversation, not your conversation with the user. Its own LLM interprets the question, queries the data, and writes the answer this tool returns. Tell the user the answer came from Tableau Agent. This call blocks until Tableau Agent finishes, which takes noticeably longer than \`query-datasource\`, often 30 seconds or more. Tableau Agent's LLM runs on the Salesforce LLM gateway, not your token budget.
 
-**The server keeps no state.** The MCP server stores nothing between calls. The \`conversationToken\` from \`tableau-agent-start-conversation\` and the \`nextParentLuid\` from the previous \`tableau-agent-ask\` call are the only link between turns, so pass both back exactly as returned.
+**The server keeps no state.** The MCP server stores nothing between calls. The \`conversationToken\` is the only link between turns, and each call returns a new one that carries this turn's context.
 
 **Parameters:**
 
-- \`conversationToken\` (required): The opaque token returned by \`tableau-agent-start-conversation\`. Pass the same value, unmodified, on every turn of this conversation; \`tableau-agent-ask\` does not return a new one.
+- \`conversationToken\` (required): The opaque token from the most recent call in this conversation: \`tableau-agent-start-conversation\` for the first question, then the previous \`tableau-agent-ask\`. Pass it back unmodified.
 - \`question\` (required): The question to ask Tableau Agent, in natural language.
-- \`parentLuid\` (optional): The \`nextParentLuid\` returned by the previous \`tableau-agent-ask\` call in this conversation. Omit it for the first question; include it on every follow-up so Tableau Agent has the prior turn's context.
 
-Returns the answer text, any datatables (rendered as truncated markdown), a data-details summary, and a \`nextParentLuid\` to pass to the next \`tableau-agent-ask\` call in this conversation.
+Returns the answer text, any datatables (rendered as truncated markdown), a data-details summary, and the \`conversationToken\` to pass to the next \`tableau-agent-ask\` call in this conversation.
 
 **Example Usage (a two-turn conversation):**
-1. \`{ conversationToken: "...", question: "What were total sales?" }\`
-2. \`{ conversationToken: "<same as turn 1>", question: "Now just the West region.", parentLuid: "<nextParentLuid from turn 1>" }\`
+1. \`{ conversationToken: "<from tableau-agent-start-conversation>", question: "What were total sales?" }\`
+2. \`{ conversationToken: "<from turn 1>", question: "Now just the West region." }\`
 `,
     paramsSchema,
     annotations: {
@@ -70,13 +75,10 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
       idempotentHint: false,
       openWorldHint: false,
     },
-    callback: async (
-      { conversationToken, question, parentLuid },
-      extra,
-    ): Promise<CallToolResult> => {
-      return await cabuAskTool.logAndExecute<CabuAnswer>({
+    callback: async ({ conversationToken, question }, extra): Promise<CallToolResult> => {
+      return await cabuAskTool.logAndExecute<CabuAskResult>({
         extra,
-        args: { conversationToken, question, parentLuid },
+        args: { conversationToken, question },
         callback: async () => {
           let decoded: ReturnType<typeof decodeConversationToken>;
           try {
@@ -112,7 +114,9 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
             },
           });
 
-          async function askAndStream(restApi: RestApi): Promise<Result<CabuAnswer, McpToolError>> {
+          async function askAndStream(
+            restApi: RestApi,
+          ): Promise<Result<CabuAskResult, McpToolError>> {
             const { conversationId } = decoded;
             // `cabuMethods` is a getter that builds a new instance on each access.
             const cabu = restApi.cabuMethods;
@@ -125,7 +129,7 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
                 localization: decoded.localization,
                 scope: decoded.scope,
                 datasources: decoded.datasources,
-                parentLuid,
+                parentLuid: decoded.parentLuid,
                 embedded: decoded.embedded,
               },
               deadline,
@@ -171,7 +175,13 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
               ).toErr();
             }
 
-            return new Ok(buildCabuAnswer(responseComplete));
+            return new Ok({
+              ...buildCabuAnswer(responseComplete),
+              conversationToken: encodeConversationToken({
+                ...decoded,
+                parentLuid: nextParentLuid(decoded, responseComplete.chatLuid),
+              }),
+            });
           }
         },
         constrainSuccessResult: (result) => ({ type: 'success', result }),
@@ -181,6 +191,23 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
 
   return cabuAskTool;
 };
+
+function nextParentLuid(
+  decoded: ConversationTokenFields,
+  chatLuid: string | null | undefined,
+): string | undefined {
+  if (chatLuid) {
+    return chatLuid;
+  }
+  // Without a chatLuid, the next question still threads off the last answer CES did identify.
+  log({
+    level: 'warning',
+    logger: 'tableau-agent-ask',
+    message: 'Tableau Agent returned an answer without a chatLuid',
+    data: { conversationId: decoded.conversationId },
+  });
+  return decoded.parentLuid;
+}
 
 const RESTART_HINT =
   'Start a new conversation with tableau-agent-start-conversation and use the conversationToken it returns.';

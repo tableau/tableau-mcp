@@ -31,7 +31,7 @@ dotenv.config({ path: 'tests/eval/.env' });
  *   query-datasource, and must get the numbers right.
  * - tableau-agent: turn 1 opts in with "Ask Tableau Agent:"; later turns are plain. The whole
  *   conversation must run through one Tableau Agent conversation (one start, a tableau-agent-ask every turn,
- *   parentLuid threaded), never call query-datasource, and get the numbers right.
+ *   each passing the conversationToken from the call before it), never call query-datasource, and get the numbers right.
  *
  * Only `smoke` cases run by default. EVAL_DATA_CASES=all runs every case; a comma-separated list of
  * ids runs those. EVAL_DATA_MODES=plain or =tableau-agent runs one mode. EVAL_SUITE=gold runs Tableau
@@ -50,7 +50,7 @@ const agentSystemPrompt = `
   Include the specific numbers from the data in your answer.`;
 
 const startResultSchema = z.object({ conversationToken: z.string() });
-const askResultSchema = z.object({ nextParentLuid: z.string() }).passthrough();
+const askResultSchema = z.object({ conversationToken: z.string() }).passthrough();
 
 function selectCases(): Array<AbCase> {
   const suite = selectSuite();
@@ -115,24 +115,20 @@ function checkTableauAgentTools(turns: Array<ConversationTurn>): Array<string> {
     problems.push('called query_datasource after opting in to Tableau Agent');
   }
 
-  let lastNextParentLuid: string | undefined;
+  // Each ask must pass the token from the last successful call, within and across turns.
+  let lastToken = started.conversationToken;
   turns.forEach((turn, index) => {
     const asks = findCalls(turn.executions, 'tableau_agent_ask');
     if (!asks.length) {
       problems.push(`turn ${index + 1} did not call tableau_agent_ask`);
     }
     for (const ask of asks) {
-      if (ask.arguments.conversationToken !== started.conversationToken) {
-        problems.push(`turn ${index + 1} tableau_agent_ask used another conversation`);
-      }
-      // Each ask must continue from the last answered one, within and across turns.
-      if (lastNextParentLuid && ask.arguments.parentLuid !== lastNextParentLuid) {
+      if (ask.arguments.conversationToken !== lastToken) {
         problems.push(
-          `turn ${index + 1} tableau_agent_ask parentLuid ${ask.arguments.parentLuid} != previous nextParentLuid ${lastNextParentLuid}`,
+          `turn ${index + 1} tableau_agent_ask did not pass the conversationToken from the previous call`,
         );
       }
-      lastNextParentLuid =
-        parseToolResult(ask, askResultSchema)?.nextParentLuid ?? lastNextParentLuid;
+      lastToken = parseToolResult(ask, askResultSchema)?.conversationToken ?? lastToken;
     }
   });
   return problems;

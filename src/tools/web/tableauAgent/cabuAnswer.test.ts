@@ -2,7 +2,7 @@ import { CabuResponseCompleteEvent } from '../../../sdks/tableau/types/cabu.js';
 import { buildCabuAnswer } from './cabuAnswer.js';
 
 describe('buildCabuAnswer', () => {
-  it('assembles response text, dataDetails, and nextParentLuid from a response_complete event', () => {
+  it('assembles response text and dataDetails from a response_complete event', () => {
     const event: CabuResponseCompleteEvent = {
       node: 'response',
       response: 'Sales were highest in the West region.',
@@ -14,7 +14,6 @@ describe('buildCabuAnswer', () => {
       response: 'Sales were highest in the West region.',
       datatables: undefined,
       dataDetails: 'Showing SUM(Sales) by Region.',
-      nextParentLuid: 'chat-luid-1',
     });
   });
 
@@ -89,7 +88,6 @@ describe('buildCabuAnswer', () => {
       response: undefined,
       datatables: undefined,
       dataDetails: undefined,
-      nextParentLuid: undefined,
     });
   });
 });

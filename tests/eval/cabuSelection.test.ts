@@ -25,8 +25,8 @@ dotenv.config({ path: 'tests/eval/.env' });
  * rather than `grade()`.
  *
  * The multi-turn case also checks that a follow-up question stays in the same
- * CABU conversation. It needs CABU to actually answer on the eval site, since
- * `nextParentLuid` only comes back from a real CABU response.
+ * Tableau Agent conversation. It needs Tableau Agent to actually answer on the eval site, since
+ * the follow-up's conversationToken only comes back from a real answer.
  */
 const agentSystemPrompt = `
   You are an assistant responsible for evaluating the results of calling various tools.
@@ -142,11 +142,11 @@ describe('cabu tool selection (eval)', () => {
 
       const turn1Answer = parseToolResult(
         lastTurn1Ask,
-        z.object({ nextParentLuid: z.string() }).passthrough(),
+        z.object({ conversationToken: z.string() }).passthrough(),
       );
       invariant(
         turn1Answer,
-        `turn 1 tableau-agent-ask returned no nextParentLuid. Output: ${lastTurn1Ask.output}`,
+        `turn 1 tableau-agent-ask returned no conversationToken. Output: ${lastTurn1Ask.output}`,
       );
 
       // Turn 2: a follow-up that only makes sense with turn 1's context.
@@ -165,10 +165,7 @@ describe('cabu tool selection (eval)', () => {
       invariant(turn2Asks.length > 0, 'turn 2 did not call tableau-agent-ask');
       const firstTurn2Ask = turn2Asks[0];
 
-      expect(firstTurn2Ask.arguments).toMatchObject({
-        conversationToken: started.conversationToken,
-        parentLuid: turn1Answer.nextParentLuid,
-      });
+      expect(firstTurn2Ask.arguments.conversationToken).toBe(turn1Answer.conversationToken);
     },
     // Two turns, each of which can wait minutes on Tableau Agent.
     2 * SELECTION_TIMEOUT_MS,

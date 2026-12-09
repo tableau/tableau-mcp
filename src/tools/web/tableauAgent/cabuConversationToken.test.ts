@@ -16,10 +16,33 @@ describe('encodeConversationToken / decodeConversationToken', () => {
     embedded: false,
   };
 
-  it('round-trips the conversation fields through base64 JSON', () => {
-    const encoded = encodeConversationToken(fields);
+  it('round-trips the conversation fields, including workbookLuid and parentLuid', () => {
+    const withTurnFields = { ...fields, workbookLuid: 'wb-luid-1', parentLuid: 'chat-luid-1' };
 
-    expect(decodeConversationToken(encoded)).toEqual(fields);
+    expect(decodeConversationToken(encodeConversationToken(withTurnFields))).toEqual(
+      withTurnFields,
+    );
+  });
+
+  it('encodes as base64url and leaves out null fields', () => {
+    const encoded = encodeConversationToken({
+      ...fields,
+      datasources: [{ datasourceLuid: 'ds-luid-1', workbookDatasourceId: null, sdmName: '?>?>' }],
+    });
+
+    expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(decodeConversationToken(encoded).datasources).toEqual([
+      { datasourceLuid: 'ds-luid-1', sdmName: '?>?>' },
+    ]);
+  });
+
+  it('still decodes a standard-base64 token', () => {
+    const token = Buffer.from(JSON.stringify({ ...fields, scope: '?>?>' }), 'utf8').toString(
+      'base64',
+    );
+    expect(token).toMatch(/[+/]/);
+
+    expect(decodeConversationToken(token)).toEqual({ ...fields, scope: '?>?>' });
   });
 
   it('produces an opaque (non-JSON-looking) string', () => {

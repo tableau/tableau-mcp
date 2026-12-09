@@ -46,21 +46,38 @@ describe('a Tableau Agent conversation across tool calls', () => {
       scope: 'tenant-123',
       datasources: [{ datasourceLuid: DATASOURCE_LUID }],
     });
-    mocks.mockAskUtterance
-      .mockResolvedValueOnce({ utteranceId: 'utterance-1' })
-      .mockResolvedValueOnce({ utteranceId: 'utterance-2' });
+    mocks.mockAskUtterance.mockImplementation(async () => ({
+      utteranceId: `utterance-${mocks.mockAskUtterance.mock.calls.length}`,
+    }));
     mocks.mockStreamUtterance
       .mockResolvedValueOnce({
         status: 'complete',
         responseComplete: {
           node: 'response',
           response: 'Total sales were $1,000,000.',
-          chatLuid: 'aaaaaaaa-1111-2222-3333-444444444444',
+          chatLuid: 'chat-1',
         },
       })
       .mockResolvedValueOnce({
         status: 'complete',
-        responseComplete: { node: 'response', response: 'West sales were $400,000.' },
+        responseComplete: {
+          node: 'response',
+          response: 'West sales were $400,000.',
+          chatLuid: 'chat-2',
+        },
+      })
+      .mockResolvedValueOnce({
+        status: 'complete',
+        // No chatLuid: the next token keeps chat-2.
+        responseComplete: { node: 'response', response: 'Furniture was $150,000.' },
+      })
+      .mockResolvedValueOnce({
+        status: 'complete',
+        responseComplete: {
+          node: 'response',
+          response: 'Chairs were $60,000.',
+          chatLuid: 'chat-4',
+        },
       });
 
     // Each call gets its own server and tool instance, so no in-process state can carry over.
@@ -69,47 +86,46 @@ describe('a Tableau Agent conversation across tool calls', () => {
         datasourceLuid: DATASOURCE_LUID,
       }),
     );
-    const turn1 = parse(
-      await call(getCabuAskTool(new WebMcpServer()), {
-        conversationToken: started.conversationToken,
-        question: 'What were total sales?',
-      }),
-    );
-    const turn2 = parse(
-      await call(getCabuAskTool(new WebMcpServer()), {
-        conversationToken: started.conversationToken,
-        question: 'Now just the West region.',
-        parentLuid: turn1.nextParentLuid,
-      }),
-    );
+    const questions = [
+      'What were total sales?',
+      'Now just the West region.',
+      'Break that down by category.',
+      'Just chairs.',
+    ];
+    let { conversationToken } = started;
+    const answers: Array<Record<string, string>> = [];
+    for (const question of questions) {
+      const answer = parse(
+        await call(getCabuAskTool(new WebMcpServer()), { conversationToken, question }),
+      );
+      answers.push(answer);
+      conversationToken = answer.conversationToken;
+    }
 
-    expect(turn2.response).toBe('West sales were $400,000.');
+    expect(answers.map(({ response }) => response)).toEqual([
+      'Total sales were $1,000,000.',
+      'West sales were $400,000.',
+      'Furniture was $150,000.',
+      'Chairs were $60,000.',
+    ]);
     const expectedBody = {
       localization: { locale: 'en-US', language: 'en' },
       scope: 'tenant-123',
       datasources: [{ datasourceLuid: DATASOURCE_LUID }],
       embedded: false,
     };
-    expect(mocks.mockAskUtterance).toHaveBeenNthCalledWith(
-      1,
-      'conversation-1',
-      {
-        ...expectedBody,
-        utterance: { content: 'What were total sales?', source: 'user' },
-        parentLuid: undefined,
-      },
-      mocks.deadline,
-    );
-    expect(mocks.mockAskUtterance).toHaveBeenNthCalledWith(
-      2,
-      'conversation-1',
-      {
-        ...expectedBody,
-        utterance: { content: 'Now just the West region.', source: 'user' },
-        parentLuid: 'aaaaaaaa-1111-2222-3333-444444444444',
-      },
-      mocks.deadline,
-    );
+    [undefined, 'chat-1', 'chat-2', 'chat-2'].forEach((parentLuid, index) => {
+      expect(mocks.mockAskUtterance).toHaveBeenNthCalledWith(
+        index + 1,
+        'conversation-1',
+        {
+          ...expectedBody,
+          utterance: { content: questions[index], source: 'user' },
+          parentLuid,
+        },
+        mocks.deadline,
+      );
+    });
   });
 });
 
