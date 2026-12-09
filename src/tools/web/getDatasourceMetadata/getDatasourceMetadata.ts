@@ -147,7 +147,7 @@ const getDatasourceMetadataToolDescription20263 = `
     `;
 
 const fieldNameQueryGuidance = `
-    name is the display caption; fieldName is the internal query name. For duplicate captions, choose the intended logical table and use exact fieldName values with query-datasource's interpretFieldCaptionsAsFieldNames option. parameterName is the corresponding internal parameter name.
+    name is the display caption; fieldName is the internal query name, omitted when it equals name. Fields are grouped by logicalTableId. For duplicate captions, choose the intended logical table and use exact fieldName values with query-datasource's interpretFieldCaptionsAsFieldNames option. parameterName is the corresponding internal parameter name.
     `;
 
 export const getGetDatasourceMetadataTool = (

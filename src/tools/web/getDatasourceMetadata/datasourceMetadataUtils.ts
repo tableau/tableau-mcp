@@ -10,9 +10,9 @@ import {
 export const fieldSchema = z
   .object({
     name: z.string(),
+    // Omitted when equal to name.
     fieldName: z.string(),
     columnClass: z.string(),
-    logicalTableId: z.string().nullable(),
     dataType: z.string().nullable(),
     defaultAggregation: z.string().nullable(),
     description: z.string().nullable(),
@@ -121,6 +121,8 @@ export const fieldsResultSchema = z.object({
 
 type Parameter = z.infer<typeof parameterSchema>;
 type Field = z.infer<typeof fieldSchema>;
+// The table is used for grouping only; the group already carries it, so fields don't repeat it.
+type TableField = Field & { logicalTableId: string | null };
 type LogicalTableGroup = z.infer<typeof logicalTableGroupSchema>;
 export type FieldsResult = z.infer<typeof fieldsResultSchema>;
 
@@ -170,11 +172,11 @@ export function combineFields(
   );
 
   if (!readMetadataResult.data) {
-    const fields: Field[] = [];
+    const fields: TableField[] = [];
     if (publishedDatasource?.fields.length) {
       // fallback to returning listFields results if we don't have any fields from readMetadata.
       for (const field of publishedDatasource.fields) {
-        const toPush: Field = {
+        const toPush: TableField = {
           name: field.name,
           logicalTableId: null,
         };
@@ -234,10 +236,10 @@ function createFieldsResult(
 }
 
 // Only essential properties, renamed, to reduce tokens.
-function toSimplifiedField(field: FieldMetadata): Field {
-  const simplified: Field = {
+function toSimplifiedField(field: FieldMetadata): TableField {
+  const simplified: TableField = {
     name: field.fieldCaption,
-    fieldName: field.fieldName,
+    ...(field.fieldName !== field.fieldCaption ? { fieldName: field.fieldName } : {}),
     dataType: field.dataType,
     columnClass: field.columnClass,
     logicalTableId: normalizeLogicalTableId(field.logicalTableId),
@@ -320,11 +322,11 @@ function populateFieldWithAdditionalProperties(sourceField: Field, targetField: 
   }
 }
 
-function groupFieldsByLogicalTableId(fields: Field[]): LogicalTableGroup[] {
+function groupFieldsByLogicalTableId(fields: TableField[]): LogicalTableGroup[] {
   const groupedFields = new Map<string | null, Field[]>();
 
-  for (const field of fields) {
-    const groupKey = field.logicalTableId ?? null;
+  for (const { logicalTableId, ...field } of fields) {
+    const groupKey = logicalTableId ?? null;
     const existingGroup = groupedFields.get(groupKey) ?? [];
     existingGroup.push(field);
     groupedFields.set(groupKey, existingGroup);
