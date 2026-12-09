@@ -36,24 +36,25 @@ tool model:
 ## Acceptance criteria
 
 - [x] A `tableau-agent-start-conversation` tool starts a CABU conversation against a PDS (published
-      datasource) and returns a `conversationId` plus an opaque `utteranceArgs` token carrying the
-      invariant per-conversation fields.
+      datasource) and returns one opaque `conversationToken` carrying the per-conversation fields.
 - [x] A `tableau-agent-ask` tool sends an utterance, drains the SSE stream to `complete`, and
       returns an assembled answer (response text, any datatables as truncated markdown, a
-      `dataDetails` summary, and `nextParentLuid` for threading the next question).
+      `dataDetails` summary, and a new `conversationToken`, carrying the answer's `chatLuid`, for
+      the next question).
 - [x] Turn 2+ demonstrably uses prior-turn context (e.g. "now just the West region" correctly
       narrows the prior answer) in a live 3-turn conversation run through Claude Code/Desktop
       against a real CABU- enabled Tableau Cloud site. Run 2026-11-05 via headless `claude -p`
       against `tableauagent1`/test-dataplane1 — see `.work/reports/W-24280234-phase2-cabu-demo.md`.
 - [x] CES-side errors (`error_code`/`error_details` on the `error` SSE event, and non-2xx from the
-      two POSTs) surface as clear tool errors, not raw stack traces. (`CabuResponseError`,
-      `CabuStreamIncompleteError` in `src/errors/mcpToolError.ts`.)
+      two POSTs) surface as clear tool errors, not raw stack traces. (The `TableauAgent*Error`
+      classes in `src/errors/mcpToolError.ts`, mapped per HTTP status in `cabuErrors.ts`.)
 - [x] Both tools are off by default (new `tableau-agent` tool group, gated like other optional
-      groups) so existing tableau-mcp users are unaffected. (`TABLEAU_AGENT_TOOLS_ENABLED` in
-      `src/config.ts`; group defined in `src/tools/web/toolName.ts`.)
+      groups) so existing tableau-mcp users are unaffected. (They need the `tableau-agent-tools`
+      feature flag; `TABLEAU_AGENT_TOOLS_ENABLED=false` can also turn them off. See
+      `src/features/tableauAgentTools.ts`; group defined in `src/tools/web/toolName.ts`.)
 - [x] Unit tests cover request-body construction, SSE parsing (multi-line `data:`, `error` event,
-      missing terminal `complete`, timeout), answer assembly, `utteranceArgs` round-trip, and
-      `parentLuid` threading.
+      missing terminal `complete`, timeout), answer assembly, the `conversationToken` round-trip,
+      and token chaining across turns.
 
 ## Non-goals
 
@@ -68,6 +69,10 @@ tool model:
 - Do not modify: existing tool groups, existing SDK methods classes, or the route-safety guard
   mechanism — only extend it via the established `createGuardedZodios` / raw `_apiClient.axios`
   patterns.
+
+Changed since this spec was written: the tools now accept an optional `workbookLuid` for a published
+data source a workbook connects to (not a workbook-embedded data source), and
+`tableau-agent-start-conversation` waits on `GET sampling/stream` for that case.
 
 ## Constraints
 
@@ -85,8 +90,8 @@ tool model:
   (confirmed to install on `client.axios` directly, so it covers raw `_apiClient.axios.post/get`
   calls too).
 - UX/API behavior: tool descriptions must tell the model to source LUIDs via
-  `list-datasources`/`search-content` and to thread `nextParentLuid` into follow-up
-  `tableau-agent-ask` calls.
+  `list-datasources`/`search-content` and to pass the `conversationToken` from the most recent call
+  into each follow-up `tableau-agent-ask` call.
 - Rollout: new `tableau-agent` tool group, not enabled in any existing group list; demo runs with
   `INCLUDE_TOOLS=...,tableau-agent` explicitly.
 
@@ -108,8 +113,8 @@ demo-site access) not yet having been run — see Open questions.
   (multi-line `data:`, multiple events per read, `error` event, missing terminal `complete`,
   abort/timeout); `cabuMethods` request bodies and cookie capture;
   `tableau-agent-start-conversation` and `tableau-agent-ask` tool argument validation, answer
-  assembly, and error mapping; `utteranceArgs` base64/JSON round-trip; `parentLuid` threading across
-  two simulated turns.
+  assembly, and error mapping; `conversationToken` round-trip; token chaining across four simulated
+  turns.
 - Integration: none automated (no CABU sandbox in CI); covered by the Phase 0 throwaway spike script
   and the Phase 2 manual MCP Inspector run.
 - E2E/manual: a recorded 3-turn conversation through Claude Code/Desktop against the Phase 0 demo
