@@ -39,7 +39,8 @@ const VERSIONED = [
   'Measure fields only',
   'A **bin field** with the same fieldCaption and a binSize property',
   '"binSize": 1000',
-  '"parameters": [',
+  // The query schema names a parameter by parameterCaption; `name` fails validation.
+  '"parameters": [{ "parameterCaption":',
   'Parameters affect entire query; filters restrict returned data',
   '**QUANTITATIVE_DATE**',
 ];
@@ -110,13 +111,20 @@ describe('query-datasource descriptions', () => {
     );
   });
 
+  // Claude Code cuts MCP tool descriptions longer than this when tool search is on.
+  const CLAUDE_CODE_DESCRIPTION_LIMIT = 16_384;
+
+  it.each(variants)('%s fits within the Claude Code description limit', (_name, text) => {
+    expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_DESCRIPTION_LIMIT);
+  });
+
   // Exact sizes: each description is sent on every tools/list. Lower these when you trim;
   // a raise needs a reason in review.
   it.each([
-    ['2025.3', queryDatasourceToolDescription20253, 14_422],
-    ['2026.1', queryDatasourceToolDescription20261, 14_641],
-    ['2026.3', queryDatasourceToolDescription20263, 15_459],
-    ['default', queryDatasourceToolDescription, 9_033],
+    ['2025.3', queryDatasourceToolDescription20253, 14_446],
+    ['2026.1', queryDatasourceToolDescription20261, 14_665],
+    ['2026.3', queryDatasourceToolDescription20263, 15_483],
+    ['default', queryDatasourceToolDescription, 8_998],
   ])('%s is pinned to its measured size', (_name, text, length) => {
     expect(text).toHaveLength(length);
   });

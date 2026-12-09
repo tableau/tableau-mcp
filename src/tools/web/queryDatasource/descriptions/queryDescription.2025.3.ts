@@ -229,7 +229,7 @@ Parameters are values defined in the data source that control its calculations, 
   "query": {
     "fields": [...],
     "filters": [...],
-    "parameters": [{ "name": "Selected Year", "value": 2024 }, { "name": "Currency", "value": "USD" }]
+    "parameters": [{ "parameterCaption": "Selected Year", "value": 2024 }, { "parameterCaption": "Currency", "value": "USD" }]
   }
 }
 \`\`\`

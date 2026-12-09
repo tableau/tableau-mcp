@@ -97,7 +97,7 @@ All filters support an optional \`context\` property (boolean) that controls how
 - Set \`context: false\` on TOP filters to rank/limit results within the established context
 - Omit \`context\` property for simple queries with single filters
 
-**Example: Finding top products within a region:**
+**Example: top product in California** (the SET filter sets the context; TOP ranks within it):
 \`\`\`json
 {
   "filters": [
@@ -105,14 +105,14 @@ All filters support an optional \`context\` property (boolean) that controls how
       "field": { "fieldCaption": "State" },
       "filterType": "SET",
       "values": ["California"],
-      "context": true  // Establish California as the context
+      "context": true
     },
     {
       "field": { "fieldCaption": "Product Name" },
       "filterType": "TOP",
       "howMany": 1,
       "direction": "TOP",
-      "context": false,  // Find top product within California
+      "context": false,
       "fieldToMeasure": { "fieldCaption": "Sales", "function": "SUM" }
     }
   ]
