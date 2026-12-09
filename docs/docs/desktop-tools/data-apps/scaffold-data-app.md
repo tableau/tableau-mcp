@@ -18,7 +18,9 @@ This tool acts on the workbook open in the local %product_name% instance, not on
   - `GET /v<x>/workbook/datasources` — datasource ids in the open workbook. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/listWorkbookDatasources)
 - Lists the workbook's worksheets to match `worksheetId`.
   - `GET /v<x>/workbook/worksheets` — worksheet ids in the open workbook. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
-- Copies the template package into [`TABLEAU_DATA_APP_WORKSPACE_DIR`](../../configuration/mcp-config/env-vars.md#tableau_data_app_workspace_dir) and writes the worksheet fragment to the local cache. Local filesystem; no %ecapi_name% call.
+- Reads the repository location of the running instance when `TABLEAU_DATA_APP_WORKSPACE_DIR` is not set.
+  - `GET /v<x>/app` — the application information of the running instance. [API reference](ext://eca/reference/index.html#tag/Application/operation/getApp)
+- Copies the template package into the data app folder and writes the worksheet fragment to the local cache. Local filesystem; no %ecapi_name% call.
 
 ## Required arguments
 
@@ -42,7 +44,7 @@ Session ID; optional if pinned or unique. A session id is the %product_name% pro
 
 ## Notes and caveats
 
-- **Workspace directory.** The tool refuses until `TABLEAU_DATA_APP_WORKSPACE_DIR` is an absolute directory.
+- **Data app folder.** The tool uses `TABLEAU_DATA_APP_WORKSPACE_DIR`, or the `DataApps` folder in My Tableau Repository when it is not set. It refuses a relative `TABLEAU_DATA_APP_WORKSPACE_DIR`, and it refuses when the variable is not set and %product_name% reports no repository location.
 - **Template package.** The tool refuses when this build does not include `templates/data-app-template.zip`.
 - **Name.** `datappName` must be a data-app name: letters, digits, spaces, dot, underscore, and hyphen only, with no path separators.
 
@@ -89,18 +91,21 @@ space-separated list of them, the same form as a Content-Security-Policy source 
 
 ## Response behavior
 
-The tool copies the template package to a new `<slug>-<suffix>` folder under
-[`TABLEAU_DATA_APP_WORKSPACE_DIR`](../../configuration/mcp-config/env-vars.md#tableau_data_app_workspace_dir),
+The tool copies the template package to a new `<slug>-<suffix>` folder in the data app folder,
 binds it to the datasource, and writes the worksheet fragment to `worksheetFile` in the cache. The
-result is a single object with `packageId`, `sourceDir`, `worksheetFile`, `extensionsDatasourceId`,
-`worksheetId`, and `worksheetName`.
+data app folder is
+[`TABLEAU_DATA_APP_WORKSPACE_DIR`](../../configuration/mcp-config/env-vars.md#tableau_data_app_workspace_dir)
+when it is set. Otherwise it is the `DataApps` folder in My Tableau Repository, which the tool
+creates if needed. The workbook refers to the package folder by its absolute path, so keep the
+folder where it is. The result is a single object with `packageId`, `sourceDir`, `worksheetFile`,
+`extensionsDatasourceId`, `worksheetId`, and `worksheetName`.
 
 ## Example result
 
 ```json
 {
   "packageId": "com.tableau.mcp.sales-demo.3f9a1c2e",
-  "sourceDir": "/Users/me/DataApps/sales-demo-3f9a1c2e",
+  "sourceDir": "/Users/me/Documents/My Tableau Repository/DataApps/sales-demo-3f9a1c2e",
   "worksheetFile": "/Users/me/.tableau-mcp/cache/data-app-worksheet-1795046400000-k3j9x.xml",
   "extensionsDatasourceId": "federated.0abc123",
   "worksheetId": "sheet-sales",
