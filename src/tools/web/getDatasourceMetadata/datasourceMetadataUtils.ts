@@ -3,15 +3,16 @@ import { z } from 'zod';
 import { GraphQLResponse } from '../../../sdks/tableau/apis/metadataApi.js';
 import {
   DatasourceModelResponse,
+  FieldMetadata,
   MetadataResponse,
 } from '../../../sdks/tableau/apis/vizqlDataServiceApi.js';
 
 export const fieldSchema = z
   .object({
     name: z.string(),
+    // Omitted when equal to name.
     fieldName: z.string(),
     columnClass: z.string(),
-    logicalTableId: z.string().nullable(),
     dataType: z.string().nullable(),
     defaultAggregation: z.string().nullable(),
     description: z.string().nullable(),
@@ -94,11 +95,10 @@ export const datasourceModelSchema = z.object({
 });
 
 // Published vs embedded (workbook) data source, resolved authoritatively by the caller (see
-// getDatasourceMetadata): 'published' when the REST datasources collection knows the LUID,
-// 'embedded' when it doesn't (that endpoint only lists published data sources). Left undefined only
-// when it can't be determined — e.g. the REST lookup failed for a non-authoritative reason
-// (permissions/transient) or the enrichment step was skipped. Mirrors the datasourceType
-// discriminator on lineageContentSchema.
+// getDatasourceMetadata.classifyDatasource): 'published' on a Metadata API match or a REST data
+// source with a project, 'embedded' on a REST workbook data source or a REST 404. Left undefined
+// only when REST failed for a non-authoritative reason (permissions/transient) and the Metadata API
+// had no match. Mirrors the datasourceType discriminator on lineageContentSchema.
 export const datasourceTypeSchema = z.enum(['published', 'embedded']);
 export type DatasourceType = z.infer<typeof datasourceTypeSchema>;
 
@@ -121,82 +121,35 @@ export const fieldsResultSchema = z.object({
 
 type Parameter = z.infer<typeof parameterSchema>;
 type Field = z.infer<typeof fieldSchema>;
+// The table is used for grouping only; the group already carries it, so fields don't repeat it.
+type TableField = Field & { logicalTableId: string | null };
 type LogicalTableGroup = z.infer<typeof logicalTableGroupSchema>;
 export type FieldsResult = z.infer<typeof fieldsResultSchema>;
 
+export function nonEmpty(value?: string | null): string | undefined {
+  return value?.trim() ? value : undefined;
+}
+
 export function simplifyReadMetadataResult(
   readMetadataResult: MetadataResponse,
-  datasourceModelResult?: DatasourceModelResponse,
-  datasourceType?: DatasourceType,
+  datasourceModelResult: DatasourceModelResponse | undefined,
+  datasourceType: DatasourceType | undefined,
+  datasourceDescription: string,
 ): FieldsResult {
-  const simplifiedResponse: FieldsResult = {
-    datasourceDescription: '',
-    // The caller resolves published vs embedded authoritatively (see getDatasourceMetadata); we just
-    // stamp it. Left unset when the caller couldn't determine it.
-    ...(datasourceType ? { datasourceType } : {}),
-    ...(datasourceModelResult
-      ? { datasourceModel: getSimplifiedDatasourceModel(datasourceModelResult) }
-      : {}),
-    fieldGroups: [],
-    parameters: [],
-  };
+  const simplifiedResponse = createFieldsResult(
+    datasourceDescription,
+    datasourceModelResult,
+    datasourceType,
+  );
 
   if (!readMetadataResult.data) {
     return simplifiedResponse;
   }
 
-  // This is a simplified response that attempts to reduce tokens by
-  // only including essential fields and renaming properties.
-  const fields: Field[] = [];
-  for (const field of readMetadataResult.data) {
-    const toPush: Field = {
-      name: field.fieldCaption,
-      fieldName: field.fieldName,
-      dataType: field.dataType,
-      columnClass: field.columnClass,
-      logicalTableId: normalizeLogicalTableId(field.logicalTableId),
-    };
-
-    if (field.defaultAggregation) {
-      toPush.defaultAggregation = field.defaultAggregation;
-    }
-
-    if (field.formula) {
-      toPush.formula = field.formula;
-    }
-
-    fields.push(toPush);
-  }
-
-  // Populate parameters from readMetadata results.
-  if (readMetadataResult.extraData?.parameters) {
-    for (const parameter of readMetadataResult.extraData.parameters) {
-      const toPush: Parameter = {
-        name: parameter.parameterCaption,
-        parameterName: parameter.parameterName,
-        parameterType: parameter.parameterType,
-        dataType: parameter.dataType,
-        value: parameter.value,
-      };
-
-      if (parameter.parameterType === 'LIST' && parameter.members) {
-        toPush.members = parameter.members;
-      } else if (parameter.parameterType === 'QUANTITATIVE_DATE') {
-        toPush.minDate = parameter.minDate;
-        toPush.maxDate = parameter.maxDate;
-        toPush.periodValue = parameter.periodValue;
-        toPush.periodType = parameter.periodType;
-      } else if (parameter.parameterType === 'QUANTITATIVE_RANGE') {
-        toPush.min = parameter.min;
-        toPush.max = parameter.max;
-        toPush.step = parameter.step;
-      }
-
-      simplifiedResponse.parameters.push(toPush);
-    }
-  }
-
-  simplifiedResponse.fieldGroups = groupFieldsByLogicalTableId(fields);
+  simplifiedResponse.parameters = toParameters(readMetadataResult);
+  simplifiedResponse.fieldGroups = groupFieldsByLogicalTableId(
+    readMetadataResult.data.map(toSimplifiedField),
+  );
 
   return simplifiedResponse;
 }
@@ -204,31 +157,26 @@ export function simplifyReadMetadataResult(
 export function combineFields(
   readMetadataResult: MetadataResponse,
   listFieldsResult: GraphQLResponse,
-  datasourceModelResult?: DatasourceModelResponse,
-  datasourceType?: DatasourceType,
+  datasourceModelResult: DatasourceModelResponse | undefined,
+  datasourceType: DatasourceType | undefined,
+  datasourceDescription: string,
 ): FieldsResult {
   // Create a response object that combines field data from
   // readMetadata (VizQL Data Service API) and listFields (GraphQL Metadata API) results
   // to optimize for LLM accuracy and reduce tokens in response.
   const publishedDatasource = listFieldsResult.data.publishedDatasources?.[0];
-  const combinedFields: FieldsResult = {
-    datasourceDescription: publishedDatasource?.description ?? '',
-    // The caller resolves published vs embedded authoritatively (see getDatasourceMetadata); we just
-    // stamp it. Left unset when the caller couldn't determine it.
-    ...(datasourceType ? { datasourceType } : {}),
-    ...(datasourceModelResult
-      ? { datasourceModel: getSimplifiedDatasourceModel(datasourceModelResult) }
-      : {}),
-    fieldGroups: [],
-    parameters: [],
-  };
-  const fields: Field[] = [];
+  const combinedFields = createFieldsResult(
+    datasourceDescription,
+    datasourceModelResult,
+    datasourceType,
+  );
 
   if (!readMetadataResult.data) {
+    const fields: TableField[] = [];
     if (publishedDatasource?.fields.length) {
       // fallback to returning listFields results if we don't have any fields from readMetadata.
       for (const field of publishedDatasource.fields) {
-        const toPush: Field = {
+        const toPush: TableField = {
           name: field.name,
           logicalTableId: null,
         };
@@ -248,54 +196,8 @@ export function combineFields(
   }
 
   // Only include fields from readMetadata results in our response object since only those can be used in queries.
-  for (const field of readMetadataResult.data) {
-    // only keeping essential field properties.
-    const toPush: Field = {
-      name: field.fieldCaption,
-      fieldName: field.fieldName,
-      dataType: field.dataType,
-      columnClass: field.columnClass,
-      logicalTableId: normalizeLogicalTableId(field.logicalTableId),
-    };
-
-    if (field.defaultAggregation) {
-      toPush.defaultAggregation = field.defaultAggregation;
-    }
-
-    if (field.formula) {
-      toPush.formula = field.formula;
-    }
-
-    fields.push(toPush);
-  }
-
-  // Populate parameters from readMetadata results.
-  if (readMetadataResult.extraData?.parameters) {
-    for (const parameter of readMetadataResult.extraData.parameters) {
-      const toPush: Parameter = {
-        name: parameter.parameterCaption,
-        parameterName: parameter.parameterName,
-        parameterType: parameter.parameterType,
-        dataType: parameter.dataType,
-        value: parameter.value,
-      };
-
-      if (parameter.parameterType === 'LIST' && parameter.members) {
-        toPush.members = parameter.members;
-      } else if (parameter.parameterType === 'QUANTITATIVE_DATE') {
-        toPush.minDate = parameter.minDate;
-        toPush.maxDate = parameter.maxDate;
-        toPush.periodValue = parameter.periodValue;
-        toPush.periodType = parameter.periodType;
-      } else if (parameter.parameterType === 'QUANTITATIVE_RANGE') {
-        toPush.min = parameter.min;
-        toPush.max = parameter.max;
-        toPush.step = parameter.step;
-      }
-
-      combinedFields.parameters.push(toPush);
-    }
-  }
+  const fields = readMetadataResult.data.map(toSimplifiedField);
+  combinedFields.parameters = toParameters(readMetadataResult);
 
   if (!publishedDatasource?.fields.length) {
     combinedFields.fieldGroups = groupFieldsByLogicalTableId(fields);
@@ -315,8 +217,80 @@ export function combineFields(
   return combinedFields;
 }
 
+function createFieldsResult(
+  datasourceDescription: string,
+  datasourceModelResult?: DatasourceModelResponse,
+  datasourceType?: DatasourceType,
+): FieldsResult {
+  return {
+    datasourceDescription,
+    // The caller resolves published vs embedded authoritatively (see getDatasourceMetadata); we just
+    // stamp it. Left unset when the caller couldn't determine it.
+    ...(datasourceType ? { datasourceType } : {}),
+    ...(datasourceModelResult
+      ? { datasourceModel: getSimplifiedDatasourceModel(datasourceModelResult) }
+      : {}),
+    fieldGroups: [],
+    parameters: [],
+  };
+}
+
+// Only essential properties, renamed, to reduce tokens.
+function toSimplifiedField(field: FieldMetadata): TableField {
+  const simplified: TableField = {
+    name: field.fieldCaption,
+    ...(field.fieldName !== field.fieldCaption ? { fieldName: field.fieldName } : {}),
+    dataType: field.dataType,
+    columnClass: field.columnClass,
+    logicalTableId: normalizeLogicalTableId(field.logicalTableId),
+  };
+
+  if (field.defaultAggregation) {
+    simplified.defaultAggregation = field.defaultAggregation;
+  }
+
+  if (field.formula) {
+    simplified.formula = field.formula;
+  }
+
+  const description = nonEmpty(field.description);
+  if (description) {
+    simplified.description = description;
+  }
+
+  return simplified;
+}
+
+function toParameters(readMetadataResult: MetadataResponse): Parameter[] {
+  return (readMetadataResult.extraData?.parameters ?? []).map((parameter) => {
+    const simplified: Parameter = {
+      name: parameter.parameterCaption,
+      parameterName: parameter.parameterName,
+      parameterType: parameter.parameterType,
+      dataType: parameter.dataType,
+      value: parameter.value,
+    };
+
+    if (parameter.parameterType === 'LIST' && parameter.members) {
+      simplified.members = parameter.members;
+    } else if (parameter.parameterType === 'QUANTITATIVE_DATE') {
+      simplified.minDate = parameter.minDate;
+      simplified.maxDate = parameter.maxDate;
+      simplified.periodValue = parameter.periodValue;
+      simplified.periodType = parameter.periodType;
+    } else if (parameter.parameterType === 'QUANTITATIVE_RANGE') {
+      simplified.min = parameter.min;
+      simplified.max = parameter.max;
+      simplified.step = parameter.step;
+    }
+
+    return simplified;
+  });
+}
+
 function populateFieldWithAdditionalProperties(sourceField: Field, targetField: Field): void {
-  if (sourceField.description) {
+  // VDS is fresh; Catalog lags after a publish, so it only fills a description VDS lacks.
+  if (!nonEmpty(targetField.description) && nonEmpty(sourceField.description)) {
     targetField.description = sourceField.description;
   }
   if (sourceField.descriptionInherited?.length) {
@@ -348,11 +322,11 @@ function populateFieldWithAdditionalProperties(sourceField: Field, targetField: 
   }
 }
 
-function groupFieldsByLogicalTableId(fields: Field[]): LogicalTableGroup[] {
+function groupFieldsByLogicalTableId(fields: TableField[]): LogicalTableGroup[] {
   const groupedFields = new Map<string | null, Field[]>();
 
-  for (const field of fields) {
-    const groupKey = field.logicalTableId ?? null;
+  for (const { logicalTableId, ...field } of fields) {
+    const groupKey = logicalTableId ?? null;
     const existingGroup = groupedFields.get(groupKey) ?? [];
     existingGroup.push(field);
     groupedFields.set(groupKey, existingGroup);
