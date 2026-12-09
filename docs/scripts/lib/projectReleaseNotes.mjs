@@ -1,4 +1,4 @@
-// Project release-notes.mdx into readable markdown for family full-text files.
+// Project release-notes.mdx into readable markdown for the server contract file.
 //
 // The MDX page is almost empty — it renders ReleaseNotes from JSON. Agents
 // reading the normalized source would otherwise get a blank page. Same grouping
