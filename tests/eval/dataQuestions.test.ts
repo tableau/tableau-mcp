@@ -14,9 +14,8 @@ import {
   parseList,
   parseToolResult,
   runConversation,
-  selectSuite,
 } from './cabuHelpers.js';
-import { AbCase } from './cases/dataQuestions.js';
+import { AbCase, DATA_QUESTION_CASES } from './cases/dataQuestions.js';
 
 dotenv.config({ path: 'tests/eval/.env' });
 
@@ -24,7 +23,7 @@ dotenv.config({ path: 'tests/eval/.env' });
  * Pass/fail evals: data questions with known answers, on the real tool set with the Tableau Agent
  * tools on.
  *
- * Turn 1 names the data source and its project (and a view, for the gold suite) by name, never by
+ * Turn 1 names the data source and its project (and a view, when the case has one) by name, never by
  * LUID. Both modes must find and use the case's data source, and in Tableau Agent mode its workbook.
  *
  * - plain: the question as written. The model must not use Tableau Agent, must call
@@ -34,8 +33,7 @@ dotenv.config({ path: 'tests/eval/.env' });
  *   each passing the conversationToken from the call before it), never call query-datasource, and get the numbers right.
  *
  * Only `smoke` cases run by default. EVAL_DATA_CASES=all runs every case; a comma-separated list of
- * ids runs those. EVAL_DATA_MODES=plain or =tableau-agent runs one mode. EVAL_SUITE=gold runs Tableau
- * Agent's gold suite instead (see `cases/cabuGoldDreamforce.ts`).
+ * ids runs those. EVAL_DATA_MODES=plain or =tableau-agent runs one mode.
  */
 
 const MODES = ['plain', 'tableau-agent'] as const;
@@ -53,7 +51,7 @@ const startResultSchema = z.object({ conversationToken: z.string() });
 const askResultSchema = z.object({ conversationToken: z.string() }).passthrough();
 
 function selectCases(): Array<AbCase> {
-  const suite = selectSuite();
+  const suite = DATA_QUESTION_CASES;
   const selection = process.env.EVAL_DATA_CASES?.trim();
   if (!selection) {
     return suite.filter((abCase) => abCase.smoke);

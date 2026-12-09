@@ -1,10 +1,9 @@
 import { Agent, AgentInputItem, run, StreamedRunResult, withTrace } from '@openai/agents';
 import z from 'zod';
 
-import { addUsage, checkNumbers, emptyUsage, GradeMethod, TokenUsage } from './ab/metrics.js';
+import { checkNumbers, GradeMethod } from './answerChecks.js';
 import { getAgent, getCallToolResult, getModel, getToolExecutions } from './base.js';
-import { GOLD_DREAMFORCE_CASES } from './cases/cabuGoldDreamforce.js';
-import { AbCase, DATA_QUESTION_CASES, ExpectedAnswer } from './cases/dataQuestions.js';
+import { AbCase, ExpectedAnswer } from './cases/dataQuestions.js';
 
 /** Shared helpers for the Tableau Agent (CABU) evals. */
 
@@ -52,17 +51,7 @@ export async function runTurn(
     : undefined;
   try {
     return await withTrace('run_cabu_eval_agent', async () => {
-      // Streamed chat completions omit token usage unless asked for it.
-      const withUsage = agent.clone({
-        modelSettings: {
-          ...agent.modelSettings,
-          providerData: {
-            ...agent.modelSettings.providerData,
-            stream_options: { include_usage: true },
-          },
-        },
-      });
-      const result = await run(withUsage, input, {
+      const result = await run(agent, input, {
         stream: true,
         signal: controller.signal,
         ...(options.maxTurns ? { maxTurns: options.maxTurns } : {}),
@@ -76,20 +65,6 @@ export async function runTurn(
   } finally {
     clearTimeout(timer);
   }
-}
-
-// Sums usage across the model responses of one `run()`; each turn is its own run, so this is per turn.
-export function getUsage(result: StreamedRunResult<any, any>): TokenUsage {
-  return result.rawResponses.reduce(
-    (total, response) =>
-      addUsage(total, {
-        requests: response.usage.requests,
-        inputTokens: response.usage.inputTokens,
-        outputTokens: response.usage.outputTokens,
-        totalTokens: response.usage.totalTokens,
-      }),
-    emptyUsage(),
-  );
 }
 
 /**
@@ -261,22 +236,4 @@ export function parseList(value: string | undefined): Array<string> | undefined 
     .map((item) => item.trim())
     .filter(Boolean);
   return items?.length ? items : undefined;
-}
-
-const SUITES: Record<string, Array<AbCase>> = {
-  data: DATA_QUESTION_CASES,
-  gold: GOLD_DREAMFORCE_CASES,
-};
-
-/**
- * The case suite named by EVAL_SUITE: `data` (default; `tableauagent1`) or `gold` (Tableau Agent's
- * gold suite; `tabagent-tdp1-evals`). Each suite needs `tests/.env` pointed at its site.
- */
-export function selectSuite(): Array<AbCase> {
-  const name = process.env.EVAL_SUITE?.trim() || 'data';
-  const cases = SUITES[name];
-  if (!cases) {
-    throw new Error(`Unknown EVAL_SUITE ${name}; use ${Object.keys(SUITES).join(' or ')}`);
-  }
-  return cases;
 }
