@@ -113,9 +113,9 @@ describe('query-datasource descriptions', () => {
   // Exact sizes: each description is sent on every tools/list. Lower these when you trim;
   // a raise needs a reason in review.
   it.each([
-    ['2025.3', queryDatasourceToolDescription20253, 17_942],
-    ['2026.1', queryDatasourceToolDescription20261, 18_109],
-    ['2026.3', queryDatasourceToolDescription20263, 18_927],
+    ['2025.3', queryDatasourceToolDescription20253, 14_422],
+    ['2026.1', queryDatasourceToolDescription20261, 14_641],
+    ['2026.3', queryDatasourceToolDescription20263, 15_459],
     ['default', queryDatasourceToolDescription, 9_033],
   ])('%s is pinned to its measured size', (_name, text, length) => {
     expect(text).toHaveLength(length);
