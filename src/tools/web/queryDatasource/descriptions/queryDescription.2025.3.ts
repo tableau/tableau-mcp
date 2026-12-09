@@ -214,7 +214,7 @@ RUNNING_TOTAL and MOVING_CALCULATION accept a \`secondaryTableCalculation\` that
 
 ## Parameters
 
-Parameters are values defined in the data source that control its calculations, filters, and query behavior. Use them for user-controlled values: date ranges, regions, what-if rates or targets, metric switches, currency or units.
+Parameters are values defined in the data source that control its calculations, filters, and query behavior. Use them for user-controlled values: date ranges, regions, what-if rates or targets, metric switches, currency or units. Take each parameter's \`name\` and type from the data source metadata, and pass the \`name\` as \`parameterCaption\`.
 
 ### Parameter Types
 - **LIST** - Predefined values (e.g., regions, categories)
@@ -255,8 +255,6 @@ To create a bin field in a query, you **must** include:
   ]
 }
 \`\`\`
-
-This creates bins of $1,000 intervals (0-1000, 1000-2000, etc.)
 
 ### Bin Restrictions
 - **Cannot override existing bin fields** - If a bin field already exists in the datasource, query it without binSize

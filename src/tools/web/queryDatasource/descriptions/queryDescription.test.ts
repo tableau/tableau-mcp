@@ -41,6 +41,8 @@ const VERSIONED = [
   '"binSize": 1000',
   // The query schema names a parameter by parameterCaption; `name` fails validation.
   '"parameters": [{ "parameterCaption":',
+  // Metadata returns the caption as `name`; `parameterName` is the internal name.
+  'pass the `name` as `parameterCaption`',
   'Parameters affect entire query; filters restrict returned data',
   '**QUANTITATIVE_DATE**',
 ];
@@ -121,10 +123,10 @@ describe('query-datasource descriptions', () => {
   // Exact sizes: each description is sent on every tools/list. Lower these when you trim;
   // a raise needs a reason in review.
   it.each([
-    ['2025.3', queryDatasourceToolDescription20253, 14_446],
-    ['2026.1', queryDatasourceToolDescription20261, 14_665],
-    ['2026.3', queryDatasourceToolDescription20263, 15_483],
-    ['default', queryDatasourceToolDescription, 8_998],
+    ['2025.3', queryDatasourceToolDescription20253, 14_493],
+    ['2026.1', queryDatasourceToolDescription20261, 14_712],
+    ['2026.3', queryDatasourceToolDescription20263, 15_530],
+    ['default', queryDatasourceToolDescription, 8_089],
   ])('%s is pinned to its measured size', (_name, text, length) => {
     expect(text).toHaveLength(length);
   });

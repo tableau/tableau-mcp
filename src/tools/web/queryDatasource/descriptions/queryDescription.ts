@@ -186,45 +186,7 @@ To run a VizQL Data Service QueryRequest, pass its \`datasource\`, \`query\`, an
 
 ## Example Queries
 
-### Example 1: Top N Dimension Query (Using TOP Filter and context property)
-**Question:** "What is the top selling product in California?"
-\`\`\`json
-{
-  "datasourceLuid": "abc123",
-    "query": {
-    "fields": [
-      {
-        "fieldCaption": "Product Name"
-      },
-      {
-        "fieldCaption": "Sales",
-        "function": "SUM",
-        "fieldAlias": "Total Sales",
-        "sortDirection": "DESC",
-        "sortPriority": 1
-      }
-    ],
-      "filters": [
-        {
-          "field": { "fieldCaption": "State" },
-          "filterType": "SET",
-          "values": ["California"],
-          "context": true
-        },
-        {
-          "field": { "fieldCaption": "Product Name" },
-          "filterType": "TOP",
-          "howMany": 1,
-          "direction": "TOP",
-          "context": false,
-          "fieldToMeasure": { "fieldCaption": "Sales", "function": "SUM" }
-        }
-      ]
-  }
-}
-\`\`\`
-
-### Example 2: Time Series with Aggregation
+### Example 1: Time Series with Aggregation
 **Question:** "What are our monthly sales trends?"
 
 \`\`\`json
