@@ -13,13 +13,12 @@ import { log } from '../../../logging/logger.js';
 import { useRestApi } from '../../../restApiInstance.js';
 import { luidSchema } from '../../../sdks/routeSafety/ids.js';
 import type CabuMethods from '../../../sdks/tableau/methods/cabuMethods.js';
-import { Localization } from '../../../sdks/tableau/types/cabu.js';
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
 import { WebMcpServer } from '../../../server.web.js';
 import { Provider } from '../../../utils/provider.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
-import { encodeConversationToken } from './cabuConversationToken.js';
+import { DEFAULT_LOCALIZATION, encodeConversationToken } from './cabuConversationToken.js';
 import { asTableauAgentError } from './cabuErrors.js';
 import { findWorkbookConnections } from './cabuWorkbookConnection.js';
 
@@ -31,11 +30,6 @@ const paramsSchema = {
   datasourceLuid: luidSchema,
   workbookLuid: luidSchema.optional(),
 };
-
-// CES's utterance endpoint requires a `localization` on every turn, but `tableau-agent-start-conversation`
-// has no caller-supplied locale to pass through -- see spec Non-goals ("locale negotiation is out
-// of scope for the PDS-only demo"). English is a safe, fixed default for the demo.
-const DEFAULT_LOCALIZATION: Localization = { locale: 'en-US', language: 'en' };
 
 export const getCabuStartConversationTool = (
   server: WebMcpServer,

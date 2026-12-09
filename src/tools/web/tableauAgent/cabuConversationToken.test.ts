@@ -36,6 +36,22 @@ describe('encodeConversationToken / decodeConversationToken', () => {
     ]);
   });
 
+  it('leaves out the default localization and embedded, and restores them on decode', () => {
+    const encoded = encodeConversationToken(fields);
+    const json = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+
+    expect(json).not.toHaveProperty('localization');
+    expect(json).not.toHaveProperty('embedded');
+    expect(decodeConversationToken(encoded)).toEqual(fields);
+  });
+
+  it('keeps a non-default localization and embedded', () => {
+    const custom = { ...fields, localization: { locale: 'fr-FR', language: 'fr' }, embedded: true };
+
+    expect(decodeConversationToken(encodeConversationToken(custom))).toEqual(custom);
+  });
+
+  // Tokens issued before this change carry the defaults and use the standard alphabet.
   it('still decodes a standard-base64 token', () => {
     const token = Buffer.from(JSON.stringify({ ...fields, scope: '?>?>' }), 'utf8').toString(
       'base64',
