@@ -1,20 +1,31 @@
-import { readFile, rm } from 'fs/promises';
+import { CallToolResult } from '@modelcontextprotocol/server';
+import { mkdtemp, readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { Ok } from 'ts-results-es';
 
+import { makeExecutorMock } from '../../../../desktop/externalApi/executor.mock.js';
+import * as sessionResolution from '../../../../desktop/session/sessionResolution.js';
 import { buildTemplateZip } from '../../../../scripts/buildTemplateZip.js';
+import { DesktopMcpServer } from '../../../../server.desktop.js';
+import invariant from '../../../../utils/invariant.js';
+import { Provider } from '../../../../utils/provider.js';
 import { _setSeaApiForTest } from '../../../../utils/sea.js';
 import { exportedForTesting } from '../../../web/scaffoldDataApp/dataAppWorkspaceStore.js';
 import {
   resolveDataAppTemplateZipPath,
   SEA_TEMPLATE_ASSET_KEY,
 } from '../../../web/scaffoldDataApp/templateZip.js';
+import { getMockRequestHandlerExtra } from '../../toolContext.mock.js';
 import {
   dataAppWorkspaceRoot,
   DEFAULT_DATA_APP_DIRNAME,
+  getScaffoldDataAppTool,
   resetTemplatePackageCache,
   resolveTemplatePackageDir,
 } from './scaffoldDataApp.js';
+
+vi.mock('../../../../desktop/session/sessionResolution.js');
 
 const mocks = vi.hoisted(() => ({
   hideDiskZip: false,
@@ -131,4 +142,95 @@ describe('dataAppWorkspaceRoot', () => {
     vi.stubEnv('TABLEAU_REPOSITORY_DIR', '');
     expect(dataAppWorkspaceRoot(undefined, undefined)).toBeUndefined();
   });
+});
+
+describe('scaffold-data-app tool', () => {
+  let root: string;
+
+  beforeAll(async () => {
+    await buildTemplateZip();
+  });
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.mocked(sessionResolution.resolveSession).mockReturnValue(Ok('999'));
+    root = await mkdtemp(join(tmpdir(), 'scaffold-data-app-'));
+    vi.stubEnv('TABLEAU_MCP_CACHE_DIR', join(root, 'cache'));
+    vi.stubEnv('TABLEAU_REPOSITORY_DIR', '');
+  });
+
+  afterEach(async () => {
+    await resetTemplatePackageCache();
+    await rm(root, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+  });
+
+  it('writes the app to DataApps in the repository Desktop reports', async () => {
+    const repository = join(root, 'My Tableau Repository');
+
+    const { result, getApp } = await run({ configured: undefined, repositoryLocation: repository });
+
+    expect(result.isError).toBe(false);
+    expect(getApp).toHaveBeenCalledTimes(1);
+    expect(sourceDir(result).startsWith(join(repository, DEFAULT_DATA_APP_DIRNAME))).toBe(true);
+  });
+
+  it('uses TABLEAU_DATA_APP_WORKSPACE_DIR without asking Desktop for its repository', async () => {
+    const configured = join(root, 'configured');
+
+    const { result, getApp } = await run({ configured, repositoryLocation: join(root, 'repo') });
+
+    expect(result.isError).toBe(false);
+    expect(getApp).not.toHaveBeenCalled();
+    expect(sourceDir(result).startsWith(configured)).toBe(true);
+  });
+
+  it('reports an unconfigured folder when Desktop reports no repository', async () => {
+    const { result } = await run({ configured: undefined, repositoryLocation: undefined });
+
+    expect(result.isError).toBe(true);
+    invariant(result.content[0].type === 'text');
+    expect(result.content[0].text).toContain('TABLEAU_DATA_APP_WORKSPACE_DIR');
+  });
+
+  async function run({
+    configured,
+    repositoryLocation,
+  }: {
+    configured: string | undefined;
+    repositoryLocation: string | undefined;
+  }): Promise<{ result: CallToolResult; getApp: ReturnType<typeof vi.fn> }> {
+    const getApp = vi.fn().mockResolvedValue(Ok({ repositoryLocation }));
+    const extra = getMockRequestHandlerExtra();
+    extra.config.dataAppWorkspaceDir = configured;
+    extra.getExecutor = vi.fn().mockResolvedValue(
+      makeExecutorMock({
+        getApp,
+        listWorkbookDatasources: vi.fn().mockResolvedValue(
+          Ok({
+            datasources: [{ id: 'Sales%20West', name: 'Sales West', caption: 'Sales West' }],
+          }),
+        ),
+        listWorksheets: vi
+          .fn()
+          .mockResolvedValue(Ok({ worksheets: [{ id: '{SHEET-GUID-1}', name: 'Sheet 1' }] })),
+      }),
+    );
+    const callback = await Provider.from(getScaffoldDataAppTool(new DesktopMcpServer()).callback);
+    const result = await callback(
+      {
+        session: undefined,
+        datappName: 'Sales Demo',
+        worksheetId: '{SHEET-GUID-1}',
+        datasourceId: 'Sales%20West',
+      },
+      extra,
+    );
+    return { result, getApp };
+  }
+
+  function sourceDir(result: CallToolResult): string {
+    invariant(result.content[0].type === 'text');
+    return (JSON.parse(result.content[0].text) as { sourceDir: string }).sourceDir;
+  }
 });
