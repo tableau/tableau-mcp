@@ -49,7 +49,7 @@ export type McpScope =
   | 'tableau:mcp:workbook:write'
   | 'tableau:mcp:knowledge:read'
   | 'tableau:mcp:knowledge:write'
-  | 'tableau:mcp:cabu:converse';
+  | 'tableau:mcp:tableau_agent:ask';
 
 export type TableauApiScope =
   | 'tableau:content:read'
@@ -631,11 +631,11 @@ const toolScopeMap: Record<
   // isTableauAgentToolsEnabled. `embed_authoring` is required to establish/continue a CABU
   // conversation against a dashboard's datasource; see `.work/specs/W-24280234-cabu-tools.md`.
   'tableau-agent-start-conversation': {
-    mcp: ['tableau:mcp:cabu:converse'],
+    mcp: ['tableau:mcp:tableau_agent:ask'],
     api: new Set(['tableau:views:embed_authoring', ...RESOURCE_ACCESS_CHECKER_REQUIRED_API_SCOPES]),
   },
   'tableau-agent-ask': {
-    mcp: ['tableau:mcp:cabu:converse'],
+    mcp: ['tableau:mcp:tableau_agent:ask'],
     api: new Set(['tableau:views:embed_authoring', ...RESOURCE_ACCESS_CHECKER_REQUIRED_API_SCOPES]),
   },
 };

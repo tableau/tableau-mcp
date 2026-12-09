@@ -949,7 +949,7 @@ describe('scopes', () => {
       const mcp = await getSupportedMcpScopes();
       const api = await getSupportedApiScopes();
       const enabled = flag && (env ?? true);
-      expect(mcp.includes('tableau:mcp:cabu:converse')).toBe(enabled);
+      expect(mcp.includes('tableau:mcp:tableau_agent:ask')).toBe(enabled);
       expect(api.includes('tableau:views:embed_authoring')).toBe(enabled);
     });
 
@@ -960,7 +960,7 @@ describe('scopes', () => {
         tableauAgentToolsEnabled: false,
       } as ReturnType<typeof configModule.getConfig>);
 
-      expect(await isValidScope('tableau:mcp:cabu:converse')).toBe(false);
+      expect(await isValidScope('tableau:mcp:tableau_agent:ask')).toBe(false);
     });
   });
 
