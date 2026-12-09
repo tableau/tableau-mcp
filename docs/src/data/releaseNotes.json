@@ -1421,10 +1421,10 @@
     "summary": "Prepares a data app package and worksheetFile for an open sheet. The fragment uses that sheet's live name and stamps worksheetId as simple-id. Apply with apply-worksheet; pass worksheetId as worksheetName (stable id). Replaces that sheet; does not create or rename.",
     "date": "2026-11-01",
     "changeType": "ADD",
-    "toolCategory": "Worksheets",
+    "toolCategory": "Data Apps",
     "toolType": "Desktop Tools",
     "toolName": "scaffold-data-app",
-    "docPath": "/docs/desktop-tools/worksheet/scaffold-data-app"
+    "docPath": "/docs/desktop-tools/data-apps/scaffold-data-app"
   },
   {
     "title": "Set Data Source Page Active",

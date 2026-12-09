@@ -234,6 +234,9 @@ describe('prepareDesktopDataApp', () => {
       worksheets,
     });
     expect(relative.isErr()).toBe(true);
+    if (relative.isOk()) return;
+    expect(relative.error.type).toBe('data-app-workspace-relative');
+    expect(relative.error.message).toContain('relative/dir');
     const missing = await prepareDesktopDataApp({
       workspaceRoot: workspace,
       worksheetFile: join(cache, 'sheet.xml'),
