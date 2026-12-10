@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import dotenv from 'dotenv';
 
@@ -12,9 +11,6 @@ import { DesktopMcpServer } from './server.desktop.js';
 import { startExpressServer } from './server/express.js';
 import { initializeWebRuntime } from './server/webRuntime.js';
 import { resolveTransportProfile } from './transportProfile.js';
-
-// Replaced at build time; undefined when run from source.
-declare const NPM_PACKAGE: boolean | undefined;
 
 const serverVersion = pkg.version;
 
@@ -116,8 +112,11 @@ async function startWebProfile(): Promise<void> {
   }
 }
 
-async function startServer(): Promise<void> {
-  const npmPackage = typeof NPM_PACKAGE !== 'undefined' && NPM_PACKAGE;
+type StartupOptions = {
+  npmPackage: boolean;
+};
+
+async function startServer({ npmPackage }: StartupOptions): Promise<void> {
   // The npm package starts in the user's project folder, whose .env is not ours to read.
   if (!npmPackage) {
     dotenv.config();
@@ -139,12 +138,14 @@ async function startServer(): Promise<void> {
   }
 }
 
-startServer().catch((error) => {
-  log({
-    message: 'Fatal error when starting the server',
-    level: 'error',
-    logger: 'startup',
-    data: error,
+export function runServer(options: StartupOptions): void {
+  startServer(options).catch((error) => {
+    log({
+      message: 'Fatal error when starting the server',
+      level: 'error',
+      logger: 'startup',
+      data: error,
+    });
+    process.exit(1);
   });
-  process.exit(1);
-});
+}

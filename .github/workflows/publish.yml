@@ -98,7 +98,7 @@ jobs:
             exit 1
           fi
           # The map stays out of the package to keep the download small; the release keeps it for decoding stack traces.
-          cp build/index.desktop.js.map "mcp-server-desktop-$VERSION.js.map"
+          cp build/index.desktop-npm.js.map "mcp-server-desktop-$VERSION.js.map"
           gh release upload --clobber "$RELEASE_TAG" "mcp-server-desktop-$VERSION.js.map"
           if [[ "$VERSION" == *-* ]]; then
             echo "Prerelease $VERSION -> npm publish --tag hotfix-v$VERSION (NOT moving 'latest')"

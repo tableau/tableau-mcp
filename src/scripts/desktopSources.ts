@@ -8,7 +8,8 @@ export function findDesktopSources(inputPaths: Iterable<string>): string[] {
     return (
       desktopDirectories.some((directory) => path.startsWith(directory)) ||
       basename.endsWith('.desktop.ts') ||
-      basename === 'index.combined.ts'
+      basename === 'index.combined.ts' ||
+      basename === 'index.desktop-npm.ts'
     );
   });
 }

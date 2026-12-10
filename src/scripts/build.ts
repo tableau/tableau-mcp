@@ -15,7 +15,6 @@ import { isVariant, variants } from './variants.js';
 const dev = process.argv.includes('--dev');
 const dirty = process.argv.includes('--dirty');
 const watch = process.argv.includes('--watch');
-const npmPackage = process.argv.includes('--npm-package');
 const variant = process.argv.includes('--variant')
   ? process.argv[process.argv.indexOf('--variant') + 1]
   : 'default';
@@ -24,16 +23,12 @@ if (!isVariant(variant)) {
   throw new Error(`Invalid variant: ${variant}. Expected one of: ${variants.join(', ')}`);
 }
 
-if (npmPackage && variant !== 'desktop') {
-  throw new Error('--npm-package is only supported for the desktop variant');
-}
-
 const globalValues: Record<GlobalIdentifierName, string> = {
   BUILD_VARIANT: variant,
-  NPM_PACKAGE: String(npmPackage),
 };
 
 const checkNoDesktopSources = variant === 'default';
+const stagesDesktopAssets = variant !== 'default';
 
 (async () => {
   if (!dirty) {
@@ -79,7 +74,7 @@ const checkNoDesktopSources = variant === 'default';
     await exitOnDesktopSources(result.metafile, buildOptions.outfile);
   }
 
-  if (variant === 'desktop' || variant === 'combined') {
+  if (stagesDesktopAssets) {
     copyDirectory('./resources/desktop', './build/resources/desktop');
     // NOTE: desktop data is NOT copied here. It is staged below through the AUTHORITATIVE
     // allowlist (`stagedDesktopData`). A blanket copy of src/desktop/data used to run here
@@ -123,7 +118,7 @@ const checkNoDesktopSources = variant === 'default';
   console.log('✅ features.json copied successfully');
 
   // Stage only allowlisted Desktop assets; Desktop-capable builds need them, while Web npm does not.
-  if (variant === 'desktop' || variant === 'combined') {
+  if (stagesDesktopAssets) {
     console.log('🏗️ Staging desktop data (allowlist)...');
     const desktopDataSrc = './src/desktop/data';
     const desktopDataOut = './build/desktop/data';

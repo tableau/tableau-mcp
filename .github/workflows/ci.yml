@@ -58,7 +58,7 @@ jobs:
       # --dirty keeps build/index.js for the e2e suites below.
       - name: Build Desktop NPM package
         run: |
-          npx tsx src/scripts/build.ts --variant desktop --npm-package --dirty
+          npx tsx src/scripts/build.ts --variant desktop-npm --dirty
           npx tsx src/scripts/prepareDesktopNpmPackage.ts
           npm pack ./build-pkg/desktop --pack-destination build-pkg --json > build-pkg/desktop-pack.json
           npx tsx src/scripts/assertDesktopNpmPackage.ts build-pkg/desktop-pack.json

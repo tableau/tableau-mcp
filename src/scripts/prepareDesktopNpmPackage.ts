@@ -42,7 +42,7 @@ const rootPackageJsonSchema = z.object({
     repository: rootPackageJson.repository,
     homepage: rootPackageJson.homepage,
     engines: rootPackageJson.engines,
-    bin: { 'tableau-mcp-server-desktop': 'build/index.desktop.js' },
+    bin: { 'tableau-mcp-server-desktop': 'build/index.desktop-npm.js' },
     files: [...desktopPackageFiles],
     publishConfig: { access: 'public' },
   };

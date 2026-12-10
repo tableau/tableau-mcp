@@ -98,7 +98,7 @@ const binEntries = Object.entries(packedPackage.bin ?? {});
 if (
   binEntries.length !== 1 ||
   binEntries[0][0] !== 'tableau-mcp-server-desktop' ||
-  binEntries[0][1].replace(/^\.\//, '') !== 'build/index.desktop.js'
+  binEntries[0][1].replace(/^\.\//, '') !== 'build/index.desktop-npm.js'
 ) {
   fail(`expected one Desktop bin, received ${JSON.stringify(packedPackage.bin)}`);
 }

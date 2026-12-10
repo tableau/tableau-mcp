@@ -230,9 +230,8 @@ describe('desktop binary startup', () => {
     expect(processExitSpy).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, false])('reads .env when NPM_PACKAGE is %s', async (npmPackage) => {
+  it('reads .env when built from source', async () => {
     startupState.profile = 'desktop';
-    vi.stubGlobal('NPM_PACKAGE', npmPackage);
 
     await import('./index.desktop.js');
     await vi.waitFor(() => expect(startupState.desktopConnected).toBe(true));
@@ -242,18 +241,15 @@ describe('desktop binary startup', () => {
 
   it('does not read .env when built for the npm package', async () => {
     startupState.profile = 'desktop';
-    vi.stubGlobal('NPM_PACKAGE', true);
 
-    await import('./index.desktop.js');
+    await import('./index.desktop-npm.js');
     await vi.waitFor(() => expect(startupState.desktopConnected).toBe(true));
 
     expect(dotenv.config).not.toHaveBeenCalled();
   });
 
   it('refuses a non-stdio transport when built for the npm package', async () => {
-    vi.stubGlobal('NPM_PACKAGE', true);
-
-    await import('./index.desktop.js');
+    await import('./index.desktop-npm.js');
     await vi.waitFor(() => expect(processExitSpy).toHaveBeenCalledWith(1));
 
     expect(startExpressServer).not.toHaveBeenCalled();

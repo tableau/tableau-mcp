@@ -1,5 +1,5 @@
 export const desktopPackageFiles = [
-  'build/index.desktop.js',
+  'build/index.desktop-npm.js',
   'build/desktop/data',
   'build/resources/desktop',
   'build/features.json',
