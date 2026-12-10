@@ -44,6 +44,7 @@ const rootPackageJsonSchema = z.object({
     engines: rootPackageJson.engines,
     bin: { 'tableau-mcp-server-desktop': 'build/index.desktop.js' },
     files: [...desktopPackageFiles],
+    publishConfig: { access: 'public' },
   };
   await writeFile(
     join(packageDir, 'package.json'),

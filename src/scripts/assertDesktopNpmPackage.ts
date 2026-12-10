@@ -20,6 +20,7 @@ interface PackedPackage {
   optionalDependencies?: unknown;
   peerDependencies?: unknown;
   scripts?: unknown;
+  publishConfig?: { access?: string };
 }
 
 function fail(message: string): never {
@@ -85,6 +86,12 @@ try {
 
 if (packedPackage.name !== '@tableau/mcp-server-desktop') {
   fail(`expected name @tableau/mcp-server-desktop, received ${packedPackage.name}`);
+}
+
+if (packedPackage.publishConfig?.access !== 'public') {
+  fail(
+    `expected publishConfig.access public, received ${JSON.stringify(packedPackage.publishConfig)}`,
+  );
 }
 
 const binEntries = Object.entries(packedPackage.bin ?? {});
