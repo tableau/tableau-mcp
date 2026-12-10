@@ -46,6 +46,7 @@ describe('discoverInstances', () => {
         token: 'tok-1',
         pid: 12345,
         instanceId: 'inst-1',
+        applicationVersion: '2026.1',
         apiVersion: '1.0',
       },
     ]);
