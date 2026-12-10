@@ -7,6 +7,12 @@ import { EXTERNAL_API_ACCESS_HOW_TO_FIX } from './externalApiAccess.js';
 
 export class McpToolError extends Error {
   readonly type: string;
+  /**
+   * Hand-assigned, never-reused sub-code for the generic buckets (args-validation, query-validation,
+   * unknown, xml-*), surfaced as the `error_subtype` telemetry key. Undefined for the single-message
+   * subclasses, whose `type` is already a unique analytical key. See src/errors/errorSubtypes.ts.
+   */
+  readonly subtype?: string;
   readonly statusCode: number;
   readonly internalStatusCode?: number;
   readonly internalError?: string;
@@ -14,6 +20,7 @@ export class McpToolError extends Error {
 
   constructor({
     type,
+    subtype,
     message,
     statusCode,
     // internal error is any underlying error caused by dependencies
@@ -22,6 +29,7 @@ export class McpToolError extends Error {
     internalErrorDetails,
   }: {
     type: string;
+    subtype?: string;
     message: string;
     statusCode: number;
     internalStatusCode?: number;
@@ -30,6 +38,7 @@ export class McpToolError extends Error {
   }) {
     super(message);
     this.type = type;
+    this.subtype = subtype;
     this.statusCode = statusCode;
     this.internalStatusCode = internalStatusCode;
     this.internalError = internalError;
@@ -46,8 +55,8 @@ export class McpToolError extends Error {
 }
 
 export class ArgsValidationError extends McpToolError {
-  constructor(message: string) {
-    super({ type: 'args-validation', message, statusCode: 400 });
+  constructor(message: string, subtype?: string) {
+    super({ type: 'args-validation', subtype, message, statusCode: 400 });
   }
 }
 
@@ -233,8 +242,8 @@ export class PulseNotAvailableError extends McpToolError {
 }
 
 export class QueryValidationError extends McpToolError {
-  constructor(message: string) {
-    super({ type: 'query-validation', message, statusCode: 400 });
+  constructor(message: string, subtype?: string) {
+    super({ type: 'query-validation', subtype, message, statusCode: 400 });
   }
 }
 
@@ -340,8 +349,32 @@ export class ServiceUnavailableError extends McpToolError {
 }
 
 export class UnknownError extends McpToolError {
-  constructor(message: string, statusCode = 500) {
-    super({ type: 'unknown', message, statusCode });
+  constructor(message: string, statusCode = 500, subtype?: string) {
+    super({ type: 'unknown', subtype, message, statusCode });
+  }
+}
+
+export class DesktopApiVersionTooOldError extends McpToolError {
+  constructor({
+    tool,
+    minApiVersion,
+    desktopApiVersion,
+    unservedTools,
+  }: {
+    tool: string;
+    minApiVersion: string;
+    desktopApiVersion: string;
+    unservedTools: string[];
+  }) {
+    super({
+      type: 'desktop-api-version-too-old',
+      message:
+        `${tool} needs External Client API version ${minApiVersion} or later, but this Tableau Desktop serves ${desktopApiVersion}. ` +
+        `Tools this Desktop cannot run: ${unservedTools.join(', ')}. ` +
+        'Do not call these tools again in this session. Continue with other tools if they can do what the user asked. ' +
+        'If none can, tell the user it needs a newer Tableau Desktop.',
+      statusCode: 501,
+    });
   }
 }
 
@@ -359,6 +392,63 @@ export class NoDesktopInstancesFoundError extends McpToolError {
       ].join('\n'),
       statusCode: 404,
     });
+  }
+}
+
+/**
+ * A signed confirmation / approval token cannot be issued because the request carries no
+ * authenticated site or user identity to bind it to (fail closed: an unbound token would not
+ * identify who it was issued to).
+ */
+export class ConfirmationIdentityMissingError extends McpToolError {
+  constructor() {
+    super({
+      type: 'confirmation-identity-missing',
+      message:
+        'Cannot issue a confirmation token without an authenticated site and user identity. ' +
+        'Reconnect with an authenticated Tableau user and run the preview again.',
+      statusCode: 401,
+    });
+  }
+}
+
+/**
+ * The pre-state read behind a signed confirmation / approval token (e.g. a flow's newest runs, an
+ * extract-refresh task's current schedule) was refused by Tableau with a 401/403. The usual cause is
+ * an OAuth token consented before the tool started requiring that read's scope, so the message
+ * names the scope(s) and tells the user to reconnect. Fail closed: no token is issued and nothing is
+ * mutated; there is deliberately no fallback to a token without pre-state. The HTTP status of the
+ * refused read is kept (401 or 403) so telemetry still classifies it as an auth failure.
+ */
+export class ConfirmationPreStateForbiddenError extends McpToolError {
+  readonly requiredScopes: ReadonlyArray<string>;
+
+  constructor({
+    description,
+    requiredScopes,
+    statusCode,
+    cause,
+  }: {
+    /** What could not be read, e.g. "this flow's recent runs". */
+    description: string;
+    requiredScopes: ReadonlyArray<string>;
+    statusCode: 401 | 403;
+    cause?: string;
+  }) {
+    const scopeList = requiredScopes.join(' and ');
+    super({
+      type: 'confirmation-pre-state-forbidden',
+      message:
+        `Could not read ${description} to prepare the confirmation (requires ${scopeList}). ` +
+        'Nothing was changed and no confirmation token was issued. Reconnect Tableau to grant ' +
+        `${requiredScopes.length > 1 ? 'these scopes' : 'this scope'}, then run the preview again. ` +
+        'If the scope is already granted, your Tableau permissions may not allow this read; if your ' +
+        'organization limits Tableau access, this tool may be intentionally unavailable.',
+      statusCode,
+      internalStatusCode: statusCode,
+      internalError: cause,
+    });
+    this.requiredScopes = requiredScopes;
   }
 }
 
@@ -395,8 +485,8 @@ export class FileNotFoundError extends McpToolError {
 }
 
 export class XmlModificationError extends McpToolError {
-  constructor(message: string) {
-    super({ type: 'xml-modification-error', message, statusCode: 422 });
+  constructor(message: string, subtype?: string) {
+    super({ type: 'xml-modification-error', subtype, message, statusCode: 422 });
   }
 }
 
@@ -424,5 +514,93 @@ export class XmlValidationError extends McpToolError {
 export class DataAppTemplateUnavailableError extends McpToolError {
   constructor(message: string) {
     super({ type: 'data-app-template-unavailable', message, statusCode: 500 });
+  }
+}
+
+/** Tableau Agent reported an `error` event, or finished without an answer. */
+export class TableauAgentResponseError extends McpToolError {
+  constructor(errorCode?: string, errorDetails?: string) {
+    super({
+      type: 'tableau-agent-response-error',
+      message: [
+        'Tableau Agent could not answer this question.',
+        errorCode ? `Error code: ${errorCode}.` : undefined,
+        errorDetails,
+        'Tell the user Tableau Agent could not answer. You may rephrase the question and ask again.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      statusCode: 502,
+      internalError: errorCode,
+      internalErrorDetails: errorDetails,
+    });
+  }
+}
+
+/**
+ * Tableau Agent's answer stream ended, or ran out of time, before its terminal `complete` or
+ * `error` event. Tableau Agent may still be working, so a retry would ask the question twice.
+ */
+export class TableauAgentStreamIncompleteError extends McpToolError {
+  constructor() {
+    super({
+      type: 'tableau-agent-stream-incomplete',
+      message:
+        'Tableau Agent did not finish answering in time, or the connection dropped. Do not retry automatically: Tableau Agent may still be working on the question. Tell the user the request timed out.',
+      statusCode: 504,
+    });
+  }
+}
+
+/** A 403 from Tableau Agent other than "not enabled for this site". */
+export class TableauAgentForbiddenError extends McpToolError {
+  constructor(errorMsg?: string) {
+    super({
+      type: 'tableau-agent-forbidden',
+      message:
+        'Tableau Agent refused the request (HTTP 403). The sign-in may be missing a scope Tableau Agent needs, the user may lack permission on the data source or workbook, or the conversation may belong to another user. Do not retry with the same input. Tell the user Tableau Agent refused the request.',
+      statusCode: 403,
+      internalErrorDetails: errorMsg,
+    });
+  }
+}
+
+/** CES answers 404 on an ask when it has no usable context for the conversation. */
+export class TableauAgentConversationNotFoundError extends McpToolError {
+  constructor() {
+    super({
+      type: 'tableau-agent-conversation-not-found',
+      message:
+        'Tableau Agent no longer has this conversation; it may have expired. Start a new one with tableau-agent-start-conversation, then ask the question again with the conversationToken it returns.',
+      statusCode: 404,
+    });
+  }
+}
+
+export class TableauAgentBusyError extends McpToolError {
+  constructor() {
+    super({
+      type: 'tableau-agent-busy',
+      message: 'Tableau Agent is busy (HTTP 429). Wait a moment, then try again.',
+      statusCode: 429,
+    });
+  }
+}
+
+/**
+ * CES answers 403 with a recognisable message when Tableau Agent is off for the site, either by
+ * site setting or by a server-side feature flag we cannot read ahead of time.
+ */
+export class TableauAgentNotEnabledError extends McpToolError {
+  constructor() {
+    super({
+      type: 'tableau-agent-not-enabled',
+      message: 'Tableau Agent is not enabled for this Tableau site',
+      statusCode: 403,
+    });
+  }
+
+  override getErrorText(): string {
+    return 'Tableau Agent is not enabled for this Tableau site; a site administrator must turn it on before these tools can be used. Do not retry. Tell the user Tableau Agent is unavailable on this site, and offer to answer with `get-datasource-metadata` and `query-datasource` instead.';
   }
 }

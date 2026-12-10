@@ -14,6 +14,8 @@ import {
   isKnowledgeToolsEnabled,
   isKnowledgeWriteToolsEnabled,
 } from '../../features/knowledgeTools.js';
+import { isMcpWildcardScopeEnabled } from '../../features/mcpWildcardScope.js';
+import { isTableauAgentToolsEnabled } from '../../features/tableauAgentTools.js';
 import { getTableauServerInfo } from '../../getTableauServerInfo.js';
 import { REGISTRATION_CONDITION_API_SCOPES } from '../../tools/web/registrationConditions.js';
 import { isDataAppVersionSupported } from '../../tools/web/scaffoldDataApp/dataAppVersion.js';
@@ -46,7 +48,8 @@ export type McpScope =
   | 'tableau:mcp:users:write'
   | 'tableau:mcp:workbook:write'
   | 'tableau:mcp:knowledge:read'
-  | 'tableau:mcp:knowledge:write';
+  | 'tableau:mcp:knowledge:write'
+  | 'tableau:mcp:tableau_agent:ask';
 
 export type TableauApiScope =
   | 'tableau:content:read'
@@ -54,6 +57,7 @@ export type TableauApiScope =
   | 'tableau:viz_data_service:read'
   | 'tableau:views:download'
   | 'tableau:views:embed'
+  | 'tableau:views:embed_authoring'
   | 'tableau:flows:read'
   | 'tableau:flows:download'
   | 'tableau:flows:run'
@@ -70,7 +74,7 @@ export type TableauApiScope =
   | 'tableau:mcp_site_settings:read'
   | 'tableau:tasks:read'
   | 'tableau:tasks:delete'
-  | 'tableau:tasks:write'
+  | 'tableau:tasks:update'
   | 'tableau:workbook_tags:update'
   | 'tableau:workbook_tags:delete'
   | 'tableau:workbooks:download'
@@ -213,11 +217,50 @@ export const PUBLISH_WORKBOOK_API_SCOPES: ReadonlyArray<TableauApiScope> = [
 export const PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE: TableauApiScope = 'tableau:permissions:read';
 
 /**
- * Reading the per-site MCP security layer requires this Tableau API scope. Under subset
- * (non-strict) scope matching it is mandatory when MCP site settings are enabled and API scopes
- * are advertised (see isSiteSettingsScopeRequired).
+ * Reading the per-site MCP security layer requires this Tableau API scope. It is mandatory when
+ * MCP site settings are enabled and API scopes are enforced and advertised
+ * (see isSiteSettingsScopeRequired).
  */
 export const MCP_SITE_SETTINGS_READ_SCOPE: TableauApiScope = 'tableau:mcp_site_settings:read';
+
+const MCP_SCOPE_PREFIX = 'tableau:mcp:';
+
+/**
+ * Grants every MCP scope the server supports. Advertised in place of the explicit MCP scopes so the
+ * list clients request stays short. It never grants Tableau API scopes.
+ */
+export const MCP_WILDCARD_SCOPE = `${MCP_SCOPE_PREFIX}*`;
+
+export function isMcpScope(scope: string): boolean {
+  return scope.startsWith(MCP_SCOPE_PREFIX);
+}
+
+/**
+ * Whether `grantedScopes` grant a scope: explicitly, or for an MCP scope through
+ * {@link MCP_WILDCARD_SCOPE}. Does not check the wildcard feature flag; callers must.
+ */
+export function isScopeGranted(scope: string, grantedScopes: ReadonlyArray<string>): boolean {
+  return (
+    grantedScopes.includes(scope) ||
+    (isMcpScope(scope) && grantedScopes.includes(MCP_WILDCARD_SCOPE))
+  );
+}
+
+/**
+ * Lists {@link MCP_WILDCARD_SCOPE} in place of the MCP scopes when `scopes` grant every supported MCP
+ * scope, so a scope challenge never spells out the full MCP list.
+ */
+export function collapseMcpScopes(
+  scopes: ReadonlyArray<string>,
+  supportedMcpScopes: ReadonlyArray<string>,
+): string[] {
+  const grantsAllMcpScopes =
+    supportedMcpScopes.length > 0 &&
+    supportedMcpScopes.every((scope) => isScopeGranted(scope, scopes));
+  return grantsAllMcpScopes
+    ? [MCP_WILDCARD_SCOPE, ...scopes.filter((scope) => !isMcpScope(scope))]
+    : [...scopes];
+}
 
 /**
  * Validates that a scope string is a valid MCP scope
@@ -248,17 +291,20 @@ const toolScopeMap: Record<
     mcp: ['tableau:mcp:tasks:read'],
     api: new Set(['tableau:tasks:read', 'tableau:users:read', 'tableau:mcp_site_settings:read']),
   },
+  // tasks:read: the signed confirmation / app-approval token's pre-state is a hash of the task's
+  // CURRENT schedule, read via Get Extract Refresh Tasks on both preview and confirm
+  // (resolveExtractRefreshTaskTarget, includeScheduleState).
   'update-cloud-extract-refresh-task': {
     mcp: ['tableau:mcp:tasks:write'],
-    api: new Set(['tableau:tasks:write', 'tableau:users:read']),
+    api: new Set(['tableau:tasks:update', 'tableau:tasks:read', 'tableau:users:read']),
   },
   // Admin-only, app-only confirm step for update-cloud-extract-refresh-task (MCP-Apps HITL). Invoked
   // ONLY by a human gesture in the rendered iframe (visibility:['app']), never the model. Applies the
-  // schedule change (tasks:write); adminGate.assertAdmin → GET /sites/{siteId}/users/{userId} →
-  // users:read.
+  // schedule change (tasks:update); re-reads the task's current schedule for the approval token's
+  // pre-state (tasks:read); adminGate.assertAdmin → GET /sites/{siteId}/users/{userId} → users:read.
   'confirm-update-cloud-extract-refresh-task': {
     mcp: ['tableau:mcp:tasks:write'],
-    api: new Set(['tableau:tasks:write', 'tableau:users:read']),
+    api: new Set(['tableau:tasks:update', 'tableau:tasks:read', 'tableau:users:read']),
   },
   'list-jobs': {
     mcp: ['tableau:mcp:jobs:read'],
@@ -360,13 +406,26 @@ const toolScopeMap: Record<
     api: new Set(['tableau:flow_tasks:read', 'tableau:mcp_site_settings:read']),
   },
   'run-flow': {
-    // Needed for resourceAccessChecker.isFlowAllowed under bounded contexts.
+    // flows:read: resourceAccessChecker.isFlowAllowed under bounded contexts. flow_runs:read: the
+    // signed confirmation token's pre-state (the flow's newest runs, see flowRunPreState.ts).
     mcp: ['tableau:mcp:flow:run'],
-    api: new Set(['tableau:flows:run', 'tableau:flows:read', 'tableau:mcp_site_settings:read']),
+    api: new Set([
+      'tableau:flows:run',
+      'tableau:flows:read',
+      'tableau:flow_runs:read',
+      'tableau:mcp_site_settings:read',
+    ]),
   },
   'run-flow-task': {
+    // flow_tasks:read + flow_runs:read: the signed confirmation token's pre-state (resolve the task's
+    // flow, then that flow's newest runs, see flowRunPreState.ts).
     mcp: ['tableau:mcp:flow:run'],
-    api: new Set(['tableau:flow_tasks:run', 'tableau:mcp_site_settings:read']),
+    api: new Set([
+      'tableau:flow_tasks:run',
+      'tableau:flow_tasks:read',
+      'tableau:flow_runs:read',
+      'tableau:mcp_site_settings:read',
+    ]),
   },
   'cancel-flow-run': {
     mcp: ['tableau:mcp:flow:cancel'],
@@ -568,6 +627,17 @@ const toolScopeMap: Record<
     mcp: [],
     api: new Set(SCAFFOLD_DATA_APP_API_SCOPES),
   },
+  // Demo/experimental CABU (Tableau Agent) tools -- gated off by default, see
+  // isTableauAgentToolsEnabled. `embed_authoring` is required to establish/continue a CABU
+  // conversation against a dashboard's datasource; see `.work/specs/W-24280234-cabu-tools.md`.
+  'tableau-agent-start-conversation': {
+    mcp: ['tableau:mcp:tableau_agent:ask'],
+    api: new Set(['tableau:views:embed_authoring', ...RESOURCE_ACCESS_CHECKER_REQUIRED_API_SCOPES]),
+  },
+  'tableau-agent-ask': {
+    mcp: ['tableau:mcp:tableau_agent:ask'],
+    api: new Set(['tableau:views:embed_authoring', ...RESOURCE_ACCESS_CHECKER_REQUIRED_API_SCOPES]),
+  },
 };
 
 async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>> {
@@ -585,8 +655,8 @@ async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>>
   const flowWriteToolsEnabled = await isFlowWriteToolsEnabled(config);
   const knowledgeToolsEnabled = await isKnowledgeToolsEnabled(config);
   const knowledgeWriteToolsEnabled = await isKnowledgeWriteToolsEnabled(config);
-  const dataAppsEnabled = await featureGate.isFeatureEnabled('data-apps');
   const adminToolsEnabled = await isAdminToolsEnabled(config);
+  const tableauAgentToolsEnabled = await isTableauAgentToolsEnabled(config);
 
   // Remove disabled tools based on feature flags
   if (!adminToolsEnabled) {
@@ -650,11 +720,6 @@ async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>>
     enabledTools.delete('publish-datasource');
   }
 
-  if (!dataAppsEnabled) {
-    enabledTools.delete('scaffold-data-app');
-    enabledTools.delete('move-workbook');
-  }
-
   if (!authoringAllowedForClient) {
     enabledTools.delete('scaffold-data-app');
   }
@@ -664,6 +729,11 @@ async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>>
     if (!isDataAppVersionSupported(productVersion)) {
       enabledTools.delete('scaffold-data-app');
     }
+  }
+
+  if (!tableauAgentToolsEnabled) {
+    enabledTools.delete('tableau-agent-start-conversation');
+    enabledTools.delete('tableau-agent-ask');
   }
 
   return enabledTools;
@@ -690,9 +760,6 @@ export async function getSupportedApiScopes(
 ): Promise<TableauApiScope[]> {
   const enabledTools = await getEnabledToolNames(clientId);
   const scopes = new Set<TableauApiScope>();
-  const enforceRegistrationConditions = await getFeatureGate().isFeatureEnabled(
-    'enforce-registration-conditions',
-  );
 
   for (const [toolName, scopeConfig] of Object.entries(toolScopeMap)) {
     if (enabledTools.has(toolName as WebToolName)) {
@@ -704,11 +771,9 @@ export async function getSupportedApiScopes(
           scopes.add(scope);
         }
       }
-      // adding api scopes needed to check the registration conditions required by this tool
-      if (enforceRegistrationConditions) {
-        for (const scope of scopeConfig.conditionApiScopes ?? []) {
-          scopes.add(scope);
-        }
+      // Include the scopes needed to check this tool's registration conditions.
+      for (const scope of scopeConfig.conditionApiScopes ?? []) {
+        scopes.add(scope);
       }
     }
   }
@@ -716,6 +781,32 @@ export async function getSupportedApiScopes(
   return Array.from(scopes);
 }
 
+/**
+ * The explicit scopes the server supports, split by kind. MCP scopes are never collapsed into
+ * {@link MCP_WILDCARD_SCOPE}. An API scope is optional only when no enabled tool requires it.
+ */
+export async function getScopeInfo(clientId?: string): Promise<{
+  mcpScopes: McpScope[];
+  requiredApiScopes: TableauApiScope[];
+  optionalApiScopes: TableauApiScope[];
+}> {
+  const requiredApiScopes = await getSupportedApiScopes(clientId, { includeOptionalScopes: false });
+  const allApiScopes = await getSupportedApiScopes(clientId);
+  return {
+    mcpScopes: await getSupportedMcpScopes(clientId),
+    requiredApiScopes,
+    optionalApiScopes: allApiScopes.filter((scope) => !requiredApiScopes.includes(scope)),
+  };
+}
+
+/**
+ * Every scope the embedded authorization server accepts in an authorize or token request: each
+ * explicit MCP scope, the MCP wildcard when enabled, and (when `includeApiScopes`) the Tableau API
+ * scopes. A request for any other scope is rejected with `invalid_scope`.
+ *
+ * With the wildcard enabled, this is broader than {@link getAdvertisedScopes}, which offers only the
+ * wildcard for MCP, so clients that request explicit MCP scopes or a subset still get a token.
+ */
 export async function getSupportedScopes({
   includeApiScopes,
   clientId,
@@ -723,9 +814,32 @@ export async function getSupportedScopes({
   includeApiScopes: boolean;
   clientId?: string;
 }): Promise<string[]> {
-  const mcpScopes = await getSupportedMcpScopes(clientId);
+  const explicitMcpScopes = await getSupportedMcpScopes(clientId);
+  const mcpScopes = (await isMcpWildcardScopeEnabled())
+    ? [MCP_WILDCARD_SCOPE, ...explicitMcpScopes]
+    : explicitMcpScopes;
   const apiScopes = await getSupportedApiScopes(clientId);
   return includeApiScopes ? [...mcpScopes, ...apiScopes] : mcpScopes;
+}
+
+/**
+ * The scopes advertised to clients and granted by default: the MCP wildcard in place of the
+ * explicit MCP scopes when enabled, plus (when `includeApiScopes`) the Tableau API scopes.
+ */
+export async function getAdvertisedScopes({
+  includeApiScopes,
+  clientId,
+}: {
+  includeApiScopes: boolean;
+  clientId?: string;
+}): Promise<string[]> {
+  if (!(await isMcpWildcardScopeEnabled())) {
+    return getSupportedScopes({ includeApiScopes, clientId });
+  }
+
+  return includeApiScopes
+    ? [MCP_WILDCARD_SCOPE, ...(await getSupportedApiScopes(clientId))]
+    : [MCP_WILDCARD_SCOPE];
 }
 
 /**

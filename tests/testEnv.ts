@@ -68,6 +68,17 @@ export function getAdminToolsEnv(): Record<string, string> {
   };
 }
 
+// The Tableau Agent tools need the tableau-agent-tools feature flag; the env var can only turn them off.
+export function getTableauAgentEnv(): Record<string, string> {
+  return {
+    ...getDefaultEnv(),
+    FEATURE_GATE_PROVIDER: 'custom',
+    FEATURE_GATE_PROVIDER_CONFIG: JSON.stringify({
+      module: './tests/eval/tableauAgentFeatureGate.cjs',
+    }),
+  };
+}
+
 export function getSuperstoreDatasource(env?: EnvValues): Datasource {
   const { SERVER, SITE_NAME } = env ?? getDefaultEnv();
   return getDatasource(SERVER, SITE_NAME, 'Superstore Datasource');
