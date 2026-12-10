@@ -119,7 +119,7 @@ are from Claude Desktop but can apply similarly with any AI tools.
 When the AI client is using tools through Tableau MCP, it might fail and report a "401 Unauthorized"
 error.
 
-![401 Unauthorized Error](../getting-started/images/401-error.png)
+<img src={require('../getting-started/images/401-error.png').default} alt="401 Unauthorized Error" width="600" />
 
 Solutions:
 
@@ -133,7 +133,7 @@ Solutions:
 For Tableau MCP to work, the user must have the "API access" permission enabled. In cases where the
 user does not have that permission, a "403 Forbidden" error can occur.
 
-![403 Forbidden Error](../getting-started/images/403-error.png)
+<img src={require('../getting-started/images/403-error.png').default} alt="403 Forbidden Error" width="600" />
 
 Solution:
 
