@@ -33,7 +33,7 @@ anyone who wants to use the latest changes in between official releases. Develop
 have Git and Node installed.
 
 :::tip[Author in Tableau Desktop using your locally built Tableau MCP]
-To get started with using the MCP for authoring in Tableau Desktop, see [Use Tableau Desktop headless](ext://studio/use-tableau-studio-headless.html).
+To get started with using the MCP for authoring in Tableau Desktop, see [Use Tableau Studio Headless](ext://studio/use-tableau-studio-headless.html).
 :::
 
 ### Work with the source code

@@ -15,7 +15,7 @@ yourself. GitHub Release archives carry the Web executable only.
 
 The server talks to %product_name% through its External Client API. To turn the API on and check
 the version requirements, follow
-[Use Tableau Desktop headless](ext://studio/use-tableau-studio-headless.html). Restart
+[Use Tableau Studio Headless](ext://studio/use-tableau-studio-headless.html). Restart
 %product_name% after you turn the API on.
 
 ## Build and run from source
