@@ -1,0 +1,181 @@
+import {
+  CallToolResult,
+  fromJsonSchema,
+  JsonSchemaType,
+  ServerContext,
+} from '@modelcontextprotocol/server';
+import { z } from 'zod';
+
+import { getConfig } from '../../../config.js';
+import { isMcpWildcardScopeEnabled } from '../../../features/mcpWildcardScope.js';
+import { log } from '../../../logging/logger.js';
+import { useRestApi } from '../../../restApiInstance.js';
+import { knowledgeToolSchema } from '../../../sdks/tableau/apis/knowledgeApi.js';
+import { RestApi } from '../../../sdks/tableau/restApi.js';
+import type { WebMcpServer } from '../../../server.web.js';
+import { getTableauAuthInfo } from '../../../server/oauth/getTableauAuthInfo.js';
+import { TableauAuthInfo } from '../../../server/oauth/schemas.js';
+import { isScopeGranted } from '../../../server/oauth/scopes.js';
+import { isAxiosError } from '../../../utils/axios.js';
+import { getRequestFields } from '../../toolContext.js';
+
+export type KnowledgeTool = z.infer<typeof knowledgeToolSchema>;
+
+// The one list MCP keeps: which TK tools it offers. TK owns each tool's description and schemas.
+export const OFFERED_KNOWLEDGE_TOOLS: ReadonlySet<string> = new Set(['get_node']);
+
+const READ_SCOPE = 'tableau:knowledge:read';
+const WRITE_SCOPE = 'tableau:knowledge:write';
+const MCP_READ_SCOPE = 'tableau:mcp:knowledge:read';
+const MCP_WRITE_SCOPE = 'tableau:mcp:knowledge:write';
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+type Manifest = { tools: KnowledgeTool[]; instructions: string };
+type CachedManifest = Manifest & { expiresAt: number };
+const manifestCache = new Map<string, CachedManifest>();
+const warnedUnsupportedToolNames = new Set<string>();
+
+export function clearKnowledgeToolCache(): void {
+  manifestCache.clear();
+  warnedUnsupportedToolNames.clear();
+}
+
+function getCacheKey(
+  authInfo: TableauAuthInfo | undefined,
+  grantedScopes: ReadonlyArray<string> | undefined,
+): string {
+  return [
+    RestApi.host,
+    authInfo?.siteId ?? '',
+    authInfo?.userId ?? '',
+    [...(grantedScopes ?? [])].sort().join(' '),
+  ].join('|');
+}
+
+/** Whether the client's MCP scopes allow the tool; no scope grant means the grant is unknown, so all are allowed. */
+export function isAllowedByMcpScopes(
+  tool: KnowledgeTool,
+  grantedScopes: ReadonlyArray<string> | undefined,
+  wildcardEnabled: boolean,
+): boolean {
+  if (!grantedScopes?.length) {
+    return true;
+  }
+  const scope = tool.annotations.readOnlyHint ? MCP_READ_SCOPE : MCP_WRITE_SCOPE;
+  return wildcardEnabled ? isScopeGranted(scope, grantedScopes) : grantedScopes.includes(scope);
+}
+
+function warnOnUnsupportedTools(tools: KnowledgeTool[]): void {
+  for (const { name } of tools) {
+    if (OFFERED_KNOWLEDGE_TOOLS.has(name) || warnedUnsupportedToolNames.has(name)) continue;
+    warnedUnsupportedToolNames.add(name);
+    log({
+      message: `knowledge v2 manifest lists ${name}, which this MCP version does not offer`,
+      level: 'warning',
+      logger: 'knowledge-v2',
+    });
+  }
+}
+
+async function getManifest(
+  server: WebMcpServer,
+  authInfo: TableauAuthInfo | undefined,
+  grantedScopes: ReadonlyArray<string> | undefined,
+): Promise<Manifest> {
+  const key = getCacheKey(authInfo, grantedScopes);
+  const cached = manifestCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached;
+  }
+  const config = getConfig();
+  const manifest = await useRestApi({
+    config,
+    server,
+    signal: AbortSignal.timeout(config.maxRequestTimeoutMs),
+    tableauAuthInfo: authInfo,
+    setSiteLuid: () => {},
+    setUserLuid: () => {},
+    disableLogging: true,
+    jwtScopes: [READ_SCOPE],
+    callback: (restApi) => restApi.knowledgeMethods.listTools(),
+  });
+  const fetched = { tools: manifest.tools, instructions: manifest.instructions };
+  manifestCache.set(key, { ...fetched, expiresAt: Date.now() + CACHE_TTL_MS });
+  return fetched;
+}
+
+async function callKnowledgeTool(
+  server: WebMcpServer,
+  tool: KnowledgeTool,
+  args: Record<string, unknown>,
+  ctx: ServerContext,
+): Promise<CallToolResult> {
+  const startedAt = Date.now();
+  let outcome = 'success';
+  try {
+    const result = await useRestApi({
+      ...getRequestFields(ctx),
+      config: getConfig(),
+      server,
+      tableauAuthInfo: getTableauAuthInfo(ctx.http?.authInfo),
+      setSiteLuid: () => {},
+      setUserLuid: () => {},
+      jwtScopes: [tool.annotations.readOnlyHint ? READ_SCOPE : WRITE_SCOPE],
+      callback: (restApi) => restApi.knowledgeMethods.callTool(tool.name, args),
+    });
+    return {
+      content: [{ type: 'text', text: JSON.stringify(result) }],
+      ...(isObject(result) && { structuredContent: result }),
+    };
+  } catch (error) {
+    if (isAxiosError(error) && error.response && error.response.status < 500) {
+      outcome = `client_error_${error.response.status}`;
+      return {
+        isError: true,
+        content: [{ type: 'text', text: JSON.stringify(error.response.data) }],
+      };
+    }
+    outcome = 'error';
+    throw error;
+  } finally {
+    log({
+      message: `knowledge v2 tool ${tool.name} ${outcome} in ${Date.now() - startedAt} ms`,
+      level: 'info',
+      logger: 'knowledge-v2',
+    });
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Register each TK tool that MCP offers, the caller's role and site allow, and the client's scopes allow. */
+export async function registerKnowledgeV2Tools(
+  server: WebMcpServer,
+  authInfo: TableauAuthInfo | undefined,
+  grantedScopes: ReadonlyArray<string> | undefined,
+): Promise<{ toolNames: string[]; instructions: string }> {
+  const manifest = await getManifest(server, authInfo, grantedScopes);
+  warnOnUnsupportedTools(manifest.tools);
+  const wildcardEnabled = await isMcpWildcardScopeEnabled();
+  const tools = manifest.tools.filter(
+    (tool) =>
+      OFFERED_KNOWLEDGE_TOOLS.has(tool.name) &&
+      isAllowedByMcpScopes(tool, grantedScopes, wildcardEnabled),
+  );
+  for (const tool of tools) {
+    server.mcpServer.registerTool(
+      tool.name,
+      {
+        title: tool.title,
+        description: tool.description,
+        inputSchema: fromJsonSchema<Record<string, unknown>>(tool.inputSchema as JsonSchemaType),
+        annotations: { title: tool.title, ...tool.annotations },
+      },
+      (args: Record<string, unknown>, ctx: ServerContext) =>
+        callKnowledgeTool(server, tool, args, ctx),
+    );
+  }
+  return { toolNames: tools.map((tool) => tool.name), instructions: manifest.instructions };
+}

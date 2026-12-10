@@ -38,6 +38,7 @@ import { registerSkills } from './skills/index.js';
 import { getClientDisplayName } from './telemetry/clientDisplayName.js';
 import { getRequestFields, toStandardSchema } from './tools/toolContext.js';
 import { getCurrentUserSiteRole } from './tools/web/adminGate.js';
+import { registerKnowledgeV2Tools } from './tools/web/knowledgeV2/knowledgeV2.js';
 import {
   checkRegistrationConditions,
   getIndeterminateConditionWarning,
@@ -276,6 +277,9 @@ export class WebMcpServer extends Server {
       for (const tool of tools) {
         await this._registerWebTool(tool, mcpAppsEnabled);
       }
+      if (config.knowledgeV2Enabled) {
+        await this._registerKnowledgeV2Tools(tableauAuthInfo, grantedScopes);
+      }
     }
 
     await registerPrompts(this);
@@ -379,6 +383,29 @@ export class WebMcpServer extends Server {
     groupNames.flatMap((groupName) =>
       webToolGroups[groupName].filter((toolName) => this._registeredLazyWebToolNames.has(toolName)),
     );
+
+  private _registerKnowledgeV2Tools = async (
+    tableauAuthInfo?: TableauAuthInfo,
+    grantedScopes?: ReadonlyArray<string>,
+  ): Promise<void> => {
+    try {
+      const { toolNames, instructions } = await registerKnowledgeV2Tools(
+        this,
+        tableauAuthInfo,
+        grantedScopes,
+      );
+      if (toolNames.length > 0) {
+        this.appendInstructions(instructions);
+      }
+    } catch (error) {
+      log({
+        message: `[swallowed] knowledge v2 manifest failed: ${getExceptionMessage(error)}`,
+        level: 'warning',
+        logger: 'knowledge-v2',
+      });
+      this.appendInstructions('Tableau Knowledge tools are unavailable right now.');
+    }
+  };
 
   private _registerLoadWebToolsTool = (): void => {
     this.mcpServer.registerTool(
@@ -555,6 +582,9 @@ export class WebMcpServer extends Server {
     const toolsToRegister: typeof allTools = [];
     for (const tool of allTools) {
       if (await Provider.from(tool.disabled)) continue;
+      if (config.knowledgeV2Enabled && tool.registrationConditions.includes('RequiresKnowledge')) {
+        continue;
+      }
       // Combined registers Desktop's scaffold-data-app on this same server. Standalone web keeps its own.
       if (!this.ownsMcpServer && tool.name === 'scaffold-data-app') continue;
       if (includeTools.length > 0 && !includeTools.includes(tool.name)) continue;

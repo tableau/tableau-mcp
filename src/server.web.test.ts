@@ -2052,6 +2052,17 @@ describe('server', () => {
       expect(registered).toEqual([]);
     });
 
+    it('registers no v1 Knowledge tools when KNOWLEDGE_V2_ENABLED=true', async () => {
+      vi.stubEnv('KNOWLEDGE_V2_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(knowledgeFlag(true, true));
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(registered.filter((name) => knowledgeToolNames.includes(name))).toEqual([]);
+    });
+
     it('checks Knowledge availability when enabled by the environment with all feature flags disabled', async () => {
       vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
       vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
