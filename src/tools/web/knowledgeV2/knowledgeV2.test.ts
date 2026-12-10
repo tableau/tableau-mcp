@@ -1,6 +1,7 @@
 import { AxiosError, AxiosHeaders, AxiosResponse } from 'axios';
 
 import { WebMcpServer } from '../../../server.web.js';
+import { TableauAuthInfo } from '../../../server/oauth/schemas.js';
 import {
   clearKnowledgeToolCache,
   isAllowedByMcpScopes,
@@ -51,6 +52,17 @@ function createTool(name: string, readOnly = true): KnowledgeTool {
 function createServer(): { server: WebMcpServer; registerTool: ReturnType<typeof vi.fn> } {
   const registerTool = vi.fn();
   return { server: { mcpServer: { registerTool } } as unknown as WebMcpServer, registerTool };
+}
+
+function createAuthInfo(userId: string | undefined): TableauAuthInfo {
+  return {
+    type: 'X-Tableau-Auth',
+    username: 'user',
+    server: 'https://tableau.example.com',
+    siteId: 'site-1',
+    siteName: 'site',
+    userId,
+  };
 }
 
 const ctx = { mcpReq: { id: 1, signal: new AbortController().signal } } as never;
@@ -126,11 +138,35 @@ describe('registerKnowledgeV2Tools', () => {
     expect(registerTool).not.toHaveBeenCalled();
   });
 
-  it('reuses the cached manifest for the same caller', async () => {
-    await registerKnowledgeV2Tools(createServer().server, undefined, undefined);
-    await registerKnowledgeV2Tools(createServer().server, undefined, undefined);
+  it('reuses the cached manifest for the same user', async () => {
+    await registerKnowledgeV2Tools(createServer().server, createAuthInfo('user-1'), undefined);
+    await registerKnowledgeV2Tools(createServer().server, createAuthInfo('user-1'), undefined);
 
     expect(mocks.listTools).toHaveBeenCalledTimes(1);
+  });
+
+  it('gets the manifest per user', async () => {
+    await registerKnowledgeV2Tools(createServer().server, createAuthInfo('user-1'), undefined);
+    await registerKnowledgeV2Tools(createServer().server, createAuthInfo('user-2'), undefined);
+
+    expect(mocks.listTools).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not cache the manifest when the user id is unknown', async () => {
+    await registerKnowledgeV2Tools(createServer().server, createAuthInfo(undefined), undefined);
+    await registerKnowledgeV2Tools(createServer().server, createAuthInfo(undefined), undefined);
+
+    expect(mocks.listTools).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores the scope grant when scopes are not enforced', async () => {
+    vi.stubEnv('OAUTH_DISABLE_SCOPES', 'true');
+
+    const { toolNames } = await registerKnowledgeV2Tools(createServer().server, undefined, [
+      'tableau:mcp:knowledge:write',
+    ]);
+
+    expect(toolNames).toEqual(['get_node']);
   });
 
   it('forwards a call to TK by name and returns its result', async () => {

@@ -277,9 +277,9 @@ export class WebMcpServer extends Server {
       for (const tool of tools) {
         await this._registerWebTool(tool, mcpAppsEnabled);
       }
-      if (config.knowledgeV2Enabled) {
-        await this._registerKnowledgeV2Tools(tableauAuthInfo, grantedScopes);
-      }
+    }
+    if (config.knowledgeV2Enabled) {
+      await this._registerKnowledgeV2Tools(tableauAuthInfo, grantedScopes);
     }
 
     await registerPrompts(this);

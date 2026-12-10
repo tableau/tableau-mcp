@@ -11,7 +11,6 @@ import { isMcpWildcardScopeEnabled } from '../../../features/mcpWildcardScope.js
 import { log } from '../../../logging/logger.js';
 import { useRestApi } from '../../../restApiInstance.js';
 import { knowledgeToolSchema } from '../../../sdks/tableau/apis/knowledgeApi.js';
-import { RestApi } from '../../../sdks/tableau/restApi.js';
 import type { WebMcpServer } from '../../../server.web.js';
 import { getTableauAuthInfo } from '../../../server/oauth/getTableauAuthInfo.js';
 import { TableauAuthInfo } from '../../../server/oauth/schemas.js';
@@ -40,14 +39,18 @@ export function clearKnowledgeToolCache(): void {
   warnedUnsupportedToolNames.clear();
 }
 
+/** The manifest depends on the user's role, so without a user id there is no safe key and no caching. */
 function getCacheKey(
   authInfo: TableauAuthInfo | undefined,
   grantedScopes: ReadonlyArray<string> | undefined,
-): string {
+): string | undefined {
+  if (!authInfo?.userId) {
+    return undefined;
+  }
   return [
-    RestApi.host,
-    authInfo?.siteId ?? '',
-    authInfo?.userId ?? '',
+    getConfig().server || authInfo.server,
+    authInfo.siteId ?? '',
+    authInfo.userId,
     [...(grantedScopes ?? [])].sort().join(' '),
   ].join('|');
 }
@@ -83,10 +86,11 @@ async function getManifest(
   grantedScopes: ReadonlyArray<string> | undefined,
 ): Promise<Manifest> {
   const key = getCacheKey(authInfo, grantedScopes);
-  const cached = manifestCache.get(key);
+  const cached = key === undefined ? undefined : manifestCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
     return cached;
   }
+  deleteExpiredManifests();
   const config = getConfig();
   const manifest = await useRestApi({
     config,
@@ -100,8 +104,17 @@ async function getManifest(
     callback: (restApi) => restApi.knowledgeMethods.listTools(),
   });
   const fetched = { tools: manifest.tools, instructions: manifest.instructions };
-  manifestCache.set(key, { ...fetched, expiresAt: Date.now() + CACHE_TTL_MS });
+  if (key !== undefined) {
+    manifestCache.set(key, { ...fetched, expiresAt: Date.now() + CACHE_TTL_MS });
+  }
   return fetched;
+}
+
+function deleteExpiredManifests(): void {
+  const now = Date.now();
+  for (const [key, { expiresAt }] of manifestCache) {
+    if (expiresAt <= now) manifestCache.delete(key);
+  }
 }
 
 async function callKnowledgeTool(
@@ -159,10 +172,11 @@ export async function registerKnowledgeV2Tools(
   const manifest = await getManifest(server, authInfo, grantedScopes);
   warnOnUnsupportedTools(manifest.tools);
   const wildcardEnabled = await isMcpWildcardScopeEnabled();
+  const enforcedScopes = getConfig().oauth.enforceScopes ? grantedScopes : undefined;
   const tools = manifest.tools.filter(
     (tool) =>
       OFFERED_KNOWLEDGE_TOOLS.has(tool.name) &&
-      isAllowedByMcpScopes(tool, grantedScopes, wildcardEnabled),
+      isAllowedByMcpScopes(tool, enforcedScopes, wildcardEnabled),
   );
   for (const tool of tools) {
     server.mcpServer.registerTool(
