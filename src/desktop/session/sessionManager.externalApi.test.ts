@@ -82,7 +82,7 @@ describe('SessionManager executor selection', () => {
     );
   });
 
-  it('names the External API access toggle when no Desktop is accepting connections', async () => {
+  it('names the External Client API access toggle when no Desktop is accepting connections', async () => {
     mocks.discoverInstances.mockReturnValue([]);
 
     const promise = new SessionManager().getExecutor('12345');
@@ -99,7 +99,7 @@ describe('SessionManager executor selection', () => {
 
     const promise = new SessionManager({ isPidAlive: () => true }).getExecutor('12345');
     await expect(promise).rejects.toThrow(
-      "A process with PID 12345 is still running but isn't accepting agent connections. If it is Tableau Desktop and has finished starting, External API access is probably turned off.",
+      "A process with PID 12345 is still running but isn't accepting agent connections. If it is Tableau Desktop and has finished starting, External Client API access is probably turned off.",
     );
     await expect(promise).rejects.toThrow(
       `${EXTERNAL_API_ACCESS_HOW_TO_FIX} Then relaunch the agent from Tableau Desktop to reconnect.`,
