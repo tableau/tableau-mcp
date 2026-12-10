@@ -27,18 +27,17 @@ turned on (see above). Point your AI tool (MCP client) at the package:
   "mcpServers": {
     "tableau-desktop": {
       "command": "npx",
-      "args": ["-y", "@tableau/mcp-server-desktop@latest"],
-      "env": {
-        "TABLEAU_MCP_CACHE_DIR": "/absolute/path/to/a/cache/folder"
-      }
+      "args": ["-y", "@tableau/mcp-server-desktop@latest"]
     }
   }
 }
 ```
 
-Write `@latest` out. Without a version, `npx` can keep reusing the copy it downloaded first. Set
-[`TABLEAU_MCP_CACHE_DIR`](../configuration/mcp-config/env-vars.md#tableau_mcp_cache_dir) to a full
-path; otherwise the cache sits inside npm's own cache folder.
+Write `@latest` out. Without a version, `npx` can keep reusing the copy it downloaded first.
+
+In Claude Code, the `tableau-desktop` plugin from the
+[Tableau plugin](https://github.com/tableau/tableau-plugin) marketplace runs this server for you.
+If you use it, don't also add the server by hand.
 
 The package reads its settings from the environment only. It does not read a `.env` file.
 

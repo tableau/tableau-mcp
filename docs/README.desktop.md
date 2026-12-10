@@ -25,10 +25,7 @@ Add the server to your AI tool's MCP configuration:
   "mcpServers": {
     "tableau-desktop": {
       "command": "npx",
-      "args": ["-y", "@tableau/mcp-server-desktop@latest"],
-      "env": {
-        "TABLEAU_MCP_CACHE_DIR": "/absolute/path/to/a/cache/folder"
-      }
+      "args": ["-y", "@tableau/mcp-server-desktop@latest"]
     }
   }
 }
@@ -36,8 +33,9 @@ Add the server to your AI tool's MCP configuration:
 
 Write `@latest` out. Without a version, `npx` can keep reusing the copy it downloaded first.
 
-Set `TABLEAU_MCP_CACHE_DIR` to a full path. Otherwise the server's cache sits inside npm's own
-cache folder.
+In Claude Code, the `tableau-desktop` plugin from the
+[Tableau plugin](https://github.com/tableau/tableau-plugin) marketplace runs this server for you.
+If you use it, don't also add the server by hand.
 
 The server starts without Desktop running. Tools that need Desktop say so when you call them. If
 more than one Desktop is open, call `list-instances` and pass the session it returns.

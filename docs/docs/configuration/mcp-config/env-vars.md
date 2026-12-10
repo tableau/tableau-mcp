@@ -1327,5 +1327,5 @@ other value, including `false`, `0` and `1`, leaves it off.
 The directory for cache files (cached XML and exported images) and the only place `read-cached-xml`
 and `write-cached-xml` accept. The default is `<bundle dir>/../cache`; a blank or relative path is
 ignored. Tableau Agent sets a per-session directory so concurrent sessions do not share cache files.
-When you run the npm package with `npx`, set this to a full path. Otherwise the bundle directory is
-inside npm's cache, and so is the cache.
+Under `npx` the bundle directory is inside npm's cache, so the default cache folder is too. That
+works; set a full path only to keep the files somewhere else.

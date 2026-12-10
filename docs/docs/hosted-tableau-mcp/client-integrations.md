@@ -77,9 +77,19 @@ Then start a Claude Code session, type `/mcp`, select **Tableau**, and choose **
 
 You can verify the connection at any time with `claude mcp list` or within Claude Code with `/mcp`.
 
-To author workbooks in a running copy of %product_name% from Claude Code, add the Desktop server
-too. It needs Node.js 22.7.5 or later and the External Client API turned on (see the
-[Desktop quickstart](../getting-started/desktop.md)):
+To author workbooks in a running copy of %product_name% from Claude Code, you need the Desktop
+server too. It needs Node.js 22.7.5 or later and the External Client API turned on (see the
+[Desktop quickstart](../getting-started/desktop.md)).
+
+If you use the Tableau plugin for Claude Code, install its `tableau-desktop` plugin from the same
+marketplace. It starts the Desktop server for you:
+
+```bash
+claude plugin install tableau-desktop@tableau-plugin
+```
+
+Otherwise, add the server by hand. Don't do both: Claude Code skips the plugin's server when you
+already added the same one by hand, so the plugin's skill can't call its tools.
 
 ```bash
 claude mcp add tableau-desktop -- npx -y @tableau/mcp-server-desktop@latest
