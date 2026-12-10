@@ -675,7 +675,7 @@ describe('get-desktop-state real stdio MCP boundary', () => {
     expect(targetStateRequests()).toHaveLength(2);
   });
 
-  it('propagates an MCP request timeout to the hanging External API read', async () => {
+  it('propagates an MCP request timeout to the hanging External Client API read', async () => {
     mode = 'hang';
     let thrown: unknown;
 
@@ -694,7 +694,7 @@ describe('get-desktop-state real stdio MCP boundary', () => {
     await waitUntil(() => abortedRequests > 0);
   });
 
-  it('propagates explicit MCP cancellation to the hanging External API read', async () => {
+  it('propagates explicit MCP cancellation to the hanging External Client API read', async () => {
     mode = 'hang';
     const controller = new AbortController();
     const cancellation = setTimeout(() => controller.abort(), 50);
@@ -1037,7 +1037,9 @@ async function waitUntil(predicate: () => boolean, timeoutMs = 2000): Promise<vo
   const deadline = Date.now() + timeoutMs;
   while (!predicate()) {
     if (Date.now() >= deadline) {
-      throw new Error('Timed out waiting for the hanging External API request to be aborted.');
+      throw new Error(
+        'Timed out waiting for the hanging External Client API request to be aborted.',
+      );
     }
     await new Promise((resolve) => setTimeout(resolve, 20));
   }

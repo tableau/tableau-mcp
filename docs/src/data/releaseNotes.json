@@ -1191,7 +1191,7 @@
     "summary": "Return the External Client API capability matrix: for each operation id, whether it requires a Tableau Server connection (requiresServer).",
     "date": "2026-11-01",
     "changeType": "ADD",
-    "toolCategory": "External API",
+    "toolCategory": "External Client API",
     "toolType": "Desktop Tools",
     "toolName": "get-capabilities",
     "docPath": "/docs/desktop-tools/external-api/get-capabilities"
@@ -1221,7 +1221,7 @@
     "summary": "Inspect the existing workbook before editing. Use diagnostics returned by supported workbook and worksheet document edits instead of a second read for the same result. Static diagnostics do not verify query execution or rendering.",
     "date": "2026-11-01",
     "changeType": "ADD",
-    "toolCategory": "External API",
+    "toolCategory": "External Client API",
     "toolType": "Desktop Tools",
     "toolName": "get-diagnostics",
     "docPath": "/docs/desktop-tools/external-api/get-diagnostics"
@@ -1693,7 +1693,7 @@
     "summary": "Gets one Tableau Desktop operation by id: kind, state, result or error, warnings, and timestamps.",
     "date": "2026-11-01",
     "changeType": "ADD",
-    "toolCategory": "External API",
+    "toolCategory": "External Client API",
     "toolType": "Desktop Tools",
     "toolName": "get-operation",
     "docPath": "/docs/release-notes"
@@ -1713,7 +1713,7 @@
     "summary": "Lists in-flight and recent Tableau Desktop operations, including state and any error, plus blocking or progress windows.",
     "date": "2026-11-01",
     "changeType": "ADD",
-    "toolCategory": "External API",
+    "toolCategory": "External Client API",
     "toolType": "Desktop Tools",
     "toolName": "list-operations",
     "docPath": "/docs/release-notes"
@@ -1823,7 +1823,7 @@
     "summary": "Removed from the MCP server. Gets one Tableau Desktop operation by id: kind, state, result or error, warnings, and timestamps.",
     "date": "2026-11-01",
     "changeType": "RETIRE",
-    "toolCategory": "External API",
+    "toolCategory": "External Client API",
     "toolType": "Desktop Tools",
     "toolName": "get-operation",
     "docPath": "/docs/release-notes"
@@ -1833,7 +1833,7 @@
     "summary": "Removed from the MCP server. Lists in-flight and recent Tableau Desktop operations, including state and any error, plus blocking or progress windows.",
     "date": "2026-11-01",
     "changeType": "RETIRE",
-    "toolCategory": "External API",
+    "toolCategory": "External Client API",
     "toolType": "Desktop Tools",
     "toolName": "list-operations",
     "docPath": "/docs/release-notes"
@@ -1974,7 +1974,7 @@
     "summary": "Lists in-flight and recent Tableau operations, or reads one by id.",
     "date": "2026-11-01",
     "changeType": "ADD",
-    "toolCategory": "External API",
+    "toolCategory": "External Client API",
     "toolType": "Desktop Tools",
     "toolName": "get-operations",
     "docPath": "/docs/desktop-tools/external-api/get-operations",

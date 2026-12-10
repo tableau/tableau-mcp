@@ -38,7 +38,7 @@ describe('SessionManager executor selection', () => {
     expect(executor).toBeInstanceOf(ExternalApiToolExecutor);
   });
 
-  it('wires the configured 90 second timeout into External API requests', async () => {
+  it('wires the configured 90 second timeout into External Client API requests', async () => {
     vi.stubEnv('TABLEAU_DESKTOP_CALL_TIMEOUT_MS', '90000');
     vi.stubGlobal(
       'fetch',
@@ -61,7 +61,7 @@ describe('SessionManager executor selection', () => {
     expect(timeoutSpy).toHaveBeenCalledWith(90_000);
   });
 
-  it('leads the External API User-Agent with the launcher prefix', async () => {
+  it('leads the External Client API User-Agent with the launcher prefix', async () => {
     vi.stubEnv('TABLEAU_USER_AGENT_PREFIX', 'tableau-agent/0.27.1234');
     const fetchFn = vi.fn().mockResolvedValue(new Response('<workbook />', { status: 200 }));
     vi.stubGlobal('fetch', fetchFn);

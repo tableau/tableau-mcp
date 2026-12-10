@@ -245,9 +245,9 @@
       "id": "desktop-tools/external-api",
       "section": "desktop-tools",
       "folder": "external-api",
-      "label": "External API",
+      "label": "External Client API",
       "position": 15,
-      "description": "Passthrough tools that expose the Tableau Desktop external API surface (capabilities, workbook diagnostics, and operations).",
+      "description": "Passthrough tools that expose the Tableau Desktop External Client API surface (capabilities, workbook diagnostics, and operations).",
       "collapsed": null,
       "hasOverview": false
     },

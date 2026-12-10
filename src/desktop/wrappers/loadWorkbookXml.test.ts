@@ -36,7 +36,7 @@ describe('loadWorkbookXml (External Client API transport)', () => {
     '<windows><window class="worksheet" name="Sheet 1" active="true" maximized="true"/>' +
     '<window class="worksheet" name="Sheet 2"/></windows></workbook>';
 
-  // Executor that records workbook document applies so the External API path is assertable.
+  // Executor that records workbook document applies so the External Client API path is assertable.
   function dispatchingExecutor(): {
     executor: ExternalApiToolExecutor;
     appliedXml: string[];
