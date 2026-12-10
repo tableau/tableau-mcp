@@ -159,6 +159,7 @@ export function discoverInstances(deps: DiscoverInstancesDeps = {}): Array<Exter
         token: file.token,
         pid: file.pid,
         instanceId: file.instanceId,
+        applicationVersion: file.applicationVersion,
         apiVersion: file.apiVersion,
       },
       sortKey: Number.isNaN(startedAtMs) ? -Infinity : startedAtMs,

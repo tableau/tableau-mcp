@@ -213,7 +213,7 @@ describe('ExternalApiToolExecutor', () => {
       vi.spyOn(executor, 'getDashboardDocument').mockResolvedValue(
         Ok({
           xml: '<dashboard name="D"><zones><zone id="1" name="Sales" type-v2="worksheet"><zone-style/></zone></zones></dashboard>',
-          applicationVersion: '2026.2',
+          applicationVersion: '2026.2.0',
           xsdPayloadVersion: undefined,
         }),
       );
@@ -655,7 +655,7 @@ describe('ExternalApiToolExecutor', () => {
       expect(result.isOk()).toBe(true);
       expect(result.unwrap()).toMatchObject({
         xml: expect.stringContaining('<datasource name="Sample - Superstore"'),
-        applicationVersion: '2026.1',
+        applicationVersion: '2026.1.0',
         xsdPayloadVersion: '2026.1.0',
       });
       expect(server.requests.at(-1)).toMatchObject({
@@ -3073,7 +3073,7 @@ describe('ExternalApiToolExecutor artifact instance identity', () => {
           getXml: vi
             .fn()
             .mockResolvedValue(
-              Ok({ xml: '<workbook />', applicationVersion: '2026.1', xsdPayloadVersion: '1' }),
+              Ok({ xml: '<workbook />', applicationVersion: '2026.1.0', xsdPayloadVersion: '1' }),
             ),
         }) as unknown as ExternalApiClient,
     });
