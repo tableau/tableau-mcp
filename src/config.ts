@@ -109,6 +109,7 @@ export class Config extends BaseConfig {
   flowWriteToolsEnabled: boolean | undefined;
   knowledgeToolsEnabled: boolean | undefined;
   knowledgeWriteToolsEnabled: boolean | undefined;
+  tableauAgentToolsEnabled: boolean | undefined;
   insightsToolsEnabled: boolean;
   cspAllowedDomains: string[];
   bucketS3: {
@@ -193,6 +194,7 @@ export class Config extends BaseConfig {
       FLOW_WRITE_TOOLS_ENABLED: flowWriteToolsEnabled,
       KNOWLEDGE_TOOLS_ENABLED: knowledgeToolsEnabled,
       KNOWLEDGE_WRITE_TOOLS_ENABLED: knowledgeWriteToolsEnabled,
+      TABLEAU_AGENT_TOOLS_ENABLED: tableauAgentToolsEnabled,
       INSIGHTS_TOOLS_ENABLED: insightsToolsEnabled,
       CSP_ALLOWED_DOMAINS: cspAllowedDomains,
       MCP_S3_BUCKET: bucketS3Bucket,
@@ -426,6 +428,9 @@ export class Config extends BaseConfig {
     this.flowWriteToolsEnabled = parseOptionalBoolean(flowWriteToolsEnabled);
     this.knowledgeToolsEnabled = parseOptionalBoolean(knowledgeToolsEnabled);
     this.knowledgeWriteToolsEnabled = parseOptionalBoolean(knowledgeWriteToolsEnabled);
+    // Tableau Agent tools also need the tableau-agent-tools flag: TABLEAU_AGENT_TOOLS_ENABLED can
+    // only turn them off. See isTableauAgentToolsEnabled.
+    this.tableauAgentToolsEnabled = parseOptionalBoolean(tableauAgentToolsEnabled);
     // Insight-cards tools (generate-insight-cards) are gated off by default while
     // the insights rollout is staged (keeps hosts like Slackbot stable); set
     // INSIGHTS_TOOLS_ENABLED=true to register them.

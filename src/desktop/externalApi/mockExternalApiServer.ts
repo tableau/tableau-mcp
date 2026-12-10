@@ -230,7 +230,7 @@ const sendJson = (res: ServerResponse, status: number, payload: unknown): void =
 const sendXml = (res: ServerResponse, status: number, xml: string): void => {
   res.writeHead(status, {
     'content-type': 'application/xml',
-    [HEADER_APPLICATION_VERSION]: '2026.1',
+    [HEADER_APPLICATION_VERSION]: '2026.1.0',
     [HEADER_XSD_PAYLOAD_VERSION]: '2026.1.0',
   });
   res.end(xml);
@@ -462,7 +462,7 @@ export async function startMockExternalApiServer(
     if (method === 'GET' && path === EXTERNAL_API_ROUTES.root) {
       sendJson(res, 200, {
         apiVersion: MIN_SUPPORTED_API_VERSION,
-        applicationVersion: '2026.1',
+        applicationVersion: '2026.1.0',
         links: {
           health: '/v0/health',
           app: '/v0/app',
@@ -477,7 +477,7 @@ export async function startMockExternalApiServer(
     if (method === 'GET' && path === EXTERNAL_API_ROUTES.app) {
       sendJson(res, 200, {
         name: 'Tableau Desktop',
-        applicationVersion: '2026.1',
+        applicationVersion: '2026.1.0',
         build: '20261.26.0701.1234',
         edition: 'Professional',
         os: 'macOS',
