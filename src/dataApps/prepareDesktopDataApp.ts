@@ -120,9 +120,8 @@ export async function prepareDesktopDataApp(args: {
 }): Promise<Result<PreparedDesktopDataApp, McpToolError>> {
   if (!isAbsolute(args.workspaceRoot)) {
     return new McpToolError({
-      type: 'data-app-workspace-unconfigured',
-      message:
-        'Set TABLEAU_DATA_APP_WORKSPACE_DIR to an absolute directory before scaffolding a Desktop data app.',
+      type: 'data-app-workspace-relative',
+      message: `TABLEAU_DATA_APP_WORKSPACE_DIR must be an absolute directory, not "${args.workspaceRoot}". Set an absolute path in this MCP server's env and restart it.`,
       statusCode: 400,
     }).toErr();
   }

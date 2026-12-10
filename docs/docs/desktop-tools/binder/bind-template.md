@@ -14,7 +14,7 @@ Each call reports one outcome in its `status` field:
 
 - `bound` — the ask matched a template and every slot is filled; the response carries the bound arguments (and, when `auto_apply` succeeded, an applied receipt).
 - `propose` — no deterministic match; the response lists candidate templates and the fields to bind, for you to choose one and call again with a `proposal`.
-- `escalate` — no fast-path template fits the ask/data; the response routes you to the template artifact path (`list-templates` → `list-available-fields` → `build-worksheets-from-templates` → `apply-worksheet`).
+- `escalate` — no fast-path template fits; the response usually routes you to the template artifact path (`list-templates` → `list-available-fields` → `build-worksheets-from-templates` → `apply-worksheet`). If the workbook has no connected data, `reason` is `"no-datasource-fields"` instead: have the user connect a datasource, then retry the same ask.
 - `blocked` — this MCP server refused the call before writing a chart, for example a repeated or unchanged retry for the same ask, a proposal outside the returned `call_2_contract`, an unresolved filter, or a pie with more than 12 slices (see [Notes and caveats](#notes-and-caveats)).
 
 :::note[Mutates the workbook]
@@ -35,7 +35,7 @@ This tool acts on the workbook open in the local %product_name% instance, commun
 - Applies the bound chart to the live workbook (only when `auto_apply: true`, the result is `bound`, and the matched template is fast-path eligible): the template is injected and any sort/top-N is spliced into the workbook XML, the whole document is validated in-process (not an API call), then posted back. On any inject/validation/apply failure the tool falls back gracefully — the bound arguments are returned intact so no bind is lost.
   - `POST /v<x>/workbook/document` (`Content-Type: application/xml`) — apply the updated workbook XML. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/applyWorkbookDocument)
 - Navigates to the newly applied sheet (best-effort follow-up after a successful apply; a failure here never changes the applied result).
-  - `POST /v<x>/app:toggleStartPage` — hide the Start Page (skipped on API versions before 0.2.11). [API reference](ext://eca/reference/index.html#tag/Application/operation/toggleStartPage)
+  - `POST /v<x>/app:toggleStartPage` — hide the Start Page. [API reference](ext://eca/reference/index.html#tag/Application/operation/toggleStartPage)
   - `GET /v<x>/workbook` — resolve the sheet name to its id. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/getWorkbook)
   - `POST /v<x>/workbook:goToSheet` — focus the newly applied sheet. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/goToSheet)
   - `GET /v<x>/workbook/document` — re-read to verify the sheet took focus. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/getWorkbookDocument)

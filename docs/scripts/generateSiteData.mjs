@@ -24,6 +24,6 @@ if (isMain()) {
   const { catalog, llms } = generateSiteData();
   console.log(
     `generateSiteData: ${catalog.count} tools, ${llms.pageCount} llms pages ` +
-      `(index ${llms.llmsTxtBytes} bytes, full ${llms.llmsFullBytes} bytes)`,
+      `(index ${llms.llmsTxtBytes} bytes, corpus ${llms.corpusBytes} bytes)`,
   );
 }

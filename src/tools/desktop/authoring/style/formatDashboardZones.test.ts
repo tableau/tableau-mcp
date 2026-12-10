@@ -809,7 +809,7 @@ describe('format-dashboard-zones tool', () => {
         cornerRadius: 14,
         scope: 'containers',
       },
-      { applicationVersion: '2026.1' },
+      { applicationVersion: '2026.1.0' },
     );
 
     expect(result.isError).toBe(false);
@@ -823,7 +823,7 @@ describe('format-dashboard-zones tool', () => {
         cornerRadius: 14,
         scope: 'containers',
       },
-      { applicationVersion: '2025.3' },
+      { applicationVersion: '2025.3.0' },
     );
 
     expect(result.isError).toBe(true);
