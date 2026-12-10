@@ -59,6 +59,7 @@ const fieldMetadataSchema = z
     columnClass: columnClassSchema,
     formula: z.string(),
     logicalTableId: z.string(),
+    description: z.string(),
   })
   .partial()
   .passthrough();

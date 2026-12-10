@@ -105,11 +105,7 @@ export class Config extends BaseConfig {
   /** Ordered expertise roots (TABLEAU_EXPERTISE_DIR, split on the path delimiter by assets.ts). */
   expertiseDir: string | undefined;
 
-  /**
-   * Absolute root for durable data-app source packages (TABLEAU_DATA_APP_WORKSPACE_DIR).
-   * Unset or relative values are ignored so scaffolding fails with an actionable error
-   * instead of writing relative to the process working directory.
-   */
+  /** TABLEAU_DATA_APP_WORKSPACE_DIR; a relative value is kept unresolved so it can be rejected. */
   dataAppWorkspaceDir: string | undefined;
 
   // Dev/test overrides for search assets; not user settings.
@@ -189,11 +185,11 @@ export class Config extends BaseConfig {
       TWB_INDEX_PATH: twbIndexPath,
     } = cleansedVars;
     this.expertiseDir = expertiseDir || undefined;
-    const dataAppWorkspaceDir = cleansedVars.TABLEAU_DATA_APP_WORKSPACE_DIR?.trim();
+    const dataAppWorkspaceDir = cleansedVars.TABLEAU_DATA_APP_WORKSPACE_DIR?.trim() || undefined;
     this.dataAppWorkspaceDir =
       dataAppWorkspaceDir && isAbsolute(dataAppWorkspaceDir)
         ? resolve(dataAppWorkspaceDir)
-        : undefined;
+        : dataAppWorkspaceDir;
     this.workbookXsdPath = workbookXsdPath || undefined;
     // An empty EXAMPLES_DIR still selects the directory route (an empty list), as before.
     this.examplesDir = examplesDir;
