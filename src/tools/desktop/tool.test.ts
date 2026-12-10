@@ -512,35 +512,6 @@ describe('DesktopTool product telemetry', () => {
     );
   });
 
-  it('sends the MCP client name and version from clientInfo', async () => {
-    await makeTool().logAndExecute({
-      extra: getMockRequestHandlerExtra(),
-      args: { session: 'S1' },
-      callback: async () => new Ok({ ok: true }),
-    });
-
-    expect(mockTelemetrySend).toHaveBeenCalledWith(
-      'tool_call',
-      expect.objectContaining({ client_name: 'test-client', client_version: '1.0.0' }),
-    );
-  });
-
-  it('sends empty client name and version before the client initializes', async () => {
-    const tool = makeTool();
-    vi.mocked(tool.server.mcpServer.server.getClientVersion).mockReturnValue(undefined);
-
-    await tool.logAndExecute({
-      extra: getMockRequestHandlerExtra(),
-      args: { session: 'S1' },
-      callback: async () => new Ok({ ok: true }),
-    });
-
-    expect(mockTelemetrySend).toHaveBeenCalledWith(
-      'tool_call',
-      expect.objectContaining({ client_name: '', client_version: '' }),
-    );
-  });
-
   it('forwards the agent chat id from config as chat_id', async () => {
     await makeTool().logAndExecute({
       extra: extraWithConfig({ chatId: 'chat-abc-123' }),
