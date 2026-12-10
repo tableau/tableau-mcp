@@ -63,6 +63,7 @@ jobs:
             npm publish "$PACKAGE_TARBALL"
           fi
   publish-npm-desktop:
+    needs: publish-npm
     runs-on: ubuntu-latest
     permissions:
       contents: write # Needed to upload the source map to the release
