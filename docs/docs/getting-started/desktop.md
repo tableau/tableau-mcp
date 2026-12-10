@@ -27,7 +27,10 @@ turned on (see above). Point your AI tool (MCP client) at the package:
   "mcpServers": {
     "tableau-desktop": {
       "command": "npx",
-      "args": ["-y", "@tableau/mcp-server-desktop@latest"]
+      "args": ["-y", "@tableau/mcp-server-desktop@latest"],
+      "env": {
+        "PRODUCT_TELEMETRY_ENABLED": "false"
+      }
     }
   }
 }
@@ -39,7 +42,8 @@ In Claude Code, the `tableau-desktop` plugin from the
 [Tableau plugin](https://github.com/tableau/tableau-plugin) marketplace runs this server for you.
 If you use it, don't also add the server by hand.
 
-The package reads its settings from the environment only. It does not read a `.env` file.
+The package reads its settings from the environment only. It does not read a `.env` file. Set
+them in the `env` block of your MCP client's server config, as above.
 
 The server can start before %product_name% does. Each tool checks the External Client API version
 of the instance it calls. If that instance is too old, the tool says which tools it cannot run, and

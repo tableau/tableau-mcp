@@ -32,11 +32,14 @@ jobs:
               'tableau-mcp-macos-arm64.tar.gz',
               'tableau-mcp-macos-x64.tar.gz'
             ]);
+            // Old npm versions of the Desktop package stay installable, so keep their maps for decoding stack traces.
+            const isPreserved = (name) =>
+              preservedAssetNames.has(name) || /^mcp-server-desktop-.+\.js\.map$/.test(name);
 
             for (const release of releasesToClean) {
               // Delete assets from old releases (but keep the release itself)
               for (const asset of release.assets) {
-                if (preservedAssetNames.has(asset.name)) {
+                if (isPreserved(asset.name)) {
                   console.log(`Preserving asset: ${asset.name} from release: ${release.tag_name}`);
                   continue;
                 }

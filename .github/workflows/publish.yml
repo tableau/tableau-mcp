@@ -82,8 +82,7 @@ jobs:
           git checkout -b publish-desktop "$RELEASE_TAG"
           npm install -g npm@latest
           npm ci
-          npx tsx src/scripts/build.ts --variant desktop --npm-package
-          npx tsx src/scripts/prepareDesktopNpmPackage.ts
+          npm run build:desktop:npm
           npm pack ./build-pkg/desktop --pack-destination build-pkg --json > build-pkg/desktop-pack.json
           npx tsx src/scripts/assertDesktopNpmPackage.ts build-pkg/desktop-pack.json
           PACKAGE_TARBALL="build-pkg/$(node -p "(d => Array.isArray(d) ? d[0].filename : Object.values(d)[0].filename)(require('./build-pkg/desktop-pack.json'))")"

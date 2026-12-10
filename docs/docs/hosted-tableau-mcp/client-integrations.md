@@ -81,8 +81,9 @@ To author workbooks in a running copy of %product_name% from Claude Code, you ne
 server too. It needs Node.js 22.7.5 or later and the External Client API turned on (see the
 [Desktop quickstart](../getting-started/desktop.md)).
 
-If you use the Tableau plugin for Claude Code, install its `tableau-desktop` plugin from the same
-marketplace. It starts the Desktop server for you:
+If you use the Tableau plugin for Claude Code, install its `tableau-desktop` plugin from the
+[Tableau plugin](https://github.com/tableau/tableau-plugin) marketplace. It starts the Desktop
+server for you:
 
 ```bash
 claude plugin install tableau-desktop@tableau-plugin

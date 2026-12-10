@@ -11,8 +11,7 @@ instead.
 ## Requirements
 
 - [Node.js](https://nodejs.org/en/download) 22.7.5 or later.
-- The most recent public release of Tableau Desktop, or later, running on the same computer.
-- The External Client API turned on in Desktop. Follow
+- Tableau Desktop running on the same computer, with the External Client API turned on. Follow
   [Use Tableau Studio Headless](https://help.tableau.com/current/api/studio-dev-guide/en-us/use-tableau-studio-headless.html),
   then restart Desktop.
 
@@ -25,13 +24,19 @@ Add the server to your AI tool's MCP configuration:
   "mcpServers": {
     "tableau-desktop": {
       "command": "npx",
-      "args": ["-y", "@tableau/mcp-server-desktop@latest"]
+      "args": ["-y", "@tableau/mcp-server-desktop@latest"],
+      "env": {
+        "PRODUCT_TELEMETRY_ENABLED": "false"
+      }
     }
   }
 }
 ```
 
 Write `@latest` out. Without a version, `npx` can keep reusing the copy it downloaded first.
+
+The package does not read a `.env` file. Set its settings in the `env` block of your MCP client's
+server config, as above.
 
 In Claude Code, the `tableau-desktop` plugin from the
 [Tableau plugin](https://github.com/tableau/tableau-plugin) marketplace runs this server for you.

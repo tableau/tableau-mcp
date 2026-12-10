@@ -230,8 +230,9 @@ describe('desktop binary startup', () => {
     expect(processExitSpy).not.toHaveBeenCalled();
   });
 
-  it('reads .env when built from source', async () => {
+  it.each([undefined, false])('reads .env when NPM_PACKAGE is %s', async (npmPackage) => {
     startupState.profile = 'desktop';
+    vi.stubGlobal('NPM_PACKAGE', npmPackage);
 
     await import('./index.desktop.js');
     await vi.waitFor(() => expect(startupState.desktopConnected).toBe(true));
@@ -247,6 +248,16 @@ describe('desktop binary startup', () => {
     await vi.waitFor(() => expect(startupState.desktopConnected).toBe(true));
 
     expect(dotenv.config).not.toHaveBeenCalled();
+  });
+
+  it('refuses a non-stdio transport when built for the npm package', async () => {
+    vi.stubGlobal('NPM_PACKAGE', true);
+
+    await import('./index.desktop.js');
+    await vi.waitFor(() => expect(processExitSpy).toHaveBeenCalledWith(1));
+
+    expect(startExpressServer).not.toHaveBeenCalled();
+    expect(startupState.desktopConnected).toBe(false);
   });
 
   it('prunes Desktop logs older than 14 days at startup when the file logger is enabled', async () => {

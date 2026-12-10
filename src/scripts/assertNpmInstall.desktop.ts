@@ -47,6 +47,7 @@ async function main(): Promise<void> {
     let stderr = '';
     transport.stderr?.on('data', (chunk: Buffer) => {
       stderr += chunk.toString();
+      process.stderr.write(chunk);
     });
 
     const expectedToolNames = [...DYNAMIC_AUTHORING_TOOL_PROFILE]

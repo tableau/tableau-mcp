@@ -117,15 +117,22 @@ async function startWebProfile(): Promise<void> {
 }
 
 async function startServer(): Promise<void> {
+  const npmPackage = typeof NPM_PACKAGE !== 'undefined' && NPM_PACKAGE;
   // The npm package starts in the user's project folder, whose .env is not ours to read.
-  if (typeof NPM_PACKAGE === 'undefined' || !NPM_PACKAGE) {
+  if (!npmPackage) {
     dotenv.config();
   }
   // Profile is selected (and TRANSPORT validated) before any profile-specific config is
   // loaded: getDesktopConfig() requires stdio, getConfig() (web) requires SERVER/auth, so
   // we must not construct the wrong one — and an invalid transport must not fail open to
   // the HTTP path (see resolveTransportProfile).
-  if (resolveTransportProfile(process.env.TRANSPORT) === 'desktop') {
+  const profile = resolveTransportProfile(process.env.TRANSPORT);
+  if (npmPackage && profile !== 'desktop') {
+    throw new Error(
+      '@tableau/mcp-server-desktop runs over stdio only. For TRANSPORT=http, use @tableau/mcp-server.',
+    );
+  }
+  if (profile === 'desktop') {
     await startDesktopProfile();
   } else {
     await startWebProfile();
