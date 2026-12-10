@@ -31,10 +31,10 @@ Any agent that supports MCP can now also use Tableau MCP in a headless workflow 
 
 [**Desktop Tools**](./category/desktop-tools), [expertise and authoring engine](tableau-authoring/index.md), are added in the %coming_release% release. With this addition you can use natural language and agent capabilities to query, create, and modify Tableau workbooks and extensions. 
 
-Authoring features of this MCP are released in concert with [Tableau Studio](ext://studio), an evolution of Tableau Desktop for the agentic age. These enable you to:
+Authoring features of this MCP work with [Tableau Desktop](ext://studio). These enable you to:
 
-- In %product_name%: Use natural language in the [Tableau Agent](ext://studio/get-started-with-tableau-agent.html), a tightly integrated Tableau MCP harness present in Tableau Studio. 
-- Headless: Use natural language in the [agent of your choice](ext://studio/use-tableau-studio-headless.html) and the MCP will control Tableau Studio through its [External Client API](ext://eca).
+- In %product_name%: Use natural language in the [Tableau Agent](ext://studio/get-started-with-tableau-agent.html), a tightly integrated Tableau MCP harness present in Tableau Desktop. 
+- Headless: Use natural language in the [agent of your choice](ext://studio/use-tableau-studio-headless.html) and the MCP will control Tableau Desktop through its [External Client API](ext://eca).
 - Headless: Call the External Client API directly using its REST endpoints.
 - [Customize the authoring expertise](ext://studio/customize-tableau-agent.html) to reflect your needs and standards.
 

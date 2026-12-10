@@ -45,7 +45,7 @@ export function unknownInstanceUnreachableMessage(cause?: string): string {
 }
 
 export function externalApiDisabledMessage(): string {
-  return `External API access is turned off in Tableau Studio, so I can't connect to your workbook. ${EXTERNAL_API_ACCESS_HOW_TO_FIX}`;
+  return `External API access is turned off in Tableau Desktop, so I can't connect to your workbook. ${EXTERNAL_API_ACCESS_HOW_TO_FIX}`;
 }
 
 export function pinnedDesktopNotAcceptingMessage(pid: string | number): string {
