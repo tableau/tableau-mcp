@@ -272,7 +272,7 @@ describe('desktop tools/list serialized surface', () => {
     // Tool search owns discovery; pin explicit authoring scope, merged filter recovery,
     // dense-scatter repair, executive-dashboard guidance, rounded-bar build/refine proof
     // route, and dashboard corner routing without restoring an aggregate tools/list ceiling.
-    expect(DESKTOP_INSTRUCTIONS).toHaveLength(10_035);
+    expect(DESKTOP_INSTRUCTIONS).toHaveLength(10_116);
   });
 });
 
@@ -503,11 +503,11 @@ describe('selectToolsForProfile (TOOL_PROFILE)', () => {
   });
 
   it.each(['', 'dynamic-authoring'])(
-    'TOOL_PROFILE=%j registers exactly the 74-tool modern surface with scoped XML fallbacks',
+    'TOOL_PROFILE=%j registers exactly the 75-tool modern surface with scoped XML fallbacks',
     (profile) => {
       const selected = selectToolsForProfile(allTools(), profile);
       expect(new Set(selected.map((t) => t.name))).toEqual(DYNAMIC_AUTHORING_TOOL_PROFILE);
-      expect(selected).toHaveLength(74);
+      expect(selected).toHaveLength(75);
       // The full dynamic dialect, semantically named — every author-* verb present,
       // plus the ask-for-help, diagnostics, screenshot, deterministic
       // fast-path, and the two expertise doors the system prompt's "consult the expertise library" law routes to.
@@ -557,6 +557,7 @@ describe('selectToolsForProfile (TOOL_PROFILE)', () => {
         'get-worksheet-underlying-data',
         'list-datasource-logical-tables',
         'get-datasource-underlying-data',
+        'get-datasource-aggregate',
         'capture-window-screenshot',
         'add-worksheet',
         'add-dashboard',

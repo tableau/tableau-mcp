@@ -516,3 +516,14 @@ export class DataAppTemplateUnavailableError extends McpToolError {
     super({ type: 'data-app-template-unavailable', message, statusCode: 500 });
   }
 }
+
+// A read that would return no numbers rather than numbers it cannot vouch for.
+export class DatasourceAggregateRefusedError extends McpToolError {
+  constructor(reason: string) {
+    super({
+      type: 'datasource-aggregate-refused',
+      message: `Refused, no numbers returned: ${reason}`,
+      statusCode: 422,
+    });
+  }
+}

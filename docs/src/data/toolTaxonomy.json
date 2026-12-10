@@ -489,6 +489,10 @@
       "category": "web-tools/data-qna",
       "sidebarPosition": 2
     },
+    "get-datasource-aggregate": {
+      "category": "desktop-tools/data-source",
+      "sidebarPosition": 25
+    },
     "get-datasource-underlying-data": {
       "category": "desktop-tools/data-source",
       "sidebarPosition": 19

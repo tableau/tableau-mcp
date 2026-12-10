@@ -369,9 +369,10 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     const dataValueQuestion = routes.find((route) => route.id === 'data-value-question');
 
     expect(dataValueQuestion).toMatchObject({
-      action: 'on a populated worksheet, call get-summary-data; answer only from returned rows.',
+      action:
+        'call get-summary-data on a populated sheet that holds the answer, else get-datasource-aggregate for one measure by one dimension; answer only from returned rows.',
       stopConditions: ['answer only from returned rows'],
-      requiredEvidence: ['get-summary-data returned rows'],
+      requiredEvidence: ['get-summary-data or get-datasource-aggregate returned rows'],
     });
   });
 

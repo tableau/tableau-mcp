@@ -16,6 +16,7 @@ import { exportWorksheetImageTool } from './api/exportWorksheetImage.js';
 import { getActiveDialogsTool } from './api/getActiveDialogs.js';
 import { getAppInfoTool } from './api/getAppInfo.js';
 import { getCapabilitiesTool } from './api/getCapabilities.js';
+import { getDatasourceAggregateTool } from './api/getDatasourceAggregate.js';
 import { getDatasourcesTool } from './api/getDatasources.js';
 import { getDatasourceUnderlyingDataTool } from './api/getDatasourceUnderlyingData.js';
 import { getDesktopStateTool } from './api/getDesktopState.js';
@@ -142,6 +143,7 @@ export const desktopToolFactories = [
   getWorksheetUnderlyingDataTool,
   getListDatasourceLogicalTablesTool,
   getDatasourceUnderlyingDataTool,
+  getDatasourceAggregateTool,
   getCaptureWindowScreenshotTool,
   exportWorksheetImageTool,
   exportDashboardImageTool,

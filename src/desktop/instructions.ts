@@ -65,10 +65,11 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     kind: 'route',
     id: 'data-value-question',
     trigger: 'a data-value question',
-    action: 'on a populated worksheet, call get-summary-data; answer only from returned rows.',
-    toolSequence: ['get-summary-data'],
+    action:
+      'call get-summary-data on a populated sheet that holds the answer, else get-datasource-aggregate for one measure by one dimension; answer only from returned rows.',
+    toolSequence: ['get-summary-data', 'get-datasource-aggregate'],
     stopConditions: ['answer only from returned rows'],
-    requiredEvidence: ['get-summary-data returned rows'],
+    requiredEvidence: ['get-summary-data or get-datasource-aggregate returned rows'],
   },
   {
     kind: 'prose',

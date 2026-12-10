@@ -144,6 +144,7 @@ export const DYNAMIC_AUTHORING_TOOL_PROFILE: ReadonlySet<DesktopToolName> =
     'get-worksheet-underlying-data',
     'list-datasource-logical-tables',
     'get-datasource-underlying-data',
+    'get-datasource-aggregate',
     'capture-window-screenshot',
     'get-datasources',
     'apply-datasource',

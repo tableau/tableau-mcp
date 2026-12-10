@@ -52,6 +52,7 @@ export const desktopToolNames = [
   'get-worksheet-underlying-data',
   'list-datasource-logical-tables',
   'get-datasource-underlying-data',
+  'get-datasource-aggregate',
   'capture-window-screenshot',
   'export-worksheet-image',
   'export-dashboard-image',

@@ -13,6 +13,7 @@ import {
   ContentNotStaleError,
   CustomViewNotAllowedError,
   DataAppTemplateUnavailableError,
+  DatasourceAggregateRefusedError,
   DatasourceNotAllowedError,
   DesktopApiVersionTooOldError,
   EmbedTokenNotAvailableError,
@@ -78,6 +79,7 @@ const instances: McpToolError[] = [
   new ContentNotStaleError('msg'),
   new CustomViewNotAllowedError('msg'),
   new DataAppTemplateUnavailableError('msg'),
+  new DatasourceAggregateRefusedError('msg'),
   new DatasourceNotAllowedError('msg'),
   new DesktopApiVersionTooOldError({
     tool: 'some_tool',
