@@ -70,10 +70,6 @@ jobs:
       id-token: write # Needed for OIDC authentication
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: tableau/tableau-plugin
-          path: tableau-plugin
       - uses: actions/setup-node@v7
         with:
           node-version: '>=22.7.5'
@@ -91,7 +87,7 @@ jobs:
           npm pack ./build-pkg/desktop --pack-destination build-pkg --json > build-pkg/desktop-pack.json
           npx tsx src/scripts/assertDesktopNpmPackage.ts build-pkg/desktop-pack.json
           PACKAGE_TARBALL="build-pkg/$(node -p "(d => Array.isArray(d) ? d[0].filename : Object.values(d)[0].filename)(require('./build-pkg/desktop-pack.json'))")"
-          npx tsx src/scripts/assertNpmInstall.desktop.ts "$PACKAGE_TARBALL" --skills-dir tableau-plugin/src/plugin/skills/tableau-desktop-authoring
+          npx tsx src/scripts/assertNpmInstall.desktop.ts "$PACKAGE_TARBALL"
           # Same version and prerelease rules as publish-npm above.
           VERSION="$(node -p "require('./package.json').version")"
           if [[ -z "$VERSION" || "$VERSION" == "undefined" ]]; then

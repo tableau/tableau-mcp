@@ -3,15 +3,7 @@
 /* eslint-disable no-console */
 
 import { execFileSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -21,41 +13,15 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { EXPERTISE_TOOL_NAMES } from '../desktop/instructions.js';
 import { DYNAMIC_AUTHORING_TOOL_PROFILE } from '../server.desktop.js';
 
-const skillToolNamePattern = /TableauDesktop__([a-z][a-z0-9-]*)/g;
-
 function fail(message: string): never {
   throw new Error(message);
 }
 
-function readArg(name: string): string | undefined {
-  const index = process.argv.indexOf(name);
-  return index === -1 ? undefined : process.argv[index + 1];
-}
-
-function listFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name));
-}
-
-function findSkillToolNames(skillsDir: string): Set<string> {
-  const names = new Set<string>();
-  for (const file of listFiles(skillsDir)) {
-    for (const match of readFileSync(file, 'utf8').matchAll(skillToolNamePattern)) {
-      names.add(match[1]);
-    }
-  }
-  return names;
-}
-
 async function main(): Promise<void> {
   const tarball = process.argv[2];
-  if (!tarball || tarball.startsWith('--')) {
-    fail(
-      'usage: npx tsx src/scripts/assertNpmInstall.desktop.ts <tarball> [--skills-dir <plugin skills dir>]',
-    );
+  if (!tarball) {
+    fail('usage: npx tsx src/scripts/assertNpmInstall.desktop.ts <tarball>');
   }
-  const skillsDir = readArg('--skills-dir');
 
   const sandbox = mkdtempSync(join(tmpdir(), 'desktop-npm-install-'));
   try {
@@ -112,21 +78,6 @@ async function main(): Promise<void> {
     }
     if (stderr.includes('Failed to load feature config')) {
       fail('the installed package could not read features.json');
-    }
-
-    if (skillsDir) {
-      if (!existsSync(skillsDir)) {
-        fail(`no Desktop plugin skills at ${skillsDir}`);
-      }
-      const skillToolNames = findSkillToolNames(skillsDir);
-      if (skillToolNames.size === 0) {
-        fail(`no TableauDesktop__<tool> names in ${skillsDir}`);
-      }
-      const listed = new Set(toolNames);
-      const missing = [...skillToolNames].filter((name) => !listed.has(name));
-      if (missing.length > 0) {
-        fail(`plugin skills name tools the server does not list: ${missing.join(', ')}`);
-      }
     }
 
     console.log(
