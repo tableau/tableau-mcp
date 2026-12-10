@@ -156,7 +156,7 @@ describe('ExternalApiHttp', () => {
     expect(result.isOk()).toBe(true);
     const value = result.unwrap();
     expect(value.xml).toBe('<workbook><sheet /></workbook>');
-    expect(value.applicationVersion).toBe('2026.1');
+    expect(value.applicationVersion).toBe('2026.1.0');
     expect(value.xsdPayloadVersion).toBe('2026.1.0');
   });
 
@@ -286,7 +286,7 @@ describe('ExternalApiHttp', () => {
     expect(result.isOk()).toBe(true);
     expect(result.unwrap()).toMatchObject({
       apiVersion: MIN_SUPPORTED_API_VERSION,
-      applicationVersion: '2026.1',
+      applicationVersion: '2026.1.0',
       links: expect.objectContaining({
         health: '/v0/health',
         workbook: '/v0/workbook',
@@ -555,7 +555,7 @@ describe('ExternalApiHttp', () => {
 
     expect(result.isOk()).toBe(true);
     expect(result.unwrap()).toMatchObject({
-      applicationVersion: '2026.1',
+      applicationVersion: '2026.1.0',
       build: '20261.26.0701.1234',
       edition: 'Professional',
       os: 'macOS',

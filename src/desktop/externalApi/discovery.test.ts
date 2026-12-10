@@ -20,7 +20,7 @@ const validFile = (overrides: Record<string, unknown> = {}): string =>
     baseUrl: 'http://127.0.0.1:51000',
     tokenType: 'Bearer',
     token: 'tok-1',
-    applicationVersion: '2026.1',
+    applicationVersion: '2026.3.1',
     apiVersion: '1.0',
     startedAt: '2026-07-07T10:00:00Z',
     ...overrides,
@@ -46,7 +46,7 @@ describe('discoverInstances', () => {
         token: 'tok-1',
         pid: 12345,
         instanceId: 'inst-1',
-        applicationVersion: '2026.1',
+        applicationVersion: '2026.3.1',
         apiVersion: '1.0',
       },
     ]);
