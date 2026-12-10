@@ -611,6 +611,7 @@ export type ExternalApiInstance = {
   token: string;
   pid: number;
   instanceId: string;
+  applicationVersion?: string;
   apiVersion?: string;
 };
 

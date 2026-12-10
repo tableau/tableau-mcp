@@ -670,6 +670,47 @@ describe('server', () => {
       expect(getInstructions(server)).toContain("doesn't include access to these tools");
     });
 
+    it('omits run-flow with the reconnect note for a main-era grant lacking tableau:flow_runs:read (W-25002517)', async () => {
+      // run-flow's signed confirmation token hashes the flow's newest runs into its pre-state, so the
+      // tool now requires tableau:flow_runs:read. A token consented before that change holds run-flow's
+      // old scope set; under subset mode the tool must be omitted (not registered and then 403 on
+      // every call) and the session told to reconnect.
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true');
+      vi.stubEnv('FLOW_WRITE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('INCLUDE_TOOLS', 'run-flow,cancel-flow-run');
+      expect(apiScopes('run-flow')).toContain('tableau:flow_runs:read');
+      const mainEraRunFlowGrant = allScopes('run-flow').filter(
+        (scope) => scope !== 'tableau:flow_runs:read',
+      );
+      const server = getServer();
+
+      await server.registerTools(bearerAuth, [
+        ...mainEraRunFlowGrant,
+        ...allScopes('cancel-flow-run'),
+      ]);
+
+      const registered = registeredNames(server);
+      expect(registered).not.toContain('run-flow');
+      expect(registered).toContain('cancel-flow-run');
+      const instructions = getInstructions(server);
+      expect(instructions).toContain("doesn't include access to these tools: run-flow.");
+      expect(instructions).toContain('reconnect Tableau');
+    });
+
+    it('registers run-flow once the grant includes tableau:flow_runs:read', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true');
+      vi.stubEnv('FLOW_WRITE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('INCLUDE_TOOLS', 'run-flow');
+      const server = getServer();
+
+      await server.registerTools(bearerAuth, allScopes('run-flow'));
+
+      expect(registeredNames(server)).toContain('run-flow');
+      expect(getInstructions(server)).not.toContain("doesn't include access to these tools");
+    });
+
     // createMockConditionalTool declares RequiresPulse, whose probe scope is
     // tableau:insight_definitions_metrics:read (its requiredConditionApiScopes). Its MCP/API scopes
     // are empty, so only the condition-scope clause can omit it.
@@ -1747,6 +1788,101 @@ describe('server', () => {
       expect.anything(),
     );
     expect(getInstructions(server)).toContain('site role could not be determined');
+  });
+
+  it('names the omitted tools in the role warning and does not claim retries happened', async () => {
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue(undefined);
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    const instructions = getInstructions(server);
+    expect(instructions).toContain('these tools were omitted from this session: mock-admin-tool');
+    expect(instructions).toContain('likely a transient error');
+    expect(instructions).not.toContain('after multiple attempts');
+  });
+
+  // The admin block must not recommend tools that are not in the session (W-24892243).
+  it('omits the admin guidance when no admin-role tool was registered (role fetch failed)', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue(undefined);
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    const instructions = getInstructions(server);
+    expect(instructions).not.toContain('site-administration capabilities');
+    expect(instructions).not.toContain('Use the query-admin-insights tool');
+    expect(instructions).toContain('site role could not be determined');
+  });
+
+  it('omits the admin guidance for a Viewer (admin tools legitimately omitted)', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue('Viewer');
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    expect(getInstructions(server)).not.toContain('site-administration capabilities');
+  });
+
+  it('keeps the admin guidance without the query-admin-insights sentence when only another admin tool registered', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue('SiteAdministratorCreator');
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    const instructions = getInstructions(server);
+    expect(instructions).toContain('site-administration capabilities');
+    expect(instructions).toContain('Do not require the user to state or re-confirm admin status');
+    expect(instructions).not.toContain('Use the query-admin-insights tool');
+  });
+
+  it('includes the query-admin-insights sentence when that tool registered', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue('SiteAdministratorCreator');
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([
+      { ...createMockAdminTool(), name: 'query-admin-insights' } as WebTool<any>,
+    ]);
+
+    await server.registerTools();
+
+    const instructions = getInstructions(server);
+    expect(instructions).toContain('site-administration capabilities');
+    expect(instructions).toContain('Use the query-admin-insights tool');
+    // Admin guidance precedes the usage guidance, in that order.
+    expect(instructions.indexOf('Use the query-admin-insights tool')).toBeLessThan(
+      instructions.indexOf('Do not require the user'),
+    );
+  });
+
+  it('does not add admin guidance when admin tools are disabled, even if an admin-role tool registered', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', undefined);
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(() => false);
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue('SiteAdministratorCreator');
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    expect(server.mcpServer.registerTool).toHaveBeenCalledWith(
+      'mock-admin-tool',
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(getInstructions(server)).not.toContain('site-administration capabilities');
   });
 
   it('does not warn when the role was fetched but ranks too low (legitimate omission)', async () => {

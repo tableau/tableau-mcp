@@ -15,6 +15,7 @@ import {
   isKnowledgeWriteToolsEnabled,
 } from '../../features/knowledgeTools.js';
 import { isMcpWildcardScopeEnabled } from '../../features/mcpWildcardScope.js';
+import { isTableauAgentToolsEnabled } from '../../features/tableauAgentTools.js';
 import { getTableauServerInfo } from '../../getTableauServerInfo.js';
 import { REGISTRATION_CONDITION_API_SCOPES } from '../../tools/web/registrationConditions.js';
 import { isDataAppVersionSupported } from '../../tools/web/scaffoldDataApp/dataAppVersion.js';
@@ -47,7 +48,8 @@ export type McpScope =
   | 'tableau:mcp:users:write'
   | 'tableau:mcp:workbook:write'
   | 'tableau:mcp:knowledge:read'
-  | 'tableau:mcp:knowledge:write';
+  | 'tableau:mcp:knowledge:write'
+  | 'tableau:mcp:tableau_agent:ask';
 
 export type TableauApiScope =
   | 'tableau:content:read'
@@ -55,6 +57,7 @@ export type TableauApiScope =
   | 'tableau:viz_data_service:read'
   | 'tableau:views:download'
   | 'tableau:views:embed'
+  | 'tableau:views:embed_authoring'
   | 'tableau:flows:read'
   | 'tableau:flows:download'
   | 'tableau:flows:run'
@@ -71,7 +74,7 @@ export type TableauApiScope =
   | 'tableau:mcp_site_settings:read'
   | 'tableau:tasks:read'
   | 'tableau:tasks:delete'
-  | 'tableau:tasks:write'
+  | 'tableau:tasks:update'
   | 'tableau:workbook_tags:update'
   | 'tableau:workbook_tags:delete'
   | 'tableau:workbooks:download'
@@ -288,17 +291,20 @@ const toolScopeMap: Record<
     mcp: ['tableau:mcp:tasks:read'],
     api: new Set(['tableau:tasks:read', 'tableau:users:read', 'tableau:mcp_site_settings:read']),
   },
+  // tasks:read: the signed confirmation / app-approval token's pre-state is a hash of the task's
+  // CURRENT schedule, read via Get Extract Refresh Tasks on both preview and confirm
+  // (resolveExtractRefreshTaskTarget, includeScheduleState).
   'update-cloud-extract-refresh-task': {
     mcp: ['tableau:mcp:tasks:write'],
-    api: new Set(['tableau:tasks:write', 'tableau:users:read']),
+    api: new Set(['tableau:tasks:update', 'tableau:tasks:read', 'tableau:users:read']),
   },
   // Admin-only, app-only confirm step for update-cloud-extract-refresh-task (MCP-Apps HITL). Invoked
   // ONLY by a human gesture in the rendered iframe (visibility:['app']), never the model. Applies the
-  // schedule change (tasks:write); adminGate.assertAdmin → GET /sites/{siteId}/users/{userId} →
-  // users:read.
+  // schedule change (tasks:update); re-reads the task's current schedule for the approval token's
+  // pre-state (tasks:read); adminGate.assertAdmin → GET /sites/{siteId}/users/{userId} → users:read.
   'confirm-update-cloud-extract-refresh-task': {
     mcp: ['tableau:mcp:tasks:write'],
-    api: new Set(['tableau:tasks:write', 'tableau:users:read']),
+    api: new Set(['tableau:tasks:update', 'tableau:tasks:read', 'tableau:users:read']),
   },
   'list-jobs': {
     mcp: ['tableau:mcp:jobs:read'],
@@ -407,14 +413,27 @@ const toolScopeMap: Record<
   },
   'run-flow': {
     conditionApiScopes: new Set(REGISTRATION_CONDITION_API_SCOPES.UserCanViewFlows),
-    // Needed for resourceAccessChecker.isFlowAllowed under bounded contexts.
+    // flows:read: resourceAccessChecker.isFlowAllowed under bounded contexts. flow_runs:read: the
+    // signed confirmation token's pre-state (the flow's newest runs, see flowRunPreState.ts).
     mcp: ['tableau:mcp:flow:run'],
-    api: new Set(['tableau:flows:run', 'tableau:flows:read', 'tableau:mcp_site_settings:read']),
+    api: new Set([
+      'tableau:flows:run',
+      'tableau:flows:read',
+      'tableau:flow_runs:read',
+      'tableau:mcp_site_settings:read',
+    ]),
   },
   'run-flow-task': {
     conditionApiScopes: new Set(REGISTRATION_CONDITION_API_SCOPES.UserCanViewFlows),
+    // flow_tasks:read + flow_runs:read: the signed confirmation token's pre-state (resolve the task's
+    // flow, then that flow's newest runs, see flowRunPreState.ts).
     mcp: ['tableau:mcp:flow:run'],
-    api: new Set(['tableau:flow_tasks:run', 'tableau:mcp_site_settings:read']),
+    api: new Set([
+      'tableau:flow_tasks:run',
+      'tableau:flow_tasks:read',
+      'tableau:flow_runs:read',
+      'tableau:mcp_site_settings:read',
+    ]),
   },
   'cancel-flow-run': {
     conditionApiScopes: new Set(REGISTRATION_CONDITION_API_SCOPES.UserCanViewFlows),
@@ -617,6 +636,17 @@ const toolScopeMap: Record<
     mcp: [],
     api: new Set(SCAFFOLD_DATA_APP_API_SCOPES),
   },
+  // Demo/experimental CABU (Tableau Agent) tools -- gated off by default, see
+  // isTableauAgentToolsEnabled. `embed_authoring` is required to establish/continue a CABU
+  // conversation against a dashboard's datasource; see `.work/specs/W-24280234-cabu-tools.md`.
+  'tableau-agent-start-conversation': {
+    mcp: ['tableau:mcp:tableau_agent:ask'],
+    api: new Set(['tableau:views:embed_authoring', ...RESOURCE_ACCESS_CHECKER_REQUIRED_API_SCOPES]),
+  },
+  'tableau-agent-ask': {
+    mcp: ['tableau:mcp:tableau_agent:ask'],
+    api: new Set(['tableau:views:embed_authoring', ...RESOURCE_ACCESS_CHECKER_REQUIRED_API_SCOPES]),
+  },
 };
 
 async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>> {
@@ -635,6 +665,7 @@ async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>>
   const knowledgeToolsEnabled = await isKnowledgeToolsEnabled(config);
   const knowledgeWriteToolsEnabled = await isKnowledgeWriteToolsEnabled(config);
   const adminToolsEnabled = await isAdminToolsEnabled(config);
+  const tableauAgentToolsEnabled = await isTableauAgentToolsEnabled(config);
 
   // Remove disabled tools based on feature flags
   if (!adminToolsEnabled) {
@@ -707,6 +738,11 @@ async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>>
     if (!isDataAppVersionSupported(productVersion)) {
       enabledTools.delete('scaffold-data-app');
     }
+  }
+
+  if (!tableauAgentToolsEnabled) {
+    enabledTools.delete('tableau-agent-start-conversation');
+    enabledTools.delete('tableau-agent-ask');
   }
 
   return enabledTools;

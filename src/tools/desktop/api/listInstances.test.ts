@@ -26,6 +26,7 @@ describe('listInstancesTool', () => {
         sessionId: z.string(),
         pid: z.number(),
         baseUrl: z.string(),
+        applicationVersion: z.string().optional(),
         apiVersion: z.string().optional(),
         hasToken: z.boolean(),
       }),
@@ -65,6 +66,7 @@ describe('listInstancesTool', () => {
         baseUrl: 'http://127.0.0.1:8765',
         token: '1234567890',
         instanceId: 'a',
+        applicationVersion: '2026.3.1',
         apiVersion: '1.0',
       },
       {
@@ -86,6 +88,7 @@ describe('listInstancesTool', () => {
           sessionId: '77700',
           pid: 77700,
           baseUrl: 'http://127.0.0.1:8765',
+          applicationVersion: '2026.3.1',
           apiVersion: '1.0',
           hasToken: true,
         },

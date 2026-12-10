@@ -166,7 +166,7 @@ describe('setupOpenInTableauLink', () => {
     expect(preventDefaultSpy).toHaveBeenCalled();
   });
 
-  it('should call recordEvent with OPEN_IN_TABLEAU_CLICKED when link is clicked', async () => {
+  it('should call recordEvent with OPEN_IN_TABLEAU_CLICKED (origin only) when link is clicked', async () => {
     const url = 'https://tableau.example.com/views/workbook/view';
 
     setupOpenInTableauLink(mockApp, url, container);
@@ -180,7 +180,12 @@ describe('setupOpenInTableauLink', () => {
     // Wait for async handler
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(vi.mocked(recordEvent)).toHaveBeenCalledWith(mockApp, 'OPEN_IN_TABLEAU_CLICKED', url);
+    // Only the origin (pod) reaches telemetry; the site/workbook/view path must not.
+    expect(vi.mocked(recordEvent)).toHaveBeenCalledWith(
+      mockApp,
+      'OPEN_IN_TABLEAU_CLICKED',
+      'https://tableau.example.com',
+    );
   });
 
   it('records the click event even when openLink throws', async () => {
@@ -200,7 +205,30 @@ describe('setupOpenInTableauLink', () => {
     // Wait for async handler
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(vi.mocked(recordEvent)).toHaveBeenCalledWith(mockApp, 'OPEN_IN_TABLEAU_CLICKED', url);
+    expect(vi.mocked(recordEvent)).toHaveBeenCalledWith(
+      mockApp,
+      'OPEN_IN_TABLEAU_CLICKED',
+      'https://tableau.example.com',
+    );
+  });
+
+  it('records the unknown-origin sentinel when the url cannot be parsed for an origin', async () => {
+    const url = 'not a url';
+
+    setupOpenInTableauLink(mockApp, url, container);
+
+    const linkElement = container.querySelector('#openInTableauLink') as HTMLAnchorElement;
+    expect(linkElement).not.toBeNull();
+
+    linkElement.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // No parseable origin, so the static sentinel is sent — never the raw (unparsed) url.
+    expect(vi.mocked(recordEvent)).toHaveBeenCalledWith(
+      mockApp,
+      'OPEN_IN_TABLEAU_CLICKED',
+      'unknown-origin',
+    );
   });
 
   it('should show inline error when openLink returns isError true', async () => {

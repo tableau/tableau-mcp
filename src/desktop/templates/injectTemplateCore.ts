@@ -400,6 +400,15 @@ export function buildInjectedWorkbookXml({
   const baseWorkbookXml =
     sheetType === 'worksheet' ? removeSameNamedWorksheet(workbookXml, title) : workbookXml;
 
+  let targetPosition: InsertPosition | number = insertPosition ?? 'end';
+  if (baseWorkbookXml !== workbookXml && insertPosition === undefined) {
+    const windows = normalizeArray<ParsedWindow>(parseXML(workbookXml).workbook?.windows?.window);
+    const replacedIndex = windows.findIndex(
+      (window) => window['@_class'] === 'worksheet' && parsedXmlNamesEqual(window['@_name'], title),
+    );
+    if (replacedIndex !== -1) targetPosition = replacedIndex;
+  }
+
   let processed = spliceHistogramBinSize(templateXml, histogramBinSize).replace(
     /\{\{TITLE\}\}/g,
     () => AUTHORED_TITLE_SENTINEL,
@@ -468,7 +477,7 @@ export function buildInjectedWorkbookXml({
     baseWorkbookXml,
     processed,
     sheetType,
-    insertPosition ?? 'end',
+    targetPosition,
     relativeSheetName,
   );
 

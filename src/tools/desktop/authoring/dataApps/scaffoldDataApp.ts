@@ -35,6 +35,8 @@ const paramsSchema = {
   datasourceId: z.string().min(1).describe('External API datasource id.'),
 };
 
+export const DEFAULT_DATA_APP_DIRNAME = 'DataApps';
+
 const extractedPackages = new Map<string, string>();
 
 function explodedTemplatePackageDir(): string | undefined {
@@ -104,6 +106,17 @@ export async function resetTemplatePackageCache(): Promise<void> {
   await Promise.all([...roots].map((root) => rm(root, { recursive: true, force: true })));
 }
 
+export function dataAppWorkspaceRoot(
+  configured: string | undefined,
+  repositoryLocation: string | undefined,
+): string | undefined {
+  if (configured) {
+    return configured;
+  }
+  const repository = repositoryLocation || process.env['TABLEAU_REPOSITORY_DIR'];
+  return repository ? join(repository, DEFAULT_DATA_APP_DIRNAME) : undefined;
+}
+
 export const getScaffoldDataAppTool = (
   server: DesktopMcpServer,
 ): DesktopTool<typeof paramsSchema> => {
@@ -136,15 +149,6 @@ export const getScaffoldDataAppTool = (
               statusCode: 400,
             }).toErr();
           }
-          const workspaceRoot = extra.config.dataAppWorkspaceDir;
-          if (!workspaceRoot) {
-            return new McpToolError({
-              type: 'data-app-workspace-unconfigured',
-              message:
-                'Set TABLEAU_DATA_APP_WORKSPACE_DIR to an absolute directory before scaffolding a Desktop data app.',
-              statusCode: 400,
-            }).toErr();
-          }
           const templatePackageDir = await resolveTemplatePackageDir();
           if (!templatePackageDir) {
             return new McpToolError({
@@ -172,14 +176,40 @@ export const getScaffoldDataAppTool = (
               if (worksheets.isErr()) {
                 return worksheets;
               }
+              let repositoryLocation: string | undefined;
+              if (!extra.config.dataAppWorkspaceDir) {
+                const app = await call(
+                  'app',
+                  async (executor, signal) => await executor.getApp(signal),
+                );
+                if (app.isErr()) {
+                  return app;
+                }
+                repositoryLocation = app.value.repositoryLocation;
+              }
               return new Ok({
                 datasources: datasources.value.datasources ?? [],
                 worksheets: worksheets.value.worksheets ?? [],
+                repositoryLocation,
               });
             },
           });
           if (listed.isErr()) {
             return listed;
+          }
+          const workspaceRoot = dataAppWorkspaceRoot(
+            extra.config.dataAppWorkspaceDir,
+            listed.value.repositoryLocation,
+          );
+          if (!workspaceRoot) {
+            return new McpToolError({
+              type: 'data-app-workspace-unconfigured',
+              message:
+                'Tableau Desktop did not report a repository location, so there is no default data app folder. ' +
+                "Set TABLEAU_DATA_APP_WORKSPACE_DIR to an absolute directory in this MCP server's env and restart it. " +
+                'Ask the user for the folder; do not switch to Tableau Cloud.',
+              statusCode: 400,
+            }).toErr();
           }
           const worksheetFile = new DesktopCache().getCacheFilePath({
             prefix: 'data-app-worksheet',

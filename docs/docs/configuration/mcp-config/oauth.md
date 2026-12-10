@@ -66,8 +66,7 @@ To set it up:
   ID shared with another app, or a shared default audience such as Okta's `api://default`.
 - Grant MCP scopes in the `scope` or `scp` claim: either `tableau:mcp:*`, which grants every MCP
   scope, or the `tableau:mcp:…` scopes your tools need. The server advertises `tableau:mcp:*`, so
-  clients request it; make sure your IdP accepts and issues that exact scope. The scopes also keep
-  out tokens without MCP scopes, including ID tokens and tokens meant for other apps. Accepting ID
+  clients request it; make sure your IdP accepts and issues that exact scope. Tokens without MCP scopes are kept out, including ID tokens and tokens meant for other apps. Accepting ID
   tokens requires [`OAUTH_DISABLE_SCOPES`](#oauth_disable_scopes) set to `true`.
   The audience is then the only check that ties a token to this server, so do this only when every
   accepted audience is unique to this server.

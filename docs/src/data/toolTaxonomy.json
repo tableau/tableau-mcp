@@ -202,6 +202,16 @@
       "hasOverview": false
     },
     {
+      "id": "desktop-tools/data-apps",
+      "section": "desktop-tools",
+      "folder": "data-apps",
+      "label": "Data Apps",
+      "position": 17,
+      "description": "Tools for scaffolding a data app package against the open workbook.",
+      "collapsed": null,
+      "hasOverview": false
+    },
+    {
       "id": "desktop-tools/dashboard",
       "section": "desktop-tools",
       "folder": "dashboard",
@@ -757,7 +767,17 @@
     },
     "scaffold-data-app": {
       "category": "web-tools/data-apps",
-      "sidebarPosition": 1
+      "sidebarPosition": 1,
+      "placements": [
+        {
+          "category": "web-tools/data-apps",
+          "sidebarPosition": 1
+        },
+        {
+          "category": "desktop-tools/data-apps",
+          "sidebarPosition": 1
+        }
+      ]
     },
     "search-content": {
       "category": "web-tools/content-exploration",

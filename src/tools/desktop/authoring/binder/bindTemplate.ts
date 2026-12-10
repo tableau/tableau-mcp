@@ -41,6 +41,7 @@ import {
   type ExecuteCommandWarning,
 } from '../../../../desktop/externalApi/executorTypes.js';
 import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
+import { TEMPLATE_FALLBACK_SEQUENCE } from '../../../../desktop/instructions.js';
 import {
   parseCanonicalColumnRef,
   resolveUniqueDatasourceName,
@@ -776,7 +777,9 @@ function bareResubmitFallbackResult(
 ): StructuredBindTemplateToolResult {
   return blockedResult(
     'fallback_required',
-    'Blocked: bind-template received two consecutive calls without the required proposal. Stop calling bind-template. Use the template artifact fallback: list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet. If a user decision is still required, use ask-user and present the retained call_2_contract choices; do not choose a measure.',
+    'Blocked: bind-template received two consecutive calls without the required proposal. Stop calling bind-template. Use the template artifact fallback: ' +
+      TEMPLATE_FALLBACK_SEQUENCE +
+      '. If a user decision is still required, use ask-user and present the retained call_2_contract choices; do not choose a measure.',
     'Use template artifact fallback',
     proposalContext,
   );
@@ -792,7 +795,9 @@ function correctionFallbackResult(pieDetail?: string): StructuredBindTemplateToo
   }
   return blockedResult(
     'fallback_required',
-    'Blocked: the single structured bind correction did not bind and apply. Stop calling bind-template. Use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet.',
+    'Blocked: the single structured bind correction did not bind and apply. Stop calling bind-template. Use ' +
+      TEMPLATE_FALLBACK_SEQUENCE +
+      '.',
     'Use template artifact fallback',
   );
 }
@@ -1463,7 +1468,9 @@ function recoveryGateBlock(
     }
     return blockedResult(
       'fallback_required',
-      'Blocked: bind-template already determined this ask is not recoverable in the fast path. Use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet; ask-user only if the fallback path needs a user decision.',
+      'Blocked: bind-template already determined this ask is not recoverable in the fast path. Use ' +
+        TEMPLATE_FALLBACK_SEQUENCE +
+        '; ask-user only if the fallback path needs a user decision.',
       'Use fallback authoring path',
     );
   }
@@ -1525,7 +1532,9 @@ function recoveryGateBlock(
   ) {
     return blockedResult(
       'retry_budget_exhausted',
-      'Blocked: this proposal repeats an attempted signature or the bounded distinct correction limit is exhausted. Stop cycling bind-template; ask-user if more information is needed, or use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet.',
+      'Blocked: this proposal repeats an attempted signature or the bounded distinct correction limit is exhausted. Stop cycling bind-template; ask-user if more information is needed, or use ' +
+        TEMPLATE_FALLBACK_SEQUENCE +
+        '.',
       'Use fallback path or ask user',
     );
   }
@@ -1536,7 +1545,9 @@ function recoveryGateBlock(
   ) {
     return blockedResult(
       'unchanged_proposal',
-      'Blocked: this proposal is semantically unchanged from the failed bind attempt. Title/confidence only changes do not count; change a binding, derivation, sort, or top_n based on evidence, otherwise ask-user or use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet.',
+      'Blocked: this proposal is semantically unchanged from the failed bind attempt. Title/confidence only changes do not count; change a binding, derivation, sort, or top_n based on evidence, otherwise ask-user or use ' +
+        TEMPLATE_FALLBACK_SEQUENCE +
+        '.',
       'Change proposal or ask user',
     );
   }
@@ -1544,7 +1555,9 @@ function recoveryGateBlock(
   if (proposalProgress === 'repeat') {
     return blockedResult(
       'retry_budget_exhausted',
-      'Blocked: this proposal repeats an earlier attempted signature. Stop cycling bind-template; ask-user if more information is needed, or use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet.',
+      'Blocked: this proposal repeats an earlier attempted signature. Stop cycling bind-template; ask-user if more information is needed, or use ' +
+        TEMPLATE_FALLBACK_SEQUENCE +
+        '.',
       'Use fallback path or ask user',
     );
   }
@@ -1567,10 +1580,18 @@ function renderBlockers(blockers: Blocker[]): string {
 }
 
 function renderEscalationGuidance(reason: EscalateReason, blockers: Blocker[]): string {
+  if (reason === 'no-datasource-fields') {
+    return (
+      'Escalated (no-datasource-fields). No worksheet was produced: the workbook has no connected data, ' +
+      'so no template can bind. Tell the user and ask them to connect a datasource, then retry the same ask. ' +
+      'Do not list fields or build worksheets until data is connected.'
+    );
+  }
   return (
     `Escalated (${reason}). No worksheet was produced. Blockers: ${renderBlockers(blockers)}. ` +
-    'Next: use the guarded artifact path: list-templates, list-available-fields, ' +
-    'build-worksheets-from-templates, then apply-worksheet. This is a normal path, not a failure.'
+    'Next: use the guarded artifact path: ' +
+    TEMPLATE_FALLBACK_SEQUENCE +
+    '. This is a normal path, not a failure.'
   );
 }
 
@@ -4048,6 +4069,26 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                   /* fail-open */
                 }
                 return new Ok(completeRequestDecline(ask));
+              }
+              if (res.status === 'escalate' && res.reason === 'no-datasource-fields') {
+                // Nothing was attempted, so leave no recovery state: once the user connects data,
+                // the same ask must bind normally instead of hitting the terminal fallback gate.
+                try {
+                  sessionRouteState.releaseBindRecoveryReservation(
+                    resolvedSession,
+                    askKey,
+                    admission.reservationId,
+                  );
+                  sessionRouteState.clearCurrentAsk(resolvedSession, askKey);
+                } catch {
+                  /* fail-open */
+                }
+                return new Ok(
+                  withNextAction(
+                    { ...res, guidance: renderEscalationGuidance(res.reason, res.blockers) },
+                    prefillNextAction('Ask the user to connect data'),
+                  ),
+                );
               }
 
               // ── One structured correction boundary ─────────────────────────
