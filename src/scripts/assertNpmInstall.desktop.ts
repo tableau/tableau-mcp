@@ -41,7 +41,11 @@ async function main(): Promise<void> {
       command: 'npx',
       args: ['--no-install', 'tableau-mcp-server-desktop'],
       cwd: project,
-      env: { PATH: process.env.PATH ?? '', TABLEAU_EXTERNAL_API_DISCOVERY_DIR: discoveryDir },
+      env: {
+        PATH: process.env.PATH ?? '',
+        PRODUCT_TELEMETRY_ENABLED: 'false',
+        TABLEAU_EXTERNAL_API_DISCOVERY_DIR: discoveryDir,
+      },
       stderr: 'pipe',
     });
     let stderr = '';

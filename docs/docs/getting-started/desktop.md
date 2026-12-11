@@ -45,6 +45,11 @@ If you use it, don't also add the server by hand.
 The package reads its settings from the environment only. It does not read a `.env` file. Set
 them in the `env` block of your MCP client's server config, as above.
 
+If more than one AI tool runs this server, give each one its own cache folder: set
+[`TABLEAU_MCP_CACHE_DIR`](../configuration/mcp-config/env-vars.md#tableau_mcp_cache_dir) to a
+different absolute path in each tool's `env` block. Otherwise, when two tools edit the same
+worksheet, one can pick up the other's edits before they are applied.
+
 The server can start before %product_name% does. Each tool checks the External Client API version
 of the instance it calls. If that instance is too old, the tool says which tools it cannot run, and
 your AI tool carries on with the others. It suggests updating %product_name% only if none of them

@@ -38,6 +38,10 @@ Write `@latest` out. Without a version, `npx` can keep reusing the copy it downl
 The package does not read a `.env` file. Set its settings in the `env` block of your MCP client's
 server config, as above.
 
+If more than one AI tool runs this server, give each one its own cache folder: set
+`TABLEAU_MCP_CACHE_DIR` to a different absolute path in each tool's `env` block. Otherwise, when
+two tools edit the same worksheet, one can pick up the other's edits before they are applied.
+
 In Claude Code, the `tableau-desktop` plugin from the
 [Tableau plugin](https://github.com/tableau/tableau-plugin) marketplace runs this server for you.
 If you use it, don't also add the server by hand.

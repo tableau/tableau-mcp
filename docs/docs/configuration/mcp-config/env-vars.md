@@ -1328,5 +1328,8 @@ other value, including `false`, `0` and `1`, leaves it off.
 The directory for cache files (cached XML and exported images) and the only place `read-cached-xml`
 and `write-cached-xml` accept. The default is `<bundle dir>/../cache`; a blank or relative path is
 ignored. Tableau Agent sets a per-session directory so concurrent sessions do not share cache files.
-Under `npx` the bundle directory is inside npm's cache, so the default cache folder is too. That
-works; set a full path only to keep the files somewhere else.
+Under `npx` the bundle directory is inside npm's cache, so the default cache folder is too. Every
+MCP client that runs the same package version shares that folder. When two clients edit the same
+worksheet in the same Desktop instance, `add-field` and `remove-field` in one can pick up the
+other's edits before they are applied. To keep each client's edits apart, set this to a different
+absolute path for each client.
