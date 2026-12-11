@@ -53,7 +53,7 @@ Lists the dashboards in the workbook open in the connected %product_name% instan
     assert.match(summary, /^Lists the dashboards/);
     assert.doesNotMatch(summary, /Available/);
     assert.doesNotMatch(summary, /%product_name%/);
-    assert.match(summary, /Tableau Studio/);
+    assert.match(summary, /Tableau Desktop/);
   });
 });
 
@@ -83,7 +83,7 @@ Calls the [%ecapi_name%](ext://eca) on %product_name%.
     assert.doesNotMatch(out, /%product_name%/);
     assert.doesNotMatch(out, /<svg/);
     assert.match(out, /External Client API/);
-    assert.match(out, /Tableau Studio/);
+    assert.match(out, /Tableau Desktop/);
     assert.match(out, /help\.tableau\.com/);
   });
 });

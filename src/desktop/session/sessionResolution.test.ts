@@ -114,7 +114,7 @@ describe('resolveSession', () => {
     expect(result.unwrap()).toBe('7');
   });
 
-  it('auto-resolves the unique External API instance when nothing is pinned', () => {
+  it('auto-resolves the unique External Client API instance when nothing is pinned', () => {
     mockConfig({ desktopSessionId: undefined });
     mockExternalApiInstances([99]);
     const result = resolveSession(undefined);

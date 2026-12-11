@@ -181,7 +181,7 @@ function workbook(testCase: DashboardApplyCase): string {
     <actions><action name="Existing filter"/></actions></workbook>`;
 }
 
-/** Real apply/validation code over an in-memory External API and cache. No file or Desktop I/O. */
+/** Real apply/validation code over an in-memory External Client API and cache. No file or Desktop I/O. */
 export class DashboardApplyScenario {
   readonly prompt: string;
   readonly calls: Array<{ name: string; args: Record<string, unknown>; output: string }> = [];

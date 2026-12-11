@@ -146,7 +146,7 @@ complete the ask.
 
 ### Not every write is checked afterward
 
-Whether a write is checked afterward depends on the tool, not the size or complexity of the change. Some tools read the changed workbook structure back from Studio and check that the expected changes are present. Common paths have a guardrail the validates that the promise of the MCP, such as applying a worksheet, actually happened. More complex scenarios may not have this benefit.
+Whether a write is checked afterward depends on the tool, not the size or complexity of the change. Some tools read the changed workbook structure back from Tableau Desktop and check that the expected changes are present. Common paths have a guardrail the validates that the promise of the MCP, such as applying a worksheet, actually happened. More complex scenarios may not have this benefit.
 
 The single-worksheet paths and the smaller tools re-read what they wrote to confirm it stuck.
 Worksheet apply paths that advertise host verification —

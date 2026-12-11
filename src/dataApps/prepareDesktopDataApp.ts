@@ -50,7 +50,7 @@ function boundDatasource(
     return new McpToolError({
       type: 'datasource-not-selected',
       message:
-        `Select one live datasource by its External API id. Requested "${datasourceId}". ` +
+        `Select one live datasource by its External Client API id. Requested "${datasourceId}". ` +
         `Available: ${available.length ? available.join(', ') : '(none)'}.`,
       statusCode: 400,
     }).toErr();
@@ -73,7 +73,7 @@ function boundWorksheet(
     return new McpToolError({
       type: 'worksheet-not-selected',
       message:
-        `Select one open worksheet by its External API id. Requested "${worksheetId}". ` +
+        `Select one open worksheet by its External Client API id. Requested "${worksheetId}". ` +
         `Available: ${available.length ? available.join(', ') : '(none)'}.`,
       statusCode: 400,
     }).toErr();
