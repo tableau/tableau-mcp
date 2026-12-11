@@ -125,4 +125,15 @@ describe('flowMutationAuditRecordSchema', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('accepts evidence rejection reasons and rejects operational error types as deny reasons', () => {
+    const denied = { ...record, result: 'denied' };
+    expect(
+      flowMutationAuditRecordSchema.safeParse({ ...denied, denyReason: 'state-changed' }).success,
+    ).toBe(true);
+    expect(
+      flowMutationAuditRecordSchema.safeParse({ ...denied, denyReason: 'flow-write-not-found' })
+        .success,
+    ).toBe(false);
+  });
 });

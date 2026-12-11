@@ -65,8 +65,8 @@ const tools = [
 async function callTool(
   name: (typeof tools)[number]['name'],
   args: ConfirmationArgs = {},
+  extra = getMockRequestHandlerExtra(),
 ): Promise<CallToolResult> {
-  const extra = getMockRequestHandlerExtra();
   switch (name) {
     case 'run-flow': {
       const callback = await Provider.from(getRunFlowTool(extra.server).callback);
@@ -259,6 +259,20 @@ describe('flow mutation audit records', () => {
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
 
+  it('records an evidence denial when a preview cannot bind to the user', async () => {
+    const extra = getMockRequestHandlerExtra({ getUserLuid: () => '' });
+    expect((await callTool('run-flow', {}, extra)).isError).toBe(true);
+    expect(getAuditRecords()).toMatchObject([
+      {
+        phase: 'preview',
+        result: 'denied',
+        denyReason: 'missing-identity',
+        confirmationEvidence: { tokenHash: null },
+      },
+    ]);
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
   it('correlates a rejected confirm after the live flow state changes', async () => {
     const token = getPreviewToken(await callTool('run-flow'));
     mocks.getFlowRuns.mockResolvedValue([{ id: 'new-flow-run' }]);
@@ -313,14 +327,14 @@ describe('flow mutation audit records', () => {
     },
   );
 
-  it('records a preview rejected before token creation', async () => {
+  it('records an unsupported REST version as a preview failure', async () => {
     vi.mocked(RestApi.versionIsAtLeast).mockReturnValue(false);
     expect((await callTool('run-flow')).isError).toBe(true);
     expect(getAuditRecords()).toMatchObject([
       {
         phase: 'preview',
-        result: 'denied',
-        denyReason: 'flow-run-version-unsupported',
+        result: 'failed',
+        failureDetail: 'flow-run-version-unsupported',
         confirmationEvidence: { tokenHash: null },
       },
     ]);
@@ -329,28 +343,44 @@ describe('flow mutation audit records', () => {
   });
 
   it.each([
-    { kind: 'network error', error: new Error(PARAMETER_VALUE) },
+    {
+      kind: 'network error',
+      error: new Error(PARAMETER_VALUE),
+      failureDetail: 'flow-write-failed',
+    },
     {
       kind: 'HTTP 408',
       error: Object.assign(new Error(PARAMETER_VALUE), {
         isAxiosError: true,
         response: { status: 408 },
       }),
+      failureDetail: 'flow-write-failed',
     },
-  ])('records an upstream preview failure before token creation ($kind)', async ({ error }) => {
-    mocks.getFlowRuns.mockRejectedValueOnce(error);
-    expect((await callTool('run-flow')).isError).toBe(true);
-    const records = getAuditRecords();
-    expect(records).toMatchObject([
-      {
-        phase: 'preview',
-        result: 'failed',
-        failureDetail: 'flow-write-failed',
-        confirmationEvidence: { tokenHash: null },
-      },
-    ]);
-    expect(records[0]).not.toHaveProperty('mutationSubmitted');
-    expect(JSON.stringify(records)).not.toContain(PARAMETER_VALUE);
-    expect(mocks.mutate).not.toHaveBeenCalled();
-  });
+    {
+      kind: 'HTTP 404',
+      error: Object.assign(new Error(PARAMETER_VALUE), {
+        isAxiosError: true,
+        response: { status: 404 },
+      }),
+      failureDetail: 'flow-write-not-found',
+    },
+  ])(
+    'records an upstream preview failure before token creation ($kind)',
+    async ({ error, failureDetail }) => {
+      mocks.getFlowRuns.mockRejectedValueOnce(error);
+      expect((await callTool('run-flow')).isError).toBe(true);
+      const records = getAuditRecords();
+      expect(records).toMatchObject([
+        {
+          phase: 'preview',
+          result: 'failed',
+          failureDetail,
+          confirmationEvidence: { tokenHash: null },
+        },
+      ]);
+      expect(records[0]).not.toHaveProperty('mutationSubmitted');
+      expect(JSON.stringify(records)).not.toContain(PARAMETER_VALUE);
+      expect(mocks.mutate).not.toHaveBeenCalled();
+    },
+  );
 });

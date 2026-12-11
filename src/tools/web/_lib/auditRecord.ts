@@ -94,7 +94,9 @@ export const flowMutationAuditRecordSchema = z.strictObject({
       .regex(/^[a-f0-9]{64}$/)
       .nullable(),
   }),
-  denyReason: z.string().optional(),
+  denyReason: z
+    .enum(['malformed', 'expired', 'state-changed', 'bad-mac', 'replayed', 'missing-identity'])
+    .optional(),
   failureDetail: z.string().optional(),
   // Tableau may have applied the write even though the tool returned an error.
   mutationSubmitted: z.literal(true).optional(),

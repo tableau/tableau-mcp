@@ -1,6 +1,6 @@
 import { Result } from 'ts-results-es';
 
-import { McpToolError } from '../../../errors/mcpToolError.js';
+import { ConfirmationIdentityMissingError, McpToolError } from '../../../errors/mcpToolError.js';
 import { log } from '../../../logging/logger.js';
 import { RunFlowJob } from '../../../sdks/tableau/types/job.js';
 import { emitAuditRecord, FlowMutationAuditRecord } from '../_lib/auditRecord.js';
@@ -32,7 +32,7 @@ type AuditControls = {
 
 type Outcome =
   | { result: 'allowed' }
-  | { result: 'denied'; denyReason: string }
+  | { result: 'denied'; denyReason: NonNullable<FlowMutationAuditRecord['denyReason']> }
   | { result: 'failed'; failureDetail: string; mutationSubmitted?: true }
   | { result: 'completed'; jobId?: string; flowRunId?: string };
 
@@ -84,19 +84,24 @@ export function auditFlowMutation<T extends string | { mcp: unknown; job?: RunFl
         }
       };
       const recordError = (error: unknown): void => {
+        const denyReason =
+          error instanceof ConfirmationIdentityMissingError
+            ? 'missing-identity'
+            : evidence?.getRejectionReason();
+        if (!mutationStarted && denyReason) {
+          record({ result: 'denied', denyReason });
+          return;
+        }
+
         // Error messages and upstream details can echo requested parameter values.
         const rejected =
           error instanceof McpToolError && isDefiniteNotAppliedStatus(error.statusCode);
-        if (rejected && !mutationStarted) {
-          record({ result: 'denied', denyReason: evidence?.getRejectionReason() ?? error.type });
-        } else {
-          record({
-            result: 'failed',
-            failureDetail: error instanceof McpToolError ? error.type : 'unexpected-error',
-            // A definite 4xx means Tableau rejected the call, so nothing applied.
-            ...(mutationStarted && !rejected && { mutationSubmitted: true as const }),
-          });
-        }
+        record({
+          result: 'failed',
+          failureDetail: error instanceof McpToolError ? error.type : 'unexpected-error',
+          // A definite 4xx means Tableau rejected the call, so nothing applied.
+          ...(mutationStarted && !rejected && { mutationSubmitted: true as const }),
+        });
       };
 
       let result: Result<T, McpToolError>;
