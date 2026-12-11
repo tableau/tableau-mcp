@@ -87,6 +87,8 @@ export type TableauApiScope =
   | 'tableau:datasources:create'
   | 'tableau:jobs:read'
   | 'tableau:flow_tasks:read'
+  // Documented on Get Linked Tasks / Get Linked Task (API 3.27+, Cloud Dec 2025 / Server 2025.3).
+  | 'tableau:linked_tasks:read'
   | 'tableau:users:read'
   | 'tableau:users:update'
   | 'tableau:workbooks:update'
@@ -186,6 +188,31 @@ export const DESCRIBE_FLOW_API_SCOPES: ReadonlyArray<TableauApiScope> = [
   'tableau:flows:download',
   'tableau:mcp_site_settings:read',
 ];
+
+/**
+ * Per-call scopes for `analyze-flow-datasource-schedules`.
+ *
+ * The core call reads Metadata API lineage (`tableau:content:read`) and flow
+ * run tasks (`tableau:flow_tasks:read`). Linked tasks, extract refresh tasks,
+ * flow runs, and flow metadata (used for project/tag bounded-context filtering)
+ * run in separate optional sessions so deployments without those grants still
+ * register and execute the core schedule audit with explicit coverage gaps.
+ */
+export const ANALYZE_FLOW_DATASOURCE_SCHEDULES_BASE_API_SCOPES: ReadonlyArray<TableauApiScope> = [
+  'tableau:content:read',
+  'tableau:flow_tasks:read',
+  'tableau:mcp_site_settings:read',
+];
+export const ANALYZE_FLOW_DATASOURCE_SCHEDULES_LINKED_TASKS_API_SCOPES: ReadonlyArray<TableauApiScope> =
+  ['tableau:linked_tasks:read', 'tableau:mcp_site_settings:read'];
+export const ANALYZE_FLOW_DATASOURCE_SCHEDULES_EXTRACT_TASKS_API_SCOPES: ReadonlyArray<TableauApiScope> =
+  ['tableau:tasks:read', 'tableau:mcp_site_settings:read'];
+export const ANALYZE_FLOW_DATASOURCE_SCHEDULES_RUNS_API_SCOPES: ReadonlyArray<TableauApiScope> = [
+  'tableau:flow_runs:read',
+  'tableau:mcp_site_settings:read',
+];
+export const ANALYZE_FLOW_DATASOURCE_SCHEDULES_FLOWS_READ_API_SCOPES: ReadonlyArray<TableauApiScope> =
+  ['tableau:flows:read', 'tableau:mcp_site_settings:read'];
 
 /**
  * Tableau API scopes required by `scaffold-data-app`. The tool reads the site's external
@@ -396,6 +423,16 @@ const toolScopeMap: Record<
   'list-flow-tasks': {
     mcp: ['tableau:mcp:flow:read'],
     api: new Set(['tableau:flow_tasks:read', 'tableau:mcp_site_settings:read']),
+  },
+  'analyze-flow-datasource-schedules': {
+    mcp: ['tableau:mcp:flow:read'],
+    api: new Set(ANALYZE_FLOW_DATASOURCE_SCHEDULES_BASE_API_SCOPES),
+    optionalApiScopes: new Set<TableauApiScope>([
+      'tableau:linked_tasks:read',
+      'tableau:tasks:read',
+      'tableau:flow_runs:read',
+      'tableau:flows:read',
+    ]),
   },
   'describe-flow': {
     mcp: ['tableau:mcp:flow:read'],
@@ -691,6 +728,7 @@ async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>>
     enabledTools.delete('get-flow');
     enabledTools.delete('list-flow-runs');
     enabledTools.delete('list-flow-tasks');
+    enabledTools.delete('analyze-flow-datasource-schedules');
     enabledTools.delete('describe-flow');
     enabledTools.delete('get-flow-task');
   }
