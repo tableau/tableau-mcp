@@ -86,7 +86,7 @@ function safeEntryPath(root: string, name: string): string {
   return containedPath(root, join(root, ...parts));
 }
 
-function entryBytes(buf: Buffer, entry: ZipEntry): Buffer {
+function entryBytes(buf: Buffer, entry: ZipEntry, maxOutputLength?: number): Buffer {
   if (buf.readUInt32LE(entry.localOffset) !== LOCAL_SIGNATURE) {
     throw new Error(`ZIP local header missing for ${entry.name}`);
   }
@@ -102,7 +102,7 @@ function entryBytes(buf: Buffer, entry: ZipEntry): Buffer {
     entry.method === 0
       ? Buffer.from(compressed)
       : entry.method === 8
-        ? inflateRawSync(compressed)
+        ? inflateRawSync(compressed, maxOutputLength ? { maxOutputLength } : {})
         : null;
   if (!data) {
     throw new Error(`Unsupported ZIP compression method ${entry.method} for ${entry.name}`);
@@ -111,6 +111,25 @@ function entryBytes(buf: Buffer, entry: ZipEntry): Buffer {
     throw new Error(`ZIP entry failed integrity check: ${entry.name}`);
   }
   return data;
+}
+
+/**
+ * Returns the bytes of the first entry whose name matches `select`, or `undefined` if none
+ * matches. Throws when the entry is larger than `maxBytes` once decompressed.
+ */
+export function readZipEntry(
+  buf: Buffer,
+  select: (name: string) => boolean,
+  maxBytes: number,
+): Buffer | undefined {
+  const entry = readCentralDirectory(buf).find((e) => !e.symlink && select(e.name));
+  if (!entry) {
+    return undefined;
+  }
+  if (entry.uncompressedSize > maxBytes) {
+    throw new Error(`ZIP entry is too large: ${entry.name}`);
+  }
+  return entryBytes(buf, entry, maxBytes);
 }
 
 export async function extractZip(zipPath: string, destDir: string): Promise<void> {
