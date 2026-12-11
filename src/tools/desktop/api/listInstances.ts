@@ -13,6 +13,7 @@ type ListedInstance = {
   sessionId: string;
   pid: number;
   baseUrl?: string;
+  applicationVersion?: string;
   apiVersion?: string;
   hasToken?: boolean;
 };
@@ -49,6 +50,9 @@ export const getListInstancesTool = (
             sessionId: instance.pid.toString(),
             pid: instance.pid,
             baseUrl: instance.baseUrl,
+            ...(instance.applicationVersion !== undefined
+              ? { applicationVersion: instance.applicationVersion }
+              : {}),
             ...(instance.apiVersion !== undefined ? { apiVersion: instance.apiVersion } : {}),
             hasToken: !!instance.token,
           }));
