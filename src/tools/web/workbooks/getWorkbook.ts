@@ -22,6 +22,7 @@ import VizqlDataServiceMethods from '../../../sdks/tableau/methods/vizqlDataServ
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
 import { Workbook, WorkbookConnection } from '../../../sdks/tableau/types/workbook.js';
 import { WebMcpServer } from '../../../server.web.js';
+import { getTableauPublicUrl } from '../../../server/tableauEndpoints.js';
 import { getExceptionMessage } from '../../../utils/getExceptionMessage.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
@@ -209,7 +210,11 @@ export const getGetWorkbookTool = (server: WebMcpServer): WebTool<typeof paramsS
           });
 
           const url =
-            getDefaultViewWebUrl(filteredWorkbook, extra.config.server, extra.getSiteName()) ??
+            getDefaultViewWebUrl(
+              filteredWorkbook,
+              getTableauPublicUrl(extra.config, extra.tableauAuthInfo?.server),
+              extra.getSiteName(),
+            ) ??
             filteredWorkbook.webpageUrl ??
             '';
 

@@ -3,9 +3,12 @@ import express from 'express';
 import { compactDecrypt } from 'jose';
 import { z } from 'zod';
 
+import { getConfig } from '../../config.js';
 import { log } from '../../logging/logger.js';
 import { SessionStore } from '../../sessionStore/sessionStore.js';
+import { axios } from '../../utils/axios.js';
 import { formatZodError } from '../../utils/formatZodError.js';
+import { getTableauApiRoute, getTableauAxiosRequestConfig } from '../tableauEndpoints.js';
 import { mcpAccessTokenSchema, mcpAccessTokenUserOnlySchema } from './schemas.js';
 import { RefreshTokenData } from './types.js';
 
@@ -145,9 +148,14 @@ async function tryRevokeAccessToken(
     // Best-effort signout of the upstream Tableau session
     if (tableauServer) {
       try {
-        await fetch(`${tableauServer}/api/3.24/auth/signout`, {
-          method: 'POST',
-          headers: { 'X-Tableau-Auth': tableauAccessToken },
+        const route = getTableauApiRoute(getConfig(), tableauServer);
+        const endpointRoutingConfig = getTableauAxiosRequestConfig(route);
+        await axios.post(new URL('/api/3.24/auth/signout', route.url).toString(), undefined, {
+          ...endpointRoutingConfig,
+          headers: {
+            ...endpointRoutingConfig.headers,
+            'X-Tableau-Auth': tableauAccessToken,
+          },
         });
       } catch (error) {
         log({

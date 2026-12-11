@@ -51,7 +51,7 @@ vi.mock('../logging/logger.js', () => ({
 }));
 
 vi.mock('../sdks/tableau/restApi.js', () => ({
-  RestApi: { host: '' },
+  RestApi: { host: '', configureEndpointRouting: vi.fn() },
 }));
 
 vi.mock('../sessionStore/init.js', () => ({
@@ -177,6 +177,25 @@ describe('initializeWebRuntime', () => {
     serverInfo.resolve({});
     await serverInfoReady;
     expect(ready).toBe(true);
+  });
+
+  it('uses the internal route while keeping public server identity for startup metadata', async () => {
+    const routedConfig = {
+      ...config,
+      tableauPublicUrl: 'https://tableau-public.example.com',
+      tableauInternalUrl: 'https://10.0.1.10',
+    } as Config;
+
+    const { serverInfoReady } = await initializeWebRuntime(routedConfig);
+    await serverInfoReady;
+
+    expect(RestApi.host).toBe('https://10.0.1.10');
+    expect(RestApi.configureEndpointRouting).toHaveBeenCalledWith({
+      url: 'https://10.0.1.10',
+      hostHeader: 'tableau-public.example.com',
+      tlsServerName: 'tableau-public.example.com',
+    });
+    expect(getTableauServerInfo).toHaveBeenCalledWith('https://tableau-public.example.com');
   });
 
   it('waits for Activity Log init before initializing the session store', async () => {

@@ -14,6 +14,78 @@ describe('Config', () => {
     vi.unstubAllEnvs();
   });
 
+  describe('separate Tableau endpoints', () => {
+    it('keeps both new endpoints optional and preserves SERVER', () => {
+      vi.stubEnv('SERVER', 'https://legacy-tableau.example.com');
+
+      const config = new Config();
+
+      expect(config.server).toBe('https://legacy-tableau.example.com');
+      expect(config.tableauPublicUrl).toBeUndefined();
+      expect(config.tableauInternalUrl).toBeUndefined();
+    });
+
+    it('accepts a public URL without an internal URL', () => {
+      vi.stubEnv('SERVER', 'https://legacy-tableau.example.com');
+      vi.stubEnv('TABLEAU_PUBLIC_URL', 'https://tableau-uat.example.com/');
+
+      const config = new Config();
+
+      expect(config.server).toBe('https://legacy-tableau.example.com');
+      expect(config.tableauPublicUrl).toBe('https://tableau-uat.example.com');
+      expect(config.tableauInternalUrl).toBeUndefined();
+    });
+
+    it('accepts an internal URL when SERVER provides the public identity', () => {
+      vi.stubEnv('SERVER', 'https://tableau-uat.example.com');
+      vi.stubEnv('TABLEAU_INTERNAL_URL', 'https://10.0.1.10');
+
+      const config = new Config();
+
+      expect(config.tableauPublicUrl).toBeUndefined();
+      expect(config.tableauInternalUrl).toBe('https://10.0.1.10');
+    });
+
+    it('accepts separate public and internal URLs without changing SERVER', () => {
+      vi.stubEnv('SERVER', 'https://legacy-tableau.example.com');
+      vi.stubEnv('TABLEAU_PUBLIC_URL', 'https://tableau-uat.example.com');
+      vi.stubEnv('TABLEAU_INTERNAL_URL', 'https://10.0.1.10');
+
+      const config = new Config();
+
+      expect(config.server).toBe('https://legacy-tableau.example.com');
+      expect(config.tableauPublicUrl).toBe('https://tableau-uat.example.com');
+      expect(config.tableauInternalUrl).toBe('https://10.0.1.10');
+    });
+
+    it.each([
+      'http://tableau.example.com',
+      'https://user:password@tableau.example.com',
+      'https://tableau.example.com/path',
+      'https://tableau.example.com?query=1',
+      'https://tableau.example.com#fragment',
+      'https://[::1]',
+      'not a URL',
+    ])('rejects invalid TABLEAU_PUBLIC_URL values: %s', (url) => {
+      vi.stubEnv('TABLEAU_PUBLIC_URL', url);
+
+      expect(() => new Config()).toThrow(/TABLEAU_PUBLIC_URL/);
+    });
+
+    it('rejects non-HTTPS internal endpoints', () => {
+      vi.stubEnv('TABLEAU_INTERNAL_URL', 'http://10.0.1.10');
+
+      expect(() => new Config()).toThrow(/TABLEAU_INTERNAL_URL/);
+    });
+
+    it('requires a public hostname when SERVER is an IP and an internal URL is set', () => {
+      vi.stubEnv('SERVER', 'https://10.0.1.5');
+      vi.stubEnv('TABLEAU_INTERNAL_URL', 'https://10.0.1.10');
+
+      expect(() => new Config()).toThrow(/TABLEAU_PUBLIC_URL is required/);
+    });
+  });
+
   it('should throw error when SERVER is missing', () => {
     vi.stubEnv('SERVER', undefined);
 

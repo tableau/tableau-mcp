@@ -16,6 +16,7 @@ import { RestApi } from '../../sdks/tableau/restApi.js';
 import { formatZodError } from '../../utils/formatZodError.js';
 import { getSiteLuidFromAccessToken } from '../../utils/getSiteLuidFromAccessToken.js';
 import invariant from '../../utils/invariant.js';
+import { getTableauPublicUrl } from '../tableauEndpoints.js';
 import { isHttpsOrLoopbackUrl, LOOPBACK_HOSTS } from './loopbackHosts.js';
 import {
   buildResourceIdentifier,
@@ -487,7 +488,7 @@ export class ExternalAccessTokenValidator extends AccessTokenValidator {
     const tableauAuthInfo: TableauAuthInfo = {
       type: 'X-Tableau-Auth',
       username,
-      server: this.config.server,
+      server: getTableauPublicUrl(this.config),
       siteName: this.config.siteName,
     };
 

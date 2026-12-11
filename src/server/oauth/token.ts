@@ -10,6 +10,11 @@ import { TableauAccessToken } from '../../sdks/tableau-oauth/types.js';
 import { SessionStore } from '../../sessionStore/sessionStore.js';
 import { formatZodError } from '../../utils/formatZodError.js';
 import { getSiteLuidFromAccessToken } from '../../utils/getSiteLuidFromAccessToken.js';
+import {
+  getTableauApiRoute,
+  getTableauAxiosRequestConfig,
+  getTableauPublicUrl,
+} from '../tableauEndpoints.js';
 import { generateCodeChallenge } from './generateCodeChallenge.js';
 import { mcpTokenSchema } from './schemas.js';
 import {
@@ -190,7 +195,7 @@ export function token(
           const accessToken = await createClientCredentialsAccessToken(
             {
               clientId: clientCredentialClientId,
-              server: config.server,
+              server: getTableauPublicUrl(config),
             },
             scopesToGrant,
             publicKey,
@@ -222,8 +227,9 @@ export function token(
           let tokensToStore = tokenData.tokens;
           const { refreshToken: tableauRefreshToken } = tokenData.tokens;
 
+          const tableauApiRoute = getTableauApiRoute(config, tokenData.server);
           const tokensResult = await exchangeRefreshToken(
-            tokenData.server,
+            tableauApiRoute,
             tableauRefreshToken,
             tokenData.tableauClientId,
             tokenData.siteContentUrl,
@@ -377,14 +383,14 @@ async function createClientCredentialsAccessToken(
 }
 
 async function exchangeRefreshToken(
-  server: string,
+  route: ReturnType<typeof getTableauApiRoute>,
   refreshToken: string,
   clientId: string,
   siteContentUrl: string,
 ): Promise<Result<TableauAccessToken, string>> {
   try {
     const result = await getTokenResult(
-      server,
+      route.url,
       {
         grant_type: 'refresh_token',
         refresh_token: refreshToken,
@@ -393,6 +399,7 @@ async function exchangeRefreshToken(
       },
       {
         timeout: getConfig().maxRequestTimeoutMs,
+        ...getTableauAxiosRequestConfig(route),
       },
     );
 
