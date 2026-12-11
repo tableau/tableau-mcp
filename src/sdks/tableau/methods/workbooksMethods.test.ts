@@ -344,6 +344,43 @@ describe('WorkbooksMethods', () => {
       expect(body.toString('utf-8')).toContain('<workbook name="A &amp; B">');
     });
 
+    it('asks Tableau to embed credentials for the given connection servers', async () => {
+      const mockPost = vi.fn().mockResolvedValue({
+        data: {
+          workbook: { id: 'wb-1', name: 'App', contentUrl: 'App', showTabs: false, tags: {} },
+        },
+      });
+      const workbooksMethods = new WorkbooksMethods(
+        'http://test',
+        { type: 'Bearer', token: 'test' },
+        {},
+      );
+      // @ts-expect-error - Mocking private property
+      workbooksMethods._apiClient = {
+        axios: {
+          post: mockPost,
+          defaults: { baseURL: 'http://test' },
+        } as unknown as AxiosInstance,
+      };
+
+      await workbooksMethods.publishWorkbook({
+        siteId: 'site-1',
+        uploadSessionId: 'session-1',
+        workbookType: 'twbx',
+        name: 'App',
+        projectId: 'project-1',
+        embedCredentialsForServers: ['tableau.example.com', 'a&b'],
+      });
+
+      const body = mockPost.mock.calls[0][1];
+      expect(body.toString('utf-8')).toContain(
+        '<tsRequest><workbook name="App"><project id="project-1"/><connections>' +
+          '<connection serverAddress="tableau.example.com"><connectionCredentials embed="true"/></connection>' +
+          '<connection serverAddress="a&amp;b"><connectionCredentials embed="true"/></connection>' +
+          '</connections></workbook></tsRequest>',
+      );
+    });
+
     it('escapes an apostrophe in the workbook name as the numeric entity, not &apos;', async () => {
       const mockPost = vi.fn().mockResolvedValue({
         data: {

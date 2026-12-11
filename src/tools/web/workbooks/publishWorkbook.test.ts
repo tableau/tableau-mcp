@@ -348,6 +348,107 @@ describe('publishWorkbookTool', () => {
     });
   });
 
+  describe('embedPublishedDataSourceCredentials', () => {
+    const publishedDataSourceTwb =
+      "<workbook><datasources><datasource name='sqlproxy.1'>" +
+      "<connection class='sqlproxy' dbname='Superstore' server='tableau.example.com' />" +
+      '</datasource></datasources></workbook>';
+
+    beforeEach(() => {
+      mocks.mockValidateWorkbookAndUpload.mockResolvedValue({
+        timestamp: '2026-06-10T14:32:18.456Z',
+        uploadId: 'validated-upload-id',
+      });
+    });
+
+    it('defaults to false', async () => {
+      const tool = getPublishWorkbookTool(new WebMcpServer());
+      const paramsSchema = toStandardSchema(await Provider.from(tool.paramsSchema));
+
+      expect(paramsSchema.parse(validArgs).embedPublishedDataSourceCredentials).toBe(false);
+    });
+
+    it('asks Tableau to embed credentials for the published data source servers', async () => {
+      mocks.mockResolveStagedWorkbookUpload.mockResolvedValue({
+        fileName: 'source-superstore.twb',
+        bytes: Buffer.from(publishedDataSourceTwb),
+        stagedKey: STAGED_KEY,
+      });
+
+      const result = await getToolResult({
+        ...validArgs,
+        embedPublishedDataSourceCredentials: true,
+      });
+
+      expect(result.isError).toBe(false);
+      invariant(result.content[0].type === 'text');
+      expect(JSON.parse(result.content[0].text).warnings).toEqual([]);
+      expect(mocks.mockPublishWorkbook).toHaveBeenCalledWith({
+        siteId: 'test-site-id',
+        uploadSessionId: 'validated-upload-id',
+        name: 'My New Workbook',
+        workbookType: 'twb',
+        projectId: 'target-project-id',
+        overwrite: false,
+        embedCredentialsForServers: ['tableau.example.com'],
+      });
+    });
+
+    it('does not embed credentials unless asked', async () => {
+      mocks.mockResolveStagedWorkbookUpload.mockResolvedValue({
+        fileName: 'source-superstore.twb',
+        bytes: Buffer.from(publishedDataSourceTwb),
+        stagedKey: STAGED_KEY,
+      });
+
+      await getToolResult(validArgs);
+
+      expect(mocks.mockPublishWorkbook).toHaveBeenCalledWith(
+        expect.not.objectContaining({ embedCredentialsForServers: expect.anything() }),
+      );
+    });
+
+    it('publishes with a warning when the workbook has no published data sources', async () => {
+      const result = await getToolResult({
+        ...validArgs,
+        embedPublishedDataSourceCredentials: true,
+      });
+
+      expect(result.isError).toBe(false);
+      invariant(result.content[0].type === 'text');
+      const response = JSON.parse(result.content[0].text);
+      expect(response.status).toBe('published');
+      expect(response.warnings).toEqual([
+        expect.objectContaining({
+          severity: 'WARNING',
+          message: expect.stringContaining('no connections to published data sources'),
+        }),
+      ]);
+      expect(mocks.mockPublishWorkbook).toHaveBeenCalledWith(
+        expect.not.objectContaining({ embedCredentialsForServers: expect.anything() }),
+      );
+    });
+
+    it('fails before uploading when a TWBX workbook cannot be read', async () => {
+      mocks.mockResolveStagedWorkbookUpload.mockResolvedValue({
+        fileName: 'source-superstore.twbx',
+        bytes: Buffer.from('PK\x03\x04-fake-zip-bytes'),
+        stagedKey: STAGED_TWBX_KEY,
+      });
+
+      const result = await getToolResult({
+        ...validArgs,
+        embedPublishedDataSourceCredentials: true,
+      });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('Could not read the workbook inside the TWBX file');
+      expect(mocks.mockUploadFileInChunks).not.toHaveBeenCalled();
+      expect(mocks.mockPublishWorkbook).not.toHaveBeenCalled();
+    });
+  });
+
   it('returns an error when Tableau rejects an invalid TWBX workbook during publish', async () => {
     mocks.mockResolveStagedWorkbookUpload.mockResolvedValue({
       fileName: 'source-superstore.twbx',
@@ -1100,7 +1201,13 @@ describe('publishWorkbookTool', () => {
       const callback = await Provider.from(getPublishWorkbookTool(new WebMcpServer()).callback);
 
       const result = await callback(
-        { ...validArgs, workbookFilePath: undefined, personalSpace: true, overwrite: false },
+        {
+          ...validArgs,
+          workbookFilePath: undefined,
+          personalSpace: true,
+          overwrite: false,
+          embedPublishedDataSourceCredentials: false,
+        },
         extra,
       );
 
@@ -1355,6 +1462,7 @@ describe('publishWorkbookTool', () => {
         projectId: validArgs.projectId,
         personalSpace: true,
         overwrite: false,
+        embedPublishedDataSourceCredentials: false,
       },
       getMockRequestHandlerExtra(),
     );
@@ -1367,6 +1475,7 @@ describe('publishWorkbookTool', () => {
       projectId: validArgs.projectId,
       personalSpace: true,
       overwrite: false,
+      embedPublishedDataSourceCredentials: false,
     });
     expect(JSON.stringify(loggedArgs)).not.toContain('123e4567-e89b-42d3-a456-426614174000');
   });
@@ -1386,6 +1495,7 @@ async function getToolResult(
     projectId?: string;
     personalSpace?: boolean;
     overwrite?: boolean;
+    embedPublishedDataSourceCredentials?: boolean;
   },
   options: Parameters<typeof getMockExtra>[0] = {},
 ): Promise<CallToolResult> {
@@ -1399,6 +1509,7 @@ async function getToolResult(
       projectId: params.projectId,
       personalSpace: params.personalSpace ?? true,
       overwrite: params.overwrite ?? false,
+      embedPublishedDataSourceCredentials: params.embedPublishedDataSourceCredentials ?? false,
     },
     getMockExtra(options),
   );

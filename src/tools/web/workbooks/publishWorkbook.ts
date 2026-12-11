@@ -33,6 +33,7 @@ import {
   resolvePersonalSpace,
 } from '../utils/personalSpaceUtils.js';
 import { getDefaultViewWebUrl } from '../utils/viewUrlUtils.js';
+import { findPublishedDataSourceServers } from './publishedDataSourceConnections.js';
 import {
   getWorkbookFileType,
   type ResolvedWorkbook,
@@ -73,6 +74,12 @@ const paramsSchema = {
     .default(false)
     .describe(
       'Whether to overwrite an existing workbook with the same name in the selected destination. Defaults to false.',
+    ),
+  embedPublishedDataSourceCredentials: z
+    .boolean()
+    .default(false)
+    .describe(
+      'Embed your credentials in the workbook connections to published data sources, like "Embed password" in Tableau Desktop. Viewers then query those data sources with your permissions. Required for viewers without their own Tableau account, such as On Demand Access users of embedded data apps. Defaults to false.',
     ),
 };
 
@@ -129,6 +136,7 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
         projectId,
         personalSpace,
         overwrite = false,
+        embedPublishedDataSourceCredentials = false,
       } = args;
       return await tool.logAndExecute<PublishWorkbookResult>({
         extra,
@@ -139,6 +147,7 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
           projectId,
           personalSpace,
           overwrite,
+          embedPublishedDataSourceCredentials,
         },
         callback: async () => {
           // projectId always wins. Without it, publish to Personal Space unless opted out.
@@ -189,6 +198,10 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
                 );
               }
 
+              const embedCredentialsForServers = embedPublishedDataSourceCredentials
+                ? findPublishedDataSourceServers(fileType, resolvedWorkbookFile.bytes)
+                : [];
+
               const outcome =
                 fileType === 'twb'
                   ? await validateAndUploadTwb({ restApi, resolvedWorkbookFile })
@@ -216,6 +229,7 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
                   workbookType: fileType,
                   ...destination,
                   overwrite,
+                  ...(embedCredentialsForServers.length > 0 && { embedCredentialsForServers }),
                 });
               } catch (error) {
                 const mapped =
@@ -246,11 +260,16 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
                 publishedWorkbook.webpageUrl ??
                 '';
 
+              const warnings =
+                embedPublishedDataSourceCredentials && embedCredentialsForServers.length === 0
+                  ? [...outcome.warnings, noPublishedDataSourcesWarning]
+                  : outcome.warnings;
+
               return new Ok({
                 status: 'published' as const,
                 data: publishedWorkbook,
                 url,
-                warnings: outcome.warnings,
+                warnings,
               });
             },
           });
@@ -329,6 +348,13 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
   });
 
   return tool;
+};
+
+const noPublishedDataSourcesWarning: ValidationFinding = {
+  severity: 'WARNING',
+  message:
+    'embedPublishedDataSourceCredentials was set, but the workbook has no connections to published data sources, so no credentials were embedded.',
+  elementName: 'connection',
 };
 
 type ValidationOutcome =
