@@ -1,6 +1,7 @@
 import { Result } from 'ts-results-es';
 
 import { McpToolError } from '../../../errors/mcpToolError.js';
+import { log } from '../../../logging/logger.js';
 import { RunFlowJob } from '../../../sdks/tableau/types/job.js';
 import { emitAuditRecord, FlowMutationAuditRecord } from '../_lib/auditRecord.js';
 import { isDefiniteNotAppliedStatus } from '../_lib/mutationGuard.js';
@@ -48,26 +49,39 @@ export function auditFlowMutation<T extends string | { mcp: unknown; job?: RunFl
       let mutationStarted = false;
       const { action, kind } = targets[tool];
       const record = (outcome: Outcome): void => {
-        emitAuditRecord({
-          schemaVersion: 3,
-          actor: {
-            username: extra.tableauAuthInfo?.username,
-            userLuid: extra.getUserLuid(),
-            siteLuid: extra.getSiteLuid(),
-            siteName: extra.getSiteName(),
-          },
-          tool,
-          action,
-          phase: confirm ? 'confirm' : 'preview',
-          target: { id: targetId, kind },
-          confirmationEvidence: {
-            kind: 'signed-token',
-            tokenHash: hashConfirmationTokenForAudit(
-              confirm ? confirmationToken : evidence?.getEstablishedNonce(),
-            ),
-          },
-          ...outcome,
-        });
+        try {
+          emitAuditRecord({
+            schemaVersion: 3,
+            actor: {
+              username: extra.tableauAuthInfo?.username,
+              userLuid: extra.getUserLuid(),
+              siteLuid: extra.getSiteLuid(),
+              siteName: extra.getSiteName(),
+            },
+            tool,
+            action,
+            phase: confirm ? 'confirm' : 'preview',
+            target: { id: targetId, kind },
+            confirmationEvidence: {
+              kind: 'signed-token',
+              tokenHash: hashConfirmationTokenForAudit(
+                confirm ? confirmationToken : evidence?.getEstablishedNonce(),
+              ),
+            },
+            ...outcome,
+          });
+        } catch {
+          // Keep the tool outcome even after a write, and omit the record and exception details.
+          try {
+            log({
+              message: 'mutation-audit-emit-failed',
+              level: 'error',
+              data: { tool, result: outcome.result },
+            });
+          } catch {
+            // The diagnostic can hit the same unavailable sink.
+          }
+        }
       };
       const recordError = (error: unknown): void => {
         // Error messages and upstream details can echo requested parameter values.

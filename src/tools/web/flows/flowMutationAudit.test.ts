@@ -127,6 +127,51 @@ describe('flow mutation audit records', () => {
   });
 
   it.each(tools)(
+    '$name preserves success when the completed audit record fails',
+    async ({ name }) => {
+      const token = getPreviewToken(await callTool(name));
+      const logSpy = vi.mocked(log).mockImplementation(({ message, data }) => {
+        if (
+          message === 'mutation-audit' &&
+          (data as FlowMutationAuditRecord).result === 'completed'
+        ) {
+          throw new Error(PARAMETER_VALUE);
+        }
+      });
+
+      try {
+        expect((await callTool(name, { confirm: true, confirmationToken: token })).isError).toBe(
+          false,
+        );
+        expect(mocks.mutate).toHaveBeenCalledTimes(1);
+        expect(logSpy).toHaveBeenCalledWith({
+          message: 'mutation-audit-emit-failed',
+          level: 'error',
+          data: { tool: name, result: 'completed' },
+        });
+      } finally {
+        logSpy.mockReset();
+      }
+    },
+  );
+
+  it('preserves success when the audit schema rejects an invalid job ID', async () => {
+    const token = getPreviewToken(await callTool('run-flow'));
+    mocks.mutate.mockResolvedValueOnce({ ...mockRunFlowJob, id: 42 });
+
+    expect((await callTool('run-flow', { confirm: true, confirmationToken: token })).isError).toBe(
+      false,
+    );
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+    expect(getAuditRecords().map(({ result }) => result)).toEqual(['allowed']);
+    expect(log).toHaveBeenCalledWith({
+      message: 'mutation-audit-emit-failed',
+      level: 'error',
+      data: { tool: 'run-flow', result: 'completed' },
+    });
+  });
+
+  it.each(tools)(
     '$name records each phase and terminal outcome once',
     async ({ name, action, kind }) => {
       const token = getPreviewToken(await callTool(name));
