@@ -13,8 +13,8 @@
  *   extract-task branch of delete-content): pass `confirmation.evidence` as the guard's `evidence`.
  *   The guard resolves the target (whose `state` it binds), establishes / verifies, raises
  *   PreviewNotRunError and audits. After a preview, call `confirmation.nextStep()` for the text.
- * - Standalone (flow tools: run-flow, run-flow-task, cancel-flow-run, which have no admin gate and no
- *   audit record): call `preview()` / `confirm()`. `resolveState()` runs on BOTH phases; if it throws
+ * - Standalone (flow tools: run-flow, run-flow-task, cancel-flow-run, audited by auditFlowMutation):
+ *   call `preview()` / `confirm()`. `resolveState()` runs on BOTH phases; if it throws
  *   the error propagates (fail closed — no token is minted, nothing is mutated). On confirm the
  *   token is authenticated first (shape, expiry, MAC over its own pre-state field, same-replica
  *   replay) WITHOUT calling `resolveState()`: a missing, forged, expired or replayed token costs no

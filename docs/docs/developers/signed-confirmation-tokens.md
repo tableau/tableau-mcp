@@ -265,13 +265,58 @@ is applied only by an app-only confirm tool (`confirm-delete-content`,
   and the MCP logging notification for every tool call. There is no suffix rule: pagination and
   progress tokens such as `pageToken`, `nextPageToken`, and `progressToken` are not secrets and are
   logged as-is. A new secret argument name must be added to the list.
-- Audit records are emitted by `guardMutation` as before. The evidence descriptor is now
+- Admin audit records are emitted by `guardMutation`. The evidence descriptor is
   `kind: 'signed-token'` with a fixed `detail` string, never the token. This is an audit schema
   change: `signed-token` is a new value of the `confirmationEvidence.kind` enum (`schemaVersion`
   stays 2, and `registry-nonce` remains valid for older records). Audit consumers that validate
   `kind` against a fixed list must accept `signed-token` before this release is deployed. A rejected
   confirm records `denyReason: 'preview-not-run'` with the state-changed explanation when that is
-  the cause. The standalone flow tools have no admin gate and emit no audit record, as before.
+  the cause.
+
+### Flow mutation audit records (v3)
+
+Each preview or confirm that enters a flow tool's audited callback attempts to write one
+`mutation-audit` record to the `audit` logger. Requests with schema-rejected arguments or calls to
+disabled or unregistered tools stop before that callback. If record construction, validation, or
+emission throws, the server preserves the tool's result and attempts to log
+`mutation-audit-emit-failed` with the tool name and result.
+
+The record has `schemaVersion: 3`, an ISO timestamp, an `actor` with `siteLuid`, `siteName`, and
+optional `userLuid` and `username`, and a `target` with `id` and `kind`.
+
+| `tool`            | `action` | `target.kind` |
+| ----------------- | -------- | ------------- |
+| `run-flow`        | `run`    | `flow`        |
+| `run-flow-task`   | `run`    | `flow-task`   |
+| `cancel-flow-run` | `cancel` | `flow-run`    |
+
+| `result`    | `phase`                | Outcome fields                                                                                                                                       |
+| ----------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `allowed`   | `preview`              | The tool issued a confirmation token.                                                                                                                |
+| `denied`    | `preview` or `confirm` | `denyReason` is one of `malformed`, `expired`, `state-changed`, `bad-mac`, `replayed`, or `missing-identity`.                                        |
+| `completed` | `confirm`              | Tableau accepted the write. Run requests include `jobId` and `flowRunId` when Tableau returns them. Cancellation includes the requested `flowRunId`. |
+| `failed`    | `preview` or `confirm` | `failureDetail` contains the error type. `mutationSubmitted: true` means the write may have reached Tableau.                                         |
+
+`denied` is reserved for confirmation evidence. Operational errors, including pre-mutation 4xx
+responses, record `failed`. V2 admin records use `preview-not-run` for a state-changed confirm and
+`confirmation-identity-missing` when a preview cannot bind to an identity. V3 flow records use
+`state-changed` and `missing-identity` for those cases. On a `failed` record, check Tableau before
+retrying when `mutationSubmitted` is true. An absent flag means the write was never attempted or
+Tableau returned a definite rejection (a 4xx other than 408).
+
+`confirmationEvidence.kind` is always `signed-token`. `confirmationEvidence.tokenHash` is a
+64-character lowercase hex HMAC-SHA256 of the token ID, or `null` when the tool had no well-formed
+token. The audit key is derived separately from the active `MUTATION_TOKEN_SECRET`. When a
+well-formed token is available and `MUTATION_TOKEN_SECRET_PREVIOUS` is configured,
+`confirmationEvidence.tokenHashPrevious` carries the same HMAC under the previous audit key. Match
+either hash field against either field on the other record, including for confirms rejected before
+token verification. During rotation, the new replica's previous hash matches the old replica's
+active hash. Without a configured secret, correlation is limited to the same process lifetime.
+Records omit raw tokens, token IDs, parameter values, and upstream error messages.
+
+Before deploying a server release that emits v3 records, update audit consumers to route by
+`data.schemaVersion` and verify that the same stream accepts v2 admin and v3 flow records. Have the
+consumer owners record their sign-off in the release work item before rolling out the server.
 
 ## Known residual risks
 

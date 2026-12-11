@@ -41,13 +41,12 @@ import {
   McpToolError,
   PreviewNotRunError,
 } from '../../../errors/mcpToolError.js';
-import { AUDIT_LOGGER, log } from '../../../logging/logger.js';
 import { LUID_PATTERN } from '../../../sdks/routeSafety/core.js';
 import { RestApi } from '../../../sdks/tableau/restApi.js';
 import { assertAdmin } from '../adminGate.js';
 import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 import { WebToolName } from '../toolName.js';
-import { AuditRecord, auditRecordSchema } from './auditRecord.js';
+import { emitAuditRecord } from './auditRecord.js';
 import { EvidenceContext, EvidenceStrategy } from './evidence.js';
 import { renderPreviewNotRunMessage } from './hitlText.js';
 
@@ -428,20 +427,4 @@ function targetKindHint(tool: WebToolName): MutationTarget['kind'] {
     default:
       return 'datasource';
   }
-}
-
-/**
- * Validates and emits a single authoritative audit record to the durable log sink. Parsing through
- * the Zod schema guarantees every emitted record carries the required fields (and never the raw
- * nonce). Uses `notice` level on the dedicated `audit` logger so audit records are separable from
- * operational logs. That logger bypasses the LOG_LEVEL severity filter (see AUDIT_LOGGER) so an
- * operator cannot suppress security audit records by raising LOG_LEVEL above `notice`.
- */
-function emitAuditRecord(record: Omit<AuditRecord, 'schemaVersion' | 'timestamp'>): void {
-  const fullRecord = auditRecordSchema.parse({
-    schemaVersion: 2,
-    timestamp: new Date().toISOString(),
-    ...record,
-  });
-  log({ message: 'mutation-audit', level: 'notice', logger: AUDIT_LOGGER, data: fullRecord });
 }
