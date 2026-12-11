@@ -109,6 +109,9 @@ export const activityLogObjectSources: Record<WebToolName, ObjectSource | null> 
   'inspect-knowledge-context': null,
   'manage-knowledge-context': null,
   'scaffold-data-app': null,
+  'tableau-agent-start-conversation': idIn('datasource', 'datasourceLuid'),
+  // `conversationToken` is CABU's own opaque token, not a Tableau content LUID.
+  'tableau-agent-ask': null,
 };
 
 /**
@@ -124,5 +127,25 @@ export function getActivityLogObject(
     return object && LUID_REGEX.test(object.luid) ? object : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * The `parameters` field of a `tool_call` telemetry event: the object the call acted on, as JSON.
+ * Never raw arguments: extras must hold server-issued ids, never user text. Empty when there is
+ * nothing to send. Never throws.
+ */
+export function getToolCallTelemetryParameters(
+  object: ActivityLogObject | undefined,
+  extras?: Record<string, string>,
+): string {
+  try {
+    const fields = {
+      ...(object ? { object_type: object.type, object_luid: object.luid } : {}),
+      ...extras,
+    };
+    return Object.keys(fields).length > 0 ? JSON.stringify(fields) : '';
+  } catch {
+    return '';
   }
 }
