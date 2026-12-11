@@ -148,6 +148,7 @@ describe('flow mutation audit records', () => {
         expect(logSpy).toHaveBeenCalledWith({
           message: 'mutation-audit-emit-failed',
           level: 'error',
+          logger: 'tool',
           data: { tool: name, result: 'completed' },
         });
       } finally {
@@ -168,6 +169,7 @@ describe('flow mutation audit records', () => {
     expect(log).toHaveBeenCalledWith({
       message: 'mutation-audit-emit-failed',
       level: 'error',
+      logger: 'tool',
       data: { tool: 'run-flow', result: 'completed' },
     });
   });

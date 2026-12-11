@@ -79,6 +79,7 @@ export function auditFlowMutation<T extends string | { mcp: unknown; job?: RunFl
             log({
               message: 'mutation-audit-emit-failed',
               level: 'error',
+              logger: 'tool',
               data: { tool, result: outcome.result },
             });
           } catch {
