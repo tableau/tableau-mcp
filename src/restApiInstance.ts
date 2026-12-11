@@ -28,6 +28,7 @@ import invariant from './utils/invariant.js';
 import { KeyedMutex } from './utils/keyedMutex.js';
 
 type JwtScopes =
+  | 'tableau:flows:create'
   | 'tableau:projects:read'
   | 'tableau:viz_data_service:read'
   | 'tableau:content:read'
