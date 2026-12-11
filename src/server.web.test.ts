@@ -94,6 +94,13 @@ vi.mock('./tools/web/registrationConditions.js', async (importOriginal) => {
 // Auto-mock the telemetry logger so the registration-time warning is captured as a spy call.
 vi.mock('./logging/logger.js');
 
+const knowledgeV2Mocks = vi.hoisted(() => ({ registerKnowledgeV2Tools: vi.fn() }));
+vi.mock('./tools/web/knowledgeV2/knowledgeV2.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./tools/web/knowledgeV2/knowledgeV2.js')>();
+  knowledgeV2Mocks.registerKnowledgeV2Tools.mockImplementation(actual.registerKnowledgeV2Tools);
+  return { ...actual, registerKnowledgeV2Tools: knowledgeV2Mocks.registerKnowledgeV2Tools };
+});
+
 // The v2 context a registered tool callback receives.
 function getMockServerContext(): ServerContext {
   return {
@@ -1331,6 +1338,19 @@ describe('server', () => {
     ]);
   });
 
+  it('registers the v2 Knowledge tools on the combined-lean shared stateful path', async () => {
+    vi.stubEnv('TOOL_PROFILE', 'combined-lean');
+    vi.stubEnv('KNOWLEDGE_V2_ENABLED', 'true');
+    knowledgeV2Mocks.registerKnowledgeV2Tools.mockResolvedValueOnce({
+      toolNames: [],
+      instructions: '',
+    });
+
+    await getServer({ shared: true }).registerTools();
+
+    expect(knowledgeV2Mocks.registerKnowledgeV2Tools).toHaveBeenCalledTimes(1);
+  });
+
   describe('combined-lean group loading', () => {
     const contentTool = (): WebTool<any> =>
       ({ ...createMockAdminTool(), name: 'delete-content' }) as WebTool<any>;
@@ -2050,6 +2070,17 @@ describe('server', () => {
       const { registered } = await registerKnowledgeTools();
 
       expect(registered).toEqual([]);
+    });
+
+    it('registers no v1 Knowledge tools when KNOWLEDGE_V2_ENABLED=true', async () => {
+      vi.stubEnv('KNOWLEDGE_V2_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(knowledgeFlag(true, true));
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(registered.filter((name) => knowledgeToolNames.includes(name))).toEqual([]);
     });
 
     it('checks Knowledge availability when enabled by the environment with all feature flags disabled', async () => {
