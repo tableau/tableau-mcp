@@ -2224,7 +2224,7 @@ describe('ExternalApiToolExecutor', () => {
         expect(error.error?.code).toBe('api-disabled');
         expect(error.error?.recoverable).toBe(false);
         expect(error.error?.message).toContain(
-          "External API access is turned off in Tableau Studio, so I can't connect to your workbook.",
+          "External Client API access is turned off in Tableau Desktop, so I can't connect to your workbook.",
         );
         expect(error.error?.message).toContain(EXTERNAL_API_ACCESS_HOW_TO_FIX);
         expect(error.error?.message).not.toContain('may have been invoked');
@@ -3147,11 +3147,11 @@ describe('missing-instance messages', () => {
     const executor = new ExternalApiToolExecutor({ discover: () => [] });
     await executor.start();
     const error = (await executor.getWorkbookDocument(signal)).unwrapErr();
-    expect(error.error).toContain('External API access may be turned off');
+    expect(error.error).toContain('External Client API access may be turned off');
   });
 
   it('omits the hint from the cause variant', () => {
-    expect(unknownInstanceUnreachableMessage('boom')).not.toContain('External API access');
+    expect(unknownInstanceUnreachableMessage('boom')).not.toContain('External Client API access');
   });
 
   it('keeps the stale message with a list-instances pointer and no access hint for a pinned pid', async () => {
@@ -3163,6 +3163,6 @@ describe('missing-instance messages', () => {
     const error = (await executor.getWorkbookDocument(signal)).unwrapErr();
     expect(error.error).toContain('No Desktop instance found with PID 4242');
     expect(error.error).toContain('list-instances');
-    expect(error.error).not.toContain('External API access');
+    expect(error.error).not.toContain('External Client API access');
   });
 });

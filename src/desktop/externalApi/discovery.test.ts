@@ -198,7 +198,7 @@ describe('discoverInstances scan logging', () => {
     expect(instances).toHaveLength(1);
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith({
-      message: 'External API discovery scan',
+      message: 'External Client API discovery scan',
       level: 'debug',
       logger: 'ExternalApiDiscovery',
       data: {
