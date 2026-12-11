@@ -10,7 +10,7 @@
  *   list-instances, because the agent can only re-target if the error names the instance.
  *   Cached XML is called out because a restarted Desktop keeps the tool-side cache but not
  *   the workbook.
- * - Access-off messages (External API access turned off) tell the user how to turn it on.
+ * - Access-off messages (External Client API access turned off) tell the user how to turn it on.
  *   The pinned one omits list-instances on purpose: relaunching is the only safe reconnect
  *   (see `sessionManager.ts`).
  */
@@ -45,15 +45,15 @@ export function unknownInstanceUnreachableMessage(cause?: string): string {
 }
 
 export function externalApiDisabledMessage(): string {
-  return `External API access is turned off in Tableau Studio, so I can't connect to your workbook. ${EXTERNAL_API_ACCESS_HOW_TO_FIX}`;
+  return `External Client API access is turned off in Tableau Desktop, so I can't connect to your workbook. ${EXTERNAL_API_ACCESS_HOW_TO_FIX}`;
 }
 
 export function pinnedDesktopNotAcceptingMessage(pid: string | number): string {
   return (
     `A process with PID ${pid} is still running but isn't accepting agent connections. ` +
-    `If it is Tableau Desktop and has finished starting, External API access is probably turned off. ${EXTERNAL_API_ACCESS_HOW_TO_FIX} ` +
+    `If it is Tableau Desktop and has finished starting, External Client API access is probably turned off. ${EXTERNAL_API_ACCESS_HOW_TO_FIX} ` +
     'Then relaunch the agent from Tableau Desktop to reconnect.'
   );
 }
 
-export const UNPINNED_NO_INSTANCE_HINT = `If Tableau Desktop is open, External API access may be turned off. ${EXTERNAL_API_ACCESS_HOW_TO_FIX}`;
+export const UNPINNED_NO_INSTANCE_HINT = `If Tableau Desktop is open, External Client API access may be turned off. ${EXTERNAL_API_ACCESS_HOW_TO_FIX}`;

@@ -3,6 +3,6 @@
   "position": 18,
   "link": {
     "type": "generated-index",
-    "description": "Tools for listing and reloading workspace extensions installed in Tableau Studio."
+    "description": "Tools for listing and reloading workspace extensions installed in Tableau Desktop."
   }
 }

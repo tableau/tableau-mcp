@@ -112,7 +112,7 @@ Desktop creates missing worksheet views during surgical dashboard apply. The MCP
 automatic completion after every worksheet has been populated, and apply verifies the registrations
 in live readback. A whole-workbook replacement is never a fallback for missing registrations.
 
-The model uses the built Desktop tool schemas. Cache files and the External API are in-memory
+The model uses the built Desktop tool schemas. Cache files and the External Client API are in-memory
 fixtures, while applies run the production `loadDashboardXml` implementation, validation, and
 response formatters. The fake API preserves the distinction between dashboard layout updates and
 workbook view registrations, and models additive workbook actions. The independent grader checks the

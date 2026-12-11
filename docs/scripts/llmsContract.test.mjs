@@ -21,7 +21,7 @@ Lists worksheets.
 
 ## APIs called
 
-This tool reads from the workbook open in the running Tableau Studio instance, not the Tableau Cloud or Server REST API. Under the hood these are calls to the local **Tableau Studio External Client API** — a REST API the running Tableau Studio instance serves at \`http://127.0.0.1:<port>/v<x>\`, where \`<x>\` is the latest API version. Because this API is local rather than a cloud service, it uses **no OAuth scopes**; each call is authorized instead by the running Tableau Studio instance's **per-session bearer token over the loopback interface**. A workbook must be open in the resolved Tableau Studio session.
+This tool reads from the workbook open in the running Tableau Desktop instance, not the Tableau Cloud or Server REST API. Under the hood these are calls to the local **Tableau Desktop External Client API** — a REST API the running Tableau Desktop instance serves at \`http://127.0.0.1:<port>/v<x>\`, where \`<x>\` is the latest API version. Because this API is local rather than a cloud service, it uses **no OAuth scopes**; each call is authorized instead by the running Tableau Desktop instance's **per-session bearer token over the loopback interface**. A workbook must be open in the resolved Tableau Desktop session.
 
 - Reads the worksheet inventory.
   - \`GET /v<x>/workbook/worksheets\` — list worksheets.
@@ -30,7 +30,7 @@ This tool reads from the workbook open in the running Tableau Studio instance, n
 
 ### \`session\`
 
-Identifier of the target Tableau Studio session. When omitted, the session is resolved automatically (for example, when exactly one Tableau Studio instance is connected or a session has been pinned).
+Identifier of the target Tableau Desktop session. When omitted, the session is resolved automatically (for example, when exactly one Tableau Desktop instance is connected or a session has been pinned).
 
 #### Example
 
@@ -100,6 +100,6 @@ describe('desktopContractPreamble', () => {
     assert.match(ect, /Shared Desktop contract/);
     assert.match(ect, /127\.0\.0\.1/);
     assert.match(ect, /### `session`/);
-    assert.match(ect, /Tableau Studio/);
+    assert.match(ect, /Tableau Desktop/);
   });
 });

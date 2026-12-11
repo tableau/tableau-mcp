@@ -11,7 +11,7 @@
 // - `markdown.parseFrontMatter` (OG/meta excerpt — never sees remark)
 // - this remark plugin (text, inlineCode, code, and link URLs)
 export const VARIABLES = {
-  product_name: 'Tableau Studio',
+  product_name: 'Tableau Desktop',
   ecapi_name: 'External Client API',
   ecapi_tools_name: 'Desktop Tools',
   // Upcoming named release. Author `%coming_release%` in prose that names it

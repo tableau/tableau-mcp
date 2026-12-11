@@ -14,7 +14,7 @@ describe('runExternalApiReadTool', () => {
     vi.mocked(sessionResolution.resolveSession).mockReturnValue(Ok('999'));
   });
 
-  it('resolves the session and passes a typed External API executor to the read callback', async () => {
+  it('resolves the session and passes a typed External Client API executor to the read callback', async () => {
     const executor = new ExternalApiToolExecutor({ discover: () => [] });
     const extra = {
       ...getMockRequestHandlerExtra(),

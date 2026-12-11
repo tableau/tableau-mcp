@@ -1226,7 +1226,7 @@ describe('rewriteFieldReferences — calc SOURCE-FIELD attribute (<calculation c
 describe('rewriteFieldReferences — synthesize undeclared encoding-shelf instances (task #30)', () => {
   // A symbol-map bookmark declares <column-instance> nodes for its rows/cols/lod
   // pills but places aggregations directly on the mark ENCODINGS (color/size) that
-  // it never declares. The External-API apply path validates dependencies, cannot
+  // it never declares. The External Client API apply path validates dependencies, cannot
   // resolve the undeclared instance, and rejects the sheet with a blocking modal.
   // The rewriter must complete the declaration so the injected sheet is self-consistent.
   const symbolMap =

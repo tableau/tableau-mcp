@@ -32,8 +32,8 @@ Building from source is appropriate for those working on or contributing to the 
 anyone who wants to use the latest changes in between official releases. Developers need to
 have Git and Node installed.
 
-:::tip[Author in Tableau Studio using your locally built Tableau MCP]
-To get started with using the MCP for authoring in Tableau Studio (Tableau Desktop updated with AI-enabled Tableau Agent), see [Use Tableau Studio Headless](ext://studio/use-tableau-studio-headless.html).
+:::tip[Author in Tableau Desktop using your locally built Tableau MCP]
+To get started with using the MCP for authoring in Tableau Desktop, see [Use Tableau Studio Headless](ext://studio/use-tableau-studio-headless.html).
 :::
 
 ### Work with the source code
