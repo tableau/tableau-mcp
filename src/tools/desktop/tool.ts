@@ -245,6 +245,7 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
         oauth_client_id: '',
         oauth_client_display_name: '',
         parameters: '',
+        client: extra.config.userAgentPrefix?.split('/')[0] ?? '',
       });
     }
   }

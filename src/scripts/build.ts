@@ -28,6 +28,7 @@ const globalValues: Record<GlobalIdentifierName, string> = {
 };
 
 const checkNoDesktopSources = variant === 'default';
+const stagesDesktopAssets = variant !== 'default';
 
 (async () => {
   if (!dirty) {
@@ -73,7 +74,7 @@ const checkNoDesktopSources = variant === 'default';
     await exitOnDesktopSources(result.metafile, buildOptions.outfile);
   }
 
-  if (variant === 'desktop' || variant === 'combined') {
+  if (stagesDesktopAssets) {
     copyDirectory('./resources/desktop', './build/resources/desktop');
     // NOTE: desktop data is NOT copied here. It is staged below through the AUTHORITATIVE
     // allowlist (`stagedDesktopData`). A blanket copy of src/desktop/data used to run here
@@ -117,7 +118,7 @@ const checkNoDesktopSources = variant === 'default';
   console.log('✅ features.json copied successfully');
 
   // Stage only allowlisted Desktop assets; Desktop-capable builds need them, while Web npm does not.
-  if (variant === 'desktop' || variant === 'combined') {
+  if (stagesDesktopAssets) {
     console.log('🏗️ Staging desktop data (allowlist)...');
     const desktopDataSrc = './src/desktop/data';
     const desktopDataOut = './build/desktop/data';

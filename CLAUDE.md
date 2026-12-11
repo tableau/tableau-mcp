@@ -57,6 +57,7 @@ npx playwright test tests/oauth/tableau-authz         # Run specific Playwright 
 The project supports multiple build variants via `src/scripts/build.ts`:
 - **default**: Standard HTTP/stdio server
 - **desktop**: Desktop-specific variant with ext-apps integration
+- **desktop-npm**: the Desktop variant for the `@tableau/mcp-server-desktop` npm package
 - **combined**: Both web and desktop tools
 
 Build variants use esbuild with conditional code via `globalIdentifiers` to customize the final bundle.
@@ -130,7 +131,7 @@ Tools for local Tableau Desktop, organized by how they use the External Client A
   helpers, and the cross-tool invariant tests
 
 #### Web/Desktop boundary
-Web and shared code must not import Desktop code at runtime (`src/desktop/**`, `src/tools/desktop/**`, `resources/desktop/**`, `*.desktop.ts`, `index.combined.ts`). Lint catches static imports and re-exports (type-only imports are allowed); the Web build test (`src/scripts/desktopSources.test.ts`) catches anything bundled, including dynamic imports.
+Web and shared code must not import Desktop code at runtime (`src/desktop/**`, `src/tools/desktop/**`, `resources/desktop/**`, `*.desktop.ts`, `index.combined.ts`, `index.desktop-npm.ts`). Lint catches static imports and re-exports (type-only imports are allowed); the Web build test (`src/scripts/desktopSources.test.ts`) catches anything bundled, including dynamic imports.
 
 #### Tool Context (`src/tools/web/toolContext.ts`)
 `TableauWebRequestHandlerExtra` provides:
@@ -300,15 +301,23 @@ Feature flags gate in-development features and are internal: customers don't kno
 
 ## NPM Package
 
-Published as the Web-only `@tableau/mcp-server` package. Keep the Desktop entry point and Desktop
-data out of its tarball. The package has:
+Two packages publish from the same tag and version.
+
+`@tableau/mcp-server` is the Web package. Keep the Desktop entry point and Desktop data out of its
+tarball. The package has:
 - Binary: `tableau-mcp-server` → `build/index.js`
 - Exports: main entry + `./tracing` for APM
 - Requires Node.js >= 22.7.5
 
-Desktop remains available through `npm run build:desktop` from a clone and through the standalone
-Desktop executable from a source build (`npm run build:sea:desktop`); release archives carry the
-Web executable only.
+`@tableau/mcp-server-desktop` is the Desktop package, staged in `build-pkg/desktop/` by
+`npm run build:desktop:npm` (`src/scripts/prepareDesktopNpmPackage.ts`). Its README is
+`docs/README.desktop.md`. It has:
+- Binary: `tableau-mcp-server-desktop` → `build/index.desktop-npm.js`
+- No dependencies, scripts or exports; the file allowlist is `src/scripts/desktopNpmPackage.ts`
+- Built from `src/index.desktop-npm.ts`, so it does not read a `.env` file and runs over stdio only
+
+Release archives carry the Web executable only. The standalone Desktop executable is a source
+build (`npm run build:sea:desktop`).
 
 ## Documentation
 

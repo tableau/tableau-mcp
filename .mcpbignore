@@ -25,6 +25,7 @@ build/desktop/**/*
 build/resources/desktop/**/*
 build/index.desktop.js*
 build/index.combined.js*
+build/index.desktop-npm.js*
 resources/desktop/**/*
 npm-pack.json
 vitest.globalSetup.ts
@@ -32,3 +33,4 @@ build/sea/**/*
 sea-prep.*.blob
 sea-config.*.generated.json
 asset-manifest.*.generated.json
+build-pkg/**/*

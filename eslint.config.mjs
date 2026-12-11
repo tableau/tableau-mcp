@@ -63,6 +63,7 @@ export default [
       'src/tools/desktop/**',
       '**/*.desktop.ts',
       '**/*.combined.ts',
+      'src/index.desktop-npm.ts',
       '**/*.test.ts',
     ],
     rules: {
@@ -71,10 +72,15 @@ export default [
         {
           patterns: [
             {
-              group: ['**/desktop/**', '**/*.desktop.js', '**/index.combined.js'],
+              group: [
+                '**/desktop/**',
+                '**/*.desktop.js',
+                '**/index.combined.js',
+                '**/index.desktop-npm.js',
+              ],
               allowTypeImports: true,
               message:
-                'Web and shared code must not import Desktop code. Desktop code lives under src/desktop/, src/tools/desktop/, resources/desktop/, *.desktop.ts and index.combined.ts.',
+                'Web and shared code must not import Desktop code. Desktop code lives under src/desktop/, src/tools/desktop/, resources/desktop/, *.desktop.ts, index.combined.ts and index.desktop-npm.ts.',
             },
           ],
         },
@@ -204,6 +210,7 @@ export default [
     ignores: [
       'node_modules/**',
       'build/**',
+      'build-pkg/**',
       'docs/.docusaurus/**',
       'docs/build/**',
       // Migration snapshot workspace (local-only, git-excluded) — reference material
