@@ -162,11 +162,21 @@ function getProcessKeys(purpose: KeyPurpose): ConfirmationTokenKeys {
 }
 
 /** Correlates even a rejected token with other attempts that presented the same token ID. */
-export function hashConfirmationTokenForAudit(token: string | undefined): string | null {
+export function getConfirmationTokenAuditHashes(token: string | undefined): {
+  tokenHash: string | null;
+  tokenHashPrevious?: string;
+} {
   const tokenId = readConfirmationTokenId(token);
-  return tokenId === undefined
-    ? null
-    : createHmac('sha256', getProcessKeys('audit').current).update(tokenId).digest('hex');
+  if (tokenId === undefined) {
+    return { tokenHash: null };
+  }
+
+  const { current, previous } = getProcessKeys('audit');
+  const hash = (key: Buffer): string => createHmac('sha256', key).update(tokenId).digest('hex');
+  return {
+    tokenHash: hash(current),
+    ...(previous && { tokenHashPrevious: hash(previous) }),
+  };
 }
 
 function getProcessReplayCache(): ExpiringMap<string, true> {

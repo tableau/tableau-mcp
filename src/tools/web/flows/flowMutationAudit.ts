@@ -5,7 +5,10 @@ import { log } from '../../../logging/logger.js';
 import { RunFlowJob } from '../../../sdks/tableau/types/job.js';
 import { emitAuditRecord, FlowMutationAuditRecord } from '../_lib/auditRecord.js';
 import { isDefiniteNotAppliedStatus } from '../_lib/mutationGuard.js';
-import { hashConfirmationTokenForAudit, SignedTokenEvidence } from '../_lib/signedTokenEvidence.js';
+import {
+  getConfirmationTokenAuditHashes,
+  SignedTokenEvidence,
+} from '../_lib/signedTokenEvidence.js';
 import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 
 const targets = {
@@ -64,7 +67,7 @@ export function auditFlowMutation<T extends string | { mcp: unknown; job?: RunFl
             target: { id: targetId, kind },
             confirmationEvidence: {
               kind: 'signed-token',
-              tokenHash: hashConfirmationTokenForAudit(
+              ...getConfirmationTokenAuditHashes(
                 confirm ? confirmationToken : evidence?.getEstablishedNonce(),
               ),
             },

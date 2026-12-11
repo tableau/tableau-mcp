@@ -7,7 +7,7 @@ import { deriveConfirmationTokenKey } from './confirmationTokenCodec.js';
 import { EvidenceContext } from './evidence.js';
 import {
   exportedForTesting,
-  hashConfirmationTokenForAudit,
+  getConfirmationTokenAuditHashes,
   initializeConfirmationTokenKeys,
   resolveConfirmationTokenKeys,
   SignedTokenEvidence,
@@ -87,17 +87,17 @@ describe('SignedTokenEvidence', () => {
     const token = await preview(replica(SECRET)());
     const config = makeConfig({ mutationTokenSecret: SECRET });
     initializeConfirmationTokenKeys(config);
-    const hash = hashConfirmationTokenForAudit(token);
-    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+    const hashes = getConfirmationTokenAuditHashes(token);
+    expect(hashes).toEqual({ tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/) });
 
     exportedForTesting.reset();
     initializeConfirmationTokenKeys(config);
-    expect(hashConfirmationTokenForAudit(token)).toBe(hash);
+    expect(getConfirmationTokenAuditHashes(token)).toEqual(hashes);
 
     initializeConfirmationTokenKeys(makeConfig({ mutationTokenSecret: OTHER_SECRET }));
-    expect(hashConfirmationTokenForAudit(token)).not.toBe(hash);
-    expect(hashConfirmationTokenForAudit(undefined)).toBeNull();
-    expect(hashConfirmationTokenForAudit('malformed')).toBeNull();
+    expect(getConfirmationTokenAuditHashes(token).tokenHash).not.toBe(hashes.tokenHash);
+    expect(getConfirmationTokenAuditHashes(undefined)).toEqual({ tokenHash: null });
+    expect(getConfirmationTokenAuditHashes('malformed')).toEqual({ tokenHash: null });
   });
 
   it('a decimal MUTATION_PREVIEW_TTL_MINUTES (1.17) still mints a token that verifies', async () => {

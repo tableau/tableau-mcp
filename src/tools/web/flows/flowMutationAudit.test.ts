@@ -52,6 +52,7 @@ vi.mock('../../../restApiInstance.js', () => ({
 
 const TARGET_ID = 'd00700fe-28a0-4ece-a7af-5543ddf38a82';
 const SHARED_SECRET = 'synthetic-shared-test-secret-32-characters';
+const ROTATED_SECRET = 'synthetic-rotated-test-secret-32-characters';
 const PARAMETER_VALUE = 'sensitive-override-test-value';
 
 type ConfirmationArgs = { confirm?: boolean; confirmationToken?: string };
@@ -302,6 +303,33 @@ describe('flow mutation audit records', () => {
       confirmationEvidence: preview.confirmationEvidence,
     });
     expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it('correlates successful and expired confirms with a preview from before secret rotation', async () => {
+    const token = getPreviewToken(await callTool('run-flow'));
+    vi.stubEnv('MUTATION_TOKEN_SECRET', ROTATED_SECRET);
+    vi.stubEnv('MUTATION_TOKEN_SECRET_PREVIOUS', SHARED_SECRET);
+    signedTokenTesting.reset();
+
+    const args = { confirm: true, confirmationToken: token };
+    expect((await callTool('run-flow', args)).isError).toBe(false);
+    vi.spyOn(Date, 'now').mockReturnValue(Number(token.split('.')[1]));
+    expect((await callTool('run-flow', args)).isError).toBe(true);
+
+    const [preview, completed, denied] = getAuditRecords();
+    expect(preview.confirmationEvidence).not.toHaveProperty('tokenHashPrevious');
+    expect(completed.confirmationEvidence.tokenHash).not.toBe(
+      preview.confirmationEvidence.tokenHash,
+    );
+    expect(completed.confirmationEvidence.tokenHashPrevious).toBe(
+      preview.confirmationEvidence.tokenHash,
+    );
+    expect(denied).toMatchObject({
+      result: 'denied',
+      denyReason: 'expired',
+      confirmationEvidence: completed.confirmationEvidence,
+    });
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
   });
 
   it.each([

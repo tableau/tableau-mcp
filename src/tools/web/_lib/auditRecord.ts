@@ -76,6 +76,8 @@ export const auditRecordSchema = z.object({
 
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
 
+const tokenHashSchema = z.string().regex(/^[a-f0-9]{64}$/);
+
 /** Flow mutation attempts use v3 so consumers can distinguish them from v2 admin records. */
 export const flowMutationAuditRecordSchema = z.strictObject({
   ...auditRecordSchema.pick({ timestamp: true, actor: true, phase: true, result: true }).shape,
@@ -89,10 +91,8 @@ export const flowMutationAuditRecordSchema = z.strictObject({
   confirmationEvidence: z.strictObject({
     kind: z.literal('signed-token'),
     // No token ID is available when the attempt had no well-formed token.
-    tokenHash: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .nullable(),
+    tokenHash: tokenHashSchema.nullable(),
+    tokenHashPrevious: tokenHashSchema.optional(),
   }),
   denyReason: z
     .enum(['malformed', 'expired', 'state-changed', 'bad-mac', 'replayed', 'missing-identity'])
