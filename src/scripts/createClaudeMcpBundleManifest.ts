@@ -728,6 +728,15 @@ const envVars = {
     required: false,
     sensitive: false,
   },
+  PUBLISH_EMBED_CREDENTIALS_ENABLED: {
+    includeInUserConfig: false,
+    type: 'boolean',
+    title: 'Allow publish-workbook to embed published data source credentials',
+    description:
+      'Set to "true" to allow the embedPublishedDataSourceCredentials option of publish-workbook. Viewers of a workbook published with it query its published data sources with the publisher\'s permissions. Disabled by default.',
+    required: false,
+    sensitive: false,
+  },
   ADMIN_GATE_CACHE_TTL_MINUTES: {
     includeInUserConfig: false,
     type: 'string',

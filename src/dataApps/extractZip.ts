@@ -1,7 +1,7 @@
 /**
- * Extracts a zip using the central directory. Archiver sets the data-descriptor
- * flag, so local-header sizes are zero and the real sizes live in the central
- * directory.
+ * Reads zips using the central directory: extracts them to disk, or reads a single entry into
+ * memory. Archiver sets the data-descriptor flag, so local-header sizes are zero and the real
+ * sizes live in the central directory.
  */
 
 import { mkdir, readFile, writeFile } from 'fs/promises';
@@ -86,7 +86,7 @@ function safeEntryPath(root: string, name: string): string {
   return containedPath(root, join(root, ...parts));
 }
 
-function entryBytes(buf: Buffer, entry: ZipEntry): Buffer {
+function entryBytes(buf: Buffer, entry: ZipEntry, maxOutputLength?: number): Buffer {
   if (buf.readUInt32LE(entry.localOffset) !== LOCAL_SIGNATURE) {
     throw new Error(`ZIP local header missing for ${entry.name}`);
   }
@@ -102,7 +102,7 @@ function entryBytes(buf: Buffer, entry: ZipEntry): Buffer {
     entry.method === 0
       ? Buffer.from(compressed)
       : entry.method === 8
-        ? inflateRawSync(compressed)
+        ? inflateRawSync(compressed, maxOutputLength !== undefined ? { maxOutputLength } : {})
         : null;
   if (!data) {
     throw new Error(`Unsupported ZIP compression method ${entry.method} for ${entry.name}`);
@@ -111,6 +111,28 @@ function entryBytes(buf: Buffer, entry: ZipEntry): Buffer {
     throw new Error(`ZIP entry failed integrity check: ${entry.name}`);
   }
   return data;
+}
+
+/** Names of the zip's entries, excluding symlinks. */
+export function listZipEntryNames(buf: Buffer): string[] {
+  return readCentralDirectory(buf)
+    .filter((entry) => !entry.symlink)
+    .map((entry) => entry.name);
+}
+
+/**
+ * Returns the bytes of the entry named `name`. Throws when there is no such entry (symlinks are
+ * not read) or when it is larger than `maxBytes` once decompressed.
+ */
+export function readZipEntry(buf: Buffer, name: string, maxBytes: number): Buffer {
+  const entry = readCentralDirectory(buf).find((e) => !e.symlink && e.name === name);
+  if (!entry) {
+    throw new Error(`ZIP entry not found: ${name}`);
+  }
+  if (entry.uncompressedSize > maxBytes) {
+    throw new Error(`ZIP entry is too large: ${entry.name}`);
+  }
+  return entryBytes(buf, entry, maxBytes);
 }
 
 export async function extractZip(zipPath: string, destDir: string): Promise<void> {
