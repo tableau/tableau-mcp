@@ -1,58 +1,147 @@
-import { DOMParser } from '@xmldom/xmldom';
-
-import { readZipEntry } from '../../../dataApps/extractZip.js';
+import { listZipEntryNames, readZipEntry } from '../../../dataApps/extractZip.js';
 import { ArgsValidationError } from '../../../errors/mcpToolError.js';
 import { getExceptionMessage } from '../../../utils/getExceptionMessage.js';
 
-const MAX_TWB_BYTES = 256 * 1024 * 1024;
+// Generous for workbook XML, which is usually well under 10 MB, while bounding the memory a
+// single publish can take on a shared server.
+export const MAX_WORKBOOK_XML_BYTES = 64 * 1024 * 1024;
+
+export type PublishedDataSourceScan = {
+  /** Distinct `server` values of the workbook's connections to published data sources. */
+  servers: string[];
+  /** Number of published data source connections that have no `server` attribute. */
+  connectionsWithoutServer: number;
+};
 
 /**
- * Returns the distinct server addresses of the workbook's connections to published data sources
- * (`class='sqlproxy'`). The Publish Workbook request matches each credential to the workbook's
- * connections by server address, so one entry per server covers every data source on it.
+ * Finds the workbook's connections to published data sources (`class='sqlproxy'`). The Publish
+ * Workbook request matches each credential to the workbook's connections by server address, so
+ * one entry per server covers every data source on it.
+ *
+ * Scans `<connection>` start tags instead of parsing the whole document: only two attributes are
+ * needed, and a full DOM of an untrusted workbook would cost many times its size in memory.
  */
-export function findPublishedDataSourceServers(fileType: 'twb' | 'twbx', bytes: Buffer): string[] {
-  const twbXml = fileType === 'twb' ? bytes : readRootTwb(bytes);
-
-  let doc;
-  try {
-    doc = new DOMParser({ errorHandler: () => {} }).parseFromString(
-      twbXml.toString('utf8'),
-      'text/xml',
-    );
-  } catch (error) {
+export function scanPublishedDataSourceConnections(
+  fileType: 'twb' | 'twbx',
+  bytes: Buffer,
+): PublishedDataSourceScan {
+  const xmlBytes = fileType === 'twb' ? bytes : readRootTwb(bytes);
+  if (xmlBytes.length > MAX_WORKBOOK_XML_BYTES) {
     throw new ArgsValidationError(
-      `Could not read the workbook XML to find published data source connections: ${getExceptionMessage(error)}`,
+      `The workbook XML is larger than ${MAX_WORKBOOK_XML_BYTES / (1024 * 1024)} MB, so its published data source connections cannot be read.`,
     );
   }
 
   const servers = new Set<string>();
-  const connections = doc.getElementsByTagName('connection');
-  for (let index = 0; index < connections.length; index++) {
-    const connection = connections[index];
-    const server = connection.getAttribute('server');
-    if (connection.getAttribute('class') === 'sqlproxy' && server) {
+  let connectionsWithoutServer = 0;
+  for (const tag of connectionStartTags(xmlBytes.toString('utf8'))) {
+    const attributes = parseAttributes(tag);
+    if (attributes.get('class') !== 'sqlproxy') {
+      continue;
+    }
+    const server = attributes.get('server');
+    if (server) {
       servers.add(server);
+    } else {
+      connectionsWithoutServer++;
     }
   }
-  return [...servers];
+
+  return { servers: [...servers], connectionsWithoutServer };
+}
+
+/**
+ * Yields the attribute text of each `<connection ...>` start tag. Single forward pass: a tag that
+ * never closes ends the scan, so crafted input cannot make it backtrack.
+ */
+function* connectionStartTags(xml: string): Generator<string> {
+  let position = 0;
+  for (;;) {
+    const start = xml.indexOf('<connection', position);
+    if (start === -1) {
+      return;
+    }
+    const attributesStart = start + '<connection'.length;
+    const next = xml[attributesStart];
+    if (
+      next !== ' ' &&
+      next !== '\t' &&
+      next !== '\n' &&
+      next !== '\r' &&
+      next !== '>' &&
+      next !== '/'
+    ) {
+      // Another element, e.g. <connection-customization>.
+      position = attributesStart;
+      continue;
+    }
+    let quote: string | undefined;
+    let end = attributesStart;
+    for (; end < xml.length; end++) {
+      const character = xml[end];
+      if (quote) {
+        if (character === quote) {
+          quote = undefined;
+        }
+      } else if (character === '"' || character === "'") {
+        quote = character;
+      } else if (character === '>') {
+        break;
+      }
+    }
+    if (end >= xml.length) {
+      return;
+    }
+    yield xml.slice(attributesStart, end);
+    position = end + 1;
+  }
 }
 
 function readRootTwb(twbx: Buffer): Buffer {
-  let twb: Buffer | undefined;
   try {
-    twb = readZipEntry(
-      twbx,
-      (name) => !/[/\\]/.test(name) && name.toLowerCase().endsWith('.twb'),
-      MAX_TWB_BYTES,
+    // Tableau Server opens the TWBX's root `.twb` (exact case), so read the same one.
+    const rootTwbs = listZipEntryNames(twbx).filter(
+      (name) => !/[/\\]/.test(name) && name.endsWith('.twb'),
     );
+    if (rootTwbs.length !== 1) {
+      throw new ArgsValidationError(
+        rootTwbs.length === 0
+          ? 'The TWBX file does not contain a .twb workbook at its root.'
+          : 'The TWBX file contains more than one .twb workbook at its root.',
+      );
+    }
+    return readZipEntry(twbx, rootTwbs[0], MAX_WORKBOOK_XML_BYTES);
   } catch (error) {
+    if (error instanceof ArgsValidationError) {
+      throw error;
+    }
     throw new ArgsValidationError(
       `Could not read the workbook inside the TWBX file: ${getExceptionMessage(error)}`,
     );
   }
-  if (!twb) {
-    throw new ArgsValidationError('The TWBX file does not contain a .twb workbook at its root.');
+}
+
+function parseAttributes(tag: string): Map<string, string> {
+  const attributes = new Map<string, string>();
+  const attribute = /\s*([^\s=/>]+)\s*=\s*(?:'([^']*)'|"([^"]*)")/y;
+  let match: RegExpExecArray | null;
+  while ((match = attribute.exec(tag)) !== null) {
+    attributes.set(match[1], decodeXmlEntities(match[2] ?? match[3]));
   }
-  return twb;
+  return attributes;
+}
+
+function decodeXmlEntities(value: string): string {
+  return value.replace(
+    /&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g,
+    (entity, body: string) => {
+      if (body.startsWith('#')) {
+        const codePoint = body.startsWith('#x')
+          ? parseInt(body.slice(2), 16)
+          : parseInt(body.slice(1), 10);
+        return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity;
+      }
+      return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[body] ?? entity;
+    },
+  );
 }

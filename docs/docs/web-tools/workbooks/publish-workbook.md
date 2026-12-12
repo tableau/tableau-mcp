@@ -33,6 +33,32 @@ The name to give the published workbook.
 
 Whether to overwrite an existing workbook with the same name in the selected destination. Defaults to `false`.
 
+### `embedPublishedDataSourceCredentials`
+
+Embeds the publishing user's identity in every connection from the workbook to a published data
+source, like **Embed password** in Tableau Desktop. Defaults to `false`.
+
+Use it when viewers have no Tableau account of their own, for example On Demand Access users of an
+embedded data app. Without an embedded identity, Tableau cannot authorize their queries to the
+workbook's published data sources.
+
+:::warning[Viewers query with your permissions]
+Anyone who can view the published workbook queries its published data sources with the publishing
+user's permissions, even if they have no access to those data sources themselves. This lasts until
+the workbook is republished without the option. Database passwords are not embedded.
+:::
+
+- Only available when the server sets
+  [`PUBLISH_EMBED_CREDENTIALS_ENABLED`](../../configuration/mcp-config/env-vars.md#publish_embed_credentials_enabled)
+  to `true`. Otherwise the tool returns an error.
+- The tool reads the server address of each published data source connection in the TWB (or the
+  root TWB of a TWBX) and asks Tableau to embed credentials for it. Tableau always embeds the
+  identity of the signed-in user; the request cannot name another user.
+- The result lists the servers in `embeddedCredentialsForServers`. A warning is returned when the
+  workbook has no published data source connections.
+- Each publish with the option writes a `publish-embed-credentials-audit` record to the `audit`
+  logger.
+
 {/* tool-details */}
 ## One of `workbookUploadId` or `workbookFilePath`
 

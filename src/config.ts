@@ -112,6 +112,7 @@ export class Config extends BaseConfig {
   tableauAgentToolsEnabled: boolean | undefined;
   insightsToolsEnabled: boolean;
   enableScopeGroupings: boolean;
+  publishEmbedCredentialsEnabled: boolean;
   cspAllowedDomains: string[];
   bucketS3: {
     enabled: boolean;
@@ -198,6 +199,7 @@ export class Config extends BaseConfig {
       KNOWLEDGE_WRITE_TOOLS_ENABLED: knowledgeWriteToolsEnabled,
       TABLEAU_AGENT_TOOLS_ENABLED: tableauAgentToolsEnabled,
       INSIGHTS_TOOLS_ENABLED: insightsToolsEnabled,
+      PUBLISH_EMBED_CREDENTIALS_ENABLED: publishEmbedCredentialsEnabled,
       CSP_ALLOWED_DOMAINS: cspAllowedDomains,
       MCP_S3_BUCKET: bucketS3Bucket,
       AWS_DEFAULT_REGION: awsDefaultRegion,
@@ -438,6 +440,9 @@ export class Config extends BaseConfig {
     // INSIGHTS_TOOLS_ENABLED=true to register them.
     this.insightsToolsEnabled = insightsToolsEnabled === 'true';
     this.enableScopeGroupings = enableScopeGroupings === 'true';
+    // publish-workbook's embedPublishedDataSourceCredentials lets an agent make every viewer of a
+    // workbook query its published data sources as the publisher, so operators must opt in.
+    this.publishEmbedCredentialsEnabled = publishEmbedCredentialsEnabled === 'true';
 
     // S3 offload: when MCP_S3_BUCKET is set, view-image and view-data tools
     // upload the payload (rendered image or CSV) to S3 and return a short-lived

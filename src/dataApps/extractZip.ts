@@ -1,7 +1,7 @@
 /**
- * Extracts a zip using the central directory. Archiver sets the data-descriptor
- * flag, so local-header sizes are zero and the real sizes live in the central
- * directory.
+ * Reads zips using the central directory: extracts them to disk, or reads a single entry into
+ * memory. Archiver sets the data-descriptor flag, so local-header sizes are zero and the real
+ * sizes live in the central directory.
  */
 
 import { mkdir, readFile, writeFile } from 'fs/promises';
@@ -102,7 +102,7 @@ function entryBytes(buf: Buffer, entry: ZipEntry, maxOutputLength?: number): Buf
     entry.method === 0
       ? Buffer.from(compressed)
       : entry.method === 8
-        ? inflateRawSync(compressed, maxOutputLength ? { maxOutputLength } : {})
+        ? inflateRawSync(compressed, maxOutputLength !== undefined ? { maxOutputLength } : {})
         : null;
   if (!data) {
     throw new Error(`Unsupported ZIP compression method ${entry.method} for ${entry.name}`);
@@ -113,18 +113,21 @@ function entryBytes(buf: Buffer, entry: ZipEntry, maxOutputLength?: number): Buf
   return data;
 }
 
+/** Names of the zip's entries, excluding symlinks. */
+export function listZipEntryNames(buf: Buffer): string[] {
+  return readCentralDirectory(buf)
+    .filter((entry) => !entry.symlink)
+    .map((entry) => entry.name);
+}
+
 /**
- * Returns the bytes of the first entry whose name matches `select`, or `undefined` if none
- * matches. Throws when the entry is larger than `maxBytes` once decompressed.
+ * Returns the bytes of the entry named `name`. Throws when there is no such entry (symlinks are
+ * not read) or when it is larger than `maxBytes` once decompressed.
  */
-export function readZipEntry(
-  buf: Buffer,
-  select: (name: string) => boolean,
-  maxBytes: number,
-): Buffer | undefined {
-  const entry = readCentralDirectory(buf).find((e) => !e.symlink && select(e.name));
+export function readZipEntry(buf: Buffer, name: string, maxBytes: number): Buffer {
+  const entry = readCentralDirectory(buf).find((e) => !e.symlink && e.name === name);
   if (!entry) {
-    return undefined;
+    throw new Error(`ZIP entry not found: ${name}`);
   }
   if (entry.uncompressedSize > maxBytes) {
     throw new Error(`ZIP entry is too large: ${entry.name}`);
