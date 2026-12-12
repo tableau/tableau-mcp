@@ -734,6 +734,19 @@ including unset, leaves them unregistered.
 
 <hr />
 
+## `PUBLISH_EMBED_CREDENTIALS_ENABLED`
+
+Must be exactly `true` to allow the `embedPublishedDataSourceCredentials` option of
+[`publish-workbook`](../../web-tools/workbooks/publish-workbook.md#embedpublisheddatasourcecredentials).
+Any other value, including unset, makes the tool reject that option.
+
+- Default: `false`
+- With the option, viewers of the published workbook query its published data sources with the
+  publishing user's permissions. Enable it only if the agents using this server may grant that, for
+  example to publish data apps for On Demand Access users.
+
+<hr />
+
 ## `ADMIN_TOOLS_ENABLED`
 
 Enables admin-only tools that require site administrator permissions.

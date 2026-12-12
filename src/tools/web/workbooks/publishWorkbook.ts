@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { getTenantLuids, type TenantIdentitySource } from '../../../blobStorage/tenantKey.js';
 import { ArgsValidationError, McpToolError, UnknownError } from '../../../errors/mcpToolError.js';
 import { isAuthoringAllowedForClient } from '../../../features/authoringAccess.js';
-import { log } from '../../../logging/logger.js';
+import { AUDIT_LOGGER, log } from '../../../logging/logger.js';
 import { useRestApi } from '../../../restApiInstance.js';
 import { RestApi } from '../../../sdks/tableau/restApi.js';
 import { parseTableauApiError } from '../../../sdks/tableau/tableauApiError.js';
@@ -23,6 +23,7 @@ import { Provider } from '../../../utils/provider.js';
 import { type BucketS3Config } from '../s3Client.js';
 import { deleteStagedUpload } from '../stagedUpload.js';
 import { WebTool } from '../tool.js';
+import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 import { assertProjectAllowedByBoundedContext } from '../utils/boundedContextUtils.js';
 import {
   mapPersonalSpaceSiteDisabledError,
@@ -30,7 +31,10 @@ import {
   resolvePersonalSpace,
 } from '../utils/personalSpaceUtils.js';
 import { getDefaultViewWebUrl } from '../utils/viewUrlUtils.js';
-import { findPublishedDataSourceServers } from './publishedDataSourceConnections.js';
+import {
+  type PublishedDataSourceScan,
+  scanPublishedDataSourceConnections,
+} from './publishedDataSourceConnections.js';
 import {
   getWorkbookFileType,
   type ResolvedWorkbook,
@@ -76,7 +80,7 @@ const paramsSchema = {
     .boolean()
     .default(false)
     .describe(
-      'Embed your credentials in the workbook connections to published data sources, like "Embed password" in Tableau Desktop. Viewers then query those data sources with your permissions. Required for viewers without their own Tableau account, such as On Demand Access users of embedded data apps. Defaults to false.',
+      'Embeds the publishing user\'s identity in every connection from this workbook to a published data source, like "Embed password" in Tableau Desktop. Anyone who can view the workbook then queries those data sources with the publishing user\'s permissions, even without access of their own, until the workbook is republished without this option. Does not embed database passwords. Set it only when the user explicitly asks, for example so that On Demand Access viewers of an embedded data app can see its data. Only available when the MCP server sets PUBLISH_EMBED_CREDENTIALS_ENABLED=true. Defaults to false.',
     ),
 };
 
@@ -90,6 +94,9 @@ export type PublishWorkbookResult =
       // Absent for Personal Space or a failed permissions read.
       permissions?: GranteeCapability[];
       permissionsNote?: string;
+      // Servers whose published data source connections had the publisher's identity embedded.
+      // Present only when embedPublishedDataSourceCredentials was set.
+      embeddedCredentialsForServers?: string[];
     }
   | {
       status: 'invalid';
@@ -152,6 +159,11 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
           if (projectId === undefined && !usePersonalSpace) {
             throw new ArgsValidationError('projectId is required to publish a workbook.');
           }
+          if (embedPublishedDataSourceCredentials && !extra.config.publishEmbedCredentialsEnabled) {
+            throw new ArgsValidationError(
+              'embedPublishedDataSourceCredentials is disabled on this MCP server. The server operator must set PUBLISH_EMBED_CREDENTIALS_ENABLED=true to allow it.',
+            );
+          }
           assertMinimumRestApiVersionSupported();
           const configWithOverrides = await extra.getConfigWithOverrides();
           // Only an explicit projectId is gated by the bounded-context allow-list. The
@@ -195,9 +207,10 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
                 );
               }
 
-              const embedCredentialsForServers = embedPublishedDataSourceCredentials
-                ? findPublishedDataSourceServers(fileType, resolvedWorkbookFile.bytes)
-                : [];
+              const scan = embedPublishedDataSourceCredentials
+                ? scanPublishedDataSourceConnections(fileType, resolvedWorkbookFile.bytes)
+                : undefined;
+              const embedCredentialsForServers = scan?.servers ?? [];
 
               const outcome =
                 fileType === 'twb'
@@ -226,9 +239,16 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
                   workbookType: fileType,
                   ...destination,
                   overwrite,
-                  ...(embedCredentialsForServers.length > 0 && { embedCredentialsForServers }),
+                  ...(embedCredentialsForServers.length > 0 ? { embedCredentialsForServers } : {}),
                 });
               } catch (error) {
+                if (embedCredentialsForServers.length > 0) {
+                  emitEmbedCredentialsAudit(extra, {
+                    workbook: { name, projectId, personalSpace: personalSpaceTarget !== undefined },
+                    servers: embedCredentialsForServers,
+                    result: 'failed',
+                  });
+                }
                 const mapped =
                   (personalSpaceTarget !== undefined
                     ? mapPersonalSpaceSiteDisabledError(error, 'publish')
@@ -257,16 +277,25 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
                 publishedWorkbook.webpageUrl ??
                 '';
 
-              const warnings =
-                embedPublishedDataSourceCredentials && embedCredentialsForServers.length === 0
-                  ? [...outcome.warnings, noPublishedDataSourcesWarning]
-                  : outcome.warnings;
+              if (embedCredentialsForServers.length > 0) {
+                emitEmbedCredentialsAudit(extra, {
+                  workbook: {
+                    id: publishedWorkbook.id,
+                    name: publishedWorkbook.name,
+                    projectId: publishedWorkbook.project?.id,
+                    personalSpace: personalSpaceTarget !== undefined,
+                  },
+                  servers: embedCredentialsForServers,
+                  result: 'completed',
+                });
+              }
 
               return new Ok({
                 status: 'published' as const,
                 data: publishedWorkbook,
                 url,
-                warnings,
+                warnings: scan ? [...outcome.warnings, ...embedWarnings(scan)] : outcome.warnings,
+                ...(scan ? { embeddedCredentialsForServers: embedCredentialsForServers } : {}),
               });
             },
           });
@@ -345,12 +374,54 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
   return tool;
 };
 
-const noPublishedDataSourcesWarning: ValidationFinding = {
-  severity: 'WARNING',
-  message:
-    'embedPublishedDataSourceCredentials was set, but the workbook has no connections to published data sources, so no credentials were embedded.',
-  elementName: 'connection',
-};
+function embedWarnings(scan: PublishedDataSourceScan): ValidationFinding[] {
+  const warnings: ValidationFinding[] = [];
+  if (scan.connectionsWithoutServer > 0) {
+    warnings.push({
+      severity: 'WARNING',
+      message: `${scan.connectionsWithoutServer} connection(s) to published data sources have no server address, so no credentials were embedded for them.`,
+      elementName: 'connection',
+    });
+  } else if (scan.servers.length === 0) {
+    warnings.push({
+      severity: 'WARNING',
+      message:
+        'embedPublishedDataSourceCredentials was set, but the workbook has no connections to published data sources, so no credentials were embedded.',
+      elementName: 'connection',
+    });
+  }
+  return warnings;
+}
+
+/**
+ * Embedding widens who can query the workbook's published data sources, so record every attempt
+ * on the audit logger, which ignores LOG_LEVEL (see AUDIT_LOGGER).
+ */
+function emitEmbedCredentialsAudit(
+  extra: TableauWebRequestHandlerExtra,
+  details: {
+    workbook: { id?: string; name: string; projectId?: string; personalSpace: boolean };
+    servers: string[];
+    result: 'completed' | 'failed';
+  },
+): void {
+  log({
+    message: 'publish-embed-credentials-audit',
+    level: 'notice',
+    logger: AUDIT_LOGGER,
+    data: {
+      timestamp: new Date().toISOString(),
+      tool: 'publish-workbook',
+      actor: {
+        username: extra.tableauAuthInfo?.username,
+        userLuid: extra.getUserLuid(),
+        siteLuid: extra.getSiteLuid(),
+        siteName: extra.getSiteName(),
+      },
+      ...details,
+    },
+  });
+}
 
 type ValidationOutcome =
   | { status: 'invalid'; errors: ValidationFinding[]; warnings: ValidationFinding[] }

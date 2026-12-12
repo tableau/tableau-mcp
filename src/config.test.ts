@@ -351,6 +351,23 @@ describe('Config', () => {
     expect(config.insightsToolsEnabled).toBe(true);
   });
 
+  it('should default publishEmbedCredentialsEnabled to false', () => {
+    expect(new Config().publishEmbedCredentialsEnabled).toBe(false);
+  });
+
+  it.each([
+    ['true', true],
+    ['TRUE', false],
+    ['1', false],
+  ])(
+    'should set publishEmbedCredentialsEnabled from PUBLISH_EMBED_CREDENTIALS_ENABLED=%s',
+    (value, expected) => {
+      vi.stubEnv('PUBLISH_EMBED_CREDENTIALS_ENABLED', value);
+
+      expect(new Config().publishEmbedCredentialsEnabled).toBe(expected);
+    },
+  );
+
   it.each([
     { value: undefined, expected: undefined },
     { value: '', expected: undefined },
