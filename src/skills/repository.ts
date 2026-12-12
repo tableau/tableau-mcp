@@ -2,6 +2,7 @@ import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 
 import { log } from '../logging/logger.js';
+import { getSkillsRepositoryConfig, type SkillsRepositoryConfig } from './config.js';
 
 /** Paths are relative to tableau-mcp-skills/general, including the skill directory. */
 export type SkillSourceFiles = ReadonlyMap<string, Uint8Array>;
@@ -10,17 +11,10 @@ export const SKILLS_ARCHIVE_URL =
   'https://api.github.com/repos/tableau/tableau-ai-utilities/tarball/main';
 
 const GENERAL_DIRECTORY = 'tableau-mcp-skills/general';
-// Operational budgets, not protocol limits: bound whole-repository buffering,
-// individual skill size/file count, and the initial client registration wait.
-const MAX_DOWNLOAD_BYTES = 32 * 1024 * 1024;
-const MAX_ARCHIVE_BYTES = 128 * 1024 * 1024;
-const MAX_SKILL_BYTES = 16 * 1024 * 1024;
-const MAX_SKILL_FILES = 512;
-const DOWNLOAD_TIMEOUT_MS = 30_000;
 const decompress = promisify(gunzip);
 
 /** Bound actual streamed bytes, including when Content-Length is absent or incorrect. */
-async function readDownload(response: Response): Promise<Buffer> {
+async function readDownload(response: Response, maxDownloadBytes: number): Promise<Buffer> {
   if (!response.body) {
     throw new Error('Skills repository download has no body');
   }
@@ -28,8 +22,8 @@ async function readDownload(response: Response): Promise<Buffer> {
   let size = 0;
   for await (const chunk of response.body) {
     size += chunk.byteLength;
-    if (size > MAX_DOWNLOAD_BYTES) {
-      throw new Error('Skills repository download exceeds 32 MiB');
+    if (size > maxDownloadBytes) {
+      throw new Error(`Skills repository download exceeds ${maxDownloadBytes} bytes`);
     }
     chunks.push(chunk);
   }
@@ -37,8 +31,11 @@ async function readDownload(response: Response): Promise<Buffer> {
 }
 
 /** Parse data only: no archive entry is written to disk or executed. */
-export async function readSkillArchive(archive: Uint8Array): Promise<SkillSourceFiles> {
-  const unpacked = await decompress(archive, { maxOutputLength: MAX_ARCHIVE_BYTES });
+export async function readSkillArchive(
+  archive: Uint8Array,
+  config: SkillsRepositoryConfig = getSkillsRepositoryConfig(),
+): Promise<SkillSourceFiles> {
+  const unpacked = await decompress(archive, { maxOutputLength: config.maxArchiveBytes });
   // GitHub produces standard tar blocks with the two-block end marker. Checking
   // framing also rejects truncation that a permissive tar reader could accept.
   if (
@@ -95,8 +92,10 @@ export async function readSkillArchive(archive: Uint8Array): Promise<SkillSource
     }
     const previous = totals.get(skill) ?? { count: 0, bytes: 0 };
     const total = { count: previous.count + 1, bytes: previous.bytes + entry.size };
-    if (total.count > MAX_SKILL_FILES || total.bytes > MAX_SKILL_BYTES) {
-      throw new Error('Skill exceeds 512 files or 16 MiB');
+    if (total.count > config.maxSkillFiles || total.bytes > config.maxSkillBytes) {
+      throw new Error(
+        `Skill exceeds ${config.maxSkillFiles} files or ${config.maxSkillBytes} bytes`,
+      );
     }
     const bytes = await entry.bytes();
     if (bytes.byteLength !== entry.size) {
@@ -130,7 +129,8 @@ export async function readSkillArchive(archive: Uint8Array): Promise<SkillSource
 
 /** One archive fetch (including GitHub's download redirect), with no per-file requests. */
 export async function fetchSkillFiles(): Promise<SkillSourceFiles> {
-  const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+  const config = getSkillsRepositoryConfig();
+  const signal = AbortSignal.timeout(config.downloadTimeoutMs);
   let response = await fetch(SKILLS_ARCHIVE_URL, {
     redirect: 'manual',
     signal,
@@ -163,5 +163,5 @@ export async function fetchSkillFiles(): Promise<SkillSourceFiles> {
     await response.body?.cancel();
     throw new Error(`Skills repository download failed (HTTP ${response.status})`);
   }
-  return readSkillArchive(await readDownload(response));
+  return readSkillArchive(await readDownload(response, config.maxDownloadBytes), config);
 }

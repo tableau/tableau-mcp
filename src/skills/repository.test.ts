@@ -12,6 +12,14 @@ const GENERAL = `${ROOT}/tableau-mcp-skills/general`;
 const MANIFEST = '---\nname: inventory\ndescription: List workbooks\n---\nInstructions.\n';
 const DOWNLOAD = 'https://codeload.github.com/tableau/tableau-ai-utilities/legacy.tar.gz/main';
 
+beforeEach(() => {
+  vi.stubEnv('SKILLS_MAX_DOWNLOAD_BYTES', '1048576');
+  vi.stubEnv('SKILLS_MAX_ARCHIVE_BYTES', '4194304');
+  vi.stubEnv('SKILLS_MAX_SKILL_BYTES', '65536');
+  vi.stubEnv('SKILLS_MAX_SKILL_FILES', '16');
+  vi.stubEnv('SKILLS_DOWNLOAD_TIMEOUT_MS', '5000');
+});
+
 async function archive(files: WriteEntry[]): Promise<Uint8Array<ArrayBuffer>> {
   const stream = create({ gzip: true, preservePaths: true }, files);
   return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -176,28 +184,47 @@ describe('readSkillArchive', () => {
   });
 
   it('limits decompressed bytes', async () => {
-    const bomb = gzipSync(Buffer.alloc(128 * 1024 * 1024 + 1));
-    await expect(readSkillArchive(bomb)).rejects.toThrow();
+    const data = await validArchive();
+    vi.stubEnv('SKILLS_MAX_ARCHIVE_BYTES', String(gunzipSync(data).byteLength - 512));
+    await expect(readSkillArchive(data)).rejects.toMatchObject({ code: 'ERR_BUFFER_TOO_LARGE' });
   });
 
-  it('limits each skill to 512 files and 16 MiB', async () => {
+  it('enforces the configured per-skill file and byte budgets', async () => {
+    vi.stubEnv('SKILLS_MAX_SKILL_FILES', '2');
     await expect(
       readSkillArchive(
         await archive(
-          Array.from({ length: 513 }, (_, i) => file(`${GENERAL}/inventory/${i}.md`, '')),
+          Array.from({ length: 3 }, (_, i) => file(`${GENERAL}/inventory/${i}.md`, '')),
         ),
       ),
-    ).rejects.toThrow('512 files or 16 MiB');
+    ).rejects.toThrow('2 files or 65536 bytes');
+    vi.stubEnv('SKILLS_MAX_SKILL_BYTES', '128');
     await expect(
       readSkillArchive(
         await archive([
-          new WriteEntry(
-            { path: `${GENERAL}/inventory/large.bin` },
-            new Uint8Array(16 * 1024 * 1024 + 1),
-          ),
+          new WriteEntry({ path: `${GENERAL}/inventory/large.bin` }, new Uint8Array(129)),
         ]),
       ),
-    ).rejects.toThrow('512 files or 16 MiB');
+    ).rejects.toThrow('2 files or 128 bytes');
+  });
+
+  it('accepts files exactly at the configured per-skill budgets', async () => {
+    vi.stubEnv('SKILLS_MAX_SKILL_FILES', '2');
+    vi.stubEnv('SKILLS_MAX_SKILL_BYTES', '128');
+    const files = await readSkillArchive(
+      await archive([
+        file(`${GENERAL}/inventory/a.md`, 'a'.repeat(64)),
+        file(`${GENERAL}/inventory/b.md`, 'b'.repeat(64)),
+      ]),
+    );
+    expect(files.size).toBe(2);
+    expect([...files.values()].reduce((size, bytes) => size + bytes.byteLength, 0)).toBe(128);
+  });
+
+  it('accepts a tar exactly at the configured decompressed budget', async () => {
+    const data = await validArchive();
+    vi.stubEnv('SKILLS_MAX_ARCHIVE_BYTES', String(gunzipSync(data).byteLength));
+    expect((await readSkillArchive(data)).size).toBe(3);
   });
 });
 
@@ -209,6 +236,31 @@ describe('fetchSkillFiles', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.clearAllMocks();
+  });
+
+  it('rejects invalid configuration before attempting a download', async () => {
+    vi.stubEnv('SKILLS_MAX_DOWNLOAD_BYTES', '0');
+    await expect(fetchSkillFiles()).rejects.toThrow('SKILLS_MAX_DOWNLOAD_BYTES');
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('uses the configured network timeout', async () => {
+    vi.stubEnv('SKILLS_DOWNLOAD_TIMEOUT_MS', '1234');
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      mockFetch.mockResolvedValue(new Response(await validArchive()));
+      await fetchSkillFiles();
+      expect(timeout).toHaveBeenCalledWith(1234);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it('accepts a response exactly at the configured download budget', async () => {
+    const data = await validArchive();
+    vi.stubEnv('SKILLS_MAX_DOWNLOAD_BYTES', String(data.byteLength));
+    mockFetch.mockResolvedValue(new Response(data));
+    expect((await fetchSkillFiles()).size).toBe(3);
   });
 
   it.each([301, 302, 303, 307, 308])(
@@ -334,17 +386,18 @@ describe('fetchSkillFiles', () => {
   });
 
   it('rejects and cancels an oversized body without relying on Content-Length', async () => {
+    vi.stubEnv('SKILLS_MAX_DOWNLOAD_BYTES', '1024');
     const cancel = vi.fn();
     let chunks = 0;
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
-        controller.enqueue(new Uint8Array(1024 * 1024));
+        controller.enqueue(new Uint8Array(512));
         if (++chunks === 35) controller.close();
       },
       cancel,
     });
     mockFetch.mockResolvedValue(new Response(body));
-    await expect(fetchSkillFiles()).rejects.toThrow('exceeds 32 MiB');
+    await expect(fetchSkillFiles()).rejects.toThrow('exceeds 1024 bytes');
     expect(cancel).toHaveBeenCalled();
   });
 });
