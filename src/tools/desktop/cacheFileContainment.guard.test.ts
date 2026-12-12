@@ -190,13 +190,13 @@ function pathParams(schema: unknown, prefix: string, out: string[]): void {
   }
 }
 
-function discoverPathParams(): Map<string, string[]> {
+async function discoverPathParams(): Promise<Map<string, string[]>> {
   const server = new DesktopMcpServer();
   const found = new Map<string, string[]>();
   for (const factory of [...desktopToolFactories, ...episodeToolFactories]) {
     const tool = factory(server);
     const names: string[] = [];
-    for (const [key, schema] of Object.entries(tool.paramsSchema ?? {})) {
+    for (const [key, schema] of Object.entries((await Provider.from(tool.paramsSchema)) ?? {})) {
       if (/(file|path)$/i.test(key)) names.push(key);
       pathParams(schema, `.${key}`, names);
     }
@@ -232,8 +232,8 @@ describe('cache-file arguments are contained in the Desktop cache directory', ()
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('classifies every file/path tool argument as contained or forwarded to Desktop', () => {
-    const discovered = discoverPathParams();
+  it('classifies every file/path tool argument as contained or forwarded to Desktop', async () => {
+    const discovered = await discoverPathParams();
     const covered = new Map<string, Set<string>>();
     for (const { tool, param } of CACHE_FILE_CASES) {
       covered.set(tool, (covered.get(tool) ?? new Set()).add(param));

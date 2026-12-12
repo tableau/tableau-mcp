@@ -1,6 +1,12 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
 
 import { datappNameSchema } from '../../../dataApps/dataAppName.js';
+import {
+  AvailableDataAppType,
+  dataAppTypeParam,
+  gateDataAppTypeParam,
+  resolveDataAppType,
+} from '../../../dataApps/dataAppTypes.js';
 import { isAuthoringAllowedForClient } from '../../../features/authoringAccess.js';
 import { useRestApi } from '../../../restApiInstance.js';
 import { ProductVersion } from '../../../sdks/tableau/types/serverInfo.js';
@@ -16,6 +22,12 @@ const paramsSchema = {
   datappName: datappNameSchema.describe(
     'Name for the new data app. Used verbatim as the workspace folder name, the workbook (.twb) filename, and the extension display name, and slugified into the extension package id. Letters, digits, spaces, dot, underscore, and hyphen only; no path separators.',
   ),
+  type: dataAppTypeParam,
+};
+
+/** `availableTypes` is set only when no type was given, so the model can pick one next time. */
+export type ScaffoldDataAppResult = DataAppWorkspaceResult & {
+  availableTypes?: AvailableDataAppType[];
 };
 
 export const getScaffoldDataAppTool = (
@@ -28,7 +40,7 @@ export const getScaffoldDataAppTool = (
     minRequiredRole: SiteRole.EXPLORER_CAN_PUBLISH,
     description:
       "Scaffolds a new Tableau data app workspace: a starter Tableau viz (worksheet) extension that queries a published datasource live via the Extensions API. Provide `datappName`; the tool derives the package id and display name and returns a workspace (a workbook plus an extension package containing index.html and a src/app.js starter you author the query and visualization into, and a manifest.json). Both output modes return the same static, un-substituted template zip plus a `postUnzip` plan describing the identity edits/renames to apply after unzipping; they differ only in transport. If S3 storage is configured, the zip is served as a presigned `s3URL` (download it first). Otherwise a local `filePath` to the zip is returned (skip the download). In both cases the client unzips and applies `postUnzip` to finalize. The tool requires a successful allowed-origins lookup and includes `allowedOrigins` in every successful result — the site's external allowed-origins allow-list — so you can align the app's outbound fetch and CSP targets with what the Tableau host will permit. This tool only scaffolds and names the app — it does not wire a datasource, author query logic, build, publish, or embed data.",
-    paramsSchema,
+    paramsSchema: new Provider(() => gateDataAppTypeParam(paramsSchema)),
     annotations: {
       title: 'Scaffold Data App',
       readOnlyHint: false,
@@ -40,10 +52,10 @@ export const getScaffoldDataAppTool = (
       const versionAllowed = isDataAppVersionSupported(productVersion);
       return !(versionAllowed && (await isAuthoringAllowedForClient(server.clientId)));
     }),
-    callback: async ({ datappName }, extra): Promise<CallToolResult> => {
-      return await scaffoldDataAppTool.logAndExecute<DataAppWorkspaceResult>({
+    callback: async ({ datappName, type }, extra): Promise<CallToolResult> => {
+      return await scaffoldDataAppTool.logAndExecute<ScaffoldDataAppResult>({
         extra,
-        args: { datappName },
+        args: { datappName, type },
         callback: async () => {
           // Read the required site policy before preparing or uploading the workspace.
           // Failures propagate through the standard tool error handler.
@@ -54,12 +66,15 @@ export const getScaffoldDataAppTool = (
               restApi.packagesMethods.getAllowedOrigins({ siteId: restApi.siteId }),
           });
 
-          return await createDataAppWorkspace({
+          const { type: chosenType, availableTypes } = await resolveDataAppType(type);
+          const workspace = await createDataAppWorkspace({
             datappName,
+            type: chosenType,
             productVersion,
             allowedOrigins,
             config: extra.config,
           });
+          return workspace.map((result) => ({ ...result, availableTypes }));
         },
         constrainSuccessResult: (result) => ({ type: 'success', result }),
       });

@@ -7,6 +7,12 @@ import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import { datappNameSchema } from '../../../../dataApps/dataAppName.js';
+import {
+  dataAppTypeParam,
+  gateDataAppTypeParam,
+  resolveDataAppType,
+  ResolvedDataAppType,
+} from '../../../../dataApps/dataAppTypes.js';
 import { extractZip } from '../../../../dataApps/extractZip.js';
 import {
   PreparedDesktopDataApp,
@@ -17,6 +23,7 @@ import { runExternalApiTool } from '../../../../desktop/wrappers/readHarness.js'
 import { McpToolError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import { getDirname } from '../../../../utils/getDirname.js';
+import { Provider } from '../../../../utils/provider.js';
 import {
   TEMPLATE_PACKAGE_DIRNAME,
   TEMPLATE_ROOT_DIRNAME,
@@ -33,7 +40,10 @@ const paramsSchema = {
     .min(1)
     .describe('Stable External Client API worksheet id; stamped as <simple-id> for apply.'),
   datasourceId: z.string().min(1).describe('External Client API datasource id.'),
+  type: dataAppTypeParam,
 };
+
+export type ScaffoldDesktopDataAppResult = PreparedDesktopDataApp & ResolvedDataAppType;
 
 export const DEFAULT_DATA_APP_DIRNAME = 'DataApps';
 
@@ -126,7 +136,7 @@ export const getScaffoldDataAppTool = (
     title: 'Scaffold a Desktop data app',
     description:
       "Prepares a data app package and worksheetFile for an open sheet. The fragment uses that sheet's live name and stamps worksheetId as <simple-id>. Apply with apply-worksheet; pass worksheetId as worksheetName (stable id). Replaces that sheet; does not create or rename.",
-    paramsSchema,
+    paramsSchema: new Provider(() => gateDataAppTypeParam(paramsSchema)),
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
@@ -134,12 +144,12 @@ export const getScaffoldDataAppTool = (
       openWorldHint: false,
     },
     callback: async (
-      { session, datappName, worksheetId, datasourceId },
+      { session, datappName, worksheetId, datasourceId, type },
       extra,
     ): Promise<CallToolResult> => {
-      return await tool.logAndExecute<PreparedDesktopDataApp>({
+      return await tool.logAndExecute<ScaffoldDesktopDataAppResult>({
         extra,
-        args: { session, datappName, worksheetId, datasourceId },
+        args: { session, datappName, worksheetId, datasourceId, type },
         callback: async () => {
           const name = datappNameSchema.safeParse(datappName);
           if (!name.success) {
@@ -215,7 +225,8 @@ export const getScaffoldDataAppTool = (
             prefix: 'data-app-worksheet',
             extension: 'xml',
           });
-          return await prepareDesktopDataApp({
+          const resolvedType = await resolveDataAppType(type);
+          const prepared = await prepareDesktopDataApp({
             workspaceRoot,
             worksheetFile,
             templatePackageDir,
@@ -225,6 +236,7 @@ export const getScaffoldDataAppTool = (
             datasources: listed.value.datasources,
             worksheets: listed.value.worksheets,
           });
+          return prepared.map((result) => ({ ...result, ...resolvedType }));
         },
       });
     },
