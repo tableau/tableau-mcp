@@ -58,14 +58,17 @@ describe('validateFilterValues', () => {
     expect(result.isOk()).toBe(true);
   });
 
-  it('should validate SET filter with valid values', async () => {
+  it.each([
+    { field: 'Region', values: ['East', 'West'], members: ['East', 'West', 'North', 'South'] },
+    { field: 'Discount', values: [0], members: [0] },
+  ])('accepts existing SET values for $field', async ({ field, values, members }) => {
     const query: Query = {
       fields: [{ fieldCaption: 'Sales' }],
       filters: [
         {
-          field: { fieldCaption: 'Region' },
+          field: { fieldCaption: field },
           filterType: 'SET',
-          values: ['East', 'West'],
+          values,
         },
       ],
     };
@@ -75,12 +78,7 @@ describe('validateFilterValues', () => {
       mockVizqlDataServiceMethods.queryDatasource as unknown as ReturnType<typeof vi.fn>
     ).mockResolvedValue(
       new Ok({
-        data: [
-          { DistinctValues: 'East' },
-          { DistinctValues: 'West' },
-          { DistinctValues: 'North' },
-          { DistinctValues: 'South' },
-        ],
+        data: members.map((value) => ({ DistinctValues: value })),
       }),
     );
 
