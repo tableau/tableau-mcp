@@ -104,7 +104,7 @@ describe('registry', () => {
     skillsDir = mkdtempSync(join(tmpdir(), 'skills-registry-'));
     vi.clearAllMocks();
     resetSkillRegistry();
-    vi.mocked(fetchSkillFiles).mockResolvedValue(new Map());
+    vi.mocked(fetchSkillFiles).mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -224,10 +224,12 @@ describe('registry', () => {
   it('serves the same bytes as the digest after source or returned buffers change', () => {
     const bytes = Buffer.from(skillManifest('snapshot'));
     const original = Buffer.from(bytes);
-    const source = new Map([['snapshot/SKILL.md', bytes]]);
+    const sourceFiles = new Map([['SKILL.md', bytes]]);
+    const source = [{ directoryName: 'snapshot', files: sourceFiles }];
     const registry = buildSkillRegistry(source);
     bytes.fill(0);
-    source.clear();
+    sourceFiles.clear();
+    source.splice(0);
     registry.files()[0].read().fill(0);
     expect(registry.files()[0].read()).toEqual(original);
     expect(registry.list().skills[0].resources[0]).toMatchObject({
@@ -237,12 +239,15 @@ describe('registry', () => {
   });
 
   it('encodes special characters in nested resource paths consistently', () => {
-    const registry = buildSkillRegistry(
-      new Map([
-        ['example/SKILL.md', Buffer.from(skillManifest('example'))],
-        ['example/references/café #1?%.md', Buffer.from('Reference')],
-      ]),
-    );
+    const registry = buildSkillRegistry([
+      {
+        directoryName: 'example',
+        files: new Map([
+          ['SKILL.md', Buffer.from(skillManifest('example'))],
+          ['references/café #1?%.md', Buffer.from('Reference')],
+        ]),
+      },
+    ]);
     const uri = 'skill://example/references/caf%C3%A9%20%231%3F%25.md';
     expect(registry.get('skill://example/SKILL.md')!.resources.map((r) => r.uri)).toContain(uri);
     expect(
@@ -257,17 +262,21 @@ describe('registry', () => {
   it.each(['bad name', 'example'])(
     'skips the whole invalid skill %s in either file order',
     (name) => {
-      const invalidPath = name === 'example' ? `${name}/ref\n.md` : `${name}/SKILL.md`;
+      const invalidPath = name === 'example' ? 'ref\n.md' : 'SKILL.md';
       const invalidFiles: Array<[string, Buffer]> = [
-        [`${name}/SKILL.md`, Buffer.from(skillManifest(name))],
+        ['SKILL.md', Buffer.from(skillManifest(name))],
         [invalidPath, Buffer.from('Invalid resource')],
-        [`${name}/reference.md`, Buffer.from('Reference')],
+        ['reference.md', Buffer.from('Reference')],
       ];
       for (const entries of [invalidFiles, [...invalidFiles].reverse()]) {
         vi.clearAllMocks();
-        const registry = buildSkillRegistry(
-          new Map([...entries, ['valid/SKILL.md', Buffer.from(skillManifest('valid'))]]),
-        );
+        const registry = buildSkillRegistry([
+          { directoryName: name, files: new Map(entries) },
+          {
+            directoryName: 'valid',
+            files: new Map([['SKILL.md', Buffer.from(skillManifest('valid'))]]),
+          },
+        ]);
         expect(registry.list().skills.map((skill) => skill.uri)).toEqual([
           'skill://valid/SKILL.md',
         ]);
@@ -279,12 +288,15 @@ describe('registry', () => {
   );
 
   it('excludes a skill with an empty resource path segment', () => {
-    const registry = buildSkillRegistry(
-      new Map([
-        ['example/SKILL.md', Buffer.from(skillManifest('example'))],
-        ['example//ref.md', Buffer.from('Invalid resource')],
-      ]),
-    );
+    const registry = buildSkillRegistry([
+      {
+        directoryName: 'example',
+        files: new Map([
+          ['SKILL.md', Buffer.from(skillManifest('example'))],
+          ['/ref.md', Buffer.from('Invalid resource')],
+        ]),
+      },
+    ]);
     expect(registry.list().skills).toEqual([]);
     expect(registry.files()).toEqual([]);
   });
@@ -452,7 +464,12 @@ describe('registry', () => {
 
   describe('getSkillRegistry / resetSkillRegistry', () => {
     it('shares one in-flight download across concurrent callers and later reads', async () => {
-      const files = new Map([['inventory/SKILL.md', Buffer.from(skillManifest('inventory'))]]);
+      const files = [
+        {
+          directoryName: 'inventory',
+          files: new Map([['SKILL.md', Buffer.from(skillManifest('inventory'))]]),
+        },
+      ];
       let finish!: (value: typeof files) => void;
       vi.mocked(fetchSkillFiles).mockReturnValue(
         new Promise((resolve) => {
@@ -480,7 +497,7 @@ describe('registry', () => {
       expect(fetchSkillFiles).toHaveBeenCalledTimes(1);
       expect(mockLogs('warning')).toHaveLength(1);
       resetSkillRegistry();
-      vi.mocked(fetchSkillFiles).mockResolvedValue(new Map());
+      vi.mocked(fetchSkillFiles).mockResolvedValue([]);
       expect((await getSkillRegistry()).list().skills).toEqual([]);
       expect(fetchSkillFiles).toHaveBeenCalledTimes(2);
     });

@@ -4,8 +4,13 @@ import { gunzip } from 'node:zlib';
 import { log } from '../logging/logger.js';
 import { getSkillsRepositoryConfig, type SkillsRepositoryConfig } from './config.js';
 
-/** Paths are relative to tableau-mcp-skills/general, including the skill directory. */
-export type SkillSourceFiles = ReadonlyMap<string, Uint8Array>;
+/** One skill directory; file paths are relative to that directory. */
+export type SkillSource = Readonly<{
+  directoryName: string;
+  files: ReadonlyMap<string, Uint8Array>;
+}>;
+
+export type SkillsSnapshot = readonly SkillSource[];
 
 export const SKILLS_ARCHIVE_URL =
   'https://api.github.com/repos/tableau/tableau-ai-utilities/tarball/main';
@@ -30,11 +35,70 @@ async function readDownload(response: Response, maxDownloadBytes: number): Promi
   return Buffer.concat(chunks, size);
 }
 
+/** Validate every archive path, including entries outside the selected subtree. */
+function validateArchivePath(
+  path: string,
+  expectedRoot?: string,
+): {
+  archiveRoot: string;
+  pathWithinGeneral: string | undefined;
+} {
+  const normalized = path.replace(/\/$/, '');
+  const parts = normalized.split('/');
+  if (
+    normalized.includes('\\') ||
+    normalized.includes('\0') ||
+    parts.some((part) => !part || part === '.' || part === '..')
+  ) {
+    throw new Error('Unsafe path in skills repository archive');
+  }
+  const [archiveRoot, ...repositoryParts] = parts;
+  if (
+    !/^tableau-tableau-ai-utilities-[a-zA-Z0-9]+$/.test(archiveRoot) ||
+    (expectedRoot !== undefined && archiveRoot !== expectedRoot)
+  ) {
+    throw new Error('Unexpected root in skills repository archive');
+  }
+  const repositoryPath = repositoryParts.join('/');
+  const generalPrefix = `${GENERAL_DIRECTORY}/`;
+  const pathWithinGeneral =
+    repositoryPath === GENERAL_DIRECTORY
+      ? ''
+      : repositoryPath.startsWith(generalPrefix)
+        ? repositoryPath.slice(generalPrefix.length)
+        : undefined;
+  return { archiveRoot, pathWithinGeneral };
+}
+
+type SkillEntrySelection =
+  | { kind: 'ignore' }
+  | { kind: 'skip-skill'; directoryName: string }
+  | { kind: 'file'; directoryName: string; filePath: string };
+
+/** Hidden/category entries are ignored; links exclude a skill; unsupported types reject the snapshot. */
+function selectSkillEntry(pathWithinGeneral: string, type: string): SkillEntrySelection {
+  if (type === 'Directory') return { kind: 'ignore' };
+  if (!pathWithinGeneral) {
+    throw new Error('Skills repository contains a non-regular general root');
+  }
+  const [directoryName, ...fileParts] = pathWithinGeneral.split('/');
+  if ([directoryName, ...fileParts].some((part) => part.startsWith('.'))) {
+    return { kind: 'ignore' };
+  }
+  if (type !== 'File' && type !== 'OldFile' && type !== 'SymbolicLink') {
+    throw new Error('Skills repository contains a non-regular skill file');
+  }
+  if (type === 'SymbolicLink') return { kind: 'skip-skill', directoryName };
+  // A regular file directly under general is category documentation, not a skill.
+  if (!fileParts.length) return { kind: 'ignore' };
+  return { kind: 'file', directoryName, filePath: fileParts.join('/') };
+}
+
 /** Parse data only: no archive entry is written to disk or executed. */
 export async function readSkillArchive(
   archive: Uint8Array,
   config: SkillsRepositoryConfig = getSkillsRepositoryConfig(),
-): Promise<SkillSourceFiles> {
+): Promise<SkillsSnapshot> {
   const unpacked = await decompress(archive, { maxOutputLength: config.maxArchiveBytes });
   // GitHub produces standard tar blocks with the two-block end marker. Checking
   // framing also rejects truncation that a permissive tar reader could accept.
@@ -46,51 +110,29 @@ export async function readSkillArchive(
     throw new Error('Truncated skills repository tar archive');
   }
   const { entries } = await import('tar');
-  const files = new Map<string, Uint8Array>();
+  const filesBySkill = new Map<string, Map<string, Uint8Array>>();
   const totals = new Map<string, { count: number; bytes: number }>();
-  const linkedSkills = new Set<string>();
+  const excludedSkills = new Set<string>();
   let root: string | undefined;
   let foundGeneral = false;
 
   // Already decompressed under an absolute byte limit; do not permit another
   // compression layer to amplify the bounded input inside the archive parser.
   for await (const entry of entries(unpacked, { strict: true, maxDecompressionRatio: 1 })) {
-    const path: string = entry.path.replace(/\/$/, '');
-    const parts = path.split('/');
-    if (
-      path.includes('\\') ||
-      path.includes('\0') ||
-      parts.some((part) => !part || part === '.' || part === '..')
-    ) {
-      throw new Error('Unsafe path in skills repository archive');
-    }
-    root ??= parts[0];
-    if (!/^tableau-tableau-ai-utilities-[a-zA-Z0-9]+$/.test(root) || parts[0] !== root) {
-      throw new Error('Unexpected root in skills repository archive');
-    }
-    const relative = parts.slice(1).join('/');
-    if (relative !== GENERAL_DIRECTORY && !relative.startsWith(`${GENERAL_DIRECTORY}/`)) {
-      continue;
-    }
+    const { archiveRoot, pathWithinGeneral } = validateArchivePath(entry.path, root);
+    root = archiveRoot;
+    if (pathWithinGeneral === undefined) continue;
     foundGeneral = true;
-    if (entry.type === 'Directory') continue;
-    if (relative === GENERAL_DIRECTORY) {
-      throw new Error('Skills repository contains a non-regular general root');
-    }
-    const selectedParts = parts.slice(3);
-    if (selectedParts.some((part) => part.startsWith('.'))) continue;
-    const selectedPath = selectedParts.join('/');
-    const skill = selectedParts[0];
-    if (entry.type !== 'File' && entry.type !== 'OldFile' && entry.type !== 'SymbolicLink') {
-      throw new Error('Skills repository contains a non-regular skill file');
-    }
-    // A top-level symlink may replace a skill directory; regular category files are ignored.
-    if (selectedParts.length < 2 && entry.type !== 'SymbolicLink') continue;
-    if (entry.type === 'SymbolicLink') {
-      linkedSkills.add(skill);
+
+    const selection = selectSkillEntry(pathWithinGeneral, entry.type);
+    if (selection.kind === 'ignore') continue;
+    if (selection.kind === 'skip-skill') {
+      excludedSkills.add(selection.directoryName);
       continue;
     }
-    const previous = totals.get(skill) ?? { count: 0, bytes: 0 };
+
+    const { directoryName, filePath } = selection;
+    const previous = totals.get(directoryName) ?? { count: 0, bytes: 0 };
     const total = { count: previous.count + 1, bytes: previous.bytes + entry.size };
     if (total.count > config.maxSkillFiles || total.bytes > config.maxSkillBytes) {
       throw new Error(
@@ -101,34 +143,40 @@ export async function readSkillArchive(
     if (bytes.byteLength !== entry.size) {
       throw new Error('Truncated file in skills repository archive');
     }
-    totals.set(skill, total);
-    files.set(selectedPath, bytes);
+    totals.set(directoryName, total);
+    const skillFiles = filesBySkill.get(directoryName) ?? new Map<string, Uint8Array>();
+    skillFiles.set(filePath, bytes);
+    filesBySkill.set(directoryName, skillFiles);
   }
   if (!foundGeneral) {
     throw new Error('Skills repository archive has no tableau-mcp-skills/general directory');
   }
-  // Exclude every file of a linked skill, regardless of archive entry order.
-  for (const path of files.keys()) {
-    if (linkedSkills.has(path.split('/')[0])) files.delete(path);
+  // Wait until the archive is fully read: a link can precede or follow its skill files.
+  const snapshot: SkillSource[] = [];
+  let selectedFiles = 0;
+  for (const [directoryName, files] of filesBySkill) {
+    if (excludedSkills.has(directoryName)) continue;
+    snapshot.push({ directoryName, files });
+    selectedFiles += files.size;
   }
-  for (const skill of linkedSkills) {
+  for (const directoryName of excludedSkills) {
     log({
       level: 'warning',
       logger: 'skills',
-      message: `Skill ${JSON.stringify(skill)} contains a symbolic link; skipping.`,
+      message: `Skill ${JSON.stringify(directoryName)} contains a symbolic link; skipping.`,
     });
   }
   log({
     level: 'info',
     logger: 'skills',
     message: 'Parsed public skills repository snapshot.',
-    data: { archiveRoot: root, selectedFiles: files.size },
+    data: { archiveRoot: root, selectedFiles },
   });
-  return files;
+  return snapshot;
 }
 
 /** One archive fetch (including GitHub's download redirect), with no per-file requests. */
-export async function fetchSkillFiles(): Promise<SkillSourceFiles> {
+export async function fetchSkillFiles(): Promise<SkillsSnapshot> {
   const config = getSkillsRepositoryConfig();
   const signal = AbortSignal.timeout(config.downloadTimeoutMs);
   let response = await fetch(SKILLS_ARCHIVE_URL, {

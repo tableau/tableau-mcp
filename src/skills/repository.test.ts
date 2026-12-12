@@ -47,15 +47,78 @@ describe('readSkillArchive', () => {
         file(`${ROOT}/tableau-skills/tableau-studio/other/SKILL.md`),
       ]),
     );
-    expect([...result.keys()].sort()).toEqual([
+    expect(
+      result
+        .flatMap(({ directoryName, files }) =>
+          [...files.keys()].map((path) => `${directoryName}/${path}`),
+        )
+        .sort(),
+    ).toEqual([
       'inventory/SKILL.md',
       'inventory/image.bin',
       'inventory/skill-expertise/list-workbooks.md',
     ]);
-    expect(Buffer.from(result.get('inventory/image.bin')!)).toEqual(Buffer.from(bytes));
-    expect(Buffer.from(result.get('inventory/skill-expertise/list-workbooks.md')!).toString()).toBe(
+    expect(Buffer.from(result[0].files.get('image.bin')!)).toEqual(Buffer.from(bytes));
+    expect(Buffer.from(result[0].files.get('skill-expertise/list-workbooks.md')!).toString()).toBe(
       'café',
     );
+  });
+
+  it('preserves skill boundaries with paths relative to each skill directory', async () => {
+    const snapshot = await readSkillArchive(
+      await archive([
+        file(`${GENERAL}/first/SKILL.md`, 'First manifest'),
+        file(`${GENERAL}/second/references/shared.md`, 'Second reference'),
+        file(`${GENERAL}/first/references/shared.md`, 'First reference'),
+        file(`${GENERAL}/second/SKILL.md`, 'Second manifest'),
+        file(`${GENERAL}/README.md`, 'Category documentation'),
+      ]),
+    );
+    expect(snapshot.map((skill) => skill.directoryName)).toEqual(['first', 'second']);
+    expect([...snapshot[0].files.keys()]).toEqual(['SKILL.md', 'references/shared.md']);
+    expect(Buffer.from(snapshot[0].files.get('references/shared.md')!).toString()).toBe(
+      'First reference',
+    );
+    expect(Buffer.from(snapshot[1].files.get('references/shared.md')!).toString()).toBe(
+      'Second reference',
+    );
+  });
+
+  it('validates paths outside general before ignoring those entries', async () => {
+    await expect(
+      readSkillArchive(
+        await archive([file(`${GENERAL}/inventory/SKILL.md`), file(`${ROOT}/other/../unsafe.md`)]),
+      ),
+    ).rejects.toThrow('Unsafe path');
+  });
+
+  it('still rejects budget overruns in a symlink-excluded skill in either order', async () => {
+    vi.stubEnv('SKILLS_MAX_SKILL_BYTES', '128');
+    const entries = [
+      new WriteEntry({
+        path: `${GENERAL}/excluded/link`,
+        type: 'SymbolicLink',
+        linkpath: '../other',
+      }),
+      file(`${GENERAL}/excluded/large.bin`, 'x'.repeat(129)),
+    ];
+    for (const ordered of [entries, [...entries].reverse()]) {
+      await expect(readSkillArchive(await archive(ordered))).rejects.toThrow('128 bytes');
+    }
+  });
+
+  it('still rejects unsupported types in a symlink-excluded skill in either order', async () => {
+    const entries = [
+      new WriteEntry({
+        path: `${GENERAL}/excluded/link`,
+        type: 'SymbolicLink',
+        linkpath: '../other',
+      }),
+      new WriteEntry({ path: `${GENERAL}/excluded/fifo`, type: 'FIFO' }),
+    ];
+    for (const ordered of [entries, [...entries].reverse()]) {
+      await expect(readSkillArchive(await archive(ordered))).rejects.toThrow('non-regular');
+    }
   });
 
   it('accepts GitHub-shaped global and per-file PAX headers and logs provenance', async () => {
@@ -75,7 +138,7 @@ describe('readSkillArchive', () => {
       data.subarray(512),
     ]);
     const result = await readSkillArchive(gzipSync(tar));
-    expect(result.has('inventory/SKILL.md')).toBe(true);
+    expect(result[0].directoryName === 'inventory' && result[0].files.has('SKILL.md')).toBe(true);
     expect(log).toHaveBeenCalledWith(
       expect.objectContaining({
         data: { archiveRoot: ROOT, selectedFiles: 1 },
@@ -87,7 +150,7 @@ describe('readSkillArchive', () => {
     const result = await readSkillArchive(
       await archive([new WriteEntry({ path: `${GENERAL}/`, type: 'Directory' })]),
     );
-    expect(result.size).toBe(0);
+    expect(result).toHaveLength(0);
   });
 
   it('rejects an archive missing the general subtree', async () => {
@@ -124,7 +187,11 @@ describe('readSkillArchive', () => {
         const result = await readSkillArchive(
           await archive([...ordered, file(`${GENERAL}/valid/SKILL.md`)]),
         );
-        expect([...result.keys()]).toEqual(['valid/SKILL.md']);
+        expect(
+          result.flatMap(({ directoryName, files }) =>
+            [...files.keys()].map((path) => `${directoryName}/${path}`),
+          ),
+        ).toEqual(['valid/SKILL.md']);
         expect(log).toHaveBeenCalledWith(
           expect.objectContaining({
             level: 'warning',
@@ -146,7 +213,11 @@ describe('readSkillArchive', () => {
         }),
       ]),
     );
-    expect([...result.keys()]).toEqual(['inventory/SKILL.md']);
+    expect(
+      result.flatMap(({ directoryName, files }) =>
+        [...files.keys()].map((path) => `${directoryName}/${path}`),
+      ),
+    ).toEqual(['inventory/SKILL.md']);
   });
 
   it('rejects a linked general root', async () => {
@@ -217,14 +288,18 @@ describe('readSkillArchive', () => {
         file(`${GENERAL}/inventory/b.md`, 'b'.repeat(64)),
       ]),
     );
-    expect(files.size).toBe(2);
-    expect([...files.values()].reduce((size, bytes) => size + bytes.byteLength, 0)).toBe(128);
+    expect(files).toHaveLength(1);
+    expect(files[0].directoryName).toBe('inventory');
+    expect(files[0].files.size).toBe(2);
+    expect([...files[0].files.values()].reduce((size, bytes) => size + bytes.byteLength, 0)).toBe(
+      128,
+    );
   });
 
   it('accepts a tar exactly at the configured decompressed budget', async () => {
     const data = await validArchive();
     vi.stubEnv('SKILLS_MAX_ARCHIVE_BYTES', String(gunzipSync(data).byteLength));
-    expect((await readSkillArchive(data)).size).toBe(3);
+    expect((await readSkillArchive(data))[0].files.size).toBe(3);
   });
 });
 
@@ -260,7 +335,7 @@ describe('fetchSkillFiles', () => {
     const data = await validArchive();
     vi.stubEnv('SKILLS_MAX_DOWNLOAD_BYTES', String(data.byteLength));
     mockFetch.mockResolvedValue(new Response(data));
-    expect((await fetchSkillFiles()).size).toBe(3);
+    expect((await fetchSkillFiles())[0].files.size).toBe(3);
   });
 
   it.each([301, 302, 303, 307, 308])(
@@ -271,7 +346,7 @@ describe('fetchSkillFiles', () => {
         .mockResolvedValueOnce(new Response(null, { status, headers: { location: DOWNLOAD } }))
         .mockResolvedValueOnce(new Response(bytes));
       const files = await fetchSkillFiles();
-      expect(files.size).toBe(3);
+      expect(files[0].files.size).toBe(3);
       expect(mockFetch).toHaveBeenCalledTimes(2);
       expect(mockFetch.mock.calls[0][0]).toBe(SKILLS_ARCHIVE_URL);
       expect(mockFetch.mock.calls[0][1]).toMatchObject({
@@ -353,7 +428,7 @@ describe('fetchSkillFiles', () => {
         ]),
       ),
     );
-    expect((await fetchSkillFiles()).size).toBe(1);
+    expect((await fetchSkillFiles())[0].files.size).toBe(1);
   });
 
   it('reports HTTP failure without retrying', async () => {

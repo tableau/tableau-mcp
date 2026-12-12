@@ -10,11 +10,15 @@ vi.mock('../features/init.js', () => ({
   getFeatureGate: () => ({ isFeatureEnabled: async () => true }),
 }));
 vi.mock('./repository.js', () => ({
-  fetchSkillFiles: async () =>
-    new Map([
-      ['Uppercase/SKILL.md', Buffer.from('---\nname: example\ndescription: Test resource\n---\n')],
-      ['Uppercase/references/café #1?%.md', Buffer.from('Reference')],
-    ]),
+  fetchSkillFiles: async () => [
+    {
+      directoryName: 'Uppercase',
+      files: new Map([
+        ['SKILL.md', Buffer.from('---\nname: example\ndescription: Test resource\n---\n')],
+        ['references/café #1?%.md', Buffer.from('Reference')],
+      ]),
+    },
+  ],
 }));
 
 it('reads encoded advertised URIs through the real MCP SDK without changing bytes', async () => {

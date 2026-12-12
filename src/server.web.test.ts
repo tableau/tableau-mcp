@@ -1,10 +1,12 @@
 vi.mock('./skills/repository.js', () => ({
-  fetchSkillFiles: vi.fn(
-    async () =>
-      new Map([
-        ['fixture/SKILL.md', Buffer.from('---\nname: fixture\ndescription: Test skill\n---\n')],
+  fetchSkillFiles: vi.fn(async () => [
+    {
+      directoryName: 'fixture',
+      files: new Map([
+        ['SKILL.md', Buffer.from('---\nname: fixture\ndescription: Test skill\n---\n')],
       ]),
-  ),
+    },
+  ]),
 }));
 
 import { McpServer, type ServerContext } from '@modelcontextprotocol/server';
@@ -282,7 +284,7 @@ describe('server', () => {
 
   it('registers ordinary tools before a slow skills download finishes', async () => {
     resetSkillRegistry();
-    let finish!: (files: Map<string, Uint8Array>) => void;
+    let finish!: (files: Awaited<ReturnType<typeof fetchSkillFiles>>) => void;
     vi.mocked(fetchSkillFiles).mockReturnValueOnce(
       new Promise((resolve) => {
         finish = resolve;
@@ -301,7 +303,7 @@ describe('server', () => {
       expect(server.mcpServer.registerTool).toHaveBeenCalled();
       expect(settled).toBe(false);
     } finally {
-      finish(new Map());
+      finish([]);
       await registration;
       resetSkillRegistry();
     }

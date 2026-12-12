@@ -5,7 +5,7 @@ import { lookup } from 'mime-types';
 import { log } from '../logging/logger.js';
 import { formatZodError } from '../utils/formatZodError.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
-import { fetchSkillFiles, type SkillSourceFiles } from './repository.js';
+import { fetchSkillFiles, type SkillsSnapshot } from './repository.js';
 import {
   type SkillEntry as SkillData,
   SkillFrontmatterSchema,
@@ -98,41 +98,34 @@ function makeRegistry(sortedEntries: SkillData[], fileEntries: SkillFile[]): Ski
 }
 
 /** Build a registry from one snapshot; malformed skills are skipped with a warning. */
-export function buildSkillRegistry(sourceFiles: SkillSourceFiles): SkillRegistry {
-  const groups = new Map<string, Map<string, Buffer>>();
-  const invalidSkills = new Set<string>();
-  for (const [path, bytes] of sourceFiles) {
-    const [name, ...parts] = path.split('/');
-    if (!parts.length || [name, ...parts].some((part) => part.startsWith('.'))) continue;
-    if (
-      !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) ||
-      parts.some(
-        (part) =>
-          !part || [...part].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127),
-      )
-    ) {
-      invalidSkills.add(name);
-      continue;
-    }
-    const group = groups.get(name) ?? new Map<string, Buffer>();
-    // Own the snapshot bytes so source mutations cannot invalidate resource digests.
-    group.set(parts.join('/'), Buffer.from(bytes));
-    groups.set(name, group);
-  }
-
-  for (const name of invalidSkills) {
-    groups.delete(name);
-    log({
-      level: 'warning',
-      message: `Skill ${JSON.stringify(name)} has an invalid resource path; skipping.`,
-      logger: LOGGER,
-    });
-  }
-
+export function buildSkillRegistry(snapshot: SkillsSnapshot): SkillRegistry {
   const skillData: SkillData[] = [];
   const files: SkillFile[] = [];
-  for (const [name, group] of groups) {
-    const manifest = group.get(SKILL_MANIFEST);
+  for (const { directoryName: name, files: sourceFiles } of snapshot) {
+    if (name.startsWith('.')) continue;
+    const visibleFiles = [...sourceFiles].filter(
+      ([path]) => !path.split('/').some((part) => part.startsWith('.')),
+    );
+    const invalidPath = visibleFiles.some(([path]) =>
+      path
+        .split('/')
+        .some(
+          (part) =>
+            !part ||
+            [...part].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127),
+        ),
+    );
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || invalidPath) {
+      log({
+        level: 'warning',
+        message: `Skill ${JSON.stringify(name)} has an invalid resource path; skipping.`,
+        logger: LOGGER,
+      });
+      continue;
+    }
+    // Own the snapshot bytes so source mutations cannot invalidate resource digests.
+    const skillFiles = new Map(visibleFiles.map(([path, bytes]) => [path, Buffer.from(bytes)]));
+    const manifest = skillFiles.get(SKILL_MANIFEST);
     if (!manifest) {
       log({
         level: 'warning',
@@ -153,7 +146,7 @@ export function buildSkillRegistry(sourceFiles: SkillSourceFiles): SkillRegistry
       continue;
     }
     const skillResources: SkillResource[] = [];
-    const sortedFiles = [...group.entries()];
+    const sortedFiles = [...skillFiles.entries()];
     sortedFiles.sort(([firstPath], [secondPath]) => {
       if (firstPath < secondPath) return -1;
       if (firstPath > secondPath) return 1;
