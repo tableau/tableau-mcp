@@ -23,6 +23,7 @@ import {
   getKnowledgeResultLimit,
   graphIdSchema,
   isGlobalKnowledgeContext,
+  MAX_KNOWLEDGE_RESULTS,
   resultLimitSchema,
   slimCandidateStatements,
   slimProperties,
@@ -79,7 +80,7 @@ const thresholdParam = z
     'Minimum relevance score (0-1) for candidate search. Leave unset unless weak matches drown out the right one.',
   );
 const limitParam = resultLimitSchema.describe(
-  'Maximum rows returned (default 25, max 100). When resultInfo.truncated is true, raise it or ' +
+  `Maximum rows returned (default 25, max ${MAX_KNOWLEDGE_RESULTS}). When resultInfo.truncated is true, raise it or ` +
     'narrow the request before claiming the list is complete.',
 );
 const includeGlobalParam = z
