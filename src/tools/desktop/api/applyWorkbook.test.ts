@@ -107,6 +107,70 @@ describe('applyWorkbookTool', () => {
     });
   });
 
+  it('tells the agent about a dashboard size repaired before apply', async () => {
+    const normalization = {
+      ruleId: 'dashboard-size-normalized',
+      severity: 'warning' as const,
+      message:
+        'Dashboard "Sales Dashboard" had an invalid size that Desktop rejects with error 6A063CF5 (…). Changed <size minwidth="1000" minheight="800" sizing-mode="vscroll"/> to <size minheight="800" maxheight="800" sizing-mode="vscroll"/> before the apply.',
+    };
+    vi.spyOn(loadWorkbookXmlModule, 'loadWorkbookXml').mockResolvedValue(
+      Ok({ validationWarnings: [normalization], documentWarnings: [] }),
+    );
+
+    const result = await getToolResult({
+      session: '12345',
+      workbookXml: '<?xml version="1.0"?><workbook></workbook>',
+      mockExecutor: vi.fn().mockResolvedValue({}),
+    });
+
+    expect(result.isError).toBe(false);
+    invariant(result.content[0].type === 'text');
+    const body = JSON.parse(result.content[0].text);
+    expect(body.message).toContain('NORMALIZED BEFORE APPLY');
+    expect(body.message).toContain(normalization.message);
+    expect(body.normalizations).toEqual([normalization.message]);
+  });
+
+  it('repairs an invalid dashboard size through the real wrapper and reports it', async () => {
+    const actual = await vi.importActual<typeof loadWorkbookXmlModule>(
+      '../../../desktop/wrappers/loadWorkbookXml.js',
+    );
+    vi.mocked(loadWorkbookXmlModule.loadWorkbookXml).mockImplementation(actual.loadWorkbookXml);
+    const xml =
+      "<?xml version='1.0' encoding='utf-8' ?><workbook><worksheets>" +
+      "<worksheet name='Sheet 1'><table/></worksheet></worksheets><dashboards>" +
+      "<dashboard name='D'><size minheight='800' minwidth='1000' sizing-mode='vscroll'/>" +
+      '<zones/></dashboard></dashboards></workbook>';
+    const executor = makeExecutorMock({
+      getWorkbookDocument: vi.fn().mockResolvedValue(Ok({ xml })),
+      applyWorkbookDocument: vi
+        .fn()
+        .mockResolvedValue(Ok({ command_id: 'cmd-1', status: 'completed', result: null })),
+    });
+
+    try {
+      const result = await getToolResult({
+        session: '12345',
+        workbookXml: xml,
+        mockExecutor: vi.fn().mockResolvedValue(executor),
+      });
+
+      expect(result.isError).toBe(false);
+      expect(vi.mocked(executor.applyWorkbookDocument).mock.calls[0]?.[0]).toContain(
+        '<size minheight="800" sizing-mode="vscroll" maxheight="800"/>',
+      );
+      invariant(result.content[0].type === 'text');
+      const body = JSON.parse(result.content[0].text);
+      expect(body.message).toContain('NORMALIZED BEFORE APPLY');
+      expect(body.normalizations).toEqual([
+        expect.stringContaining('Dashboard "D" had an invalid size'),
+      ]);
+    } finally {
+      vi.mocked(loadWorkbookXmlModule.loadWorkbookXml).mockReset();
+    }
+  });
+
   it('returns aggregate diagnostics and document warnings without claiming a partial workbook check passed', async () => {
     const diagnostics = {
       worksheets: [

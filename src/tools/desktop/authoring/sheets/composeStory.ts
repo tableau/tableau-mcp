@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { escapeXml } from '../../../../desktop/binder/escape.js';
 import { resolveItemByNameOrId } from '../../../../desktop/externalApi/toolUtils.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
+import { normalizeDashboardSizes } from '../../../../desktop/validation/dashboardSize.js';
 import {
   introducedBlockingValidationIssues,
   runValidation,
@@ -131,7 +132,10 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
             points: resolvedPoints,
           });
           if (!composed.ok) return new ArgsValidationError(composed.message).toErr();
-          const alreadyMatches = storyMatches(source.value.xml, composed.xml);
+          // Normalize here, not only in the executor, so readback compares against what is sent.
+          const sizeNormalization = normalizeDashboardSizes(composed.xml);
+          const intendedXml = sizeNormalization.xml;
+          const alreadyMatches = storyMatches(source.value.xml, intendedXml);
           if (!alreadyMatches && hasPopulatedStoryPoints(source.value.xml) && !replaceExisting) {
             return new ArgsValidationError(
               `Story "${resolvedStory.value.name}" already contains story points. Set replaceExisting only after an explicit rebuild/replace request.`,
@@ -149,7 +153,7 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
 
           const introduced = introducedBlockingValidationIssues(
             runValidation(source.value.xml, 'dashboard').issues,
-            runValidation(composed.xml, 'dashboard').issues,
+            runValidation(intendedXml, 'dashboard').issues,
           );
           if (introduced.length > 0) {
             return new ArgsValidationError(
@@ -209,7 +213,7 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
               }
               const result = await executor.applyStoryboardDocument(
                 resolvedStory.value.id,
-                composed.xml,
+                intendedXml,
                 extra.signal,
               );
               return result.isErr()
@@ -239,7 +243,7 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
             const readback = await pollReadback({
               read: async () =>
                 await executor.getStoryboardDocument(resolvedStory.value.id, extra.signal),
-              settled: ({ xml }) => storyMatches(xml, composed.xml),
+              settled: ({ xml }) => storyMatches(xml, intendedXml),
               signal: extra.signal,
             });
             if (!readback.ok) return new DesktopCommandExecutionError(readback.error).toErr();
@@ -252,9 +256,13 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
 
           return new Ok({
             storyboard: resolvedStory.value.name,
-            size,
+            size: readFixedSize(intendedXml) ?? size,
             points: resolvedPoints,
             verified: true,
+            ...(!alreadyMatches &&
+              sizeNormalization.issues.length > 0 && {
+                normalizations: sizeNormalization.issues.map(({ message }) => message),
+              }),
           });
         },
       });

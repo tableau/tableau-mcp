@@ -9,6 +9,7 @@ import {
 import type { ExecuteCommandWarning } from '../../../desktop/externalApi/executorTypes.js';
 import { containsRedactedCredentialSentinel } from '../../../desktop/limits/datasourceCredentialRedaction.js';
 import { resolveSession } from '../../../desktop/session/sessionResolution.js';
+import { DASHBOARD_SIZE_NORMALIZED_RULE_ID } from '../../../desktop/validation/dashboardSize.js';
 import {
   formatDashboardPromiseCheck,
   formatDesktopWarnings,
@@ -130,6 +131,26 @@ export function runApplyPreamble({
 
 type NoReadbackApplyKind = 'dashboard' | 'storyboard' | 'workbook' | 'datasource';
 
+/** Messages of the dashboard size repairs among preflight warnings. */
+export function dashboardSizeNormalizations(warnings: readonly unknown[] = []): string[] {
+  return warnings.flatMap((warning) =>
+    typeof warning === 'object' &&
+    warning !== null &&
+    'ruleId' in warning &&
+    warning.ruleId === DASHBOARD_SIZE_NORMALIZED_RULE_ID &&
+    'message' in warning &&
+    typeof warning.message === 'string'
+      ? [warning.message]
+      : [],
+  );
+}
+
+// The preflight count alone hides that the applied size differs from the sent one.
+function formatDashboardSizeNormalizations(normalizations: readonly string[]): string {
+  if (normalizations.length === 0) return '';
+  return `\n\nNORMALIZED BEFORE APPLY (the applied XML differs from the file):\n${normalizations.map((message) => `- ${message}`).join('\n')}`;
+}
+
 // Per-kind wording for the shared receipt below: what the unverified structure is
 // called, and how the class of applies with no structural readback is named.
 const NO_READBACK_WORDING: Record<NoReadbackApplyKind, { noun: string; scope: string }> = {
@@ -168,8 +189,13 @@ export function acceptedNoReadbackApplyResult({
   additionalUnverified?: readonly string[];
   /** Color map readback result, when the applied XML carried a color map. */
   verification?: ReadbackVerificationResult;
-}): StructuredResult<{ message: string; verification?: ReadbackVerificationResult }> {
+}): StructuredResult<{
+  message: string;
+  verification?: ReadbackVerificationResult;
+  normalizations?: string[];
+}> {
   const { noun, scope } = NO_READBACK_WORDING[kind];
+  const normalizations = dashboardSizeNormalizations(preflightWarnings);
   const target = appliedName === undefined ? '' : ` for "${appliedName}"`;
   const subject = appliedName === undefined ? 'command' : `for "${appliedName}"`;
   const capitalized = kind.charAt(0).toUpperCase() + kind.slice(1);
@@ -182,8 +208,9 @@ export function acceptedNoReadbackApplyResult({
       ? `Applied ${kind} update${target}, but Desktop reported ${resultWarnings.length} warning(s); the ${kind} may not match what you sent.`
       : `Successfully applied ${kind} update${target}. The ${kind} has been updated.`;
   const body = {
-    message: `${headline}${hostVerification}${formatDesktopWarnings(resultWarnings)}${messageSuffix}`,
+    message: `${headline}${hostVerification}${formatDesktopWarnings(resultWarnings)}${formatDashboardSizeNormalizations(normalizations)}${messageSuffix}`,
     ...(verification === undefined ? {} : { verification }),
+    ...(normalizations.length === 0 ? {} : { normalizations }),
   };
   const unverified = [
     `whether the applied ${kind} retained its intended ${noun} — no structural readback ran (${scope} applies have none)`,
@@ -210,6 +237,9 @@ export function acceptedNoReadbackApplyResult({
           ...(preflightWarnings === undefined
             ? []
             : [`preflight validation returned ${preflightWarnings.length} warning(s)`]),
+          ...(normalizations.length === 0
+            ? []
+            : [`repaired ${normalizations.length} invalid dashboard size(s) before the apply`]),
           ...(colorsMatched
             ? ['read back the datasource document: every requested member color matched']
             : []),
@@ -260,7 +290,7 @@ export function acceptedDashboardLoadResult({
   kind: 'dashboard' | 'storyboard';
   loaded: LoadDashboardXmlOk;
   fallbackName: string;
-}): StructuredResult<{ message: string }> {
+}): StructuredResult<{ message: string; normalizations?: string[] }> {
   return acceptedNoReadbackApplyResult({
     kind,
     appliedName: loaded.appliedName ?? fallbackName,

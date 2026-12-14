@@ -107,6 +107,64 @@ describe('loadWorkbookXml (External Client API transport)', () => {
     expect(appliedXml[0]).toContain(dashboard('<zone id="2" name="Sheet 1"/>'));
   });
 
+  it('repairs an invalid dashboard size before the POST and reports the repair', async () => {
+    const { executor, appliedXml } = dispatchingExecutor();
+    const withSize = (size: string): string =>
+      validXml.replace(
+        '</worksheets>',
+        `</worksheets><dashboards><dashboard name="D">${size}<zones/></dashboard></dashboards>`,
+      );
+
+    const result = await loadWorkbookXml({
+      xml: withSize('<size minheight="800" minwidth="1000" sizing-mode="vscroll"/>'),
+      executor,
+      signal: mockSignal,
+      focus: NO_FOCUS,
+    });
+
+    expect(appliedXml).toEqual([
+      withSize('<size minheight="800" sizing-mode="vscroll" maxheight="800"/>').replace(
+        '<table />',
+        '<table/>',
+      ),
+    ]);
+    invariant(result.isOk());
+    expect(result.value.validationWarnings).toEqual([
+      expect.objectContaining({
+        ruleId: 'dashboard-size-normalized',
+        severity: 'warning',
+        message: expect.stringContaining(
+          'Changed <size minwidth="1000" minheight="800" sizing-mode="vscroll"/> to ' +
+            '<size minheight="800" maxheight="800" sizing-mode="vscroll"/>',
+        ),
+      }),
+    ]);
+  });
+
+  it('reports a dashboard size repair on the cached live-relative path', async () => {
+    const { executor, appliedXml } = dispatchingExecutor();
+    const xml = validXml.replace(
+      '</worksheets>',
+      '</worksheets><dashboards><dashboard name="D"><size sizing-mode="vscroll" maxwidth="1400" minheight="2400" minwidth="1400"/></dashboard></dashboards>',
+    );
+
+    const result = await loadWorkbookXml({
+      xml,
+      cachedLiveRelative: true,
+      executor,
+      signal: mockSignal,
+      focus: NO_FOCUS,
+    });
+
+    invariant(result.isOk());
+    expect(appliedXml[0]).toContain(
+      '<size sizing-mode="vscroll" minheight="2400" maxheight="2400"/>',
+    );
+    expect(result.value.validationWarnings.map(({ ruleId }) => ruleId)).toEqual([
+      'dashboard-size-normalized',
+    ]);
+  });
+
   it('forwards transactional apply options to the whole-document POST', async () => {
     const { executor } = dispatchingExecutor();
     const onDispatch = vi.fn();

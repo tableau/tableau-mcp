@@ -18,6 +18,7 @@ import {
   UNPINNED_NO_INSTANCE_HINT,
   unreachableInstanceMessage,
 } from '../session/unreachableInstance.js';
+import { normalizeDashboardSizes } from '../validation/dashboardSize.js';
 import { runAlwaysBlockingValidation } from '../validation/registry.js';
 import {
   ApplyWorkbookDocumentOptions,
@@ -737,6 +738,8 @@ export class ExternalApiToolExecutor {
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
   ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
+    // Backstop for callers that skip the wrappers; normalizeDashboardSizes logs each repair.
+    xml = normalizeDashboardSizes(xml).xml;
     return this.applyDocument(
       (http) => http.postXmlEnvelope(EXTERNAL_API_ROUTES.workbookDocument, xml, signal),
       'apply-workbook-document',
@@ -774,6 +777,8 @@ export class ExternalApiToolExecutor {
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
   ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
+    // Backstop for callers that skip the wrappers; normalizeDashboardSizes logs each repair.
+    xml = normalizeDashboardSizes(xml).xml;
     const validation = runAlwaysBlockingValidation(xml, 'dashboard');
     if (!validation.valid) {
       return Err({
@@ -800,6 +805,8 @@ export class ExternalApiToolExecutor {
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
   ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
+    // Backstop for callers that skip the wrappers; normalizeDashboardSizes logs each repair.
+    xml = normalizeDashboardSizes(xml).xml;
     return this.applyDocument(
       (http) => http.postXmlEnvelope(storyboardDocumentRoute(storyboardId), xml, signal),
       'apply-storyboard-document',

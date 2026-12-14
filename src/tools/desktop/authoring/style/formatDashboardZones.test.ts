@@ -802,6 +802,34 @@ describe('format-dashboard-zones tool', () => {
     expect(applyDashboardDocument).toHaveBeenCalledTimes(1);
   });
 
+  it('repairs an invalid dashboard size before apply and verifies readback against the repair', async () => {
+    const source = DASHBOARD_XML.replace(
+      '<zones>',
+      "<size minheight='800' minwidth='1000' sizing-mode='vscroll' />\n  <zones>",
+    );
+
+    const { result, applyDashboardDocument } = await callTool(
+      { dashboardName: 'dashboard-1', cornerRadius: 14, scope: 'containers' },
+      { source },
+    );
+
+    expect(result.isError).toBe(false);
+    expect(applyDashboardDocument).toHaveBeenCalledTimes(1);
+    expect(applyDashboardDocument.mock.calls[0]?.[1]).toContain(
+      '<size minheight="800" sizing-mode="vscroll" maxheight="800"/>',
+    );
+    invariant(result.content[0].type === 'text');
+    expect(JSON.parse(result.content[0].text)).toEqual({
+      dashboard: 'Executive Overview',
+      cornerRadius: 14,
+      zoneIds: ['2', '4'],
+      verified: true,
+      normalizations: [
+        expect.stringMatching(/^Dashboard "Executive Overview" had an invalid size/),
+      ],
+    });
+  });
+
   it('accepts supported Desktop versions for native dashboard corner radius', async () => {
     const { result, applyDashboardDocument } = await callTool(
       {

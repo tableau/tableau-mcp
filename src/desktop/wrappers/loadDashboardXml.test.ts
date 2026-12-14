@@ -1005,6 +1005,67 @@ describe('loadDashboardXml (External Client API transport)', () => {
     if (result.isOk()) expect(result.value.documentWarnings).toEqual([]);
   });
 
+  it('repairs an invalid dashboard size before apply and passes readback against the repair', async () => {
+    const { executor, calls } = dispatchingExecutor(liveWorkbook([dashboardName]));
+    const sized = (size: string): string =>
+      `<dashboard name='${dashboardName}'>${size}<zones></zones></dashboard>`;
+
+    const result = await loadDashboardXml({
+      dashboardName,
+      xml: sized("<size maxwidth='1400' minheight='2400' minwidth='1400' sizing-mode='vscroll'/>"),
+      executor,
+      signal: mockSignal,
+      focus: NO_FOCUS,
+    });
+
+    invariant(result.isOk());
+    const applied = calls.find((call) => call.kind === 'apply')?.xml;
+    expect(applied).toBe(
+      `<dashboard name="${dashboardName}"><size minheight="2400" sizing-mode="vscroll" maxheight="2400"/><zones/></dashboard>`,
+    );
+    expect(result.value.verifiedWorksheetNames).toEqual([]);
+    expect(result.value.validationWarnings).toEqual([
+      expect.objectContaining({
+        ruleId: 'dashboard-size-normalized',
+        severity: 'warning',
+        message: expect.stringContaining(
+          `Dashboard "${dashboardName}" had an invalid size that Desktop rejects with error 6A063CF5`,
+        ),
+      }),
+    ]);
+  });
+
+  it('repairs an invalid storyboard size before apply', async () => {
+    const story = (size: string): string =>
+      `<dashboard name='${dashboardName}' type-v2='storyboard'>${size}<zones></zones></dashboard>`;
+    const executor = makeExecutorMock({
+      listStoryboards: vi
+        .fn()
+        .mockResolvedValue(Ok({ storyboards: [{ id: 'sb-1', name: dashboardName }] })),
+      getStoryboardDocument: vi.fn().mockResolvedValue(Ok({ xml: story('') })),
+      applyStoryboardDocument: vi
+        .fn()
+        .mockResolvedValue(Ok({ command_id: 'cmd-apply', status: 'completed', submitted_at: '' })),
+    });
+
+    const result = await loadStoryboardXml({
+      storyboardName: dashboardName,
+      xml: story("<size sizing-mode='fixed' minwidth='1016' minheight='964'/>"),
+      executor,
+      signal: mockSignal,
+      focus: NO_FOCUS,
+      requireExistingSheet: true,
+    });
+
+    invariant(result.isOk());
+    expect(vi.mocked(executor.applyStoryboardDocument).mock.calls[0]?.[1]).toContain(
+      '<size sizing-mode="fixed" minwidth="1016" minheight="964" maxwidth="1016" maxheight="964"/>',
+    );
+    expect(result.value.validationWarnings.map(({ message }) => message)).toEqual([
+      expect.stringMatching(/^Storyboard "Sales Dashboard" had an invalid size/),
+    ]);
+  });
+
   it('surfaces sheet-absent (no whole-workbook fallback) when requireExistingSheet is set', async () => {
     const { executor, calls } = absentDashboardExecutor(['Some Other DB']);
 

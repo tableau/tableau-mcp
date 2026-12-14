@@ -204,6 +204,68 @@ describe('ExternalApiToolExecutor', () => {
       });
     });
 
+    describe('dashboard size backstop', () => {
+      const phone =
+        '<devicelayouts><devicelayout name="Phone"><size minheight="700"/><zones/></devicelayout></devicelayouts>';
+      const invalid = `<dashboard name="D"><size minheight="800" minwidth="1000" sizing-mode="vscroll"/>${phone}</dashboard>`;
+      const repaired = `<dashboard name="D"><size minheight="800" sizing-mode="vscroll" maxheight="800"/>${phone}</dashboard>`;
+
+      it.each([
+        [
+          'dashboard',
+          '/v0/workbook/dashboards/dash-exec/document',
+          (executor: ExternalApiToolExecutor) =>
+            executor.applyDashboardDocument('dash-exec', invalid, signal),
+        ],
+        [
+          'storyboard',
+          '/v0/workbook/storyboards/story-qbr/document',
+          (executor: ExternalApiToolExecutor) =>
+            executor.applyStoryboardDocument('story-qbr', invalid, signal),
+        ],
+        [
+          'workbook',
+          '/v0/workbook/document',
+          (executor: ExternalApiToolExecutor) =>
+            executor.applyWorkbookDocument(
+              `<workbook><dashboards>${invalid}</dashboards></workbook>`,
+              signal,
+            ),
+        ],
+      ])(
+        'repairs an invalid size in a %s POST and leaves device layouts alone',
+        async (kind, path, apply) => {
+          const executor = new ExternalApiToolExecutor({ discover: () => [instanceFor(server)] });
+          await executor.start();
+
+          const result = await apply(executor);
+
+          expect(result.isOk()).toBe(true);
+          expect(result.unwrap().warnings ?? []).toEqual([]);
+          const writes = server.requests.filter((request) => request.method === 'POST');
+          expect(writes).toHaveLength(1);
+          expect(writes[0]).toMatchObject({
+            path,
+            body:
+              kind === 'workbook'
+                ? `<workbook><dashboards>${repaired}</dashboards></workbook>`
+                : repaired,
+          });
+        },
+      );
+
+      it('posts an already valid size byte for byte', async () => {
+        const executor = new ExternalApiToolExecutor({ discover: () => [instanceFor(server)] });
+        await executor.start();
+        const xml = `<dashboard name='D'><size minheight='800' maxheight='800' sizing-mode='vscroll'/>${phone}</dashboard>`;
+
+        const result = await executor.applyDashboardDocument('dash-exec', xml, signal);
+
+        expect(result.isOk()).toBe(true);
+        expect(server.requests.filter((request) => request.method === 'POST')[0]?.body).toBe(xml);
+      });
+    });
+
     it('blocks formatter writes through the production dashboard apply boundary', async () => {
       const executor = new ExternalApiToolExecutor({ discover: () => [instanceFor(server)] });
       await executor.start();

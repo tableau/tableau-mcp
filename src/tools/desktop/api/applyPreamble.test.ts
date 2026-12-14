@@ -7,7 +7,13 @@ import { getCacheDir } from '../../../desktop/cachePath.js';
 import * as externalDiscovery from '../../../desktop/externalApi/discovery.js';
 import { sidecarPath } from '../../../desktop/wrappers/cacheFingerprint.js';
 import * as loggerModule from '../../../logging/logger.js';
-import { runApplyPreamble } from './applyPreamble.js';
+import invariant from '../../../utils/invariant.js';
+import {
+  acceptedDashboardLoadResult,
+  acceptedNoReadbackApplyResult,
+  dashboardSizeNormalizations,
+  runApplyPreamble,
+} from './applyPreamble.js';
 
 beforeEach(() => {
   vi.spyOn(loggerModule, 'log').mockImplementation(() => {});
@@ -206,4 +212,73 @@ describe('runApplyPreamble secure contained cache read', () => {
       expect(result.unwrapErr().type).toBe('args-validation');
     },
   );
+});
+
+describe('dashboard size normalizations on apply results', () => {
+  const normalized = {
+    ruleId: 'dashboard-size-normalized',
+    severity: 'warning' as const,
+    message:
+      'Dashboard "D" had an invalid size that Desktop rejects with error 6A063CF5 (…). Changed <size minwidth="1000" minheight="800" sizing-mode="vscroll"/> to <size minheight="800" maxheight="800" sizing-mode="vscroll"/> before the apply.',
+  };
+  const other = { ruleId: 'other-rule', severity: 'warning' as const, message: 'Unrelated.' };
+
+  it('picks only the size repairs out of the preflight warnings', () => {
+    expect(dashboardSizeNormalizations([other, normalized, 'not an issue', null])).toEqual([
+      normalized.message,
+    ]);
+    expect(dashboardSizeNormalizations()).toEqual([]);
+  });
+
+  it.each(['dashboard', 'storyboard'] as const)(
+    'lists each size repair in the %s apply message, body and receipt',
+    (kind) => {
+      const result = acceptedDashboardLoadResult({
+        kind,
+        loaded: {
+          appliedName: 'D',
+          validationWarnings: [other, normalized],
+          documentWarnings: [],
+        },
+        fallbackName: 'D',
+      });
+
+      expect(result.message).toContain(
+        `NORMALIZED BEFORE APPLY (the applied XML differs from the file):\n- ${normalized.message}`,
+      );
+      expect(result.message).not.toContain('Unrelated.');
+      expect(result.normalizations).toEqual([normalized.message]);
+      const nextAction = result.structuredContent?.nextAction;
+      invariant(nextAction?.kind === 'done');
+      expect(nextAction.receipt.did).toContain(
+        'repaired 1 invalid dashboard size(s) before the apply',
+      );
+    },
+  );
+
+  it('lists size repairs on a whole-workbook apply', () => {
+    const result = acceptedNoReadbackApplyResult({
+      kind: 'workbook',
+      preflightWarnings: [normalized],
+      resultWarnings: [],
+      hostVerification: '',
+    });
+
+    expect(result.message).toContain(normalized.message);
+    expect(result.normalizations).toEqual([normalized.message]);
+  });
+
+  it('leaves the result unchanged when nothing was repaired', () => {
+    const result = acceptedNoReadbackApplyResult({
+      kind: 'workbook',
+      preflightWarnings: [other],
+      resultWarnings: [],
+      hostVerification: '',
+    });
+
+    expect(result.message).toBe(
+      'Successfully applied workbook update. The workbook has been updated.',
+    );
+    expect(result).not.toHaveProperty('normalizations');
+  });
 });

@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { resolveItemByNameOrId } from '../../../../desktop/externalApi/toolUtils.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
+import { normalizeDashboardSizes } from '../../../../desktop/validation/dashboardSize.js';
 import { withApplyLock } from '../../../../desktop/wrappers/applyMutex.js';
 import { sourceSha256 } from '../../../../desktop/wrappers/cacheFingerprint.js';
 import { pollReadback } from '../../../../desktop/wrappers/pollReadback.js';
@@ -38,6 +39,8 @@ type ZoneFormatReceipt = {
   cornerRadius: number;
   zoneIds: string[];
   verified: true;
+  /** Invalid dashboard sizes repaired before the apply; omitted when none were. */
+  normalizations?: string[];
 };
 
 const title = 'Format dashboard';
@@ -94,6 +97,9 @@ export const getFormatDashboardZonesTool = (
             zoneIds,
           });
           if (!formatted.ok) return new ArgsValidationError(formatted.message).toErr();
+          // Normalize here, not only in the executor, so readback compares against what was sent.
+          const sizeNormalization = normalizeDashboardSizes(formatted.xml);
+          const appliedXml = sizeNormalization.xml;
 
           if (formatted.xml !== document.value.xml) {
             const sourceHash = sourceSha256(document.value.xml);
@@ -111,7 +117,7 @@ export const getFormatDashboardZonesTool = (
               }
               const result = await executor.applyDashboardDocument(
                 resolved.value.id,
-                formatted.xml,
+                appliedXml,
                 extra.signal,
               );
               if (result.isErr()) return { kind: 'error' as const, error: result.error };
@@ -123,8 +129,8 @@ export const getFormatDashboardZonesTool = (
                   await executor.getDashboardDocument(resolved.value.id, extra.signal),
                 settled: ({ xml }) =>
                   hasExactCornerRadius(xml, formatted.targetZoneIds, cornerRadius) &&
-                  hasSameDashboardStructure(xml, formatted.xml) &&
-                  hasSameDashboardContent(xml, formatted.xml, formatted.targetZoneIds),
+                  hasSameDashboardStructure(xml, appliedXml) &&
+                  hasSameDashboardContent(xml, appliedXml, formatted.targetZoneIds),
                 signal: extra.signal,
               });
               if (!readback.ok) return { kind: 'error' as const, error: readback.error };
@@ -160,6 +166,11 @@ export const getFormatDashboardZonesTool = (
             cornerRadius,
             zoneIds: formatted.targetZoneIds,
             verified: true,
+            // A no-op format sends nothing, so there is no repair to report.
+            ...(formatted.xml !== document.value.xml &&
+              sizeNormalization.issues.length > 0 && {
+                normalizations: sizeNormalization.issues.map(({ message }) => message),
+              }),
           });
         },
       });

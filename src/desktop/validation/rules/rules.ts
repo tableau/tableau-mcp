@@ -6,6 +6,7 @@ import { categoricalFilterProliferationRule } from './categoricalFilterProlifera
 import { categoricalFilterSlicesRule } from './categoricalFilterSlices.js';
 import { computedSortCrashRule } from './computedSortCrash.js';
 import { connectionsNotAuthorableRule } from './connectionsNotAuthorable.js';
+import { dashboardSizeValidRule } from './dashboardSizeValid.js';
 import { dashboardWorksheetZoneTypeRule } from './dashboardWorksheetZoneType.js';
 import { dashboardZonesReferenceIncludedWorksheetsRule } from './dashboardZonesReferenceIncludedWorksheets.js';
 import { dateFieldBoundAsStringRule } from './dateFieldBoundAsString.js';
@@ -47,6 +48,7 @@ export const validationRules = [
   undeclaredAggregateOkRefRule,
   dashboardWorksheetZoneTypeRule,
   dashboardZonesReferenceIncludedWorksheetsRule,
+  dashboardSizeValidRule,
   qualifiedNameBracketsRule,
   worksheetMissingWindowRule,
   actionNestedInDashboardRule,
