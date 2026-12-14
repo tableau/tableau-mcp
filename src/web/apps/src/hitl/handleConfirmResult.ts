@@ -1,7 +1,7 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 
-import { extractToolErrorMessage } from '../../../../utils/extractToolErrorMessage.js';
+import { extractToolError } from '../../../../utils/toolErrorMeta.js';
 import { showError } from '../shared/showError.js';
 import {
   isDeleteDatasourceConfirmResult,
@@ -53,8 +53,8 @@ function isRemovePendingTagsResult(result: CallToolResult): boolean {
  */
 export function handleConfirmResult(app: App, result: CallToolResult): void {
   if (!result || result.isError) {
-    const cause = result ? extractToolErrorMessage(result) : undefined;
-    showError('TOOL_ERROR', cause, app);
+    const { cause, slug } = extractToolError(result);
+    showError('TOOL_ERROR', cause, app, slug);
     return;
   }
 

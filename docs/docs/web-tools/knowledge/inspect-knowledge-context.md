@@ -86,7 +86,7 @@ recommendation is current.
 
 ## Limits
 
-`limit` defaults to 25 and is capped at 100. It limits returned graphs, flattened semantic
+`limit` defaults to 25 and is capped at 200. It limits returned graphs, flattened semantic
 statements, suggestions, metrics, and errors. `MAX_RESULT_LIMIT` and
 `MAX_RESULT_LIMITS=inspect-knowledge-context:N` can lower the limit.
 {/* /tool-details */}

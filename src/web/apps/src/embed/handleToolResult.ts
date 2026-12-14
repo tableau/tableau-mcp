@@ -2,7 +2,7 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
-import { extractToolErrorMessage } from '../../../../utils/extractToolErrorMessage.js';
+import { extractToolError } from '../../../../utils/toolErrorMeta.js';
 import { showError } from '../shared/showError.js';
 import { embedTableauViz } from './embedTableauViz.js';
 import { setupFullscreenButton } from './fullscreenButton.js';
@@ -46,8 +46,9 @@ export function extractViewUrl(result: CallToolResult): string | undefined {
  */
 export async function handleToolResult(app: App, result: CallToolResult): Promise<void> {
   if (!result || result.isError) {
-    const cause = result ? extractToolErrorMessage(result) : undefined;
-    showError('TOOL_ERROR', cause, app);
+    // cause (raw text) is shown in the UI only; the slug is what goes to telemetry.
+    const { cause, slug } = extractToolError(result);
+    showError('TOOL_ERROR', cause, app, slug);
     return;
   }
 

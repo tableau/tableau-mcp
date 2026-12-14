@@ -50,7 +50,7 @@ function boundDatasource(
     return new McpToolError({
       type: 'datasource-not-selected',
       message:
-        `Select one live datasource by its External API id. Requested "${datasourceId}". ` +
+        `Select one live datasource by its External Client API id. Requested "${datasourceId}". ` +
         `Available: ${available.length ? available.join(', ') : '(none)'}.`,
       statusCode: 400,
     }).toErr();
@@ -73,7 +73,7 @@ function boundWorksheet(
     return new McpToolError({
       type: 'worksheet-not-selected',
       message:
-        `Select one open worksheet by its External API id. Requested "${worksheetId}". ` +
+        `Select one open worksheet by its External Client API id. Requested "${worksheetId}". ` +
         `Available: ${available.length ? available.join(', ') : '(none)'}.`,
       statusCode: 400,
     }).toErr();
@@ -120,9 +120,8 @@ export async function prepareDesktopDataApp(args: {
 }): Promise<Result<PreparedDesktopDataApp, McpToolError>> {
   if (!isAbsolute(args.workspaceRoot)) {
     return new McpToolError({
-      type: 'data-app-workspace-unconfigured',
-      message:
-        'Set TABLEAU_DATA_APP_WORKSPACE_DIR to an absolute directory before scaffolding a Desktop data app.',
+      type: 'data-app-workspace-relative',
+      message: `TABLEAU_DATA_APP_WORKSPACE_DIR must be an absolute directory, not "${args.workspaceRoot}". Set an absolute path in this MCP server's env and restart it.`,
       statusCode: 400,
     }).toErr();
   }

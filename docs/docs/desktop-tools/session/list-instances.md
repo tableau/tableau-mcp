@@ -2,7 +2,7 @@
 sidebar_position: 3
 ---
 
-# Find Open Tableau Studio Windows
+# Find Open Tableau Desktop Windows
 
 {/* availability */}
 <span className="toolAvailability">Available September 2026 and later.</span>
@@ -38,6 +38,7 @@ Each discovered instance advertises a loopback base URL (for example `http://127
       "sessionId": "77700",
       "pid": 77700,
       "baseUrl": "http://127.0.0.1:8765",
+      "applicationVersion": "2026.3.1",
       "apiVersion": "1.0",
       "hasToken": true
     },

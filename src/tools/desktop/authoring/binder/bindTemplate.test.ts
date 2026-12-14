@@ -78,7 +78,7 @@ vi.mock('../../../../desktop/templates/runtimeTemplateCatalog.js', async (import
 // ── Auto-apply / session-default seams ──────────────────────────────────
 // The auto-apply leg runs the REAL validated apply path (loadWorkbookXml → real
 // runValidation → executor dispatch) so a bind can never silently skip preflight;
-// only the boundaries are mocked. External API discovery is mocked for session-default
+// only the boundaries are mocked. External Client API discovery is mocked for session-default
 // resolution. The shared inject core is stubbed (its transform is proven by
 // injectTemplate's own suite) so these tests own only the bind-template wiring.
 vi.mock('../../../../desktop/externalApi/discovery.js');
@@ -3090,8 +3090,8 @@ describe('bindTemplateTool', () => {
     expect(body.guidance).toBe(
       'Escalated (field-not-found). No worksheet was produced. Blockers: ' +
         '[field-not-found] slot \'val\' No field named "Revenue".. Next: use the guarded ' +
-        'artifact path: list-templates, list-available-fields, build-worksheets-from-templates, ' +
-        'then apply-worksheet. This is a normal path, not a failure.',
+        'artifact path: list-templates -> list-available-fields -> build-worksheets-from-templates -> ' +
+        'apply-worksheet. This is a normal path, not a failure.',
     );
     expect(body.call_2_contract).toBeUndefined();
     expectStructuredBlock(result, {

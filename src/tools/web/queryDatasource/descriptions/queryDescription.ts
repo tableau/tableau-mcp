@@ -2,12 +2,43 @@ export const queryDatasourceToolDescription = `# Query Tableau Data Source Tool
 
 Executes VizQL queries against Tableau data sources to answer business questions from published data. This tool allows you to retrieve aggregated and filtered data with proper sorting and grouping.
 
-## Prerequisites
-Before using this tool, you should:
-1. Understand available fields and their types
-2. Understand the data structure and field relationships
+## Error Prevention
+- **Profile first** (COUNT) for "all records" asks, high-cardinality fields without filters, or likely row-level results on large tables
+- **Suggest aggregation** when a profile returns more than 10,000 records or a summary answers the question
+- **Don't call this tool** when the needed fields or data are not in this data source, or field types don't fit the operation. Use metadata tools instead, and suggest a question the available data can answer
+
+## Limitations
+- **QUANTITATIVE_NUMERICAL min/max operators are inclusive** - For strictly greater-than or less-than logic, use a small offset (for example, min: 10.01 for > 10, or max: 9.99 for < 10).
+- **SET, MATCH, and DATE filters cannot apply functions to a field** - SET, MATCH, and DATE filters must reference a field name, unlike TOP and QUANTITATIVE filters, these filters can not filter on fields with functions applied to them.
+- **SET, MATCH, and DATE filters cannot use ad hoc calculations** - SET, MATCH, and DATE filters must reference a field name, not field.calculation. This means boolean/string calculations used directly in a SET filter will fail. Workarounds: leverage a numeric calc that evaluates to 0 or 1 for boolean logic and filter with QUANTITATIVE_NUMERICAL. For example:
+\`\`\`json
+{
+  "query": {
+    "fields": [
+      {
+        "fieldCaption": "Order ID",
+        "fieldAlias": "Order"
+      }
+    ],
+    "filters": [
+      {
+        "field": {
+          "calculation": "IF [Order Date] > #2021-05-05# AND [Order Date] < #2023-07-07# THEN 1 ELSE 0 END"
+        },
+        "filterType": "QUANTITATIVE_NUMERICAL",
+        "quantitativeFilterType": "MIN",
+        "min": 1
+      }
+    ]
+  }
+}
+\`\`\`
 
 ## Best Practices
+
+### Field Usage Guidelines
+- **Prefer existing fields** - Use fields already modeled in the data source rather than creating custom calculations
+- **Validate field availability** - Always check field metadata before constructing queries
 
 ### Data Volume Management
 - **Always prefer aggregation** - Use aggregated fields (SUM, COUNT, AVG, etc.) instead of raw row-level data to reduce response size
@@ -27,9 +58,11 @@ Before using this tool, you should:
 - **Apply restrictive filters** - Use SET, QUANTITATIVE, or DATE filters to reduce data volume before processing
 - **Avoid row-level queries when possible** - Only retrieve individual records when specifically requested and the business need is clear
 
-### Field Usage Guidelines
-- **Prefer existing fields** - Use fields already modeled in the data source rather than creating custom calculations
-- **Validate field availability** - Always check field metadata before constructing queries
+### Query Construction
+- **Group by meaningful dimensions** - Ensure grouping supports the business question being asked
+- **Order results logically** - Use sortDirection and sortPriority to present data in a meaningful way
+- **Use appropriate date functions** - Choose the right date aggregation (YEAR, QUARTER, MONTH, WEEK, DAY, or TRUNC_* variants)
+- **Leverage filter capabilities** - Use the extensive filter options to narrow results
 
 ### Calculation Usage Guidelines
 
@@ -49,47 +82,9 @@ Before using this tool, you should:
 
 Note: Calculated Fields created as part of a query cannot be referenced in other calculations or filters.
 
-### Query Construction
-- **Group by meaningful dimensions** - Ensure grouping supports the business question being asked
-- **Order results logically** - Use sortDirection and sortPriority to present data in a meaningful way
-- **Use appropriate date functions** - Choose the right date aggregation (YEAR, QUARTER, MONTH, WEEK, DAY, or TRUNC_* variants)
-- **Leverage filter capabilities** - Use the extensive filter options to narrow results
-
 ## Data Profiling Strategy
 
-When a query might return large amounts of data, follow this profiling approach:
-
-**Step 1: Count total records**
-\`\`\`json
-{
-  "fields": [
-    {
-      "fieldCaption": "Primary_Key_Field",
-      "function": "COUNT",
-      "fieldAlias": "Total Records"
-    }
-  ]
-}
-\`\`\`
-
-**Step 2: Count by key dimensions**
-\`\`\`json
-{
-  "fields": [
-    {
-      "fieldCaption": "Category",
-      "fieldAlias": "Category"
-    },
-    {
-      "fieldCaption": "Order ID",
-      "function": "COUNT",
-      "fieldAlias": "Record Count"
-    }
-  ]
-}
-\`\`\`
-
-**Step 3: Apply appropriate aggregation or filtering based on counts**
+For a query that may return many rows: 1) COUNT a primary key, 2) COUNT by key dimensions (e.g. Category), 3) aggregate or filter based on the counts.
 
 ## Filter Types and Usage
 ### Filter Context Property
@@ -102,7 +97,7 @@ All filters support an optional \`context\` property (boolean) that controls how
 - Set \`context: false\` on TOP filters to rank/limit results within the established context
 - Omit \`context\` property for simple queries with single filters
 
-**Example: Finding top products within a region:**
+**Example: top product in California** (the SET filter sets the context; TOP ranks within it):
 \`\`\`json
 {
   "filters": [
@@ -110,14 +105,14 @@ All filters support an optional \`context\` property (boolean) that controls how
       "field": { "fieldCaption": "State" },
       "filterType": "SET",
       "values": ["California"],
-      "context": true  // Establish California as the context
+      "context": true
     },
     {
       "field": { "fieldCaption": "Product Name" },
       "filterType": "TOP",
       "howMany": 1,
       "direction": "TOP",
-      "context": false,  // Find top product within California
+      "context": false,
       "fieldToMeasure": { "fieldCaption": "Sales", "function": "SUM" }
     }
   ]
@@ -181,166 +176,17 @@ Filter relative date periods:
 }
 \`\`\`
 
-## Limitations
-- **QUANTITATIVE_NUMERICAL min/max operators are inclusive** - For strictly greater-than or less-than logic, use a small offset (for example, min: 10.01 for > 10, or max: 9.99 for < 10).
-- **SET, MATCH, and DATE filters cannot apply functions to a field** - SET, MATCH, and DATE filters must reference a field name, unlike TOP and QUANTITATIVE filters, these filters can not filter on fields with functions applied to them.
-- **SET, MATCH, and DATE filters cannot use ad hoc calculations** - SET, MATCH, and DATE filters must reference a field name, not field.calculation. This means boolean/string calculations used directly in a SET filter will fail. Workarounds: leverage a numeric calc that evaluates to 0 or 1 for boolean logic and filter with QUANTITATIVE_NUMERICAL. For example:
-\`\`\`json
-{
-  "query": {
-    "fields": [
-      {
-        "fieldCaption": "Order ID",
-        "fieldAlias": "Order"
-      }
-    ],
-    "filters": [
-      {
-        "field": {
-          "calculation": "IF [Order Date] > #2021-05-05# AND [Order Date] < #2023-07-07# THEN 1 ELSE 0 END"
-        },
-        "filterType": "QUANTITATIVE_NUMERICAL",
-        "quantitativeFilterType": "MIN",
-        "min": 1
-      }
-    ]
-  }
-}
-\`\`\`
+## Running a Stored VDS Request
+To run a VizQL Data Service QueryRequest, pass its \`datasource\`, \`query\`, and \`options\` as-is. Unknown keys at any level are rejected.
+- Forwarded options: \`disaggregate\`. \`bypassMetadataCache\` needs Tableau 2025.3 or later, and \`withNewSession\` 2026.2 or later.
+- \`options.rowLimit\` is applied by the tool on this server, not by VDS.
+- \`options.rowLimit\` acts like \`limit\`; the smaller wins.
+- The tool always sets \`returnFormat\`, \`debug\`, and \`returnServerSentEvents\` itself. Differing values are ignored with a warning in \`mcp.warnings\`, as are \`datasource.connections\` and \`datasource.workbookDatasourceId\`.
+- \`disaggregate: true\` returns one row per underlying record and ignores aggregation functions, though column names still show them (e.g. \`SUM(Sales)\` holds one record's value). Profile the record count first.
 
 ## Example Queries
 
-### Example 1: Data Profiling Before Large Query
-**Question:** "Show me all customer orders this year"
-
-**Step 1 - Profile the data volume:**
-\`\`\`json
-{
-  "datasourceLuid": "abc123",
-  "query": {
-    "fields": [
-      {
-        "fieldCaption": "Order ID",
-        "function": "COUNT",
-        "fieldAlias": "Total Orders This Year"
-      }
-    ],
-    "filters": [
-      {
-        "field": {"fieldCaption": "Order Date"},
-        "filterType": "DATE",
-        "periodType": "YEARS",
-        "dateRangeType": "CURRENT"
-      }
-    ]
-  }
-}
-\`\`\`
-
-**If count is manageable (< 10,000), proceed with detail query. If large, suggest aggregation:**
-\`\`\`json
-{
-  "datasourceLuid": "abc123",
-  "query": {
-    "fields": [
-      {
-        "fieldCaption": "Customer Name"
-      },
-      {
-        "fieldCaption": "Order Date",
-        "function": "TRUNC_MONTH",
-        "sortDirection": "DESC",
-        "sortPriority": 1
-      },
-      {
-        "fieldCaption": "Sales",
-        "function": "SUM",
-        "fieldAlias": "Monthly Sales"
-      }
-    ],
-    "filters": [
-      {
-        "field": {"fieldCaption": "Order Date"},
-        "filterType": "DATE",
-        "periodType": "YEARS",
-        "dateRangeType": "CURRENT"
-      }
-    ]
-  }
-}
-\`\`\`
-
-### Example 2: Top Customers Query (Using TOP Filter)
-**Question:** "Who are our top 10 customers by revenue?"
-
-\`\`\`json
-{
-  "datasourceLuid": "abc123",
-  "query": {
-    "fields": [
-      {
-        "fieldCaption": "Customer Name"
-      },
-      {
-        "fieldCaption": "Sales",
-        "function": "SUM",
-        "fieldAlias": "Total Revenue",
-        "sortDirection": "DESC",
-        "sortPriority": 1
-      }
-    ],
-    "filters": [
-      {
-        "field": {"fieldCaption": "Customer Name"},
-        "filterType": "TOP",
-        "howMany": 10,
-        "direction": "TOP",
-        "fieldToMeasure": {"fieldCaption": "Sales", "function": "SUM"}
-      }
-    ]
-  }
-}
-\`\`\`
-
-### Example 3: Top N Dimension Query (Using TOP Filter and context property)
-**Question:** "What is the top selling product in California?"
-\`\`\`json
-{
-  "datasourceLuid": "abc123",
-    "query": {
-    "fields": [
-      {
-        "fieldCaption": "Product Name"
-      },
-      {
-        "fieldCaption": "Sales",
-        "function": "SUM",
-        "fieldAlias": "Total Sales",
-        "sortDirection": "DESC",
-        "sortPriority": 1
-      }
-    ],
-      "filters": [
-        {
-          "field": { "fieldCaption": "State" },
-          "filterType": "SET",
-          "values": ["California"],
-          "context": true
-        },
-        {
-          "field": { "fieldCaption": "Product Name" },
-          "filterType": "TOP",
-          "howMany": 1,
-          "direction": "TOP",
-          "context": false,
-          "fieldToMeasure": { "fieldCaption": "Sales", "function": "SUM" }
-        }
-      ]
-  }
-}
-\`\`\`
-
-### Example 4: Time Series with Aggregation
+### Example 1: Time Series with Aggregation
 **Question:** "What are our monthly sales trends?"
 
 \`\`\`json
@@ -358,38 +204,7 @@ Filter relative date periods:
       {
         "fieldCaption": "Sales",
         "function": "SUM",
-        "fieldAlias": "Monthly Sales"
-      },
-      {
-        "fieldCaption": "Order ID",
-        "function": "COUNT",
-        "fieldAlias": "Order Count"
-      }
-    ]
-  }
-}
-\`\`\`
-
-### Example 5: Filtered Category Analysis
-**Question:** "What's the performance by product category for high-value orders?"
-
-\`\`\`json
-{
-  "datasourceLuid": "abc123",
-  "query": {
-    "fields": [
-      {
-        "fieldCaption": "Category"
-      },
-      {
-        "fieldCaption": "Sales",
-        "function": "SUM",
-        "fieldAlias": "Total Sales"
-      },
-      {
-        "fieldCaption": "Sales",
-        "function": "AVG",
-        "fieldAlias": "Average Order Value",
+        "fieldAlias": "Monthly Sales",
         "maxDecimalPlaces": 2
       },
       {
@@ -397,45 +212,7 @@ Filter relative date periods:
         "function": "COUNT",
         "fieldAlias": "Order Count"
       }
-    ],
-    "filters": [
-      {
-        "field": {"fieldCaption": "Sales"},
-        "filterType": "QUANTITATIVE_NUMERICAL",
-        "quantitativeFilterType": "MIN",
-        "min": 500
-      }
     ]
   }
 }
-\`\`\`
-
-## Running a Stored VDS Request
-To run a VizQL Data Service QueryRequest, pass its \`datasource\`, \`query\`, and \`options\` as-is. Unknown keys at any level are rejected.
-- Forwarded options: \`disaggregate\`. \`bypassMetadataCache\` needs Tableau 2025.3 or later, and \`withNewSession\` 2026.2 or later.
-- \`options.rowLimit\` is applied by the tool on this server, not by VDS.
-- \`options.rowLimit\` acts like \`limit\`; the smaller wins.
-- The tool always sets \`returnFormat\`, \`debug\`, and \`returnServerSentEvents\` itself. Differing values are ignored with a warning in \`mcp.warnings\`, as are \`datasource.connections\` and \`datasource.workbookDatasourceId\`.
-- \`disaggregate: true\` returns one row per underlying record and ignores aggregation functions, though column names still show them (e.g. \`SUM(Sales)\` holds one record's value). Profile the record count first.
-
-## Error Prevention and Data Management
-
-**When to profile data first:**
-- User asks for "all records" or similar broad requests
-- Query involves high-cardinality fields without filters
-- Request could potentially return row-level data for large tables
-
-**Suggest aggregation when:**
-- Profile queries return very high counts (> 10,000 records)
-- User asks questions that can be answered with summaries
-- Performance or response size might be an issue
-
-**Don't call this tool if:**
-- The requested fields are not available in the data source
-- The question requires data not present in the current data source
-- Field validation shows incompatible field types for the requested operation
-
-**Instead:**
-- Use metadata tools to understand available fields
-- Suggest alternative questions that can be answered with available data
-- Recommend appropriate aggregation levels for the business question`;
+\`\`\``;

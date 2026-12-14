@@ -15,6 +15,7 @@ import {
   flattenKnowledgeStatements,
   getKnowledgeResultLimit,
   graphIdSchema,
+  MAX_KNOWLEDGE_RESULTS,
   resultLimitSchema,
 } from './knowledgeToolUtils.js';
 
@@ -22,7 +23,7 @@ const optionalGraphIdSchema = graphIdSchema
   .optional()
   .describe("Knowledge graph ID. Omit to use the site's primary graph.");
 const limitSchema = resultLimitSchema.describe(
-  'Maximum graphs, statements, or suggestions returned (default 25, max 100). When ' +
+  `Maximum graphs, statements, or suggestions returned (default 25, max ${MAX_KNOWLEDGE_RESULTS}). When ` +
     'resultInfo.truncated is true, raise it or filter before claiming the list is complete.',
 );
 

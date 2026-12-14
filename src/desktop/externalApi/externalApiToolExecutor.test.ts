@@ -213,7 +213,7 @@ describe('ExternalApiToolExecutor', () => {
       vi.spyOn(executor, 'getDashboardDocument').mockResolvedValue(
         Ok({
           xml: '<dashboard name="D"><zones><zone id="1" name="Sales" type-v2="worksheet"><zone-style/></zone></zones></dashboard>',
-          applicationVersion: '2026.2',
+          applicationVersion: '2026.2.0',
           xsdPayloadVersion: undefined,
         }),
       );
@@ -655,7 +655,7 @@ describe('ExternalApiToolExecutor', () => {
       expect(result.isOk()).toBe(true);
       expect(result.unwrap()).toMatchObject({
         xml: expect.stringContaining('<datasource name="Sample - Superstore"'),
-        applicationVersion: '2026.1',
+        applicationVersion: '2026.1.0',
         xsdPayloadVersion: '2026.1.0',
       });
       expect(server.requests.at(-1)).toMatchObject({
@@ -2224,7 +2224,7 @@ describe('ExternalApiToolExecutor', () => {
         expect(error.error?.code).toBe('api-disabled');
         expect(error.error?.recoverable).toBe(false);
         expect(error.error?.message).toContain(
-          "External API access is turned off in Tableau Studio, so I can't connect to your workbook.",
+          "External Client API access is turned off in Tableau Desktop, so I can't connect to your workbook.",
         );
         expect(error.error?.message).toContain(EXTERNAL_API_ACCESS_HOW_TO_FIX);
         expect(error.error?.message).not.toContain('may have been invoked');
@@ -3073,7 +3073,7 @@ describe('ExternalApiToolExecutor artifact instance identity', () => {
           getXml: vi
             .fn()
             .mockResolvedValue(
-              Ok({ xml: '<workbook />', applicationVersion: '2026.1', xsdPayloadVersion: '1' }),
+              Ok({ xml: '<workbook />', applicationVersion: '2026.1.0', xsdPayloadVersion: '1' }),
             ),
         }) as unknown as ExternalApiClient,
     });
@@ -3147,11 +3147,11 @@ describe('missing-instance messages', () => {
     const executor = new ExternalApiToolExecutor({ discover: () => [] });
     await executor.start();
     const error = (await executor.getWorkbookDocument(signal)).unwrapErr();
-    expect(error.error).toContain('External API access may be turned off');
+    expect(error.error).toContain('External Client API access may be turned off');
   });
 
   it('omits the hint from the cause variant', () => {
-    expect(unknownInstanceUnreachableMessage('boom')).not.toContain('External API access');
+    expect(unknownInstanceUnreachableMessage('boom')).not.toContain('External Client API access');
   });
 
   it('keeps the stale message with a list-instances pointer and no access hint for a pinned pid', async () => {
@@ -3163,6 +3163,6 @@ describe('missing-instance messages', () => {
     const error = (await executor.getWorkbookDocument(signal)).unwrapErr();
     expect(error.error).toContain('No Desktop instance found with PID 4242');
     expect(error.error).toContain('list-instances');
-    expect(error.error).not.toContain('External API access');
+    expect(error.error).not.toContain('External Client API access');
   });
 });

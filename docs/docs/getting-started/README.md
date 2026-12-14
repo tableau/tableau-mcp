@@ -32,8 +32,8 @@ Building from source is appropriate for those working on or contributing to the 
 anyone who wants to use the latest changes in between official releases. Developers need to
 have Git and Node installed.
 
-:::tip[Author in Tableau Studio using your locally built Tableau MCP]
-To get started with using the MCP for authoring in Tableau Studio (Tableau Desktop updated with AI-enabled Tableau Agent), see [Use Tableau Studio Headless](ext://studio/use-tableau-studio-headless.html).
+:::tip[Author in Tableau Desktop using your locally built Tableau MCP]
+To get started with using the MCP for authoring in Tableau Desktop, see [Use Tableau Studio Headless](ext://studio/use-tableau-studio-headless.html).
 :::
 
 ### Work with the source code
@@ -119,7 +119,7 @@ are from Claude Desktop but can apply similarly with any AI tools.
 When the AI client is using tools through Tableau MCP, it might fail and report a "401 Unauthorized"
 error.
 
-![401 Unauthorized Error](../getting-started/images/401-error.png)
+<img src={require('../getting-started/images/401-error.png').default} alt="401 Unauthorized Error" width="600" />
 
 Solutions:
 
@@ -133,7 +133,7 @@ Solutions:
 For Tableau MCP to work, the user must have the "API access" permission enabled. In cases where the
 user does not have that permission, a "403 Forbidden" error can occur.
 
-![403 Forbidden Error](../getting-started/images/403-error.png)
+<img src={require('../getting-started/images/403-error.png').default} alt="403 Forbidden Error" width="600" />
 
 Solution:
 

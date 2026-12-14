@@ -13,7 +13,7 @@ describe('WorkbookReadGateway', () => {
     vi.clearAllMocks();
   });
 
-  it('selects first-class External API reads when given an External API executor', async () => {
+  it('selects first-class External Client API reads when given an External Client API executor', async () => {
     const server = await startMockExternalApiServer();
     const executor = new ExternalApiToolExecutor({ discover: () => [instanceFor(server)] });
     const gateway = new WorkbookReadGateway({

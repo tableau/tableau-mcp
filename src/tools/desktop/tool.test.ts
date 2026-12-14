@@ -384,6 +384,22 @@ describe('DesktopTool worksheet orientation', () => {
 describe('DesktopTool product telemetry', () => {
   const guid = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 
+  it.each(['2025-11-25', '2026-07-28'])(
+    'includes the protocol version on successful tool calls (%s)',
+    async (protocolVersion) => {
+      await makeTool().logAndExecute({
+        extra: { ...getMockRequestHandlerExtra(), protocolVersion },
+        args: { session: 'S1' },
+        callback: async () => new Ok({ ok: true }),
+      });
+
+      expect(mockTelemetrySend).toHaveBeenCalledExactlyOnceWith(
+        'tool_call',
+        expect.objectContaining({ mcp_protocol_version: protocolVersion, success: true }),
+      );
+    },
+  );
+
   function extraWithConfig(
     overrides: Partial<Config>,
   ): ReturnType<typeof getMockRequestHandlerExtra> {
@@ -412,9 +428,11 @@ describe('DesktopTool product telemetry', () => {
       success: true,
       error_code: '',
       error_message: '',
+      error_subtype: '',
       oauth_client_id: '',
       oauth_client_display_name: '',
       auth_type: 'desktop',
+      mcp_protocol_version: 'unknown',
       parameters: '',
       mcp_version: pkg.version,
       // stdio fallback: the global McpServer mock's getClientVersion()
@@ -619,6 +637,32 @@ describe('DesktopTool product telemetry', () => {
         success: false,
         error_code: '400',
         error_message: 'args-validation',
+      }),
+    );
+  });
+
+  it('forwards the McpToolError sub-code as error_subtype', async () => {
+    await makeTool().logAndExecute({
+      extra: extraWithConfig({ desktopSessionLuid: guid }),
+      args: { session: 'S1' },
+      callback: async () =>
+        new Err(
+          new McpToolError({
+            type: 'query-validation',
+            subtype: 'filter-value-invalid',
+            message: 'invalid filter',
+            statusCode: 400,
+          }),
+        ),
+    });
+
+    expect(mockTelemetrySend).toHaveBeenCalledWith(
+      'tool_call',
+      expect.objectContaining({
+        success: false,
+        error_code: '400',
+        error_message: 'query-validation',
+        error_subtype: 'filter-value-invalid',
       }),
     );
   });

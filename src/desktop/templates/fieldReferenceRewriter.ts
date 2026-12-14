@@ -628,7 +628,7 @@ export function rewriteFieldReferencesWithDiagnostics(
   //    but that the donor never declared. A bookmark commonly declares instances
   //    only for its rows/cols/lod pills and leaves an aggregation placed on a mark
   //    ENCODING (color/size/tooltip) undeclared — native Desktop lazily materializes
-  //    such an instance against the live base column, but the External-API apply
+  //    such an instance against the live base column, but the External Client API apply
   //    path validates dependencies, cannot resolve the undeclared instance, and
   //    rejects the sheet with "no field named '<base>'" plus a blocking modal (the
   //    base column IS present; only its instance declaration is missing). Runs after
