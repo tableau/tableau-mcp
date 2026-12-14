@@ -230,7 +230,9 @@ export const MAX_API_RETRY_ATTEMPTS = 2;
 const KNOWLEDGE_STATUS_NOT_DEPLOYED = 404;
 
 /**
- * `/status` answers 200 for every site, so a site without Knowledge is not a denied call.
+ * `/status` answers 200 `{enabled: false}` for a site without Knowledge, so that site is not a denied call.
+ * On a site with Knowledge it still checks the caller's role, so a caller without a Knowledge role gets
+ * 403, as `/graphs` did, and the tools stay hidden.
  * A Tableau Knowledge build without `/status` answers 404; then `/graphs` decides, as it did before.
  */
 async function checkKnowledgeAvailable(restApiArgs: RestApiArgs): Promise<boolean | undefined> {
