@@ -45,6 +45,7 @@ describe('findDesktopSources', () => {
       'resources\\desktop\\knowledge\\x.md',
       'src\\server.desktop.ts',
       'src\\index.combined.ts',
+      'src\\index.desktop-npm.ts',
     ];
     expect(findDesktopSources(paths)).toEqual(paths);
   });

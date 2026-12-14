@@ -55,6 +55,15 @@ jobs:
           npm pack --json > npm-pack.json
           npx tsx src/scripts/assertWebNpmPackage.ts npm-pack.json
 
+      # --dirty keeps build/index.js for the e2e suites below.
+      - name: Build Desktop NPM package
+        run: |
+          npx tsx src/scripts/build.ts --variant desktop-npm --dirty
+          npx tsx src/scripts/prepareDesktopNpmPackage.ts
+          npm pack ./build-pkg/desktop --pack-destination build-pkg --json > build-pkg/desktop-pack.json
+          npx tsx src/scripts/assertDesktopNpmPackage.ts build-pkg/desktop-pack.json
+          npx tsx src/scripts/assertNpmInstall.desktop.ts build-pkg/tableau-mcp-server-desktop-*.tgz
+
       - name: Tests
         run: npx vitest run --config ./vitest.config.ts --maxWorkers=2 ${{ matrix.node-version == '>=22.7.5 <23' && '--coverage' || '' }}
 
@@ -137,3 +146,4 @@ jobs:
             playwright-report/
             tableau-mcp.mcpb
             tableau-mcp-server-*.tgz
+            build-pkg/tableau-mcp-server-desktop-*.tgz

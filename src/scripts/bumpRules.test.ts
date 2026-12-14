@@ -36,7 +36,7 @@ describe('readBumpTypes', () => {
 describe('findBumpTargets', () => {
   const bundleInputs = {
     web: new Set(['src/index.ts', 'src/server.web.ts', 'src/config.ts']),
-    desktop: new Set(['src/index.desktop.ts', 'src/server.desktop.ts', 'src/config.ts']),
+    desktop: new Set(['src/index.desktop-npm.ts', 'src/server.desktop.ts', 'src/config.ts']),
   };
 
   it.each([
@@ -44,6 +44,7 @@ describe('findBumpTargets', () => {
     ['src/tools/desktop/tools.ts', ['desktop']],
     ['resources/desktop/knowledge/x.md', ['desktop']],
     ['src/server.desktop.ts', ['desktop']],
+    ['src/index.desktop-npm.ts', ['desktop']],
     ['tests/e2e/desktop/getDesktopState.test.ts', ['desktop']],
     ['src/server.web.ts', ['web']],
     ['src/config.ts', ['web', 'desktop']],

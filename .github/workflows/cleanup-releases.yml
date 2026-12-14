@@ -23,8 +23,12 @@ jobs:
               return new Date(b.created_at) - new Date(a.created_at);
             });
 
-            // Keep the assets from the last 10 releases (newest), delete assets from the rest
-            const releasesToClean = sortedReleases.slice(10);
+            // Keep the assets from the last 10 Web and the last 10 Desktop releases, delete assets from the rest
+            const isDesktopRelease = (release) => release.tag_name.startsWith('desktop-v');
+            const releasesToClean = [
+              ...sortedReleases.filter((release) => !isDesktopRelease(release)).slice(10),
+              ...sortedReleases.filter(isDesktopRelease).slice(10),
+            ];
             // These four archives are the ones downstream consumers download by name, so they outlive the 10-release window.
             const preservedAssetNames = new Set([
               'tableau-mcp.zip',
@@ -32,11 +36,14 @@ jobs:
               'tableau-mcp-macos-arm64.tar.gz',
               'tableau-mcp-macos-x64.tar.gz'
             ]);
+            // Old npm versions of the Desktop package stay installable, so keep their maps for decoding stack traces.
+            const isPreserved = (name) =>
+              preservedAssetNames.has(name) || /^mcp-server-desktop-.+\.js\.map$/.test(name);
 
             for (const release of releasesToClean) {
               // Delete assets from old releases (but keep the release itself)
               for (const asset of release.assets) {
-                if (preservedAssetNames.has(asset.name)) {
+                if (isPreserved(asset.name)) {
                   console.log(`Preserving asset: ${asset.name} from release: ${release.tag_name}`);
                   continue;
                 }

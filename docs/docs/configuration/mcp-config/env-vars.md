@@ -505,11 +505,13 @@ LATENCY_METRIC_NAME=http_server_1agg1_request_duration
 
 Enables product telemetry for tool usage tracking.
 
-- Default: `true`. This applies to both the web (Tableau Server and Cloud) and the Desktop variants.
+- Default: `true`. This applies to both the web (Tableau Server and Cloud) and the Desktop variants,
+  including the `@tableau/mcp-server-desktop` npm package.
 - When `true`, the server sends one `tool_call` event to Tableau's telemetry endpoint for each tool
   call. See [Product telemetry fields](#product-telemetry-fields) for exactly what each variant
   sends.
-- Set to `false` to disable product telemetry. Only the exact value `false` disables it. Read
+- Set to `false` to disable product telemetry. For the npm packages, set it in the `env` block of
+  your MCP client's server config. Only the exact value `false` disables it. Read
   https://help.tableau.com/current/server/en-us/usage_data_basic_product_data.htm for more
   information
 
@@ -587,22 +589,24 @@ events. It is empty if unset, and ignored unless it is a well-formed GUID.
 Every event also carries `type`, `host_timestamp` (UTC time of the call), `service_name`
 (`tableau-mcp`), `podname` and `is_hyperforce`.
 
-| Field                                          | Web                                                                                                                                                                                               | Desktop                                                                               |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `tool_name`, `request_id`                      | yes                                                                                                                                                                                               | yes                                                                                   |
-| `mcp_protocol_version`                         | MCP protocol revision used by the call (for example `2026-07-28`), or `unknown` when unavailable                                                                                                  | negotiated MCP protocol revision, or `unknown` when unavailable                       |
-| `session_id`                                   | MCP session ID, empty on stdio                                                                                                                                                                    | `TABLEAU_DESKTOP_SESSION_LUID`, empty if unset                                        |
-| `site_luid`, `user_luid`                       | from the signed-in session                                                                                                                                                                        | `TABLEAU_SITE_LUID`, `TABLEAU_USER_LUID`                                              |
-| `chat_id`                                      | not sent                                                                                                                                                                                          | `TABLEAU_CHAT_ID`                                                                     |
-| `success`                                      | yes                                                                                                                                                                                               | yes                                                                                   |
-| `error_code`                                   | empty on success. On failure, the HTTP status of the error, empty if the error result carries none, or `500` for a thrown error without one                                                       | status code of a typed tool error, else empty                                         |
-| `error_message`                                | text of the tool's error result (free text)                                                                                                                                                       | stable error type slug only (for example `args-validation`), empty for untyped errors |
-| `auth_type`                                    | `pat`, `uat`, `direct-trust`, `embedded-oauth`, `tableau-oauth`, `passthrough` or `unknown`                                                                                                       | `desktop`                                                                             |
-| `oauth_client_id`, `oauth_client_display_name` | OAuth client of the caller, if any                                                                                                                                                                | empty                                                                                 |
-| `parameters`                                   | JSON with `object_type` and `object_luid` of the Tableau object the call acted on, never raw arguments; empty when there is none                                                                  | empty                                                                                 |
-| `mcp_version`                                  | version of this MCP server                                                                                                                                                                        | version of this MCP server                                                            |
-| `client_name`                                  | `clientInfo.name` from the MCP `initialize` request (not the OAuth client behind `oauth_client_display_name`), cut to 200 characters. Empty in stateless HTTP (`DISABLE_SESSION_MANAGEMENT=true`) | `clientInfo.name` from the MCP `initialize` request, cut to 200 characters            |
-| `client_version`                               | `clientInfo.version` from the MCP `initialize` request, cut to 200 characters. Empty in stateless HTTP (`DISABLE_SESSION_MANAGEMENT=true`)                                                        | `clientInfo.version` from the MCP `initialize` request, cut to 200 characters         |
+| Field                                          | Web                                                                                                                                                                                               | Desktop                                                                                                             |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `tool_name`, `request_id`                      | yes                                                                                                                                                                                               | yes                                                                                                                 |
+| `mcp_protocol_version`                         | MCP protocol revision used by the call (for example `2026-07-28`), or `unknown` when unavailable                                                                                                  | negotiated MCP protocol revision, or `unknown` when unavailable                                                     |
+| `session_id`                                   | MCP session ID, empty on stdio                                                                                                                                                                    | `TABLEAU_DESKTOP_SESSION_LUID`, empty if unset                                                                      |
+| `site_luid`, `user_luid`                       | from the signed-in session                                                                                                                                                                        | `TABLEAU_SITE_LUID`, `TABLEAU_USER_LUID`                                                                            |
+| `chat_id`                                      | not sent                                                                                                                                                                                          | `TABLEAU_CHAT_ID`                                                                                                   |
+| `success`                                      | yes                                                                                                                                                                                               | yes                                                                                                                 |
+| `error_code`                                   | empty on success. On failure, the HTTP status of the error, empty if the error result carries none, or `500` for a thrown error without one                                                       | status code of a typed tool error, else empty                                                                       |
+| `error_message`                                | stable error type slug only (for example `query-validation`), empty on success and for untyped errors                                                                                             | stable error type slug only (for example `args-validation`), empty for untyped errors                               |
+| `error_subtype`                                | stable sub-code for the generic error types (for example `filter-value-invalid`), empty when the error carries none                                                                               | stable sub-code for the generic error types (for example `filter-value-invalid`), empty when the error carries none |
+| `auth_type`                                    | `pat`, `uat`, `direct-trust`, `embedded-oauth`, `tableau-oauth`, `passthrough` or `unknown`                                                                                                       | `desktop`                                                                                                           |
+| `oauth_client_id`, `oauth_client_display_name` | OAuth client of the caller, if any                                                                                                                                                                | empty                                                                                                               |
+| `parameters`                                   | JSON with `object_type` and `object_luid` of the Tableau object the call acted on, never raw arguments; empty when there is none                                                                  | empty                                                                                                               |
+| `mcp_version`                                  | version of this MCP server                                                                                                                                                                        | version of this MCP server                                                                                          |
+| `client_name`                                  | `clientInfo.name` from the MCP `initialize` request (not the OAuth client behind `oauth_client_display_name`), cut to 200 characters. Empty in stateless HTTP (`DISABLE_SESSION_MANAGEMENT=true`) | `clientInfo.name` from the MCP `initialize` request, cut to 200 characters                                          |
+| `client_version`                               | `clientInfo.version` from the MCP `initialize` request, cut to 200 characters. Empty in stateless HTTP (`DISABLE_SESSION_MANAGEMENT=true`)                                                        | `clientInfo.version` from the MCP `initialize` request, cut to 200 characters                                       |
+| `client`                                       | not sent                                                                                                                                                                                          | name part of `TABLEAU_USER_AGENT_PREFIX` (for example `tableau-agent`), empty if unset                              |
 
 The web `record-event` tool (used only by MCP apps, behind the `mcp-apps` feature flag) also sends a
 separate `tableau_mcp_event` with `event_type`, `message` (text supplied by the calling app, cut to
@@ -1102,7 +1106,8 @@ The Tableau Desktop authoring server (`build/index.desktop.js`) reads these vari
 the shared ones above (for example [`TRANSPORT`](#transport), which must be `stdio`,
 [`ENABLED_LOGGERS`](#enabled_loggers) and [`TOOL_PROFILE`](#tool_profile)). The combined variant
 reads them too. It builds the Desktop config at startup, so they apply there as well. Both entry
-points load a `.env` file from the working directory before reading the environment.
+points load a `.env` file from the working directory before reading the environment, except the
+`@tableau/mcp-server-desktop` npm package, which reads the environment only.
 
 This section is one table on purpose: most of these are set by the app that launches the server, not
 by end users. Each row is tagged:
@@ -1323,3 +1328,8 @@ other value, including `false`, `0` and `1`, leaves it off.
 The directory for cache files (cached XML and exported images) and the only place `read-cached-xml`
 and `write-cached-xml` accept. The default is `<bundle dir>/../cache`; a blank or relative path is
 ignored. Tableau Agent sets a per-session directory so concurrent sessions do not share cache files.
+Under `npx` the bundle directory is inside npm's cache, so the default cache folder is too. Every
+MCP client that runs the same package version shares that folder. When two clients edit the same
+worksheet in the same Desktop instance, `add-field` and `remove-field` in one can pick up the
+other's edits before they are applied. To keep each client's edits apart, set this to a different
+absolute path for each client.

@@ -57,6 +57,7 @@ npx playwright test tests/oauth/tableau-authz         # Run specific Playwright 
 The project supports multiple build variants via `src/scripts/build.ts`:
 - **default**: Standard HTTP/stdio server
 - **desktop**: Desktop-specific variant with ext-apps integration
+- **desktop-npm**: the Desktop variant for the `@tableau/mcp-server-desktop` npm package
 - **combined**: Both web and desktop tools
 
 Build variants use esbuild with conditional code via `globalIdentifiers` to customize the final bundle.
@@ -130,7 +131,7 @@ Tools for local Tableau Desktop, organized by how they use the External Client A
   helpers, and the cross-tool invariant tests
 
 #### Web/Desktop boundary
-Web and shared code must not import Desktop code at runtime (`src/desktop/**`, `src/tools/desktop/**`, `resources/desktop/**`, `*.desktop.ts`, `index.combined.ts`). Lint catches static imports and re-exports (type-only imports are allowed); the Web build test (`src/scripts/desktopSources.test.ts`) catches anything bundled, including dynamic imports.
+Web and shared code must not import Desktop code at runtime (`src/desktop/**`, `src/tools/desktop/**`, `resources/desktop/**`, `*.desktop.ts`, `index.combined.ts`, `index.desktop-npm.ts`). Lint catches static imports and re-exports (type-only imports are allowed); the Web build test (`src/scripts/desktopSources.test.ts`) catches anything bundled, including dynamic imports.
 
 #### Tool Context (`src/tools/web/toolContext.ts`)
 `TableauWebRequestHandlerExtra` provides:
@@ -296,20 +297,28 @@ The Web and Desktop packages have separate versions: Web in `package.json`, Desk
 
 - A PR bumps Desktop only when it changes Desktop code, Web only when it changes code that only the Web bundle imports, and both otherwise (shared code, dependencies, scripts, config). `src/scripts/bumpRules.ts` holds the rules.
 - Default bump is **patch**. To request minor/major instead, check the box under "Version Bump" → "Web" or "Desktop" in the PR description (see `.github/pull_request_template.md`). A body with no Desktop heading applies the Web choice to both.
-- Publishing to npm (`publish.yml`) is a separate, manual step: promoting a `v*` tag to a GitHub Release triggers it. The Web release workflows skip any other tag.
+- Publishing to npm is a separate, manual step: publishing a GitHub Release from a `v*` tag runs `publish.yml` (Web), and one from a `desktop-v*` tag runs `publish-desktop.yml` (Desktop). Each package's release workflows skip the other's tags, and `publish-desktop.yml` keeps the newest Web release marked Latest.
 - `.github/workflows/*.yml` files may be blocked from being read/edited by endpoint security tooling in some sandboxes — if so, hand the diff to the user as text for them to apply.
 
 ## NPM Package
 
-Published as the Web-only `@tableau/mcp-server` package. Keep the Desktop entry point and Desktop
-data out of its tarball. The package has:
+Two packages publish, each from its own tag and version (see Versioning & Releases).
+
+`@tableau/mcp-server` is the Web package. Keep the Desktop entry point and Desktop data out of its
+tarball. The package has:
 - Binary: `tableau-mcp-server` → `build/index.js`
 - Exports: main entry + `./tracing` for APM
 - Requires Node.js >= 22.7.5
 
-Desktop remains available through `npm run build:desktop` from a clone and through the standalone
-Desktop executable from a source build (`npm run build:sea:desktop`); release archives carry the
-Web executable only.
+`@tableau/mcp-server-desktop` is the Desktop package, staged in `build-pkg/desktop/` by
+`npm run build:desktop:npm` (`src/scripts/prepareDesktopNpmPackage.ts`). Its README is
+`docs/README.desktop.md`. It has:
+- Binary: `tableau-mcp-server-desktop` → `build/index.desktop-npm.js`
+- No dependencies, scripts or exports; the file allowlist is `src/scripts/desktopNpmPackage.ts`
+- Built from `src/index.desktop-npm.ts`, so it does not read a `.env` file and runs over stdio only
+
+Release archives carry the Web executable only. The standalone Desktop executable is a source
+build (`npm run build:sea:desktop`).
 
 ## Documentation
 

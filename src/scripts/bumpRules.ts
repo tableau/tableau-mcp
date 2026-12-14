@@ -12,7 +12,7 @@ const unreleasedDirectories = ['.github/', 'docs/'];
 
 export const bundleEntryPoints: Record<ReleasedPackage, ReadonlyArray<string>> = {
   web: ['src/index.ts', 'src/telemetry/tracing.ts'],
-  desktop: ['src/index.desktop.ts'],
+  desktop: ['src/index.desktop-npm.ts'],
 };
 
 const heading = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/;

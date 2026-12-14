@@ -1,21 +1,17 @@
 #!/usr/bin/env node
-import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import dotenv from 'dotenv';
 
 import pkg from '../package.json';
-import { getDesktopConfig } from './config.desktop.js';
 import { getConfig } from './config.js';
 import { FileLogger, setFileLogger } from './logging/fileLogger.js';
 import { log } from './logging/logger.js';
-import { isNotificationLevel, notifier, setNotificationLevel } from './logging/notification.js';
-import { DesktopMcpServer } from './server.desktop.js';
+import { isNotificationLevel } from './logging/notification.js';
 import { startExpressServer } from './server/express.js';
 import { initializeWebRuntime } from './server/webRuntime.js';
+import { runServer, startDesktopProfile } from './startup.desktop.js';
 import { resolveTransportProfile } from './transportProfile.js';
 
 const serverVersion = pkg.version;
-
-const DESKTOP_LOG_RETENTION_DAYS = 14;
 
 // The shipped tableau-mcp-desktop binary now serves BOTH profiles from one artifact,
 // selected purely by TRANSPORT — so Tableau Agent can spawn the web/insights profile
@@ -30,36 +26,7 @@ const DESKTOP_LOG_RETENTION_DAYS = 14;
 //     http case of src/index.ts.
 //
 // stdio behaviour is unchanged for existing desktop consumers; http is additive.
-
-async function startDesktopProfile(): Promise<void> {
-  const config = getDesktopConfig();
-
-  const notificationLevel = isNotificationLevel(config.defaultNotificationLevel)
-    ? config.defaultNotificationLevel
-    : 'debug';
-  if (config.loggers.has('fileLogger')) {
-    const fileLogger = new FileLogger({
-      logDirectory: config.fileLoggerDirectory,
-      fileNamePrefix: 'desktop-mcp-',
-    });
-    setFileLogger(fileLogger);
-    void fileLogger.pruneOldLogs({ maxAgeDays: DESKTOP_LOG_RETENTION_DAYS });
-  }
-
-  const server = new DesktopMcpServer();
-  await server.registerTools();
-  await server.registerResources();
-  server.mcpServer.server.setRequestHandler('logging/setLevel', async (request) => {
-    setNotificationLevel(server.mcpServer, request.params.level);
-    return {};
-  });
-
-  const transport = new StdioServerTransport();
-  await server.mcpServer.connect(transport);
-
-  setNotificationLevel(server.mcpServer, notificationLevel);
-  notifier.info(server.mcpServer, `${server.name} v${server.version} running on stdio`);
-}
+// The npm package (index.desktop-npm.ts) serves only the stdio profile.
 
 async function startWebProfile(): Promise<void> {
   const config = getConfig();
@@ -113,7 +80,7 @@ async function startWebProfile(): Promise<void> {
   }
 }
 
-async function startServer(): Promise<void> {
+runServer(async () => {
   dotenv.config();
   // Profile is selected (and TRANSPORT validated) before any profile-specific config is
   // loaded: getDesktopConfig() requires stdio, getConfig() (web) requires SERVER/auth, so
@@ -124,14 +91,4 @@ async function startServer(): Promise<void> {
   } else {
     await startWebProfile();
   }
-}
-
-startServer().catch((error) => {
-  log({
-    message: 'Fatal error when starting the server',
-    level: 'error',
-    logger: 'startup',
-    data: error,
-  });
-  process.exit(1);
 });
