@@ -119,8 +119,9 @@ Check `groundingStatus`, `mcp.warnings`, and `resultInfo` before making complete
 
 ## Limits
 
-`limit` defaults to 25 and is capped at 100. For grounding, it limits flattened statements rather
+`limit` defaults to 25 and is capped at 200. For grounding, it limits flattened statements rather
 than context containers. For traversal intents it limits each returned node, edge, asset, or source
 array. [`MAX_RESULT_LIMIT`](../../configuration/mcp-config/env-vars.md#max_result_limit) and
-`MAX_RESULT_LIMITS=query-knowledge-context:N` can lower the limit.
+`MAX_RESULT_LIMITS=query-knowledge-context:N` can lower the limit. The candidate search (a request
+without `nodeId`) returns at most 100 matches, because Tableau Knowledge caps node search at 100.
 {/* /tool-details */}
