@@ -344,8 +344,8 @@ function usernameFromClaim(value: unknown): string | undefined {
 /**
  * Validates tokens from an external OAuth/OIDC authorization server: JWT access tokens (RFC 9068)
  * or OpenID Connect ID tokens, verified with the keys at the `jwks_uri` of its OpenID Connect
- * discovery document. The configured claim becomes the Tableau username; outbound Tableau auth
- * is Direct Trust.
+ * discovery document. Legacy Direct Trust maps a configured username claim; external JWT mode
+ * retains the original token for Tableau sign-in and binds the principal to its verified subject.
  */
 export class ExternalAccessTokenValidator extends AccessTokenValidator {
   private readonly external: NonNullable<Config['oauth']['external']>;
@@ -477,26 +477,56 @@ export class ExternalAccessTokenValidator extends AccessTokenValidator {
       );
     }
 
-    const { usernameClaimName } = this.external;
-    const claimsByName: Record<string, unknown> = claims;
-    const username = usernameFromClaim(claimsByName[usernameClaimName]);
-    if (username === undefined) {
-      return this.reject(`missing or invalid '${truncateForLog(usernameClaimName)}' claim`);
+    const tableauAuthInfo =
+      this.config.auth === 'oauth'
+        ? this.toExternalJwtAuthInfo(token, claims)
+        : this.toLegacyDirectTrustAuthInfo(claims);
+    if (tableauAuthInfo.isErr()) {
+      return this.reject(tableauAuthInfo.error);
     }
-
-    const tableauAuthInfo: TableauAuthInfo = {
-      type: 'X-Tableau-Auth',
-      username,
-      server: this.config.server,
-      siteName: this.config.siteName,
-    };
 
     return Ok({
       token,
       clientId: clientId ?? azp ?? '',
       scopes: parseScopes(scope ?? (Array.isArray(scp) ? scp.join(' ') : scp)),
       expiresAt: exp,
-      extra: tableauAuthInfo,
+      extra: tableauAuthInfo.value,
+    });
+  }
+
+  private toExternalJwtAuthInfo(
+    token: string,
+    claims: Record<string, unknown>,
+  ): Result<TableauAuthInfo, string> {
+    const username = usernameFromClaim(claims.sub);
+    if (username === undefined) {
+      return Err("missing or invalid 'sub' claim");
+    }
+
+    return Ok({
+      type: 'ExternalJwt',
+      raw: token,
+      username,
+      server: this.config.server,
+      siteName: this.config.siteName,
+    });
+  }
+
+  // Legacy external IdP -> Direct Trust mapping. Standalone Direct Trust is handled separately.
+  private toLegacyDirectTrustAuthInfo(
+    claims: Record<string, unknown>,
+  ): Result<TableauAuthInfo, string> {
+    const { usernameClaimName } = this.external;
+    const username = usernameFromClaim(claims[usernameClaimName]);
+    if (username === undefined) {
+      return Err(`missing or invalid '${truncateForLog(usernameClaimName)}' claim`);
+    }
+
+    return Ok({
+      type: 'X-Tableau-Auth',
+      username,
+      server: this.config.server,
+      siteName: this.config.siteName,
     });
   }
 

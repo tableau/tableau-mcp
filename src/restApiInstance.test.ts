@@ -72,6 +72,57 @@ describe('restApiInstance', () => {
       expect(restApi.signOut).toHaveBeenCalled();
     });
 
+    describe('external JWT OAuth', () => {
+      beforeEach(() => {
+        vi.stubEnv('AUTH', 'oauth');
+        vi.stubEnv('OAUTH_ISSUER', 'https://idp.example.com');
+        vi.stubEnv('OAUTH_EMBEDDED_AUTHZ_SERVER', 'false');
+        vi.stubEnv('OAUTH_EXTERNAL_DISCOVERY', 'true');
+      });
+
+      async function call(jwt: string): Promise<RestApi> {
+        return useRestApi({
+          config: getConfig(),
+          server: new WebMcpServer(),
+          disableLogging: true,
+          tableauAuthInfo: {
+            type: 'ExternalJwt',
+            raw: jwt,
+            username: 'user@example.com',
+            server: mockHost,
+            siteName: 'tc25',
+          },
+          jwtScopes: [],
+          signal: new AbortController().signal,
+          callback: async (restApi) => restApi,
+        });
+      }
+
+      it('signs in with the original JWT and signs out when done', async () => {
+        const restApi = await call('idp-jwt');
+
+        expect(restApi.signIn).toHaveBeenCalledWith({
+          type: 'jwt',
+          jwt: 'idp-jwt',
+          siteName: 'tc25',
+        });
+        expect(restApi.setBearerToken).not.toHaveBeenCalled();
+        expect(restApi.signOut).toHaveBeenCalledOnce();
+      });
+
+      it('uses separate sessions for successive and concurrent calls', async () => {
+        const first = await call('alice-jwt');
+        const [second, third] = await Promise.all([call('alice-jwt'), call('bob-jwt')]);
+
+        expect(new Set([first, second, third]).size).toBe(3);
+        for (const restApi of [first, second, third]) {
+          expect(restApi.signIn).toHaveBeenCalledOnce();
+          expect(restApi.signOut).toHaveBeenCalledOnce();
+        }
+        expect(third.signIn).toHaveBeenCalledWith(expect.objectContaining({ jwt: 'bob-jwt' }));
+      });
+    });
+
     it('should sign in with Direct Trust when auth is Direct Trust', async () => {
       vi.stubEnv('AUTH', 'direct-trust');
       vi.stubEnv('JWT_SUB_CLAIM', 'test-jwt-sub-claim');

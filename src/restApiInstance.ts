@@ -292,9 +292,8 @@ const runWithRestApi = async <T>(
       session.active = false;
     }
     if (signOutWhenCompleted) {
-      // Tableau REST sessions for 'pat' and 'direct-trust' are intentionally ephemeral.
-      // Sessions for 'oauth' and 'passthrough' are not. Signing out would invalidate the session,
-      // preventing the access token from being reused for subsequent requests.
+      // Sessions created by sign-in (including external JWT OAuth) are ephemeral.
+      // Reused OAuth and passthrough sessions stay valid for subsequent requests.
       //
       // Isolate the sign-out so a teardown failure can NEVER mask the callback's real result or
       // error. A throw inside `finally` replaces whatever the `try` was returning or throwing, so an

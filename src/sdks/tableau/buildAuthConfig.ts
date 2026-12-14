@@ -19,8 +19,8 @@ function getJwtAdditionalPayload(
 
 /**
  * Builds an AuthConfig from the server Config and optional TableauAuthInfo.
- * Returns null when the auth mode doesn't produce signable AuthConfig
- * (oauth — Bearer tokens are passed through separately).
+ * External JWT OAuth retains the supplied token; Direct Trust and UAT provide signing material.
+ * Returns null for reused OAuth or passthrough credentials, handled separately by useRestApi.
  */
 export function buildAuthConfig({
   config,
@@ -31,9 +31,6 @@ export function buildAuthConfig({
   tableauAuthInfo: TableauAuthInfo | undefined;
   scopes: Set<string>;
 }): AuthConfig | null {
-  const username = getJwtUsername(config, tableauAuthInfo);
-  const additionalPayload = getJwtAdditionalPayload(config, tableauAuthInfo);
-
   switch (config.auth) {
     case 'pat':
       return {
@@ -47,29 +44,32 @@ export function buildAuthConfig({
       return {
         type: 'direct-trust',
         siteName: config.siteName,
-        username,
+        username: getJwtUsername(config, tableauAuthInfo),
         clientId: config.connectedAppClientId,
         secretId: config.connectedAppSecretId,
         secretValue: config.connectedAppSecretValue,
         scopes,
-        additionalPayload,
+        additionalPayload: getJwtAdditionalPayload(config, tableauAuthInfo),
       };
 
     case 'uat':
       return {
         type: 'uat',
         siteName: config.siteName,
-        username,
+        username: getJwtUsername(config, tableauAuthInfo),
         tenantId: config.uatTenantId,
         issuer: config.uatIssuer,
         usernameClaimName: config.uatUsernameClaimName,
         privateKey: config.uatPrivateKey,
         keyId: config.uatKeyId,
         scopes,
-        additionalPayload,
+        additionalPayload: getJwtAdditionalPayload(config, tableauAuthInfo),
       };
 
     case 'oauth':
+      if (tableauAuthInfo?.type === 'ExternalJwt') {
+        return { type: 'jwt', jwt: tableauAuthInfo.raw, siteName: config.siteName };
+      }
       return null;
 
     case 'passthrough':

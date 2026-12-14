@@ -705,7 +705,32 @@ describe('ExternalAccessTokenValidator', () => {
         .sign(key);
     }
 
-    it('maps a verified token to an X-Tableau-Auth identity', async () => {
+    describe('external JWT sign-in', () => {
+      beforeEach(() => {
+        vi.stubEnv('AUTH', 'oauth');
+      });
+
+      it.each([
+        ['dual audience', ['tableau', EXPECTED_AUD], ''],
+        ['configured shared audience', 'tableau', 'tableau'],
+      ])('retains the original token with %s', async (_, aud, globals) => {
+        vi.stubEnv('OAUTH_GLOBAL_RESOURCE_URIS', globals);
+        vi.stubEnv('OAUTH_EXTERNAL_USERNAME_CLAIM_NAME', 'email');
+        const token = await sign(rfc9068Claims({ aud, email: 'display-name@example.com' }));
+
+        const result = await new ExternalAccessTokenValidator({ getKey }).validate(token);
+
+        expect(result.unwrap().extra).toEqual({
+          type: 'ExternalJwt',
+          raw: token,
+          username: 'jdoe@example.com',
+          server: 'https://my-tableau-server.com',
+          siteName: 'tc25',
+        });
+      });
+    });
+
+    it('maps a verified token to the legacy Direct Trust identity', async () => {
       const token = await sign(rfc9068Claims());
 
       const result = await new ExternalAccessTokenValidator({ getKey }).validate(token);
@@ -719,7 +744,7 @@ describe('ExternalAccessTokenValidator', () => {
       });
     });
 
-    it('reads scp array scopes, azp, an aud array, and a custom username claim', async () => {
+    it('maps custom username claims for legacy Direct Trust while retaining OAuth claims', async () => {
       vi.stubEnv('OAUTH_EXTERNAL_USERNAME_CLAIM_NAME', 'tableau_username');
       const token = await sign(
         rfc9068Claims({

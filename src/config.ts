@@ -498,6 +498,12 @@ export class Config extends BaseConfig {
       if (!this.oauth.issuer) {
         throw new Error('When AUTH is "oauth", OAUTH_ISSUER must be set');
       }
+
+      if (this.oauth.external && this.enablePassthroughAuth) {
+        throw new Error(
+          'ENABLE_PASSTHROUGH_AUTH cannot be "true" with external OAuth authentication',
+        );
+      }
     } else {
       invariant(server, 'The environment variable SERVER is not set');
       validateServer(server);
@@ -665,11 +671,13 @@ function validateOAuthExternal({
     );
   }
 
-  if (auth !== 'direct-trust') {
-    throw new Error('When OAUTH_EXTERNAL_DISCOVERY="true" is set, AUTH must be "direct-trust"');
+  if (auth !== 'direct-trust' && auth !== 'oauth') {
+    throw new Error(
+      'When OAUTH_EXTERNAL_DISCOVERY="true" is set, AUTH must be "direct-trust" or "oauth"',
+    );
   }
 
-  if (!usernameTemplate?.includes('{OAUTH_USERNAME}')) {
+  if (auth === 'direct-trust' && !usernameTemplate?.includes('{OAUTH_USERNAME}')) {
     throw new Error(
       'When OAUTH_EXTERNAL_* is set and AUTH is "direct-trust", JWT_SUB_CLAIM must contain {OAUTH_USERNAME}',
     );
