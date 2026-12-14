@@ -34,6 +34,7 @@ import UsersMethods from './methods/usersMethods.js';
 import ViewsMethods from './methods/viewsMethods.js';
 import VizqlDataServiceMethods from './methods/vizqlDataServiceMethods.js';
 import WorkbooksMethods from './methods/workbooksMethods.js';
+import { sanitizeTableauError } from './sanitizeError.js';
 import { BearerToken, bearerTokenSchema } from './types/bearerToken.js';
 import { Credentials } from './types/credentials.js';
 
@@ -362,14 +363,22 @@ export class RestApi {
   };
 
   signIn = async (authConfig: AuthConfig): Promise<void> => {
-    this._creds = {
-      type: 'X-Tableau-Auth',
-      ...(await this.authenticationMethods.signIn(authConfig)),
-    };
+    try {
+      this._creds = {
+        type: 'X-Tableau-Auth',
+        ...(await this.authenticationMethods.signIn(authConfig)),
+      };
+    } catch (error) {
+      throw sanitizeTableauError(error);
+    }
   };
 
   signOut = async (): Promise<void> => {
-    await this.authenticatedAuthenticationMethods.signOut();
+    try {
+      await this.authenticatedAuthenticationMethods.signOut();
+    } catch (error) {
+      throw sanitizeTableauError(error);
+    }
     this._creds = undefined;
   };
 
@@ -405,6 +414,8 @@ export class RestApi {
         // `createGuardedZodios` installed would run after this one. Check the URL here first so an
         // unsafe URL is never logged or sent to the client as a notification.
         assertSafeRequestUrl(config.url, config.baseURL);
+        // Redirects bypass request interceptors and could resend JWTs or session headers elsewhere.
+        config.maxRedirects = 0;
         this._requestInterceptor?.[0]({
           baseUrl,
           ...getRequestInterceptorConfig(config),
@@ -412,7 +423,7 @@ export class RestApi {
         return config;
       },
       (error) => {
-        this._requestInterceptor?.[1]?.(error, baseUrl);
+        this._requestInterceptor?.[1]?.(sanitizeTableauError(error), baseUrl);
         return Promise.reject(error);
       },
     );
@@ -426,7 +437,7 @@ export class RestApi {
         return response;
       },
       (error) => {
-        this._responseInterceptor?.[1]?.(error, baseUrl);
+        this._responseInterceptor?.[1]?.(sanitizeTableauError(error), baseUrl);
         return Promise.reject(error);
       },
     );
