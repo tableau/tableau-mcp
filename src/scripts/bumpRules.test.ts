@@ -1,4 +1,4 @@
-import { findBumpTargets, isVersionOnlyChange, readBumpTypes } from './versionBump.js';
+import { findBumpTargets, isVersionOnlyChange, readBumpTypes } from './bumpRules.js';
 
 describe('readBumpTypes', () => {
   it('defaults both packages to patch', () => {

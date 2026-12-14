@@ -16,7 +16,7 @@ import {
   ReleasedPackage,
   releasedPackages,
   versionPaths,
-} from './versionBump.js';
+} from './bumpRules.js';
 
 const execFileAsync = promisify(execFile);
 
