@@ -72,12 +72,12 @@ export type BuildTemplateContentPackOptions = {
 export type ResolveTemplateContentPackVersionOptions = {
   args: string[];
   environmentVersion?: string;
-  packageVersion: string;
+  desktopVersion: string;
 };
 
 export type ResolvedTemplateContentPackVersion = {
   version: string;
-  source: '--version' | 'TEMPLATE_CONTENT_PACK_VERSION' | 'package.json';
+  source: '--version' | 'TEMPLATE_CONTENT_PACK_VERSION' | 'src/desktop/version.json';
 };
 
 type PackFile = {
@@ -149,7 +149,7 @@ export function resolveTemplateContentPackVersion(
             version: options.environmentVersion,
             source: 'TEMPLATE_CONTENT_PACK_VERSION' as const,
           }
-        : { version: options.packageVersion, source: 'package.json' as const };
+        : { version: options.desktopVersion, source: 'src/desktop/version.json' as const };
   validateVersion(resolved.version);
   return resolved;
 }
@@ -462,16 +462,16 @@ export async function buildTemplateContentPack(
 
 async function main(): Promise<void> {
   const repoRoot = resolve(__dirname, '../..');
-  const packageJson = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8')) as {
-    version?: unknown;
-  };
-  if (typeof packageJson.version !== 'string') {
-    throw new Error('package.json version must be a string');
+  const desktopVersionFile = JSON.parse(
+    await readFile(join(repoRoot, 'src/desktop/version.json'), 'utf8'),
+  ) as { version?: unknown };
+  if (typeof desktopVersionFile.version !== 'string') {
+    throw new Error('src/desktop/version.json version must be a string');
   }
   const resolvedVersion = resolveTemplateContentPackVersion({
     args: process.argv.slice(2),
     environmentVersion: process.env.TEMPLATE_CONTENT_PACK_VERSION,
-    packageVersion: packageJson.version,
+    desktopVersion: desktopVersionFile.version,
   });
   const outputPath = await buildTemplateContentPack({
     inputDir: join(repoRoot, 'src/desktop/data/templates'),

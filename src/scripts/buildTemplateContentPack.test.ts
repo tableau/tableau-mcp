@@ -455,7 +455,7 @@ describe('resolveTemplateContentPackVersion', () => {
       resolveTemplateContentPackVersion({
         args: ['--version', '1.2.3-rc.1'],
         environmentVersion: '4.5.6',
-        packageVersion: '2.60.4',
+        desktopVersion: '2.60.4',
       }),
     ).toEqual({ version: '1.2.3-rc.1', source: '--version' });
   });
@@ -465,15 +465,15 @@ describe('resolveTemplateContentPackVersion', () => {
       resolveTemplateContentPackVersion({
         args: [],
         environmentVersion: '3.4.5-beta.7',
-        packageVersion: '2.60.4',
+        desktopVersion: '2.60.4',
       }),
     ).toEqual({ version: '3.4.5-beta.7', source: 'TEMPLATE_CONTENT_PACK_VERSION' });
   });
 
-  it('uses package.json only as the local fallback', () => {
-    expect(resolveTemplateContentPackVersion({ args: [], packageVersion: '2.60.4' })).toEqual({
+  it('uses the Desktop version only as the local fallback', () => {
+    expect(resolveTemplateContentPackVersion({ args: [], desktopVersion: '2.60.4' })).toEqual({
       version: '2.60.4',
-      source: 'package.json',
+      source: 'src/desktop/version.json',
     });
   });
 
@@ -502,7 +502,7 @@ describe('resolveTemplateContentPackVersion', () => {
       message: 'Template content pack version must be SemVer without build metadata: 1.2.3+build',
     },
   ])('rejects ambiguous or invalid CLI input: $args', ({ args, message }) => {
-    expect(() => resolveTemplateContentPackVersion({ args, packageVersion: '2.60.4' })).toThrow(
+    expect(() => resolveTemplateContentPackVersion({ args, desktopVersion: '2.60.4' })).toThrow(
       message,
     );
   });

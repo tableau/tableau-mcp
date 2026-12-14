@@ -1,6 +1,6 @@
-import pkg from '../../../package.json';
 import { EXTERNAL_API_ACCESS_HOW_TO_FIX } from '../../errors/externalApiAccess.js';
 import { ExternalApiToolExecutor } from '../externalApi/externalApiToolExecutor.js';
+import desktopPkg from '../version.json';
 import { SessionManager } from './sessionManager.js';
 
 const mocks = vi.hoisted(() => ({
@@ -78,7 +78,7 @@ describe('SessionManager executor selection', () => {
     await executor.getWorkbookDocument(new AbortController().signal);
 
     expect(fetchFn.mock.calls[0][1].headers['user-agent']).toBe(
-      `tableau-agent/0.27.1234 tableau-desktop-mcp/${pkg.version}`,
+      `tableau-agent/0.27.1234 tableau-desktop-mcp/${desktopPkg.version}`,
     );
   });
 

@@ -8,7 +8,6 @@ import {
   Tool as McpTool,
 } from '@modelcontextprotocol/server';
 
-import pkg from '../package.json';
 import { getDesktopConfig } from './config.desktop.js';
 import {
   DATA_ROOT,
@@ -33,6 +32,7 @@ import { ExternalApiInstance } from './desktop/externalApi/types.js';
 import { DESKTOP_MCP_NAME } from './desktop/externalApi/userAgent.js';
 import { buildDesktopInstructions, EXPERTISE_TOOL_NAMES } from './desktop/instructions.js';
 import { SessionManager } from './desktop/session/sessionManager.js';
+import desktopPkg from './desktop/version.json';
 import { DesktopApiVersionTooOldError } from './errors/mcpToolError.js';
 import { log } from './logging/logger.js';
 import { ClientInfo, Server } from './server.js';
@@ -45,7 +45,7 @@ import { getRequestFields, toInputJsonSchema, toStandardSchema } from './tools/t
 import { Provider } from './utils/provider.js';
 
 const serverName = DESKTOP_MCP_NAME;
-const serverVersion = pkg.version;
+const serverVersion = desktopPkg.version;
 
 /**
  * Small tool set for demos, selected by TOOL_PROFILE=demo. Registering fewer tools keeps the

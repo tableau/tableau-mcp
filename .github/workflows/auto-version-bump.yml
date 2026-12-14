@@ -28,51 +28,38 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Determine bump type
-        id: bump
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '>=22.7.5 <23'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Compute versions relative to latest main
+        id: apply
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          BUMP="patch"
-          if echo "$PR_BODY" | grep -qiE '^\s*-\s*\[[xX]\]\s*Major'; then
-            BUMP="major"
-          elif echo "$PR_BODY" | grep -qiE '^\s*-\s*\[[xX]\]\s*Minor'; then
-            BUMP="minor"
-          fi
-
-          echo "Resolved bump type: $BUMP"
-          echo "type=$BUMP" >> "$GITHUB_OUTPUT"
-
-      - name: Compute version relative to latest main
-        id: apply
-        run: |
           git fetch origin main
-          BASE_VERSION=$(git show origin/main:package.json | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0,'utf8')).version)")
+          npx tsx src/scripts/bumpVersions.ts origin/main
 
-          node -e "
-            const fs = require('fs');
-            const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-            p.version = '$BASE_VERSION';
-            fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
-          "
-
-          npm version ${{ steps.bump.outputs.type }} --no-git-tag-version
-          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Commit and push if version changed
+      - name: Commit and push if a version changed
         env:
-          VERSION: ${{ steps.apply.outputs.version }}
+          WEB_VERSION: ${{ steps.apply.outputs.web_version }}
+          DESKTOP_VERSION: ${{ steps.apply.outputs.desktop_version }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
-          if git diff --quiet -- package.json package-lock.json; then
-            echo "package.json already at the correct version, nothing to push"
+          VERSION_FILES="package.json package-lock.json src/desktop/version.json"
+          if git diff --quiet -- $VERSION_FILES; then
+            echo "Versions are already correct, nothing to push"
             exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json
-          git commit -m "chore: bump version to $VERSION"
+          git add $VERSION_FILES
+          git commit -m "chore: bump version to $WEB_VERSION and Desktop version to $DESKTOP_VERSION"
           git push origin "HEAD:$HEAD_REF"
 
   tag-release:
@@ -85,14 +72,16 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Tag the merged version
+      - name: Tag the merged versions
         run: |
-          VERSION=$(node -p "require('./package.json').version")
-          if git rev-parse "v$VERSION" >/dev/null 2>&1; then
-            echo "Tag v$VERSION already exists, skipping tag creation"
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git tag "v$VERSION"
-            git push origin "v$VERSION"
-          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for TAG in "v$(node -p "require('./package.json').version")" \
+                     "desktop-v$(node -p "require('./src/desktop/version.json').version")"; do
+            if git rev-parse "$TAG" >/dev/null 2>&1; then
+              echo "Tag $TAG already exists, skipping tag creation"
+            else
+              git tag "$TAG"
+              git push origin "$TAG"
+            fi
+          done
