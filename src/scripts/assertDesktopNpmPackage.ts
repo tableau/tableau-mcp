@@ -13,6 +13,7 @@ import {
 
 interface PackedPackage {
   name?: string;
+  version?: string;
   bin?: Record<string, string>;
   exports?: unknown;
   dependencies?: unknown;
@@ -86,6 +87,17 @@ try {
 
 if (packedPackage.name !== '@tableau/mcp-server-desktop') {
   fail(`expected name @tableau/mcp-server-desktop, received ${packedPackage.name}`);
+}
+
+const { version: desktopVersion } = JSON.parse(
+  readFileSync('src/desktop/version.json', 'utf8'),
+) as {
+  version: string;
+};
+if (packedPackage.version !== desktopVersion) {
+  fail(
+    `expected version ${desktopVersion} from src/desktop/version.json, received ${packedPackage.version}`,
+  );
 }
 
 if (packedPackage.publishConfig?.access !== 'public') {
