@@ -54,9 +54,12 @@ describe('findBumpTargets', () => {
     expect([...findBumpTargets([path], bundleInputs)].sort()).toEqual([...expected].sort());
   });
 
-  it('bumps nothing when nothing changed', () => {
-    expect(findBumpTargets([], bundleInputs).size).toBe(0);
-  });
+  it.each([[[]], [['.github/workflows/publish.yml', 'docs/docs/intro.md']]])(
+    'bumps nothing for %j',
+    (paths) => {
+      expect(findBumpTargets(paths, bundleInputs).size).toBe(0);
+    },
+  );
 
   it('combines the targets of every changed file', () => {
     expect(

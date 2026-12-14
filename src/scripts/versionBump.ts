@@ -8,6 +8,8 @@ export type BumpType = 'patch' | 'minor' | 'major';
 export const desktopVersionPath = 'src/desktop/version.json';
 export const versionPaths = ['package.json', 'package-lock.json', desktopVersionPath] as const;
 
+const unreleasedDirectories = ['.github/', 'docs/'];
+
 export const bundleEntryPoints: Record<ReleasedPackage, ReadonlyArray<string>> = {
   web: ['src/index.ts', 'src/telemetry/tracing.ts'],
   desktop: ['src/index.desktop.ts'],
@@ -49,6 +51,9 @@ export function findBumpTargets(
   const targets = new Set<ReleasedPackage>();
   for (const changedPath of changedPaths) {
     const path = changedPath.replaceAll('\\', '/');
+    if (unreleasedDirectories.some((directory) => path.startsWith(directory))) {
+      continue;
+    }
     if (findDesktopSources([path]).length > 0 || isDesktopTest(path)) {
       targets.add('desktop');
       continue;
