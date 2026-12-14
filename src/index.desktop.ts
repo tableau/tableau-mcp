@@ -2,9 +2,9 @@
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import dotenv from 'dotenv';
 
+import pkg from '../package.json';
 import { getDesktopConfig } from './config.desktop.js';
 import { getConfig } from './config.js';
-import desktopPkg from './desktop/version.json';
 import { FileLogger, setFileLogger } from './logging/fileLogger.js';
 import { log } from './logging/logger.js';
 import { isNotificationLevel, notifier, setNotificationLevel } from './logging/notification.js';
@@ -13,7 +13,7 @@ import { startExpressServer } from './server/express.js';
 import { initializeWebRuntime } from './server/webRuntime.js';
 import { resolveTransportProfile } from './transportProfile.js';
 
-const serverVersion = desktopPkg.version;
+const serverVersion = pkg.version;
 
 const DESKTOP_LOG_RETENTION_DAYS = 14;
 
