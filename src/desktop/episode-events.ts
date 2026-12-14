@@ -1,6 +1,5 @@
 import { randomUUID } from 'crypto';
 
-import pkg from '../../package.json';
 import { BaseConfig } from '../config.shared.js';
 import { FileLogger } from '../logging/fileLogger.js';
 import { getExceptionMessage } from '../utils/getExceptionMessage.js';
@@ -15,6 +14,7 @@ import type {
   ReadbackVerificationResult,
   ReadbackVerificationStatus,
 } from './validation/readback-verify.js';
+import desktopPkg from './version.json';
 
 type EpisodeConfig = BaseConfig & {
   desktopSessionId?: string;
@@ -308,7 +308,7 @@ function episodeBeginFields(
   'type' | 'session_id' | 'episode_id' | 'source' | 'intent' | 'tags'
 > {
   return {
-    system_prompt_version: process.env.SYSTEM_PROMPT_VERSION || `mcp-server@${pkg.version}`,
+    system_prompt_version: process.env.SYSTEM_PROMPT_VERSION || `mcp-server@${desktopPkg.version}`,
     tool_profile: config.toolProfile || undefined,
     agent_types: envList('AGENT_TYPES'),
     tableau_desktop_session_id: config.desktopSessionId,

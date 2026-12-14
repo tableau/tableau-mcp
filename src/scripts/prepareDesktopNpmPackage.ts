@@ -13,16 +13,21 @@ const repoRoot = join(__dirname, '..', '..');
 const packageDir = join(repoRoot, 'build-pkg', 'desktop');
 
 const rootPackageJsonSchema = z.object({
-  version: z.string(),
   license: z.string(),
   repository: z.unknown(),
   homepage: z.string(),
   engines: z.record(z.string(), z.string()),
 });
 
+const desktopVersionFileSchema = z.object({ version: z.string() });
+
 (async () => {
   const rootPackageJson = rootPackageJsonSchema.parse(
     JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf-8')),
+  );
+
+  const { version } = desktopVersionFileSchema.parse(
+    JSON.parse(await readFile(join(repoRoot, 'src', 'desktop', 'version.json'), 'utf-8')),
   );
 
   await rm(packageDir, { recursive: true, force: true });
@@ -36,7 +41,7 @@ const rootPackageJsonSchema = z.object({
 
   const packageJson = {
     name: '@tableau/mcp-server-desktop',
-    version: rootPackageJson.version,
+    version,
     description: 'Tableau MCP server for Tableau Desktop, over the External Client API.',
     license: rootPackageJson.license,
     repository: rootPackageJson.repository,

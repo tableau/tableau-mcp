@@ -1,0 +1,57 @@
+name: Publish Desktop
+on:
+  release:
+    types: [published]
+jobs:
+  publish-npm:
+    if: startsWith(github.event.release.tag_name, 'desktop-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Needed to upload the source map and keep Latest on the Web release
+      id-token: write # Needed for OIDC authentication
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '>=22.7.5'
+          registry-url: https://registry.npmjs.org/
+      - env:
+          # Passed via env (not inline ${{ }} in the script) because the tag name is release-author input.
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --tags
+          git checkout -b publish-desktop "$RELEASE_TAG"
+          # Release archives and download links follow the Latest release, which must stay a Web one.
+          LATEST_WEB_TAG="$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName,publishedAt --jq '[.[] | select(.tagName | startswith("v"))] | sort_by(.publishedAt) | last | .tagName')"
+          if [[ -n "$LATEST_WEB_TAG" ]]; then
+            gh release edit "$LATEST_WEB_TAG" --latest
+          fi
+          npm install -g npm@latest
+          npm ci
+          npm run build:desktop:npm
+          npm pack ./build-pkg/desktop --pack-destination build-pkg --json > build-pkg/desktop-pack.json
+          npx tsx src/scripts/assertDesktopNpmPackage.ts build-pkg/desktop-pack.json
+          # npm pack --json is an array on npm <=11 but an object keyed by package name on npm 12+.
+          PACKAGE_TARBALL="build-pkg/$(node -p "(d => Array.isArray(d) ? d[0].filename : Object.values(d)[0].filename)(require('./build-pkg/desktop-pack.json'))")"
+          npx tsx src/scripts/assertNpmInstall.desktop.ts "$PACKAGE_TARBALL"
+          # Same fail-closed version check and prerelease dist-tag rule as publish.yml.
+          VERSION="$(node -p "require('./src/desktop/version.json').version")"
+          if [[ -z "$VERSION" || "$VERSION" == "undefined" ]]; then
+            echo "::error::Could not read version from src/desktop/version.json — aborting publish (refusing to risk moving 'latest')"
+            exit 1
+          fi
+          if [[ "$RELEASE_TAG" != "desktop-v$VERSION" ]]; then
+            echo "::error::Release tag '$RELEASE_TAG' != 'desktop-v$VERSION' (src/desktop/version.json) — aborting."
+            exit 1
+          fi
+          # The map stays out of the package to keep the download small; the release keeps it for decoding stack traces.
+          cp build/index.desktop-npm.js.map "mcp-server-desktop-$VERSION.js.map"
+          gh release upload --clobber "$RELEASE_TAG" "mcp-server-desktop-$VERSION.js.map"
+          if [[ "$VERSION" == *-* ]]; then
+            echo "Prerelease $VERSION -> npm publish --tag hotfix-v$VERSION (NOT moving 'latest')"
+            npm publish "$PACKAGE_TARBALL" --tag "hotfix-v$VERSION"
+          else
+            echo "Stable $VERSION -> npm publish (moves 'latest')"
+            npm publish "$PACKAGE_TARBALL"
+          fi

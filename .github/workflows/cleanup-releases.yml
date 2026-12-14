@@ -23,8 +23,12 @@ jobs:
               return new Date(b.created_at) - new Date(a.created_at);
             });
 
-            // Keep the assets from the last 10 releases (newest), delete assets from the rest
-            const releasesToClean = sortedReleases.slice(10);
+            // Keep the assets from the last 10 Web and the last 10 Desktop releases, delete assets from the rest
+            const isDesktopRelease = (release) => release.tag_name.startsWith('desktop-v');
+            const releasesToClean = [
+              ...sortedReleases.filter((release) => !isDesktopRelease(release)).slice(10),
+              ...sortedReleases.filter(isDesktopRelease).slice(10),
+            ];
             // These four archives are the ones downstream consumers download by name, so they outlive the 10-release window.
             const preservedAssetNames = new Set([
               'tableau-mcp.zip',

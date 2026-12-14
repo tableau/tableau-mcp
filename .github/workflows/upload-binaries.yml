@@ -43,6 +43,7 @@ env:
 
 jobs:
   build-linux:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -98,6 +99,7 @@ jobs:
           if-no-files-found: error
 
   build-windows:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -167,6 +169,7 @@ jobs:
           if-no-files-found: error
 
   build-macos:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     strategy:
       matrix:
         include:

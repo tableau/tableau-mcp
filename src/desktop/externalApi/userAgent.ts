@@ -1,4 +1,4 @@
-import pkg from '../../../package.json';
+import desktopPkg from '../version.json';
 
 export const DESKTOP_MCP_NAME = 'tableau-desktop-mcp';
 
@@ -10,7 +10,7 @@ export function parseUserAgentPrefix(value: string | undefined): string | undefi
 }
 
 export function buildDesktopUserAgent(prefix?: string): string {
-  const own = `${DESKTOP_MCP_NAME}/${pkg.version}`;
+  const own = `${DESKTOP_MCP_NAME}/${desktopPkg.version}`;
   // Desktop reads only the leading product token as the caller.
   return prefix ? `${prefix} ${own}` : own;
 }

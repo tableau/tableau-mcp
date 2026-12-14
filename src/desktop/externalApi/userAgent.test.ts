@@ -1,4 +1,4 @@
-import pkg from '../../../package.json';
+import desktopPkg from '../version.json';
 import { buildDesktopUserAgent, parseUserAgentPrefix } from './userAgent.js';
 
 describe('parseUserAgentPrefix', () => {
@@ -31,7 +31,7 @@ describe('parseUserAgentPrefix', () => {
 });
 
 describe('buildDesktopUserAgent', () => {
-  const own = `tableau-desktop-mcp/${pkg.version}`;
+  const own = `tableau-desktop-mcp/${desktopPkg.version}`;
 
   it('identifies this server when the launcher supplies no prefix', () => {
     expect(buildDesktopUserAgent()).toBe(own);
