@@ -11,6 +11,7 @@ import type {
   KnowledgeNodeSearchResponse,
   KnowledgeSource,
   KnowledgeSourceNodeType,
+  KnowledgeStatus,
   SemanticContextNode,
   SemanticStatementContext,
   SemanticStatementInput,
@@ -26,6 +27,9 @@ export default class KnowledgeMethods extends AuthenticatedMethods<typeof knowle
 
   listGraphs = async (): Promise<KnowledgeGraph[]> =>
     (await this._apiClient.listGraphs(this.authHeader)).graphs;
+
+  getKnowledgeStatus = async (): Promise<KnowledgeStatus> =>
+    this._apiClient.getKnowledgeStatus(this.authHeader);
 
   getKnowledgeSuggestions = async ({
     graphId,
