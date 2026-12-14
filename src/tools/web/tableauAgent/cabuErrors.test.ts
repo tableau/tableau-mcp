@@ -41,6 +41,25 @@ describe('asTableauAgentError', () => {
     expect(asTableauAgentError(cesError(404), { tool: 'start' })).toBeUndefined();
   });
 
+  it('maps a 400 "Invalid conversationId" on ask to conversation-not-found', () => {
+    const invalidConversation = cesError(400, {
+      errorId: 'e1',
+      errorMsg: '400 Invalid conversationId',
+      errorCode: 'UNKNOWN_ERROR',
+    });
+
+    expect(asTableauAgentError(invalidConversation, { tool: 'ask' })?.type).toBe(
+      'tableau-agent-conversation-not-found',
+    );
+  });
+
+  it('leaves other 400s alone', () => {
+    const parseError = cesError(400, { errorMsg: 'There was a problem parsing the request.' });
+
+    expect(asTableauAgentError(parseError, { tool: 'ask' })).toBeUndefined();
+    expect(asTableauAgentError(cesError(400), { tool: 'ask' })).toBeUndefined();
+  });
+
   it('maps a 429 to busy', () => {
     expect(asTableauAgentError(cesError(429), { tool: 'ask' })?.type).toBe('tableau-agent-busy');
   });
