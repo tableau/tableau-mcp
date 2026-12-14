@@ -458,6 +458,31 @@ describe('cabuAskTool', () => {
       expect(mocks.mockAskUtterance).toHaveBeenCalled();
     });
 
+    it('asks when the workbook connection is named with its project', async () => {
+      mocks.mockQueryDatasource.mockResolvedValue({
+        id: datasourceLuid,
+        name: 'Superstore',
+        project: { id: 'project-1', name: 'Sales' },
+      });
+      mocks.mockQueryWorkbookConnections.mockResolvedValue([
+        {
+          id: 'connection-1',
+          datasource: { id: 'connection-ds-1', name: 'Superstore | Project : Sales' },
+        },
+      ]);
+
+      const result = await getToolResult({
+        conversationToken: tokenWith({
+          workbookLuid,
+          datasources: [{ datasourceLuid, vdsDatasourceLuid: 'connection-ds-1' }],
+        }),
+        question: 'q',
+      });
+
+      expect(result.isError).toBe(false);
+      expect(mocks.mockAskUtterance).toHaveBeenCalled();
+    });
+
     it('rejects an allowed datasourceLuid paired with the connection to a different datasource', async () => {
       const result = await getToolResult({
         conversationToken: tokenWith({
