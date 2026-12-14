@@ -58,7 +58,7 @@ if (!baseRef) {
     nextVersions[pkg] = next;
   }
 
-  console.log(`Released files changed: ${releasedPaths.join(', ') || '(none)'}`);
+  console.log(`Changed files: ${releasedPaths.join(', ') || '(none)'}`);
   for (const pkg of releasedPackages) {
     console.log(
       targets.has(pkg)
