@@ -42,12 +42,11 @@ if (!baseRef) {
   const targets = findBumpTargets(releasedPaths, await readBundleInputs());
   const bumpTypes = readBumpTypes(process.env.PR_BODY ?? '');
 
+  const baseWebVersion = readVersion(await git('show', `${baseRef}:package.json`));
+  const baseDesktopVersionFile = await gitShowIfExists(`${baseRef}:${desktopVersionPath}`);
   const baseVersions: Record<ReleasedPackage, string> = {
-    web: readVersion(await git('show', `${baseRef}:package.json`)),
-    desktop: readVersion(
-      (await gitShowIfExists(`${baseRef}:${desktopVersionPath}`)) ??
-        (await readFile(desktopVersionPath, 'utf-8')),
-    ),
+    web: baseWebVersion,
+    desktop: baseDesktopVersionFile ? readVersion(baseDesktopVersionFile) : baseWebVersion,
   };
   const nextVersions = { ...baseVersions };
   for (const pkg of targets) {
