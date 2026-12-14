@@ -4,6 +4,7 @@ on:
     types: [published]
 jobs:
   publish-npm:
+    if: startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -63,6 +64,7 @@ jobs:
             npm publish "$PACKAGE_TARBALL"
           fi
   upload-mcpb:
+    if: startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     permissions:
       contents: write # Needed to upload release assets

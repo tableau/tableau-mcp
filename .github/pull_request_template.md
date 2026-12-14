@@ -38,7 +38,17 @@ only changes how bind-template handles a workbook with no data." Write your own,
 
 ## Version Bump
 
-Version is bumped automatically after merge. Select the bump this PR needs (defaults to Patch if none selected):
+Versions are bumped automatically. A change to Desktop code bumps only the Desktop version, a change
+to Web code bumps only the Web version, and anything else bumps both. Select the bump each package
+needs (defaults to Patch if none selected):
+
+### Web
+
+- [ ] Patch
+- [ ] Minor
+- [ ] Major
+
+### Desktop
 
 - [ ] Patch
 - [ ] Minor

@@ -4,12 +4,12 @@ import os from 'os';
 import { join } from 'path';
 import { Err, Ok } from 'ts-results-es';
 
-import pkg from '../../../package.json';
 import { Config } from '../../config.desktop.js';
 import { createCallDeadline } from '../../desktop/callDeadline.js';
 import * as episodeEvents from '../../desktop/episode-events.js';
 import { beginEpisode, resetEpisodeEventsForTests } from '../../desktop/episode-events.js';
 import { sessionRouteState } from '../../desktop/route/route-state.js';
+import desktopPkg from '../../desktop/version.json';
 import { McpToolError } from '../../errors/mcpToolError.js';
 import * as loggerModule from '../../logging/logger.js';
 import { DesktopMcpServer } from '../../server.desktop.js';
@@ -434,7 +434,7 @@ describe('DesktopTool product telemetry', () => {
       auth_type: 'desktop',
       mcp_protocol_version: 'unknown',
       parameters: '',
-      mcp_version: pkg.version,
+      mcp_version: desktopPkg.version,
       // stdio fallback: the global McpServer mock's getClientVersion()
       client_name: 'test-client',
       client_version: '1.0.0',
@@ -451,7 +451,7 @@ describe('DesktopTool product telemetry', () => {
     expect(mockTelemetrySend).toHaveBeenCalledWith(
       'tool_call',
       expect.objectContaining({
-        mcp_version: pkg.version,
+        mcp_version: desktopPkg.version,
         client_name: 'tableau-studio',
         client_version: '2.3.4',
       }),

@@ -1,4 +1,4 @@
-import pkg from '../../../package.json';
+import desktopPkg from '../version.json';
 import { MIN_SUPPORTED_API_VERSION } from './apiVersion.js';
 import { ExternalApiHttp } from './externalApiHttp.js';
 import { MockExternalApiServer, startMockExternalApiServer } from './mockExternalApiServer.js';
@@ -97,7 +97,7 @@ describe('ExternalApiHttp', () => {
 
   it('identifies this server in the User-Agent instead of the runtime default', async () => {
     await http.getOk(EXTERNAL_API_ROUTES.health);
-    expect(server.requests.at(-1)?.userAgent).toBe(`tableau-desktop-mcp/${pkg.version}`);
+    expect(server.requests.at(-1)?.userAgent).toBe(`tableau-desktop-mcp/${desktopPkg.version}`);
   });
 
   it('sends a configured User-Agent on every request', async () => {

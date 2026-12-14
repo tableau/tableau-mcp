@@ -292,10 +292,11 @@ Feature flags gate in-development features and are internal: customers don't kno
 
 ## Versioning & Releases
 
-`package.json`'s version is bumped automatically — do NOT manually edit the `version` field or run `npm run version:*` in a PR. `.github/workflows/auto-version-bump.yml` bumps it after merge to `main`, commits, and tags (`vX.Y.Z`).
+The Web and Desktop packages have separate versions: Web in `package.json`, Desktop in `src/desktop/version.json`. Both are bumped automatically — do NOT manually edit either `version` field or run `npm run version:*` in a PR. `.github/workflows/auto-version-bump.yml` runs `src/scripts/bumpVersions.ts` on every PR push, commits the bump to the PR branch, and tags the merged versions on `main` (`vX.Y.Z` for Web, `desktop-vX.Y.Z` for Desktop).
 
-- Default bump is **patch**. To request minor/major instead, check the corresponding box under "Version Bump" in the PR description (see `.github/pull_request_template.md`) — the workflow reads the merged PR's checklist to decide the bump type.
-- Publishing to npm (`publish.yml`) is a separate, manual step: promoting a tag to a GitHub Release triggers it.
+- A PR bumps Desktop only when it changes Desktop code, Web only when it changes code that only the Web bundle imports, and both otherwise (shared code, dependencies, scripts, config). `src/scripts/versionBump.ts` holds the rules.
+- Default bump is **patch**. To request minor/major instead, check the box under "Version Bump" → "Web" or "Desktop" in the PR description (see `.github/pull_request_template.md`). A body with no Desktop heading applies the Web choice to both.
+- Publishing to npm (`publish.yml`) is a separate, manual step: promoting a `v*` tag to a GitHub Release triggers it. The Web release workflows skip any other tag.
 - `.github/workflows/*.yml` files may be blocked from being read/edited by endpoint security tooling in some sandboxes — if so, hand the diff to the user as text for them to apply.
 
 ## NPM Package
