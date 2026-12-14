@@ -66,6 +66,19 @@ vi.mock('./features/init.js', () => ({
   getFeatureGate: vi.fn(() => mocks.mockFeatureGate),
 }));
 
+// No group ships yet, so the group tests run against a stand-in.
+vi.mock('./server/oauth/groupScopes.js', () => ({
+  GROUP_SCOPES: {
+    'tableau:test_group:all': [
+      'tableau:content:read',
+      'tableau:insight_definitions_metrics:read',
+      'tableau:insight_metrics:read',
+      'tableau:insights:read',
+      'tableau:permissions:read',
+    ],
+  },
+}));
+
 vi.mock('fs/promises', () => ({
   readFile: (...args: any[]) => mocks.mockReadFile(...args),
 }));
@@ -560,7 +573,7 @@ describe('server', () => {
       const grant = [
         'tableau:mcp:pulse:read',
         'tableau:mcp:datasource:read',
-        'tableau:insights:embed',
+        'tableau:test_group:all',
         'tableau:mcp_site_settings:read',
       ];
 

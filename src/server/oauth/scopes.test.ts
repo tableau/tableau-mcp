@@ -12,7 +12,6 @@ import {
   getSupportedApiScopes,
   getSupportedMcpScopes,
   getSupportedScopes,
-  GROUP_SCOPES,
   isScopeGranted,
   isValidScope,
   MCP_WILDCARD_SCOPE,
@@ -35,6 +34,19 @@ vi.mock('../../features/init.js', () => ({
   getFeatureGate: () => ({
     isFeatureEnabled: mocks.mockIsFeatureEnabled,
   }),
+}));
+
+// No group ships yet, so the group tests run against a stand-in.
+vi.mock('./groupScopes.js', () => ({
+  GROUP_SCOPES: {
+    'tableau:test_group:all': [
+      'tableau:content:read',
+      'tableau:insight_definitions_metrics:read',
+      'tableau:insight_metrics:read',
+      'tableau:insights:read',
+      'tableau:permissions:read',
+    ],
+  },
 }));
 
 const mockGetConfig = vi.mocked(configModule.getConfig);
@@ -1181,7 +1193,7 @@ describe('scopes', () => {
   });
 
   describe('isScopeGranted', () => {
-    const G = 'tableau:insights:embed';
+    const G = 'tableau:test_group:all';
     const off = { wildcard: false, groupings: false };
     const wildcardOn = { wildcard: true, groupings: false };
     const groupingsOn = { wildcard: false, groupings: true };
@@ -1276,41 +1288,12 @@ describe('scopes', () => {
   });
 
   describe('scope groupings', () => {
-    const G = 'tableau:insights:embed';
+    const G = 'tableau:test_group:all';
     const groupingsOn = async (featureName: string): Promise<boolean> =>
       featureName === 'scope-groupings';
 
     beforeEach(() => {
       mockGetConfig.mockReturnValue({ adminToolsEnabled: false } as any);
-    });
-
-    describe('GROUP_SCOPES', () => {
-      it('maps tableau:insights:embed to its member scopes', () => {
-        expect(GROUP_SCOPES[G]).toEqual([
-          'tableau:content:read',
-          'tableau:insight_definitions_metrics:read',
-          'tableau:insight_metrics:create',
-          'tableau:insight_metrics:read',
-          'tableau:insights:read',
-          'tableau:insights_summary:read',
-          'tableau:insights_summary:create',
-          'tableau:insights_qna:create',
-          'tableau:insights_gai_premium:create',
-          'tableau:insight_brief:create',
-          'tableau:insight_datasources:list',
-          'tableau:insights_alerts:read',
-          'tableau:labels:read',
-          'tableau:metric_subscriptions:create',
-          'tableau:metric_subscriptions:read',
-          'tableau:metric_subscriptions:update',
-          'tableau:metric_subscriptions:delete',
-          'tableau:user_preferences:read',
-          'tableau:entitlements:read',
-          'tableau:permissions:update',
-          'tableau:permissions:delete',
-          'tableau:permissions:read',
-        ]);
-      });
     });
 
     describe('collapseGroupScopes', () => {

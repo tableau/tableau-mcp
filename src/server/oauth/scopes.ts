@@ -20,6 +20,7 @@ import { getTableauServerInfo } from '../../getTableauServerInfo.js';
 import { REGISTRATION_CONDITION_API_SCOPES } from '../../tools/web/registrationConditions.js';
 import { isDataAppVersionSupported } from '../../tools/web/scaffoldDataApp/dataAppVersion.js';
 import type { WebToolName } from '../../tools/web/toolName.js';
+import { GROUP_SCOPES } from './groupScopes.js';
 
 /**
  * MCP Scopes supported by the Tableau MCP server
@@ -271,40 +272,7 @@ export function collapseMcpScopes(
     : [...scopes];
 }
 
-export type GroupScope = 'tableau:insights:embed';
-
-/**
- * Each group is one Tableau API scope that grants every scope listed for it. Advertised in place of
- * those scopes when scope groupings are on, so the list clients request stays short.
- */
-export const GROUP_SCOPES: Readonly<Record<GroupScope, ReadonlyArray<string>>> = {
-  'tableau:insights:embed': [
-    'tableau:content:read',
-    'tableau:insight_definitions_metrics:read',
-    'tableau:insight_metrics:create',
-    'tableau:insight_metrics:read',
-    'tableau:insights:read',
-    'tableau:insights_summary:read',
-    'tableau:insights_summary:create',
-    'tableau:insights_qna:create',
-    'tableau:insights_gai_premium:create',
-    'tableau:insight_brief:create',
-    'tableau:insight_datasources:list',
-    'tableau:insights_alerts:read',
-    'tableau:labels:read',
-    'tableau:metric_subscriptions:create',
-    'tableau:metric_subscriptions:read',
-    'tableau:metric_subscriptions:update',
-    'tableau:metric_subscriptions:delete',
-    'tableau:user_preferences:read',
-    'tableau:entitlements:read',
-    'tableau:permissions:update',
-    'tableau:permissions:delete',
-    'tableau:permissions:read',
-  ],
-};
-
-function isGroupScope(scope: string): scope is GroupScope {
+function isGroupScope(scope: string): boolean {
   return Object.hasOwn(GROUP_SCOPES, scope);
 }
 

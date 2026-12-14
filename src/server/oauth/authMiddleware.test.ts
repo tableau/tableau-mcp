@@ -26,6 +26,19 @@ vi.mock('../../features/init.js', () => ({
   getFeatureGate: () => ({ isFeatureEnabled: mocks.isFeatureEnabled }),
 }));
 
+// No group ships yet, so the group tests run against a stand-in.
+vi.mock('./groupScopes.js', () => ({
+  GROUP_SCOPES: {
+    'tableau:test_group:all': [
+      'tableau:content:read',
+      'tableau:insight_definitions_metrics:read',
+      'tableau:insight_metrics:read',
+      'tableau:insights:read',
+      'tableau:permissions:read',
+    ],
+  },
+}));
+
 // Minimal Express response double capturing status / headers / json body.
 function makeRes(): any {
   const res: any = {
@@ -1106,7 +1119,7 @@ describe('MCP wildcard scope', () => {
 
 describe('scope groupings', () => {
   const clientId = 'test-client';
-  const G = 'tableau:insights:embed';
+  const G = 'tableau:test_group:all';
   const tool = 'list-pulse-metrics-from-metric-ids';
 
   beforeEach(() => {
