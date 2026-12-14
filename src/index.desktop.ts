@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import dotenv from 'dotenv';
 
+import pkg from '../package.json';
 import { getConfig } from './config.js';
-import desktopPkg from './desktop/version.json';
 import { FileLogger, setFileLogger } from './logging/fileLogger.js';
 import { log } from './logging/logger.js';
 import { isNotificationLevel } from './logging/notification.js';
@@ -11,7 +11,7 @@ import { initializeWebRuntime } from './server/webRuntime.js';
 import { runServer, startDesktopProfile } from './startup.desktop.js';
 import { resolveTransportProfile } from './transportProfile.js';
 
-const serverVersion = desktopPkg.version;
+const serverVersion = pkg.version;
 
 // The shipped tableau-mcp-desktop binary now serves BOTH profiles from one artifact,
 // selected purely by TRANSPORT — so Tableau Agent can spawn the web/insights profile

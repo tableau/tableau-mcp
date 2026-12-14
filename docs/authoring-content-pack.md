@@ -83,7 +83,7 @@ The engine (this MCP server / binder) declares what it understands:
 - `SUPPORTED_SCHEMA_VERSION` — the max **content** schema the engine can read (mirrors the generator's
   `SCHEMA_VERSION`, "1" today).
 - `SUPPORTED_PACK_FORMAT_VERSION` — the max **envelope** format the engine can parse ("1").
-- `engineVersion` — this build's version (`package.json` version), for the engine-compat range.
+- `engineVersion` — this build's Desktop version (`src/desktop/version.json`), for the engine-compat range.
 
 Gates, all fail-closed (a rejected pack is **never partially read** — it drops the whole pack to the
 fallback ladder):
