@@ -84,12 +84,16 @@ describe('readSkillArchive', () => {
     );
   });
 
-  it('validates paths outside general before ignoring those entries', async () => {
-    await expect(
-      readSkillArchive(
-        await archive([file(`${GENERAL}/inventory/SKILL.md`), file(`${ROOT}/other/../unsafe.md`)]),
-      ),
-    ).rejects.toThrow('Unsafe path');
+  it('ignores unsafe-looking filenames outside general without serving them', async () => {
+    const snapshot = await readSkillArchive(
+      await archive([
+        file(`${GENERAL}/inventory/SKILL.md`),
+        file(`${ROOT}/other/../unsafe.md`),
+        file(`${ROOT}/other/back\\slash.md`),
+      ]),
+    );
+    expect(snapshot).toHaveLength(1);
+    expect([...snapshot[0].files.keys()]).toEqual(['SKILL.md']);
   });
 
   it('still rejects budget overruns in a symlink-excluded skill in either order', async () => {

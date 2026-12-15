@@ -35,7 +35,7 @@ async function readDownload(response: Response, maxDownloadBytes: number): Promi
   return Buffer.concat(chunks, size);
 }
 
-/** Validate every archive path, including entries outside the selected subtree. */
+/** Check the archive root, select general, then validate only paths that may be served. */
 function validateArchivePath(
   path: string,
   expectedRoot?: string,
@@ -45,13 +45,6 @@ function validateArchivePath(
 } {
   const normalized = path.replace(/\/$/, '');
   const parts = normalized.split('/');
-  if (
-    normalized.includes('\\') ||
-    normalized.includes('\0') ||
-    parts.some((part) => !part || part === '.' || part === '..')
-  ) {
-    throw new Error('Unsafe path in skills repository archive');
-  }
   const [archiveRoot, ...repositoryParts] = parts;
   if (
     !/^tableau-tableau-ai-utilities-[a-zA-Z0-9]+$/.test(archiveRoot) ||
@@ -67,6 +60,14 @@ function validateArchivePath(
       : repositoryPath.startsWith(generalPrefix)
         ? repositoryPath.slice(generalPrefix.length)
         : undefined;
+  if (
+    pathWithinGeneral !== undefined &&
+    (normalized.includes('\\') ||
+      normalized.includes('\0') ||
+      parts.some((part) => !part || part === '.' || part === '..'))
+  ) {
+    throw new Error('Unsafe path in skills repository archive');
+  }
   return { archiveRoot, pathWithinGeneral };
 }
 
