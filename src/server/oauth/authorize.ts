@@ -331,7 +331,9 @@ export async function getClientFromMetadataDoc(
         client.get(clientMetadataUrl.toString(), {
           timeout: 5000,
           maxContentLength: 5 * 1024, // 5 KB
-          maxRedirects: 3,
+          // A redirect hop would skip the SSRF check and DNS pinning above. The document's
+          // client_id must equal this URL anyway, so a legitimate client never needs one.
+          maxRedirects: 0,
           headers: {
             Accept: 'application/json',
             Host: originalHostname,
