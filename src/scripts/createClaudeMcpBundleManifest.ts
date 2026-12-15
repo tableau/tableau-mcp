@@ -591,6 +591,14 @@ const envVars = {
     required: false,
     sensitive: false,
   },
+  ENABLE_SCOPE_GROUPINGS: {
+    includeInUserConfig: false,
+    type: 'boolean',
+    title: 'Enable Scope Groupings',
+    description: 'Advertise group API scopes in place of the individual API scopes they grant.',
+    required: false,
+    sensitive: false,
+  },
   OAUTH_DISABLE_SCOPES: {
     includeInUserConfig: false,
     type: 'boolean',
