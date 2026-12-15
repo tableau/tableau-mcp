@@ -8,22 +8,34 @@ sidebar_position: 8
 <span className="toolAvailability">Available September 2026 and later.</span>
 {/* /availability */}
 
-Reads the aggregated summary rows on a populated worksheet in the workbook open in the connected %product_name% instance — only the fields on the view, not its chart specification. You choose the worksheet with `worksheetName`, giving either its name or its id, or omit it when the workbook has exactly one worksheet. This is the first thing to check when answering a data question or making an authoring choice: inspect the underlying rows before reasoning about charts, calculations, or filters. The result carries only the fields that are on the view, so a field must be added to the marks card (for example, to Detail) before it appears here. This is a read-only operation that makes no changes to the workbook.
+Reads the aggregated summary rows on a populated worksheet in the workbook open in the connected %product_name% instance — only the fields on the view, not its chart specification. You choose the worksheet with `worksheetId`. This is the first thing to check when answering a data question or making an authoring choice: inspect the underlying rows before reasoning about charts, calculations, or filters. The result carries only the fields that are on the view, so a field must be added to the marks card (for example, to Detail) before it appears here. This is a read-only operation that makes no changes to the workbook.
 
 ## APIs called
 
 This tool reads from the workbook open in the running %product_name% instance, not the Tableau Cloud or Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. Because this API is local rather than a cloud service, it uses **no OAuth scopes**; each call is authorized instead by the running %product_name% instance's **per-session bearer token over the loopback interface**. A workbook must be open in the resolved %product_name% session.
 
-- Reads the worksheet inventory of the open workbook to resolve the target worksheet by name or id. Authorized by the session's loopback bearer token; requires a workbook to be open in the session.
+- Reads the worksheet inventory of the open workbook to resolve the target worksheet by id. Authorized by the session's loopback bearer token; requires a workbook to be open in the session.
   - `GET /v<x>/workbook/worksheets` — list the worksheets in the open workbook. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
 - Reads the aggregated summary data (the rows and columns on the view) for the resolved worksheet, honoring the row cap and optional field selection. Authorized by the session's loopback bearer token.
   - `GET /v<x>/workbook/worksheets/{id}/summaryData` — read the worksheet's summary data. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/getWorksheetSummaryData)
 - When the first read returns no columns, renders the worksheet once to materialize it, then reads the summary again.
   - `GET /v<x>/workbook/worksheets/{id}/image` — render the worksheet as a PNG. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/exportWorksheetImage)
 
-## Optional arguments
+## Required arguments
 
-Every argument is optional, including the worksheet selector: supply the worksheet with `worksheetName`, or with its deprecated alias `worksheet`, or with neither when the open workbook has exactly one worksheet.
+### `worksheetId`
+
+Id of the worksheet to read, as listed by `get-sheets`. A worksheet name is still matched when no id matches.
+
+#### Example
+
+`"sheet-sales"`
+
+#### Worksheet resolution
+
+If the value matches no worksheet, the tool returns an error listing the available worksheet names and ids. If the value matches more than one worksheet by name, the tool returns an error listing the matching worksheets; pass the worksheet's id instead.
+
+## Optional arguments
 
 ### `session`
 Identifier of the target %product_name% session. When omitted, the session is resolved automatically (for example, when exactly one %product_name% instance is connected).
@@ -31,34 +43,6 @@ Identifier of the target %product_name% session. When omitted, the session is re
 #### Example
 
 `"12345"`
-
-<hr />
-
-### `worksheetName`
-
-Name or id of the worksheet to read. When omitted, the worksheet is resolved automatically only if the open workbook has exactly one worksheet; otherwise the tool returns an error listing the available worksheets so a specific one can be chosen.
-
-#### Example
-
-`"Sales by Region"`
-
-#### Worksheet resolution
-
-If the value matches no worksheet, the tool returns an error listing the available worksheet names and ids. If the value matches more than one worksheet by name, the tool returns an error listing the matching worksheets so the ambiguity can be resolved (for example, by passing the worksheet's id instead of its name).
-
-<hr />
-
-### `worksheet`
-
-Deprecated alias of `worksheetName`, kept working so existing callers do not break. It accepts exactly the same values — a name or an id — so it is not a second way of identifying the worksheet, just the older key for the same one. Prefer `worksheetName`. Supplying both is allowed only when the two are identical; if they disagree the call is refused with an error naming both values rather than picking one. Unlike the other tools that take this pair, supplying neither is legal here — that is the "omit when the workbook has exactly one worksheet" case described under [`worksheetName`](#worksheetname).
-
-#### Example
-
-`"Sales by Region"`
-
-:::note
-When no worksheet is named and the workbook has more than one, the tool refuses with `Multiple worksheets exist. Specify worksheet by name or id.` and lists the available worksheets as `name (id)`.
-:::
 
 <hr />
 
@@ -95,7 +79,7 @@ Each name has to match a column the worksheet returned. A name that matches more
 
 ## Example result
 
-### Summary data for a resolved worksheet (`worksheetName: "Sales by Region"`, `maxRows: 50`, `columns: ["Region", "Sales"]`)
+### Summary data for a resolved worksheet (`worksheetId: "sheet-sales"`, `maxRows: 50`, `columns: ["Region", "Sales"]`)
 
 ```json
 {

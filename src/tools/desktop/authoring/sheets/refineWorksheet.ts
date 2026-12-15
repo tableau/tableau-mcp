@@ -62,6 +62,7 @@ import {
 } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, UnknownError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
+import { objectIdParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 
 type RefineOperation =
@@ -86,7 +87,7 @@ type RefineWorksheetToolResult =
   | {
       refined: false;
       operation: RefineOperation;
-      worksheetName: string;
+      worksheetName?: string;
       reason: string;
       applied?: true;
       retrySafe?: false;
@@ -96,7 +97,7 @@ type RefineWorksheetToolResult =
 /** A hand-back-to-the-standard-path refusal — not an error, so isError stays false. */
 function refusal(
   operation: RefineOperation,
-  worksheetName: string,
+  worksheetName: string | undefined,
   reason: string,
 ): Ok<RefineWorksheetToolResult> {
   return new Ok({ refined: false, operation, worksheetName, reason });
@@ -147,7 +148,7 @@ function appliedButUnconfirmed(
 
 const paramsSchema = {
   session: z.string().optional().describe('Session; omit if one.'),
-  worksheetName: z.string().min(1).describe('Sheet.'),
+  worksheetId: objectIdParam('worksheet'),
   operation: z
     .enum([
       'top_n',
@@ -201,7 +202,7 @@ export const getRefineWorksheetTool = (
     callback: async (
       {
         session,
-        worksheetName,
+        worksheetId,
         operation,
         topN,
         sortDirection,
@@ -217,7 +218,7 @@ export const getRefineWorksheetTool = (
         extra,
         args: {
           session,
-          worksheetName,
+          worksheetId,
           operation,
           topN,
           sortDirection,
@@ -228,8 +229,8 @@ export const getRefineWorksheetTool = (
           preset,
         },
         callback: async () => {
-          if (!worksheetName || !worksheetName.trim()) {
-            return new ArgsValidationError('worksheetName is required.').toErr();
+          if (!worksheetId || !worksheetId.trim()) {
+            return new ArgsValidationError('worksheetId is required.').toErr();
           }
 
           // Per-operation required params — enforced here (not in the JSON Schema) so the
@@ -257,7 +258,7 @@ export const getRefineWorksheetTool = (
           if (isRoundBarOperation && preset !== 'subtle') {
             return refusal(
               operation,
-              worksheetName,
+              undefined,
               `${operation} requires preset=subtle; no worksheet change was sent.`,
             );
           }
@@ -270,7 +271,7 @@ export const getRefineWorksheetTool = (
 
           // 1. Initial fetch of the target worksheet.
           const fetched = await getWorksheetXml({
-            worksheetName,
+            worksheetName: worksheetId,
             executor,
             signal: extra.signal,
           });

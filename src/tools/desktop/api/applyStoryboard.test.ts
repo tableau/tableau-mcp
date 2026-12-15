@@ -23,6 +23,8 @@ vi.mock('../../../desktop/cachePath.js', async (importOriginal) => ({
 }));
 vi.mock('fs');
 
+const STORYBOARD_ID = '{8C4B2D6E-1A3F-4B5C-8D7E-9F0A1B2C3D4E}';
+
 describe('applyStoryboardTool', () => {
   const resultSchema = z.object({ message: z.string() });
   const structuredSchema = z.object({
@@ -50,7 +52,7 @@ describe('applyStoryboardTool', () => {
     expect(tool.description).toContain('freshness check');
     expect(tool.paramsSchema).toMatchObject({
       session: expect.any(Object),
-      storyboardName: expect.any(Object),
+      storyboardId: expect.any(Object),
       storyboardFile: expect.any(Object),
     });
     expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
@@ -81,7 +83,9 @@ describe('applyStoryboardTool', () => {
     const mockXml = '<dashboard name="QBR Story" type="storyboard"><zones></zones></dashboard>';
     const loadSpy = vi
       .spyOn(loadDashboardXmlModule, 'loadStoryboardXml')
-      .mockResolvedValue(Ok({ validationWarnings: [], documentWarnings: [] }));
+      .mockResolvedValue(
+        Ok({ validationWarnings: [], documentWarnings: [], appliedName: 'QBR Story' }),
+      );
 
     const result = await getToolResult({ storyboardXml: mockXml });
 
@@ -91,7 +95,7 @@ describe('applyStoryboardTool', () => {
     expect(resultObj.message).toContain('Successfully applied storyboard update');
     expect(resultObj.message).toContain('HOST VERIFICATION — unverified');
     expect(loadSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ storyboardName: 'QBR Story', xml: mockXml }),
+      expect.objectContaining({ storyboardName: STORYBOARD_ID, xml: mockXml }),
     );
 
     // The text block is unchanged: it still carries only { message }.
@@ -231,14 +235,14 @@ describe('applyStoryboardTool', () => {
 
 async function getToolResult({
   session = '12345',
-  storyboardName = 'QBR Story',
+  storyboardId = STORYBOARD_ID,
   storyboardFile,
   storyboardXml,
   mockExecutor = vi.fn().mockResolvedValue({}),
   customSignal,
 }: {
   session?: string;
-  storyboardName?: string;
+  storyboardId?: string;
   storyboardFile?: string;
   storyboardXml?: string;
   mockExecutor?: TableauDesktopToolContext['getExecutor'];
@@ -259,5 +263,5 @@ async function getToolResult({
     getExecutor: mockExecutor,
     ...(customSignal && { signal: customSignal }),
   };
-  return await callback({ session, storyboardName, storyboardFile }, extra);
+  return await callback({ session, storyboardId, storyboardFile }, extra);
 }

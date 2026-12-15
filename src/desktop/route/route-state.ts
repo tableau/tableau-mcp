@@ -70,8 +70,8 @@ export interface BindRecoveryProposalContext {
   arguments: {
     session: string;
     ask: string;
-    target_worksheet?: string;
-    datasource?: string;
+    worksheetId?: string;
+    datasourceId?: string;
     auto_apply: true;
   };
   recommended?: {
@@ -170,7 +170,7 @@ export interface BindRecoveryRecord {
     detail: string;
     /** Internal datasource name the blocked pie was bound on; a replay must stay on it. */
     datasource: string;
-    /** Raw target_worksheet of the blocked call; a replay must repeat it. */
+    /** Worksheet id the blocked call targeted; a replay must target the same worksheet. */
     targetWorksheet?: string;
     /** Set while the confirmed call that borrowed this grant is in flight; only an untagged grant is honored. */
     reservationId?: number;

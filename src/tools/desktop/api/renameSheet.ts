@@ -6,14 +6,14 @@ import { resolveSession } from '../../../desktop/session/sessionResolution.js';
 import { withApplyLock } from '../../../desktop/wrappers/applyMutex.js';
 import { DesktopCommandExecutionError } from '../../../errors/mcpToolError.desktop.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { commandOk, commandSuccessResult } from './desktopCommandResult.js';
 import { resolveSheetRef } from './resolveSheetRef.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  sheet: z.string().describe('Worksheet, dashboard, or storyboard name/id to rename.'),
+  sheetId: objectIdParam('sheet'),
   name: z.string().trim().min(1).describe('The new name for the sheet.'),
 };
 const title = 'Rename Sheet';
@@ -23,7 +23,7 @@ export const getRenameSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
     server,
     name: 'rename-sheet',
     title,
-    description: 'Rename a worksheet, dashboard, or storyboard by name or id.',
+    description: 'Rename a worksheet, dashboard, or storyboard by id.',
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
@@ -31,10 +31,10 @@ export const getRenameSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
       openWorldHint: false,
     },
     paramsSchema,
-    callback: async ({ session, sheet, name }, extra): Promise<CallToolResult> => {
+    callback: async ({ session, sheetId, name }, extra): Promise<CallToolResult> => {
       return await renameSheetTool.logAndExecute({
         extra,
-        args: { session, sheet, name },
+        args: { session, sheetId, name },
         getSuccessResult: commandSuccessResult,
         callback: async () => {
           const sessionResult = resolveSession(session);
@@ -43,7 +43,7 @@ export const getRenameSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
           }
 
           return await withApplyLock(async () => {
-            const refResult = await resolveSheetRef({ session, sheet, extra });
+            const refResult = await resolveSheetRef({ session, sheet: sheetId, extra });
             if (refResult.isErr()) {
               return refResult.error.toErr();
             }

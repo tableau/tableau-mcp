@@ -18,14 +18,14 @@ import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.de
 import { ArgsValidationError, XmlModificationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import { resolveShelfField } from '../../api/resolveShelfField.js';
-import { sessionParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 
 const displayUnitsSchema = z.enum(['none', 'thousands', 'millions', 'billions']);
 const currencySymbolSchema = z.enum(['$', '€', '£', '¥']);
 const numberFormatSchema = z
   .object({
-    field: z.string().trim().min(1).max(255),
+    field: z.string().trim().min(1),
     kind: z.enum(['number', 'currency', 'percentage']),
     decimals: z.number().int().min(0).max(2).optional(),
     displayUnits: displayUnitsSchema.optional(),
@@ -57,7 +57,7 @@ const numberFormatSchema = z
 
 const worksheetFormatSchema = z
   .object({
-    name: z.string().trim().min(1).max(255),
+    worksheetId: objectIdParam('worksheet').trim(),
     showLabels: z.boolean().optional(),
     numberFormats: z.array(numberFormatSchema).min(1).max(12).optional(),
   })
@@ -113,7 +113,7 @@ export const getFormatWorksheetsTool = (
           for (const request of worksheets) {
             const item = resolveItemByNameOrId(
               'Worksheet',
-              request.name,
+              request.worksheetId,
               listed.value.worksheets ?? [],
             );
             if (item.isErr()) return item.error.toErr();

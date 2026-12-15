@@ -4,9 +4,9 @@ sidebar_position: 2
 
 # Author Action
 
-{/* availability */}
+{/* availability _/}
 <span className="toolAvailability">Available September 2026 and later.</span>
-{/* /availability */}
+{/_ /availability */}
 
 Authors an action in the workbook currently open in %product_name%. An action wires a mark interaction on a source worksheet (or, in `url`, `filter`, and `highlight` modes, a source dashboard) to a target elsewhere in the workbook: when the reader interacts with marks on the source, the action fires and updates that target. The new action is added to the workbook and the change is verified before the tool reports success.
 
@@ -69,11 +69,11 @@ Authors a parameter-change action. `sourceField` and `targetParameter` are both 
 
 #### `set` mode
 
-Authors a set-change action. `targetSet` is required and `targetParameter` must not be supplied. `datasource`, `setMembership`, `clearSelection`, and `singleSelect` shape how the set is resolved and updated; `sourceField` has no effect, because the members driving the set come from the marks the reader selects.
+Authors a set-change action. `targetSet` is required and `targetParameter` must not be supplied. `datasourceId`, `setMembership`, `clearSelection`, and `singleSelect` shape how the set is resolved and updated; `sourceField` has no effect, because the members driving the set come from the marks the reader selects.
 
 #### `url` mode
 
-Authors a URL action. `url` is required; `targetParameter` and `targetSet` must not be supplied. Set `sourceWorksheet`, `sourceDashboard`, or both. `sourceField` has no effect — field values are inserted into the URL with `<[Field Name]>` placeholders.
+Authors a URL action. `url` is required; `targetParameter` and `targetSet` must not be supplied. Set `sourceWorksheetId`, `sourceDashboardId`, or both. `sourceField` has no effect — field values are inserted into the URL with `<[Field Name]>` placeholders.
 
 #### Example
 
@@ -109,35 +109,35 @@ The caption must not match that of an action already in the workbook — paramet
 
 <hr />
 
-### `sourceWorksheet`
+### `sourceWorksheetId`
 
-The worksheet whose mark interaction triggers the action. In `parameter` and `set` modes it must be non-empty and name a worksheet in the open workbook. In `url`, `filter`, and `highlight` modes it may be empty when `sourceDashboard` supplies the source instead.
+The id of the worksheet whose mark interaction triggers the action. In `parameter` and `set` modes it must be non-empty and identify a worksheet in the open workbook; an exact worksheet name is also accepted. In `url`, `filter`, and `highlight` modes it may be empty when `sourceDashboardId` supplies the source instead.
 
 :::note
-In `parameter` mode the source worksheet must expose `sourceField`. In `set` mode it must show marks whose members belong to the target set's dimension. In `url`, `filter`, and `highlight` modes the source can be this worksheet, a dashboard (`sourceDashboard`), or both — do not pass a dashboard name here.
+In `parameter` mode the source worksheet must expose `sourceField`. In `set` mode it must show marks whose members belong to the target set's dimension. In `url`, `filter`, and `highlight` modes the source can be this worksheet, a dashboard (`sourceDashboardId`), or both — do not pass a dashboard id here.
 :::
 
 :::note
-A dashboard name in `sourceWorksheet` is refused: pass it as `sourceDashboard` and leave `sourceWorksheet` empty (or set `sourceWorksheet` to a worksheet inside that dashboard). A worksheet name in `sourceDashboard` is refused: pass it as `sourceWorksheet` instead.
+A dashboard in `sourceWorksheetId` is refused: pass its id as `sourceDashboardId` and leave `sourceWorksheetId` empty (or set `sourceWorksheetId` to a worksheet inside that dashboard). A worksheet in `sourceDashboardId` is refused: pass its id as `sourceWorksheetId` instead.
 :::
 
 #### Example
 
 ```json
-{ "sourceWorksheet": "Profit" }
+{ "sourceWorksheetId": "{8A3C1F2E-0B7D-4E5A-9C6B-2D1E0F3A4B5C}" }
 ```
 
 :::note
-- The name you passed is a dashboard, not a worksheet. Pass it as sourceDashboard and omit sourceWorksheet (or set sourceWorksheet to a worksheet inside the dashboard) so the action is scoped to the dashboard.
-- The name you passed is a worksheet, not a dashboard. Pass it as sourceWorksheet instead.
-- edit replaces the full definition: pass sourceWorksheet, or '' for a dashboard-only url, filter, or highlight source.
-- filter mode requires a source: set sourceWorksheet, sourceDashboard, or both.
-- highlight mode requires a source: set sourceWorksheet, sourceDashboard, or both.
-- url mode requires a source: set sourceWorksheet, sourceDashboard, or both.
-- sourceWorksheet is required in parameter and set mode (mode defaults to parameter).
-- sourceWorksheet " " was not found. Available worksheets: the worksheet names in the workbook, or none. The quotation is the name you passed.
-- sourceDashboard " " has no zones but sourceWorksheet " " was passed. The quotations are the dashboard and worksheet names you passed.
-- sourceWorksheet " " is not on dashboard " ". Worksheets on that dashboard: the worksheet names, or none. Pass a worksheet that is on the dashboard, or omit sourceDashboard to scope the action to the worksheet. The quotations are the worksheet and dashboard names you passed.
+- The sheet you passed is a dashboard, not a worksheet. Pass its id as sourceDashboardId and omit sourceWorksheetId (or set sourceWorksheetId to a worksheet inside the dashboard) so the action is scoped to the dashboard.
+- The sheet you passed is a worksheet, not a dashboard. Pass its id as sourceWorksheetId instead.
+- edit replaces the full definition: pass sourceWorksheetId, or '' for a dashboard-only url, filter, or highlight source.
+- filter mode requires a source: set sourceWorksheetId, sourceDashboardId, or both.
+- highlight mode requires a source: set sourceWorksheetId, sourceDashboardId, or both.
+- url mode requires a source: set sourceWorksheetId, sourceDashboardId, or both.
+- sourceWorksheetId is required in parameter and set mode (mode defaults to parameter).
+- sourceWorksheetId " " was not found. Available worksheets: each worksheet's name and id, or none. The quotation is the value you passed.
+- dashboard " " has no zones but sourceWorksheetId " " was passed. The quotations are the dashboard and worksheet names.
+- worksheet " " is not on dashboard " ". Worksheets on that dashboard: each worksheet's name and id, or none. Pass a worksheet that is on the dashboard, or omit sourceDashboardId to scope the action to the worksheet. The quotations are the worksheet and dashboard names.
 :::
 
 ### `sourceField`
@@ -180,7 +180,7 @@ The target parameter must already exist in the workbook; author it at open time 
 - targetParameter must be fully qualified like [Parameters].[X]; unqualified targets can cause a blocking %product_name% modal. Available parameters: each parameter's caption and fully qualified token, or none — author one first with [`author-parameter`](author-parameter.md), then retry.
 - targetParameter is not allowed in set mode; use targetSet.
 - targetSet is not allowed in parameter mode; use targetParameter.
-- targetParameter/targetSet are not allowed in filter mode; use targetSheet.
+- targetParameter/targetSet are not allowed in filter mode; use targetSheetId.
 - targetParameter/targetSet are not allowed in url mode.
 :::
 
@@ -194,10 +194,10 @@ The set whose membership the action changes when it fires.
 
 #### How the set is resolved
 
-The value is matched against both the name and the caption of every set in the searched datasources (narrow that search with `datasource`):
+The value is matched against both the name and the caption of every set in the searched datasources (narrow that search with `datasourceId`):
 
 - A value that matches nothing is refused with a list of the sets that are available, and nothing is applied
-- A value that matches sets in more than one datasource is refused as ambiguous, again listing the matches, so you can disambiguate with `datasource`
+- A value that matches sets in more than one datasource is refused as ambiguous, again listing the matches, so you can disambiguate with `datasourceId`
 - Omitting `targetSet` in `set` mode is refused with the same list of available sets
 
 #### Example
@@ -212,15 +212,15 @@ The value is matched against both the name and the caption of every set in the s
 
 <hr />
 
-### `targetSheet`
+### `targetSheetId`
 
-The worksheet or dashboard that a `filter` or `highlight` action acts on.
+The id of the worksheet or dashboard that a `filter` or `highlight` action acts on. An exact sheet name is also accepted.
 
 :::note
-- targetSheet is required in filter mode.
-- targetSheet is required in highlight mode.
-- targetSheet " " was not found. Available sheets: the worksheet and dashboard names in the workbook, or none. The quotation is the name you passed.
-- highlight mode only accepts highlight fields and a targetSheet; parameter, set, filter, and URL options are not allowed.
+- targetSheetId is required in filter mode.
+- targetSheetId is required in highlight mode.
+- targetSheetId " " was not found. Available sheets: each worksheet's and dashboard's name and id, or none. The quotation is the value you passed.
+- highlight mode only accepts highlight fields and a targetSheetId; parameter, set, filter, and URL options are not allowed.
 :::
 
 ### `filterFields`
@@ -235,32 +235,32 @@ Field captions to highlight on in `highlight` mode.
 - highlightFields and highlightBy are mutually exclusive.
 - highlightFields must contain nonempty field names; omit it for All Fields.
 - highlightFields/highlightBy are only allowed in highlight mode.
-- Highlight field " " . Available fields: the field names in the workbook, or none. The quotation is the caption you passed. Nothing matches when the caption was not found. More than one match is ambiguous; pass datasource.
+- Highlight field " " . Available fields: the field names in the workbook, or none. The quotation is the caption you passed. Nothing matches when the caption was not found. More than one match is ambiguous; pass datasourceId.
 :::
 
 ### `highlightBy`
 
 Omit with highlightFields.
 
-### `datasource`
+### `datasourceId`
 
-Restricts the search for `targetSet` to one datasource, matched against the datasource's internal name or a caption that is unique among datasources. Used in `set` mode; when omitted, every datasource in the open workbook is searched. In `filter` and `highlight` mode it selects the datasource that `filterFields` and `highlightFields` are resolved in. A value that matches no datasource is refused, and the error lists the candidate datasources so you can correct the name.
+Restricts the search for `targetSet` to one datasource, given by its id. The datasource's internal name, or a caption that is unique among datasources, is also accepted. Used in `set` mode; when omitted, every datasource in the open workbook is searched. In `filter` and `highlight` mode it selects the datasource that `filterFields` and `highlightFields` are resolved in. A value that matches no datasource is refused, and the error lists the candidate datasources so you can correct it.
 
 :::note
-If the caption you pass is shared by more than one datasource, the tool refuses and asks for the internal datasource name instead.
+If the caption you pass is shared by more than one datasource, the tool refuses and asks for the datasource id instead.
 :::
 
 #### Example
 
-`"Sample - Superstore"`
+`"federated.1syzfv90anwuu119p4zra1ga299n"`
 
 :::note
 - Datasource " " was not found. Candidates: the internal names of the datasources other than Parameters, up to five. The quotation is the name you passed.
-- Datasource caption " " is ambiguous. Use an internal datasource name: the matching internal names. The quotation is the caption you passed.
-- Multiple datasources found; specify datasource. Candidates: the internal names of the datasources other than Parameters.
+- Datasource caption " " is ambiguous. Pass the datasourceId: the matching internal names. The quotation is the caption you passed.
+- Multiple datasources found; specify datasourceId. Candidates: the internal names of the datasources other than Parameters.
 - No non-Parameters datasource found.
 - Filter field " " was not found in datasource the resolved datasource name. Available fields: the field captions in that datasource, or none. The quotation is the field you passed.
-- The set you named is ambiguous; specify datasource. Matches: each matching set's caption, internal name, and datasource.
+- The set you named is ambiguous; specify datasourceId. Matches: each matching set's caption, internal name, and datasource.
 :::
 
 <hr />
@@ -366,45 +366,45 @@ url must not start with 'tsl:' — that prefix classifies the action as a sheet-
 
 <hr />
 
-### `sourceDashboard`
+### `sourceDashboardId`
 
-The dashboard whose mark interaction triggers the action. Used in `url`, `filter`, and `highlight` mode. May be combined with `sourceWorksheet` to scope the action to a worksheet inside that dashboard, or used alone for a dashboard-wide source.
+The id of the dashboard whose mark interaction triggers the action. An exact dashboard name is also accepted. Used in `url`, `filter`, and `highlight` mode. May be combined with `sourceWorksheetId` to scope the action to a worksheet inside that dashboard, or used alone for a dashboard-wide source.
 
 :::note
-Pass a dashboard name here, not a worksheet name. See [`sourceWorksheet`](#sourceworksheet) for the mix-up refusals.
+Pass a dashboard id here, not a worksheet id. See [`sourceWorksheetId`](#sourceworksheetid) for the mix-up refusals.
 :::
 
 #### Example
 
 ```json
-{ "sourceDashboard": "Commission Model" }
+{ "sourceDashboardId": "{3F6E2A1B-7C4D-4B8E-A5F9-1E2D3C4B5A69}" }
 ```
 
 :::note
-sourceDashboard " " was not found. Available dashboards: the dashboard names in the workbook, or none. The quotation is the name you passed.
+sourceDashboardId " " was not found. Available dashboards: each dashboard's name and id, or none. The quotation is the value you passed.
 :::
 
 <hr />
 
-### `excludeSourceSheets`
+### `excludeSourceSheetIds`
 
-Worksheets on a dashboard-only source whose marks do not fire the action.
+Ids of worksheets on a dashboard-only source whose marks do not fire the action.
 
 :::note
-- excludeSourceSheets is only allowed in url, filter, or highlight mode.
-- excludeSourceSheets is only allowed with a dashboard-only source (set sourceDashboard, omit sourceWorksheet).
-- The name you passed is a worksheet, not a dashboard. Source must be a dashboard when there are excluded source sheets.
+- excludeSourceSheetIds is only allowed in url, filter, or highlight mode.
+- excludeSourceSheetIds is only allowed with a dashboard-only source (set sourceDashboardId, omit sourceWorksheetId).
+- The sheet you passed is a worksheet, not a dashboard. Source must be a dashboard when there are excluded source sheets.
 - The dashboard " " has no worksheet zones, so there are no sheets to exclude. Source must be a dashboard when there are excluded source sheets. The quotation is the dashboard name you passed.
 - An excluded sheet is not on dashboard " ". Worksheets on " ": . One missing sheet is described as excluded sheet, and several as excluded sheets. Source must be a dashboard when there are excluded source sheets. The quotations are the dashboard name, and the list is the worksheets on it.
 :::
 
-### `excludeTargetSheets`
+### `excludeTargetSheetIds`
 
-Worksheets on a dashboard target that the action does not change.
+Ids of worksheets on a dashboard target that the action does not change.
 
 :::note
-- excludeTargetSheets is only allowed in filter or highlight mode.
-- The name you passed is a worksheet, not a dashboard. Target must be a dashboard when there are excluded target sheets.
+- excludeTargetSheetIds is only allowed in filter or highlight mode.
+- The sheet you passed is a worksheet, not a dashboard. Target must be a dashboard when there are excluded target sheets.
 - The dashboard " " has no worksheet zones, so there are no sheets to exclude. Target must be a dashboard when there are excluded target sheets. The quotation is the dashboard name you passed.
 - An excluded sheet is not on dashboard " ". Worksheets on " ": . One missing sheet is described as excluded sheet, and several as excluded sheets. Target must be a dashboard when there are excluded target sheets. The quotations are the dashboard name, and the list is the worksheets on it.
 :::
@@ -528,7 +528,7 @@ These arguments were described on an earlier page and are not accepted by the cu
 Worksheet names to opt out of a dashboard-scoped URL action, so marks on those sheets do not fire it.
 
 :::note
-`excludeSheets` is only allowed with a dashboard-only source: set `sourceDashboard` and leave `sourceWorksheet` empty.
+`excludeSheets` is only allowed with a dashboard-only source: set `sourceDashboardId` and leave `sourceWorksheetId` empty.
 :::
 
 #### Example

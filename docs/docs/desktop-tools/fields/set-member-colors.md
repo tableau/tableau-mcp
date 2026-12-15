@@ -18,9 +18,9 @@ Talks to the open %product_name% workbook through the External Client API.
 
 ## Required arguments
 
-### `worksheetName`
+### `worksheetId`
 
-Worksheet name/id.
+Worksheet id.
 
 ### `colors`
 

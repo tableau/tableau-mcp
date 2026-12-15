@@ -8,7 +8,7 @@ import { getWorkbookXml } from '../../../../desktop/wrappers/getWorkbookXml.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, XmlModificationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { sessionParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import { applyAndVerify } from './applyAndVerify.js';
 import {
@@ -33,7 +33,7 @@ const paramsSchema = {
   count: z.string().optional().describe(''),
   conditionExpression: z.string().optional().describe(''),
   end: endSchema.default('top').describe(''),
-  datasource: z.string().optional().describe('Internal datasource name or unique caption.'),
+  datasourceId: objectIdParam('datasource').optional(),
 };
 
 type AuthorSetResult = {
@@ -67,7 +67,7 @@ export const getAuthorSetTool = (server: DesktopMcpServer): DesktopTool<typeof p
         count,
         conditionExpression,
         end = 'top',
-        datasource,
+        datasourceId,
       },
       extra,
     ): Promise<CallToolResult> => {
@@ -82,7 +82,7 @@ export const getAuthorSetTool = (server: DesktopMcpServer): DesktopTool<typeof p
           count,
           conditionExpression,
           end,
-          datasource,
+          datasourceId,
         },
         callback: async () => {
           if (caption.trim().length === 0) {
@@ -122,7 +122,7 @@ export const getAuthorSetTool = (server: DesktopMcpServer): DesktopTool<typeof p
           }
 
           const liveXml = readResult.value;
-          const targetResult = selectTargetDatasource(liveXml, datasource);
+          const targetResult = selectTargetDatasource(liveXml, datasourceId);
           if (targetResult.isErr()) {
             return targetResult.error.toErr();
           }

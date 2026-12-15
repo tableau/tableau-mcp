@@ -476,7 +476,7 @@ export function validateComposeDashboardInput(
   const requestedKpis = layout?.kpiWorksheetNames ?? [];
   if (layout?.layoutType !== 'executive-summary') {
     return requestedKpis.length > 0
-      ? new ArgsValidationError('kpiWorksheetNames requires layoutType "executive-summary".')
+      ? new ArgsValidationError('kpiWorksheetIds requires layoutType "executive-summary".')
       : undefined;
   }
   if (layout.gridColumns !== undefined) {

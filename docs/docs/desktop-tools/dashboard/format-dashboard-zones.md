@@ -23,7 +23,7 @@ The tool changes zone formatting in the live %product_name% session, so it is no
 This tool acts on a dashboard in the workbook open in the running %product_name% instance, not on the Tableau Cloud or Tableau Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. There are no OAuth scopes: each call is authorized by the running %product_name% instance's per-session bearer token over the loopback interface. A workbook must be open in the target session. The dashboard is read, edited, and written back, so the whole sequence runs as one read-modify-write; mutating applies are serialized against each other so two of them cannot interleave.
 
 - Checks the argument combination and settles on which %product_name% session to target before anything is read. Validated in-process (not an API call). When either check refuses, no call is made.
-- Reads the dashboard inventory of the open workbook so `dashboardName` can be matched to one dashboard. Requires a connected %product_name% session with an open workbook; authorized by that session's loopback bearer token.
+- Reads the dashboard inventory of the open workbook so `dashboardId` can be matched to one dashboard. Requires a connected %product_name% session with an open workbook; authorized by that session's loopback bearer token.
   - `GET /v<x>/workbook/dashboards` — list the open workbook's dashboards to resolve the target's id. [API reference](ext://eca/reference/index.html#tag/Dashboards/operation/listDashboards)
 - Reads the matched dashboard's layout to find its zones and whatever corner radius each one already carries. The zones the edit will touch are selected from this layout, and the result is computed against it, so a dashboard the tool cannot make sense of is refused here.
   - `GET /v<x>/workbook/dashboards/{id}/document` — read the resolved dashboard's layout. [API reference](ext://eca/reference/index.html#tag/Dashboards/operation/getDashboardDocument)
@@ -36,14 +36,14 @@ This tool acts on a dashboard in the workbook open in the running %product_name%
 
 ## Required arguments
 
-### `dashboardName`
+### `dashboardId`
 
-Dashboard name or id, as it appears in the open workbook. Type: string. The tool matches against the live dashboard inventory after trimming whitespace: an exact id match wins; otherwise an exact name match. A name that matches more than one dashboard is refused, and the tool asks you to pass an id. A name or id that matches nothing is refused with the dashboards that are available, listed by name and id.
+Id of the dashboard to format, as listed by `get-sheets`. Type: string. The tool matches against the live dashboard inventory after trimming whitespace: an exact id match wins; a dashboard name is still matched when no id matches. A name that matches more than one dashboard is refused; pass the dashboard's id instead. A value that matches nothing is refused with the dashboards that are available, listed by name and id.
 
 #### Example
 
 ```json
-{ "dashboardName": "Executive Overview" }
+{ "dashboardId": "dashboard-1" }
 ```
 
 <hr />
@@ -140,4 +140,4 @@ The result names the dashboard the tool resolved, the radius it set, the ids of 
 
 - `get-xml` — reads the dashboard layout, which is where the zone ids for `zoneIds` come from.
 - [`apply-dashboard`](apply-dashboard.md) — replaces a whole dashboard layout when the change is more than zone corner radius.
-- `get-sheets` — lists dashboard names and ids in the open workbook so you can pass a unique `dashboardName`.
+- `get-sheets` — lists dashboard names and ids in the open workbook so you can pass a `dashboardId`.

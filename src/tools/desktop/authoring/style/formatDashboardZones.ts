@@ -12,13 +12,13 @@ import { decodeXmlEntities } from '../../../../desktop/xmlElement.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, XmlModificationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { artifactNameParam, sessionParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 
 const scopeSchema = z.enum(['all', 'containers', 'zone_ids']);
 const paramsSchema = {
   session: sessionParam(),
-  dashboardName: artifactNameParam('dashboard'),
+  dashboardId: objectIdParam('dashboard'),
   cornerRadius: z.number().int().min(0).max(100).describe('Radius in pixels, from 0 to 100.'),
   scope: scopeSchema.describe('Zones to format.'),
   zoneIds: z.array(z.string().trim().min(1).max(255)).min(1).max(64).optional(),
@@ -58,12 +58,12 @@ export const getFormatDashboardZonesTool = (
       openWorldHint: false,
     },
     callback: async (
-      { session, dashboardName, cornerRadius, scope, zoneIds },
+      { session, dashboardId, cornerRadius, scope, zoneIds },
       extra,
     ): Promise<CallToolResult> => {
       return await tool.logAndExecute<ZoneFormatReceipt>({
         extra,
-        args: { session, dashboardName, cornerRadius, scope, zoneIds },
+        args: { session, dashboardId, cornerRadius, scope, zoneIds },
         callback: async () => {
           const requestError = validateRequest({ cornerRadius, scope, zoneIds });
           if (requestError !== undefined) return new ArgsValidationError(requestError).toErr();
@@ -75,7 +75,7 @@ export const getFormatDashboardZonesTool = (
           if (listed.isErr()) return new DesktopCommandExecutionError(listed.error).toErr();
           const resolved = resolveItemByNameOrId(
             'Dashboard',
-            dashboardName,
+            dashboardId,
             listed.value.dashboards ?? [],
           );
           if (resolved.isErr()) return resolved.error.toErr();

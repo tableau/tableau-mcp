@@ -6,13 +6,13 @@ import type { ShowMeOptionsQuery } from '../../../desktop/externalApi/types.js';
 import { resolveShowMeSelection } from '../../../desktop/metadata/showMeSelection.js';
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  worksheet: z.string().min(1).describe('Worksheet name or stable id.'),
-  dataSource: z.string().optional().describe('Optional datasource name or caption.'),
+  worksheetId: objectIdParam('worksheet', { min: 1 }),
+  datasourceId: objectIdParam('datasource').optional(),
   fieldsSelectedInSchemaViewer: z
     .array(z.string())
     .optional()
@@ -39,12 +39,12 @@ export const getShowMeOptionsTool = (
       openWorldHint: false,
     },
     callback: async (
-      { session, worksheet, dataSource, fieldsSelectedInSchemaViewer },
+      { session, worksheetId, datasourceId, fieldsSelectedInSchemaViewer },
       extra,
     ): Promise<CallToolResult> => {
       return await getShowMeOptions.logAndExecute({
         extra,
-        args: { session, worksheet, dataSource, fieldsSelectedInSchemaViewer },
+        args: { session, worksheetId, datasourceId, fieldsSelectedInSchemaViewer },
         callback: async () => {
           return await runExternalApiReadTool({
             session,
@@ -60,7 +60,7 @@ export const getShowMeOptionsTool = (
 
               const worksheetResult = resolveItemByNameOrId(
                 'Worksheet',
-                worksheet,
+                worksheetId,
                 listResult.value.worksheets ?? [],
               );
               if (worksheetResult.isErr()) {
@@ -68,7 +68,7 @@ export const getShowMeOptionsTool = (
               }
 
               const needsMetadata =
-                dataSource !== undefined || fieldsSelectedInSchemaViewer !== undefined;
+                datasourceId !== undefined || fieldsSelectedInSchemaViewer !== undefined;
               let query: ShowMeOptionsQuery = {};
               let expectedInstanceId: string | undefined;
               if (needsMetadata) {
@@ -78,7 +78,7 @@ export const getShowMeOptionsTool = (
                 );
                 if (metadata.isErr()) return metadata;
                 const selection = resolveShowMeSelection(metadata.value.xml, {
-                  dataSource,
+                  dataSource: datasourceId,
                   fieldsSelectedInSchemaViewer,
                 });
                 if (selection.isErr()) return selection.error.toErr();

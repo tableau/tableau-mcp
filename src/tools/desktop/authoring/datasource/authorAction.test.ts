@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
@@ -22,7 +24,7 @@ function rawArgs(overrides: Record<string, unknown>): Parameters<typeof parseAut
   return {
     mode: 'parameter',
     caption: 'A',
-    sourceWorksheet: 'Profit',
+    sourceWorksheetId: 'Profit',
     setMembership: 'assign',
     clearSelection: 'do-nothing',
     activation: 'on-select',
@@ -250,7 +252,7 @@ describe('parseAuthorActionArgs', () => {
     expect(input.targetParameter).toBe('[Parameters].[Parameter 1]');
     expect('targetSet' in input).toBe(false);
     expect('url' in input).toBe(false);
-    expect('targetSheet' in input).toBe(false);
+    expect('targetSheetId' in input).toBe(false);
   });
 
   it('rejects a set target in parameter mode', () => {
@@ -306,14 +308,15 @@ describe('authorActionTool', () => {
     vi.clearAllMocks();
   });
 
-  it('describes datasource selection as name or caption', async () => {
+  it('describes datasource selection as an id', async () => {
     const tool = getAuthorActionTool(new DesktopMcpServer());
-    const paramsSchema = (await Provider.from(tool.paramsSchema)) as Record<
-      string,
-      { description?: string }
-    >;
+    const paramsSchema = await Provider.from(tool.paramsSchema);
+    invariant(paramsSchema !== undefined);
+    const jsonSchema = z.toJSONSchema(z.object(paramsSchema)) as {
+      properties: Record<string, { description?: string }>;
+    };
 
-    expect(paramsSchema['datasource']?.description).toBe('Internal name or caption.');
+    expect(jsonSchema.properties.datasourceId?.description).toBe('Datasource id.');
   });
 
   it('tells the caller which field each mode requires up front', async () => {
@@ -333,7 +336,7 @@ describe('authorActionTool', () => {
     expect(modeDescription).toContain('sourceField');
     expect(modeDescription).toContain('targetParameter');
     expect(modeDescription).toContain('targetSet');
-    expect(modeDescription).toContain('targetSheet');
+    expect(modeDescription).toContain('targetSheetId');
 
     // An unqualified target can raise a blocking Tableau modal, so the caller must see the form.
     expect(paramsSchema['targetParameter']?.description).toContain('[Parameters]');
@@ -347,7 +350,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Sample - Superstore].[:Measure Names]',
         targetParameter: '[Parameters].[Parameter 1]',
         activation: 'on-select',
@@ -389,7 +392,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Second',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
       },
@@ -422,7 +425,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Open Details',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://example.com/',
       },
       initialXml,
@@ -458,7 +461,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Category',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         targetSet: 'Category Set',
       },
       initialXml,
@@ -486,7 +489,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Dup',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '',
         targetParameter: '[Parameters].[Parameter 1]',
       },
@@ -507,7 +510,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Dup',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '',
         targetSet: 'Category Set',
       },
@@ -534,7 +537,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Category',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '',
         targetSet: 'Category Set',
         singleSelect: true,
@@ -575,9 +578,9 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Category',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         targetSet: 'Category Set',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
       },
       readbackXml: withActions(BASE_XML, expectedAction),
     });
@@ -599,9 +602,9 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Category',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         targetSet: 'Category Set',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
       },
       initialXml: duplicateCaptionXml,
     });
@@ -632,7 +635,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Category',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
       },
       initialXml: noSets,
     });
@@ -658,7 +661,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Category',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         targetSet: 'Category Set',
       },
       readbackXml: withActions(BASE_XML, normalizedAction),
@@ -686,7 +689,7 @@ describe('authorActionTool', () => {
         args: {
           mode: 'set',
           caption: 'Map Options',
-          sourceWorksheet: 'Profit',
+          sourceWorksheetId: 'Profit',
           sourceField: '',
           targetSet: '[Category Set]',
           setMembership,
@@ -709,7 +712,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Category',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '',
       },
     });
@@ -726,7 +729,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Group',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         targetSet: 'Ad Hoc Group',
       },
     });
@@ -747,9 +750,9 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Phantom',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         targetSet: 'Phantom Set',
-        datasource: 'phantom',
+        datasourceId: 'phantom',
       },
       initialXml: xml,
     });
@@ -766,9 +769,9 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Category',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         targetSet: 'Category Set',
-        datasource: 'Missing Datasource',
+        datasourceId: 'Missing Datasource',
       },
     });
 
@@ -783,7 +786,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: 'Parameter 1',
       },
@@ -799,7 +802,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         targetParameter: '[Parameters].[Parameter 1]',
       },
     });
@@ -821,7 +824,7 @@ describe('authorActionTool', () => {
       const { result, applyWorkbookDocument } = await getToolResult({
         args: {
           caption: 'Set Period',
-          sourceWorksheet: 'Profit',
+          sourceWorksheetId: 'Profit',
           sourceField,
           targetParameter: '[Parameters].[Parameter 1]',
         },
@@ -839,7 +842,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
       },
     });
@@ -873,7 +876,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
       },
       initialXml: noParameters,
@@ -893,7 +896,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Profit]',
       },
@@ -921,7 +924,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[p.Period]',
         activation: 'on-select',
@@ -953,7 +956,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
       },
@@ -984,7 +987,7 @@ describe('authorActionTool', () => {
     const { result } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
       },
@@ -1024,7 +1027,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         sourceFieldAggregation: 'sum',
@@ -1050,7 +1053,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         clearValue: 'Month',
@@ -1078,7 +1081,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         onClear: 'set-value',
@@ -1106,7 +1109,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         clearValue: '',
@@ -1132,7 +1135,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         onClear: 'keep-current',
@@ -1154,7 +1157,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         onClear: 'set-value',
@@ -1187,7 +1190,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Count',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         onClear: 'set-value',
@@ -1212,7 +1215,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         clearValue: ' Month ',
@@ -1238,7 +1241,7 @@ describe('authorActionTool', () => {
     const { result } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         sourceFieldAggregation: 'sum',
@@ -1261,7 +1264,7 @@ describe('authorActionTool', () => {
     const { result } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         clearValue: 'Month',
@@ -1299,7 +1302,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Count',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         clearValue: '5',
@@ -1341,7 +1344,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Count',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         clearValue: '',
@@ -1379,7 +1382,7 @@ describe('authorActionTool', () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set When',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         clearValue: '2020-01-01 00:00:00',
@@ -1393,13 +1396,13 @@ describe('authorActionTool', () => {
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('rejects a sourceWorksheet that names no existing worksheet', async () => {
+  it('rejects a sourceWorksheetId that names no existing worksheet', async () => {
     // "Sales Map" looks plausible but the workbook only has "Profit"; a phantom source persists
     // as an action that can never fire. Reject it and enumerate the real worksheets.
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Sales Map',
+        sourceWorksheetId: 'Sales Map',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
       },
@@ -1407,25 +1410,25 @@ describe('authorActionTool', () => {
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('sourceWorksheet "Sales Map" was not found');
+    expect(result.content[0].text).toContain('sourceWorksheetId "Sales Map" was not found');
     expect(result.content[0].text).toContain('Available worksheets');
     expect(result.content[0].text).toContain('Profit');
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('rejects a set-mode sourceWorksheet that names no existing worksheet', async () => {
+  it('rejects a set-mode sourceWorksheetId that names no existing worksheet', async () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         mode: 'set',
         caption: 'Expand Category',
-        sourceWorksheet: 'Sales Map',
+        sourceWorksheetId: 'Sales Map',
         targetSet: 'Category Set',
       },
     });
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('sourceWorksheet "Sales Map" was not found');
+    expect(result.content[0].text).toContain('sourceWorksheetId "Sales Map" was not found');
     expect(result.content[0].text).toContain('Available worksheets');
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
@@ -1435,7 +1438,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Category',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '',
         targetSet: 'Category Set',
         targetParameter: '[Parameters].[Parameter 1]',
@@ -1459,7 +1462,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Category',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         targetSet: 'Category Set',
         targetParameter: '   ',
       },
@@ -1480,7 +1483,7 @@ describe('authorActionTool', () => {
     const { result } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
         targetSet: '\t ',
@@ -1502,7 +1505,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'set',
         caption: 'Expand Category',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '',
         targetSet: 'Category Set',
       },
@@ -1523,7 +1526,7 @@ describe('authorActionTool', () => {
     const { result } = await getToolResult({
       args: {
         caption: 'Set Period',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         sourceField: '[Profit]',
         targetParameter: '[Parameters].[Parameter 1]',
       },
@@ -1539,7 +1542,7 @@ describe('authorActionTool', () => {
     const { result } = await getToolResult({
       args: {
         caption: 'X',
-        sourceWorksheet: '',
+        sourceWorksheetId: '',
         sourceField: '',
         targetParameter: '[Parameters].[Parameter 1]',
       },
@@ -1547,7 +1550,7 @@ describe('authorActionTool', () => {
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toContain(
-      'sourceWorksheet is required in parameter and set mode (mode defaults to parameter)',
+      'sourceWorksheetId is required in parameter and set mode (mode defaults to parameter)',
     );
   });
 
@@ -1562,7 +1565,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Open Product Details',
-        sourceWorksheet: 'Product x Details',
+        sourceWorksheetId: 'Product x Details',
         url: 'https://www.google.com/search?q=<[Product Name]>',
       },
       readbackXml: withActions(BASE_XML, expectedAction),
@@ -1597,9 +1600,9 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Open Sales Person',
-        sourceWorksheet: '',
-        sourceDashboard: 'Commission Model',
-        excludeSourceSheets: ['Sales', 'OTE'],
+        sourceWorksheetId: '',
+        sourceDashboardId: 'Commission Model',
+        excludeSourceSheetIds: ['Sales', 'OTE'],
         url: 'https://www.google.com/search?q=<[Sales Person]>',
       },
       readbackXml: withActions(BASE_XML, expectedAction),
@@ -1623,8 +1626,8 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Open Person',
-        sourceWorksheet: 'QuotaAttainment',
-        sourceDashboard: 'Commission Model',
+        sourceWorksheetId: 'QuotaAttainment',
+        sourceDashboardId: 'Commission Model',
         url: 'https://example.com/p',
       },
       readbackXml: withActions(BASE_XML, expectedAction),
@@ -1648,7 +1651,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Open Browser',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://example.com/',
         urlTarget: 'browser',
       },
@@ -1674,7 +1677,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Open Zone',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://example.com/',
         urlTarget: 'specific-zone',
         zoneId: '4',
@@ -1700,7 +1703,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Encoded',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://example.com/?q=<[Sales Person]>',
         urlEncode: true,
       },
@@ -1723,7 +1726,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'On Menu',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://example.com/',
         activation: 'on-menu',
       },
@@ -1748,7 +1751,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Open Product Details',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://www.google.com/',
       },
       readbackXml: withActions(BASE_XML, commandAction),
@@ -1764,7 +1767,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Open Product Details',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://www.google.com/',
       },
       readbackXml: BASE_XML,
@@ -1789,7 +1792,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Search City',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://www.google.com/search?q=<[City]>',
       },
       readbackXml: withActions(BASE_XML, doubleEscaped),
@@ -1805,7 +1808,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Bad Scheme',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'tsl:sheet=Overview',
       },
     });
@@ -1824,7 +1827,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Pre Escaped',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://www.google.com/search?q=&lt;[City]&gt;',
       },
     });
@@ -1848,7 +1851,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Multi Param',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://example.com/?a=1&b=2',
       },
       readbackXml: withActions(BASE_XML, expectedAction),
@@ -1864,7 +1867,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'No Source',
-        sourceWorksheet: '',
+        sourceWorksheetId: '',
         url: 'https://example.com/',
       },
     });
@@ -1880,7 +1883,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'No Url',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
       },
     });
 
@@ -1895,7 +1898,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Mixed',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://example.com/',
         targetParameter: '[Parameters].[Parameter 1]',
       },
@@ -1907,32 +1910,32 @@ describe('authorActionTool', () => {
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('rejects excludeSourceSheets when a worksheet source is present', async () => {
+  it('rejects excludeSourceSheetIds when a worksheet source is present', async () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         mode: 'url',
         caption: 'Excludes',
-        sourceWorksheet: 'Profit',
-        sourceDashboard: 'Commission Model',
-        excludeSourceSheets: ['Sales'],
+        sourceWorksheetId: 'Profit',
+        sourceDashboardId: 'Commission Model',
+        excludeSourceSheetIds: ['Sales'],
         url: 'https://example.com/',
       },
     });
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('excludeSourceSheets is only allowed');
+    expect(result.content[0].text).toContain('excludeSourceSheetIds is only allowed');
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('rejects excludeTargetSheets in url mode', async () => {
+  it('rejects excludeTargetSheetIds in url mode', async () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         mode: 'url',
         caption: 'Excludes',
-        sourceWorksheet: '',
-        sourceDashboard: 'Commission Model',
-        excludeTargetSheets: ['Sales'],
+        sourceWorksheetId: '',
+        sourceDashboardId: 'Commission Model',
+        excludeTargetSheetIds: ['Sales'],
         url: 'https://example.com/',
       },
     });
@@ -1940,7 +1943,7 @@ describe('authorActionTool', () => {
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toContain(
-      'excludeTargetSheets is only allowed in filter or highlight mode',
+      'excludeTargetSheetIds is only allowed in filter or highlight mode',
     );
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
@@ -1950,7 +1953,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Zone',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://example.com/',
         urlTarget: 'specific-zone',
       },
@@ -1967,7 +1970,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Zone',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://example.com/',
         urlTarget: 'browser',
         zoneId: '4',
@@ -1987,7 +1990,7 @@ describe('authorActionTool', () => {
         args: {
           mode: 'url',
           caption: 'Zone',
-          sourceWorksheet: 'Profit',
+          sourceWorksheetId: 'Profit',
           url: 'https://example.com/',
           urlTarget: 'specific-zone',
           zoneId,
@@ -2014,7 +2017,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'New URL',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://example.com/x',
       },
       initialXml: withActions(BASE_XML, existing),
@@ -2044,8 +2047,8 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Second URL',
-        sourceWorksheet: '',
-        sourceDashboard: 'Commission Model',
+        sourceWorksheetId: '',
+        sourceDashboardId: 'Commission Model',
         url: 'https://example.com/x',
       },
       initialXml,
@@ -2057,8 +2060,8 @@ describe('authorActionTool', () => {
     expect(JSON.parse(result.content[0].text).actionName).toBe('[Action2]');
   });
 
-  it('rejects a dashboard name slotted into sourceWorksheet and steers to sourceDashboard', async () => {
-    // The reproduction of the edit-time crash: a dashboard name in sourceWorksheet would
+  it('rejects a dashboard name slotted into sourceWorksheetId and steers to sourceDashboardId', async () => {
+    // The reproduction of the edit-time crash: a dashboard name in sourceWorksheetId would
     // emit <source worksheet='<dashboard>'>, which errors when the action is later edited.
     const withDashboard = BASE_XML.replace(
       '</workbook>',
@@ -2068,7 +2071,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Open City',
-        sourceWorksheet: 'Sales Dashboard',
+        sourceWorksheetId: 'Sales Dashboard',
         url: 'https://example.com/?q=<[City]>',
       },
       initialXml: withDashboard,
@@ -2077,17 +2080,17 @@ describe('authorActionTool', () => {
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toContain('is a dashboard, not a worksheet');
-    expect(result.content[0].text).toContain('sourceDashboard');
+    expect(result.content[0].text).toContain('sourceDashboardId');
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('rejects a worksheet name slotted into sourceDashboard and steers to sourceWorksheet', async () => {
+  it('rejects a worksheet name slotted into sourceDashboardId and steers to sourceWorksheetId', async () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         mode: 'url',
         caption: 'Open City',
-        sourceWorksheet: '',
-        sourceDashboard: 'Profit',
+        sourceWorksheetId: '',
+        sourceDashboardId: 'Profit',
         url: 'https://example.com/',
       },
     });
@@ -2095,11 +2098,11 @@ describe('authorActionTool', () => {
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toContain('is a worksheet, not a dashboard');
-    expect(result.content[0].text).toContain('sourceWorksheet');
+    expect(result.content[0].text).toContain('sourceWorksheetId');
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('emits a dashboard-scoped url source when the dashboard is passed as sourceDashboard', async () => {
+  it('emits a dashboard-scoped url source when the dashboard is passed as sourceDashboardId', async () => {
     const withDashboard = BASE_XML.replace(
       '</workbook>',
       "<dashboards><dashboard name='Sales Dashboard' /></dashboards></workbook>",
@@ -2114,8 +2117,8 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Open City',
-        sourceWorksheet: '',
-        sourceDashboard: 'Sales Dashboard',
+        sourceWorksheetId: '',
+        sourceDashboardId: 'Sales Dashboard',
         url: 'https://example.com/',
       },
       initialXml: withDashboard,
@@ -2128,13 +2131,13 @@ describe('authorActionTool', () => {
     expect(loaded).not.toContain("worksheet='Sales Dashboard'");
   });
 
-  it('treats an omitted sourceWorksheet like an empty one for a dashboard-only url create', async () => {
+  it('treats an omitted sourceWorksheetId like an empty one for a dashboard-only url create', async () => {
     const withDashboard = BASE_XML.replace(
       '</workbook>',
       "<dashboards><dashboard name='Sales Dashboard' /></dashboards></workbook>",
     );
     const run = async (
-      sourceWorksheet: string | undefined,
+      sourceWorksheetId: string | undefined,
     ): Promise<{
       result: Awaited<ReturnType<typeof getToolResult>>['result'];
       applied: string;
@@ -2142,8 +2145,8 @@ describe('authorActionTool', () => {
       const args = {
         mode: 'url',
         caption: 'Open City',
-        sourceWorksheet,
-        sourceDashboard: 'Sales Dashboard',
+        sourceWorksheetId,
+        sourceDashboardId: 'Sales Dashboard',
         url: 'https://example.com/',
       } as const;
       // The first pass captures the applied document; the second feeds it back as the readback.
@@ -2167,14 +2170,14 @@ describe('authorActionTool', () => {
   it.each([
     { mode: 'parameter', targetParameter: '[Parameters].[Parameter 1]' },
     { mode: 'set', targetSet: 'My Set' },
-  ] as const)('refuses a $mode create that omits sourceWorksheet', async (overrides) => {
+  ] as const)('refuses a $mode create that omits sourceWorksheetId', async (overrides) => {
     const { result, applyWorkbookDocument } = await getToolResult({
-      args: { caption: 'X', sourceWorksheet: undefined, sourceField: 'City', ...overrides },
+      args: { caption: 'X', sourceWorksheetId: undefined, sourceField: 'City', ...overrides },
     });
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toContain(
-      'sourceWorksheet is required in parameter and set mode (mode defaults to parameter)',
+      'sourceWorksheetId is required in parameter and set mode (mode defaults to parameter)',
     );
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
@@ -2189,7 +2192,7 @@ describe('authorActionTool', () => {
       args: {
         mode: 'url',
         caption: 'Dup',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://example.com/other',
       },
       initialXml: withActions(BASE_XML, existing),
@@ -2326,7 +2329,7 @@ describe('workbookActionsBlock', () => {
 describe('authorActionTool fresh <actions> placement', () => {
   const args = {
     caption: 'Set Period',
-    sourceWorksheet: 'Profit',
+    sourceWorksheetId: 'Profit',
     sourceField: '[Sample - Superstore].[:Measure Names]',
     targetParameter: '[Parameters].[Parameter 1]',
     activation: 'on-select',
@@ -2358,7 +2361,12 @@ describe('authorActionTool fresh <actions> placement', () => {
     const added =
       "<action caption='Go' name='[Action1]'><activation type='on-select' /><source type='sheet' worksheet='Profit' /><link caption='' expression='https://example.com/' /></action>";
     const { result, applyWorkbookDocument } = await getToolResult({
-      args: { mode: 'url', caption: 'Go', sourceWorksheet: 'Profit', url: 'https://example.com/' },
+      args: {
+        mode: 'url',
+        caption: 'Go',
+        sourceWorksheetId: 'Profit',
+        url: 'https://example.com/',
+      },
       initialXml,
       readbackXml: withActions(initialXml, added),
     });
@@ -2375,7 +2383,12 @@ describe('authorActionTool fresh <actions> placement', () => {
       "</datasources><actions><action caption='W' name='[Action2]'/></actions><shared-views/>",
     );
     const { result, applyWorkbookDocument } = await getToolResult({
-      args: { mode: 'url', caption: 'Go', sourceWorksheet: 'Profit', url: 'https://example.com/' },
+      args: {
+        mode: 'url',
+        caption: 'Go',
+        sourceWorksheetId: 'Profit',
+        url: 'https://example.com/',
+      },
       initialXml,
     });
 
@@ -2394,7 +2407,7 @@ describe('authorActionTool fresh <actions> placement', () => {
         actionName: '[Action1]',
         mode: 'url',
         caption: 'Edited',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: 'Profit',
         url: 'https://example.com/',
       },
       initialXml: withActions(BASE_XML, urlAction('Original')),

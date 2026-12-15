@@ -46,7 +46,7 @@ function datasourceNamesAreEquivalent(
 export interface WorksheetTemplatePlan {
   templateName: string;
   title: string;
-  datasource: string;
+  datasourceId: string;
   fieldMapping: Record<string, string>;
   derivationOverrides?: Record<string, Derivation>;
   topN?: number;
@@ -103,10 +103,10 @@ export function buildTemplateWorksheetArtifact({
 
     const schema = summarizeSchema(workbookXml);
     const liveDatasourceNames = new Set(schema.fields.map((field) => field.datasource));
-    const resolvedPlanDatasource = resolveUniqueDatasourceName(workbookXml, plan.datasource);
+    const resolvedPlanDatasource = resolveUniqueDatasourceName(workbookXml, plan.datasourceId);
     if (resolvedPlanDatasource === null) {
       return new ArgsValidationError(
-        `Datasource "${plan.datasource}" is not a unique live datasource name or caption.`,
+        `Datasource "${plan.datasourceId}" is not a unique live datasource id or caption.`,
       ).toErr();
     }
     const explicitBind = bindExplicitTemplate(plan.templateName, plan.fieldMapping, schema, {
@@ -128,7 +128,7 @@ export function buildTemplateWorksheetArtifact({
       )
     ) {
       return new ArgsValidationError(
-        `Datasource "${plan.datasource}" does not match the bound datasource "${explicitBind.datasource}".`,
+        `Datasource "${plan.datasourceId}" does not match the bound datasource "${explicitBind.datasource}".`,
       ).toErr();
     }
 

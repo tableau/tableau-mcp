@@ -14,7 +14,7 @@ import {
   isOverInlineImageCap,
   logInlineImageCapHit,
 } from '../../../desktop/limits/inlineImageCap.js';
-import { ExternalApiRead } from '../../../desktop/wrappers/readHarness.js';
+import { ExternalApiCall } from '../../../desktop/wrappers/readHarness.js';
 import { ImageExportTimeoutError } from '../../../errors/mcpToolError.desktop.js';
 import { McpToolError } from '../../../errors/mcpToolError.js';
 
@@ -220,7 +220,7 @@ export async function exportSheetImageWithDeadline({
   endpoint: string;
   timeoutMs: number;
   signal: AbortSignal;
-  read: ExternalApiRead;
+  read: ExternalApiCall;
   doExport: (
     executor: ExternalApiToolExecutor,
     combined: AbortSignal,

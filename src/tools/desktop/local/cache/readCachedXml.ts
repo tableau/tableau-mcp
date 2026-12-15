@@ -10,11 +10,7 @@ import {
   FileReadError,
 } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import {
-  artifactNameParam,
-  deprecatedArtifactAliasParam,
-  resolveArtifactNameArg,
-} from '../../params.js';
+import { artifactNameParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import {
   CONTAINED_CACHE_READ_ISSUE,
@@ -26,10 +22,8 @@ import {
 
 const paramsSchema = {
   filePath: z.string(),
-  worksheetName: artifactNameParam('worksheet', { plainName: true }).optional(),
-  worksheet: deprecatedArtifactAliasParam('worksheet'),
-  dashboardName: artifactNameParam('dashboard', { plainName: true }).optional(),
-  dashboard: deprecatedArtifactAliasParam('dashboard'),
+  worksheetName: artifactNameParam('worksheet').optional(),
+  dashboardName: artifactNameParam('dashboard').optional(),
   startByte: z.number().int().min(0).optional(),
   endByte: z.number().int().min(0).optional(),
 };
@@ -51,30 +45,13 @@ export const getReadCachedXmlTool = (
       openWorldHint: false,
     },
     callback: async (
-      { filePath, worksheetName, worksheet, dashboardName, dashboard, startByte, endByte },
+      { filePath, worksheetName, dashboardName, startByte, endByte },
       extra,
     ): Promise<CallToolResult> => {
       return await tool.logAndExecute({
         extra,
-        args: { filePath, worksheetName, worksheet, dashboardName, dashboard, startByte, endByte },
+        args: { filePath, worksheetName, dashboardName, startByte, endByte },
         callback: async () => {
-          // Both selectors are optional slice keys: both-absent is legal (whole file),
-          // so the resolver only rejects a *Name/alias conflict and coalesces the keys.
-          const worksheetArg = resolveArtifactNameArg('worksheet', worksheetName, worksheet, {
-            allowMissing: true,
-          });
-          if (worksheetArg.isErr()) {
-            return worksheetArg;
-          }
-          const dashboardArg = resolveArtifactNameArg('dashboard', dashboardName, dashboard, {
-            allowMissing: true,
-          });
-          if (dashboardArg.isErr()) {
-            return dashboardArg;
-          }
-          const worksheetSelector = worksheetArg.value;
-          const dashboardSelector = dashboardArg.value;
-
           const absolutePath = resolve(filePath);
           const cacheDir = getCacheDir();
 
@@ -86,11 +63,11 @@ export const getReadCachedXmlTool = (
 
           // Reject ambiguous slice requests instead of silently prioritizing one selector.
           const selectorsReceived: string[] = [];
-          if (worksheetSelector !== undefined) {
-            selectorsReceived.push(`worksheet="${worksheetSelector}"`);
+          if (worksheetName !== undefined) {
+            selectorsReceived.push(`worksheetName="${worksheetName}"`);
           }
-          if (dashboardSelector !== undefined) {
-            selectorsReceived.push(`dashboard="${dashboardSelector}"`);
+          if (dashboardName !== undefined) {
+            selectorsReceived.push(`dashboardName="${dashboardName}"`);
           }
           if (startByte !== undefined || endByte !== undefined) {
             selectorsReceived.push(
@@ -100,7 +77,7 @@ export const getReadCachedXmlTool = (
           if (selectorsReceived.length > 1) {
             return new ArgsValidationError(
               `Multiple selectors provided: ${selectorsReceived.join(', ')}. Pass exactly one of ` +
-                'worksheet, dashboard, or a startByte/endByte byte range so the slice is unambiguous — ' +
+                'worksheetName, dashboardName, or a startByte/endByte byte range so the slice is unambiguous — ' +
                 're-call with a single selector.',
             ).toErr();
           }
@@ -128,26 +105,26 @@ export const getReadCachedXmlTool = (
           let slice = fileContent;
           let bytes: number | undefined;
           let sliceLabel = '';
-          if (worksheetSelector !== undefined) {
-            const match = findElement(fileContent, 'worksheet', worksheetSelector);
+          if (worksheetName !== undefined) {
+            const match = findElement(fileContent, 'worksheet', worksheetName);
             if (!match) {
               return new ArgsValidationError(
-                `No <worksheet name="${worksheetSelector}"> element found in ${filePath}. ` +
+                `No <worksheet name="${worksheetName}"> element found in ${filePath}. ` +
                   'The selector is the plain worksheet name (A & B), not the XML-escaped form from the raw file (A &amp; B); use get-sheets to get exact names.',
               ).toErr();
             }
             slice = match.text;
-            sliceLabel = ` (worksheet "${worksheetSelector}")`;
-          } else if (dashboardSelector !== undefined) {
-            const match = findElement(fileContent, 'dashboard', dashboardSelector);
+            sliceLabel = ` (worksheet "${worksheetName}")`;
+          } else if (dashboardName !== undefined) {
+            const match = findElement(fileContent, 'dashboard', dashboardName);
             if (!match) {
               return new ArgsValidationError(
-                `No <dashboard name="${dashboardSelector}"> element found in ${filePath}. ` +
+                `No <dashboard name="${dashboardName}"> element found in ${filePath}. ` +
                   'The selector is the plain dashboard name (A & B), not the XML-escaped form from the raw file (A &amp; B); use get-sheets to get exact names.',
               ).toErr();
             }
             slice = match.text;
-            sliceLabel = ` (dashboard "${dashboardSelector}")`;
+            sliceLabel = ` (dashboard "${dashboardName}")`;
           } else if (startByte !== undefined || endByte !== undefined) {
             ({ text: slice, bytes } = sliceBytes(fileContent, startByte, endByte));
             sliceLabel = ` (bytes ${startByte ?? 0}-${endByte ?? 'end'})`;

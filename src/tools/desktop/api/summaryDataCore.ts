@@ -51,7 +51,7 @@ export async function fetchWorksheetSummaryData({
   materializeEmpty = false,
 }: {
   read: SummaryDataRead;
-  worksheet: string | undefined;
+  worksheet: string;
   maxRows: number;
   columns?: string[];
   materializeEmpty?: boolean;
@@ -64,7 +64,11 @@ export async function fetchWorksheetSummaryData({
     return Err({ type: 'request', error: worksheetsResult.error });
   }
 
-  const worksheetResult = resolveWorksheet(worksheet, worksheetsResult.value.worksheets ?? []);
+  const worksheetResult = resolveItemByNameOrId(
+    'Worksheet',
+    worksheet,
+    worksheetsResult.value.worksheets ?? [],
+  );
   if (worksheetResult.isErr()) {
     return Err({ type: 'worksheet', error: worksheetResult.error });
   }
@@ -202,27 +206,4 @@ function normalizeColumnName(name: string): string {
     .trim()
     .replace(/^\[|\]$/g, '')
     .toLocaleLowerCase();
-}
-
-function resolveWorksheet(
-  worksheet: string | undefined,
-  worksheets: WorksheetItem[],
-): Result<WorksheetItem, ArgsValidationError> {
-  const requested = worksheet?.trim();
-  if (!requested) {
-    if (worksheets.length === 1) {
-      return new Ok(worksheets[0]);
-    }
-    return new ArgsValidationError(
-      `Multiple worksheets exist. Specify worksheet by name or id. Available worksheets: ${formatWorksheets(
-        worksheets,
-      )}`,
-    ).toErr();
-  }
-
-  return resolveItemByNameOrId('Worksheet', worksheet ?? '', worksheets);
-}
-
-function formatWorksheets(worksheets: WorksheetItem[]): string {
-  return worksheets.map((item) => `${item.name} (${item.id})`).join(', ');
 }

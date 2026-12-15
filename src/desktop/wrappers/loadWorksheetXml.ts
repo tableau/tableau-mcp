@@ -401,7 +401,7 @@ async function finalizeWorksheetApply({
 }
 
 /**
- * Canonical-name gate. When the caller provides `worksheetName`, require it to identify the authored
+ * Canonical-name gate. When the caller provides a worksheet ref, require it to identify the authored
  * fragment — matching either its stable id (the `<simple-id uuid>`, the External Client API worksheet
  * id) or its `<worksheet name>` — before we touch Desktop. When omitted, adopt the fragment's own name
  * as the target. Names are compared after trim and Unicode NFC
@@ -415,10 +415,10 @@ async function finalizeWorksheetApply({
  * failing as a misleading mismatch against an empty XML name.
  */
 export function resolveCanonicalWorksheetName(
-  worksheetName: string | undefined,
+  worksheetRef: string | undefined,
   xml: string,
 ): Result<string, Extract<LoadWorksheetXmlError, { type: 'name-mismatch' }>> {
-  const callerRef = worksheetName?.trim() ?? '';
+  const callerRef = worksheetRef?.trim() ?? '';
   let xmlName = '';
   let xmlId = '';
   let isWorkbookDocument = false;
@@ -439,8 +439,8 @@ export function resolveCanonicalWorksheetName(
       type: 'name-mismatch',
       message: isWorkbookDocument
         ? 'apply-worksheet expects a single <worksheet name="..."> fragment, but the cached file ' +
-          `holds a whole <workbook> document. FIX: read-cached-xml with worksheet="${callerRef || '<sheet name>'}" to pull ` +
-          'just that element, write-cached-xml with the same selector to splice your edit back, then ' +
+          "holds a whole <workbook> document. FIX: read-cached-xml with worksheetName set to the worksheet's name " +
+          'to pull just that element, write-cached-xml with the same selector to splice your edit back, then ' +
           'apply-worksheet with that file.'
         : 'apply-worksheet could not find a top-level <worksheet name="..."> element in the cached file. ' +
           `FIX: get-xml with kind=worksheet for ${callerRef ? `"${callerRef}"` : 'the worksheet'} mints a file holding exactly that fragment; edit it ` +
@@ -457,10 +457,9 @@ export function resolveCanonicalWorksheetName(
     return Err({
       type: 'name-mismatch',
       message:
-        `worksheetName "${worksheetName}" does not match <worksheet name="${xmlName}"> in the file, and apply-worksheet cannot rename a worksheet. ` +
-        `FIX: check the worksheet's name in Desktop with get-sheets. If it is "${xmlName}", pass "${xmlName}" as worksheetName. ` +
-        `If it is "${worksheetName}", set the name in the file to "${worksheetName}" and apply; to rename the worksheet, call rename-sheet afterwards. ` +
-        'If it is neither, re-read the worksheet with get-xml (kind=worksheet) and redo your edit in that file. No changes were sent to Tableau.',
+        `worksheetId "${worksheetRef}" does not match <worksheet name="${xmlName}"> in the file, and apply-worksheet cannot rename a worksheet. ` +
+        `FIX: pass ${xmlId ? `the file's worksheet id "${xmlId}"` : "the worksheet's id from get-sheets"} as worksheetId, or omit it; to rename the worksheet, call rename-sheet afterwards. ` +
+        'If you meant a different worksheet, re-read it with get-xml (kind=worksheet) and redo your edit in that file. No changes were sent to Tableau.',
     });
   }
 

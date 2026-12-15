@@ -22,11 +22,11 @@ Although this is a single edit step, it is not read-only: it writes the modified
 
 ## APIs called
 
-This tool acts on the worksheet in the open %product_name% workbook, communicating with %product_name% directly rather than calling the Tableau Cloud or Server REST API. Under the hood any calls are to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. These loopback calls carry **no OAuth scopes**; each is authorized by the running %product_name% instance's **per-session bearer token** over the loopback interface. The field edit itself is performed in-process on a local cache file, so the %ecapi_name% is reached only to resolve a `worksheetName`, to fetch a sheet that has no open edit buffer, and to read the live workbook when `workbookFile` is omitted.
+This tool acts on the worksheet in the open %product_name% workbook, communicating with %product_name% directly rather than calling the Tableau Cloud or Server REST API. Under the hood any calls are to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. These loopback calls carry **no OAuth scopes**; each is authorized by the running %product_name% instance's **per-session bearer token** over the loopback interface. The field edit itself is performed in-process on a local cache file, so the %ecapi_name% is reached only to resolve a `worksheetId`, to fetch a sheet that has no open edit buffer, and to read the live workbook when `workbookFile` is omitted.
 
-- Resolves `worksheetName` to a worksheet id — whenever `worksheetName` is given. Requires a workbook to be open in the target session, and the name must resolve to exactly one worksheet.
-  - `GET /v<x>/workbook/worksheets` — list worksheets to resolve the name to an id. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
-- Fetches the named worksheet from the open workbook and mints a local cache file for it — only when `worksheetName` is given without a `worksheetFile` and the sheet has no open edit buffer.
+- Resolves `worksheetId` to a worksheet — whenever `worksheetId` is given. Requires a workbook to be open in the target session, and the value must resolve to exactly one worksheet.
+  - `GET /v<x>/workbook/worksheets` — list worksheets to match the id. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
+- Fetches the worksheet from the open workbook and mints a local cache file for it — only when `worksheetId` is given without a `worksheetFile` and the sheet has no open edit buffer.
   - `GET /v<x>/workbook/worksheets/{id}/document` — read that worksheet's XML. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/getWorksheetDocument)
 - Reads the live workbook — only when `workbookFile` is omitted.
   - `GET /v<x>/workbook/document` — read the current workbook XML. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/getWorkbookDocument)
@@ -73,25 +73,25 @@ Identifier of the target %product_name% session. When omitted, the session is re
 
 <hr />
 
-### `worksheetName`
-Display name of the worksheet to edit. Name-only calls reuse the open edit buffer for that sheet; omit this argument to pass `worksheetFile` instead. Provide either `worksheetName` or `worksheetFile`.
+### `worksheetId`
+Id of the worksheet to edit, as listed by `get-sheets`; a worksheet name is still matched when no id matches. Calls without a `worksheetFile` reuse the open edit buffer for that sheet; omit this argument to pass `worksheetFile` instead. Provide either `worksheetId` or `worksheetFile`.
 
 #### Cached on first use
 
-When you pass `worksheetName` without a `worksheetFile`, the tool reads the sheet from the open workbook (see [APIs called](#apis-called)) and writes it to a new cache file before editing. The result includes that file path, so you can stack more edits by passing it as `worksheetFile` on follow-up calls before a single [`apply-worksheet`](../worksheet/apply-worksheet.md). If both `worksheetName` and `worksheetFile` are given, `worksheetFile` wins and the sheet is not fetched, though `worksheetName` must still resolve to a worksheet.
+When you pass `worksheetId` without a `worksheetFile`, the tool reads the sheet from the open workbook (see [APIs called](#apis-called)) and writes it to a new cache file before editing. The result includes that file path, so you can stack more edits by passing it as `worksheetFile` on follow-up calls before a single [`apply-worksheet`](../worksheet/apply-worksheet.md). If both `worksheetId` and `worksheetFile` are given, `worksheetFile` wins and the sheet is not fetched, though `worksheetId` must still resolve to a worksheet.
 
 #### Example
 
-`"Sheet 1"`
+`"sheet-1"`
 
 :::note
-Passing neither `worksheetName` nor `worksheetFile` is refused with `Provide either worksheetName (to edit an existing sheet) or worksheetFile (a cached path).`
+Passing neither `worksheetId` nor `worksheetFile` is refused with `Provide either worksheetId (to edit an existing sheet) or worksheetFile (a cached path).`
 :::
 
 <hr />
 
 ### `worksheetFile`
-Filesystem path to a cached worksheet XML file from a prior edit or from `get-xml`. Omit it to reuse the open edit buffer. When supplied, edits accumulate on this file, so passing it lets you stack multiple field edits before applying. Provide either `worksheetName` or `worksheetFile`.
+Filesystem path to a cached worksheet XML file from a prior edit or from `get-xml`. Omit it to reuse the open edit buffer. When supplied, edits accumulate on this file, so passing it lets you stack multiple field edits before applying. Provide either `worksheetId` or `worksheetFile`.
 
 #### Example
 

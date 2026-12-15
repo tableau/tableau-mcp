@@ -11,7 +11,7 @@ export type ResolvedSheetRef = {
 };
 
 /**
- * Resolve a sheet name/id against the live worksheet, dashboard, and storyboard inventories,
+ * Resolve a sheet id, or a name as a fallback, against the live worksheet, dashboard, and storyboard inventories,
  * tagging the match with its {@link SheetKind}.
  */
 export async function resolveSheetRef({

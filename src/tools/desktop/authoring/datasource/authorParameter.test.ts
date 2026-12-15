@@ -280,7 +280,7 @@ describe('authorParameterTool', () => {
 
   it('injects the dependency block onto the requested datasource', async () => {
     const { result, applyWorkbookDocument } = await getToolResult({
-      args: { caption: 'p.Period', datatype: 'string', value: 'Month', datasource: 'Returns' },
+      args: { caption: 'p.Period', datatype: 'string', value: 'Month', datasourceId: 'Returns' },
       initialXml: XML_TWO_DATASOURCES,
       readbackXml: xmlWithParameterCaption('p.Period'),
     });
@@ -301,7 +301,7 @@ describe('authorParameterTool', () => {
         caption: 'p.Period',
         datatype: 'string',
         value: 'Month',
-        datasource: 'Returns',
+        datasourceId: 'Returns',
       },
       initialXml: XML_TWO_CAPTIONED_DATASOURCES,
       readbackXml: xmlWithParameterCaption('p.Period'),
@@ -333,7 +333,7 @@ describe('authorParameterTool', () => {
         caption: 'p.Period',
         datatype: 'string',
         value: 'Month',
-        datasource: 'Returns',
+        datasourceId: 'Returns',
       },
       initialXml: duplicateCaptionXml,
     });
@@ -383,7 +383,7 @@ type AuthorParameterArgs = {
   datatype?: 'integer' | 'real' | 'string' | 'boolean' | 'date';
   value: string;
   members?: string[];
-  datasource?: string;
+  datasourceId?: string;
 };
 
 async function getToolResult({
