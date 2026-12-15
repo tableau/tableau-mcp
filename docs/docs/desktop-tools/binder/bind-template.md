@@ -8,17 +8,17 @@ sidebar_position: 2
 <span className="toolAvailability">Available September 2026 and later.</span>
 {/* /availability */}
 
-Builds a chart from a plain-language ask by matching it to a reusable authoring template. The tool reads the workbook open in %product_name%, resolves the fields named in the ask itself, and matches the ask to a fast-path template — then either returns the bound template arguments for you to apply, or (with `auto_apply`) applies the finished chart to the live workbook in one step. It works in up to two calls: a first call with just the ask, and — when no template matches deterministically — a second call carrying a chosen `proposal`.
+Builds a chart from a plain-language ask by matching it to a reusable authoring template. The tool reads the workbook open in %product_name%, resolves the fields named in the ask itself, and matches the ask to a fast-path template — then either returns the bound template arguments for you to apply, or (with `autoApply`) applies the finished chart to the live workbook in one step. It works in up to two calls: a first call with just the ask, and — when no template matches deterministically — a second call carrying a chosen `proposal`.
 
 Each call reports one outcome in its `status` field:
 
-- `bound` — the ask matched a template and every slot is filled; the response carries the bound arguments (and, when `auto_apply` succeeded, an applied receipt).
+- `bound` — the ask matched a template and every slot is filled; the response carries the bound arguments (and, when `autoApply` succeeded, an applied receipt).
 - `propose` — no deterministic match; the response lists candidate templates and the fields to bind, for you to choose one and call again with a `proposal`.
 - `escalate` — no fast-path template fits; the response usually routes you to the template artifact path (`list-templates` → `list-available-fields` → `build-worksheets-from-templates` → `apply-worksheet`). If the workbook has no connected data, `reason` is `"no-datasource-fields"` instead: have the user connect a datasource, then retry the same ask.
-- `blocked` — this MCP server refused the call before writing a chart, for example a repeated or unchanged retry for the same ask, a proposal outside the returned `call_2_contract`, an unresolved filter, or a pie with more than 12 slices (see [Notes and caveats](#notes-and-caveats)).
+- `blocked` — this MCP server refused the call before writing a chart, for example a repeated or unchanged retry for the same ask, a proposal outside the returned `call2Contract`, an unresolved filter, or a pie with more than 12 slices (see [Notes and caveats](#notes-and-caveats)).
 
 :::note[Mutates the workbook]
-This tool is not read-only and not idempotent. With `auto_apply: true` it writes the bound chart to the live workbook, and any `calcs` are authored into the workbook before the bind — both mutate the open document. A completed apply re-run is a real re-mutation, not a no-op.
+This tool is not read-only and not idempotent. With `autoApply: true` it writes the bound chart to the live workbook, and any `calcs` are authored into the workbook before the bind — both mutate the open document. A completed apply re-run is a real re-mutation, not a no-op.
 :::
 
 ## APIs called
@@ -31,8 +31,8 @@ This tool acts on the workbook open in the local %product_name% instance, commun
 - Authors pre-bind calculations into the workbook (only when `calcs` is supplied): the edited workbook is applied, then re-read to confirm the new fields landed.
   - `POST /v<x>/workbook/document` (`Content-Type: application/xml`) — apply the workbook with the authored calculations. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/applyWorkbookDocument)
   - `GET /v<x>/workbook/document` — re-read to confirm the calculations were applied. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/getWorkbookDocument)
-- Checks whether the user changed the workbook after it was read, before an `auto_apply` write (the apply is whole-document last-writer-wins, so a concurrent edit would be silently reverted). This change-event gate has no %ecapi_name% endpoint — it is not an API call and is skipped on transports without event support.
-- Applies the bound chart to the live workbook (only when `auto_apply: true`, the result is `bound`, and the matched template is fast-path eligible): the template is injected and any sort/top-N is spliced into the workbook XML, the whole document is validated in-process (not an API call), then posted back. On any inject/validation/apply failure the tool falls back gracefully — the bound arguments are returned intact so no bind is lost.
+- Checks whether the user changed the workbook after it was read, before an `autoApply` write (the apply is whole-document last-writer-wins, so a concurrent edit would be silently reverted). This change-event gate has no %ecapi_name% endpoint — it is not an API call and is skipped on transports without event support.
+- Applies the bound chart to the live workbook (only when `autoApply: true`, the result is `bound`, and the matched template is fast-path eligible): the template is injected and any sort/top-N is spliced into the workbook XML, the whole document is validated in-process (not an API call), then posted back. On any inject/validation/apply failure the tool falls back gracefully — the bound arguments are returned intact so no bind is lost.
   - `POST /v<x>/workbook/document` (`Content-Type: application/xml`) — apply the updated workbook XML. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/applyWorkbookDocument)
 - Navigates to the newly applied sheet (best-effort follow-up after a successful apply; a failure here never changes the applied result).
   - `POST /v<x>/app:toggleStartPage` — hide the Start Page. [API reference](ext://eca/reference/index.html#tag/Application/operation/toggleStartPage)
@@ -73,13 +73,13 @@ The second-call payload that selects one template and binds every slot to a fiel
 
 - `template` — the chosen template name.
 - `title` — the sheet title. Maximum 80 characters; control characters are rejected.
-- `bindings` — an array of `{ slot_id, field }` (plus an optional `derivation` override), one per bound slot, using exact field names.
+- `bindings` — an array of `{ slotId, field }` (plus an optional `derivation` override), one per bound slot, using exact field names.
 - `confidence` — the match confidence. `Range: 0-1`.
 - `sort` — optional `{ by, direction }` where `direction` is `"asc"` or `"desc"`.
-- `top_n` — optional positive integer to keep only the top N members.
-- `bin_size` — optional positive number for a binned slot.
+- `topN` — optional positive integer to keep only the top N members.
+- `binSize` — optional positive number for a binned slot.
 - `filters` — optional array of `{ field, values?, context? }`; omit `values` for a filter that lists every member.
-- `template_parameters` — optional string-to-string map that fills `{{KEY}}` tokens in the template.
+- `templateParameters` — optional string-to-string map that fills `{{KEY}}` tokens in the template.
 
 #### Example
 
@@ -89,8 +89,8 @@ The second-call payload that selects one template and binds every slot to a fiel
     "template": "ranking-ordered-bar",
     "title": "Sales by Region",
     "bindings": [
-      { "slot_id": "field_base_1", "field": "Region" },
-      { "slot_id": "field_base_2", "field": "Sales" }
+      { "slotId": "field_base_1", "field": "Region" },
+      { "slotId": "field_base_2", "field": "Sales" }
     ],
     "confidence": 0.9
   }
@@ -113,7 +113,7 @@ The minimum confidence floor for accepting a match. `Range: 0-1`.
 
 <hr />
 
-### `auto_apply`
+### `autoApply`
 
 Boolean (schema description: "Apply now."). When `true` and the ask binds to a fast-path-eligible template, the bound chart is applied to the live workbook in one step and the response is a trimmed applied receipt (`applied: true`, `sheet_name`, `worksheetId`, `phase_ms`). Pass `worksheetId` to the next tool that edits this sheet. When `false` or omitted, the tool returns the bound arguments and guidance without mutating the workbook.
 
@@ -123,7 +123,7 @@ Boolean (schema description: "Apply now."). When `true` and the ask binds to a f
 
 #### Applies only fast-path-eligible binds
 
-`auto_apply` applies only a `bound` result whose matched template is fast-path eligible. A `propose`, `escalate`, or `blocked` outcome — or a bound result on a template that is not fast-path eligible — is returned unapplied even when `auto_apply: true`.
+`autoApply` applies only a `bound` result whose matched template is fast-path eligible. A `propose`, `escalate`, or `blocked` outcome — or a bound result on a template that is not fast-path eligible — is returned unapplied even when `autoApply: true`.
 
 #### Refuses to overwrite concurrent edits
 
@@ -139,7 +139,7 @@ If injecting the template, in-process validation, or the apply write fails, the 
 
 Prove full ask or decline, no writes
 
-### `skip_validation`
+### `skipValidation`
 
 When `true`, the call requests that in-process validation of the bound document be skipped before apply (_available September 2026 and later_). The server honors this only when it has been configured to allow skipped validation; otherwise the flag is ignored and validation still runs. Omit it (or pass `false`) to keep the normal validation path.
 
@@ -151,7 +151,7 @@ Do not use this to work around a bind that fails validation — fix the mapping 
 
 <hr />
 
-### `keep_large_pie`
+### `keepLargePie`
 
 User-confirmed big pie (_available November 2026 and later_). Set `true` only when resubmitting the same ask and the same pie proposal the tool already blocked because the pie has more slices than the workable maximum of 12, and only after the user explicitly says they want that pie. Keep the same `datasourceId` and `worksheetId`; the same datasource or worksheet given by its name also matches. The confirmation applies only to that blocked proposal.
 
@@ -239,7 +239,7 @@ Each calculation is checked before the workbook is changed. A message for a calc
 
 ## Example results
 
-### Bound, not applied (`auto_apply` omitted)
+### Bound, not applied (`autoApply` omitted)
 
 ```json
 {
@@ -255,11 +255,11 @@ Each calculation is checked before the workbook is changed. A message for a calc
       "{{field_base_2}}": "[Superstore].[sum:Sales:qk]"
     }
   },
-  "guidance": "NOT APPLIED — the worksheet is unchanged. Resubmit this exact bind-template call with auto_apply:true to apply the bind."
+  "guidance": "NOT APPLIED — the worksheet is unchanged. Resubmit this exact bind-template call with autoApply:true to apply the bind."
 }
 ```
 
-### Bound and applied (`auto_apply: true`)
+### Bound and applied (`autoApply: true`)
 
 ```json
 {
@@ -277,12 +277,12 @@ Each calculation is checked before the workbook is changed. A message for a calc
 ```json
 {
   "status": "propose",
-  "decline_reason": {
+  "declineReason": {
     "code": "no_llm_classifier_declined",
     "detail": "classifyNoLlm returned no deterministic template; routed to proposal candidates"
   },
-  "output_schema": { "type": "object" },
-  "guidance": "Call 1 requires a proposal. Choose one call_2_contract proposal choice, bind its exact slot IDs to exact compatible field names, and make Call 2 with the same ask/target, proposal, and top-level auto_apply:true. top_n ranks; filters[].context scopes filters. No recommendation is available. If a required choice remains ambiguous, call ask-user; do not guess. set derivation ONLY when the ask explicitly requests an aggregation/date grain different from the template default. Do not call other authoring tools between calls."
+  "outputSchema": { "type": "object" },
+  "guidance": "Call 1 requires a proposal. Choose one call2Contract proposal choice, bind its exact slot IDs to exact compatible field names, and make Call 2 with the same ask/target, proposal, and top-level autoApply:true. topN ranks; filters[].context scopes filters. No recommendation is available. If a required choice remains ambiguous, call ask-user; do not guess. set derivation ONLY when the ask explicitly requests an aggregation/date grain different from the template default. Do not call other authoring tools between calls."
 }
 ```
 
@@ -293,7 +293,7 @@ Each calculation is checked before the workbook is changed. A message for a calc
   "status": "escalate",
   "reason": "field-not-found",
   "blockers": [
-    { "code": "field-not-found", "slot_id": "field_base_2", "detail": "no field named \"Revenue\" in datasource(s)", "candidates": [] }
+    { "code": "field-not-found", "slotId": "field_base_2", "detail": "no field named \"Revenue\" in datasource(s)", "candidates": [] }
   ],
   "guidance": "Escalated (field-not-found). No worksheet was produced. Blockers: [field-not-found] slot 'field_base_2' no field named \"Revenue\" in datasource(s). Next: use the guarded artifact path: list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet. This is a normal path, not a failure."
 }
@@ -305,7 +305,7 @@ Each calculation is checked before the workbook is changed. A message for a calc
 {
   "status": "blocked",
   "reason": "unchanged_proposal",
-  "guidance": "Blocked: this proposal is semantically unchanged from the failed bind attempt. Title/confidence only changes do not count; change a binding, derivation, sort, or top_n based on evidence, otherwise ask-user or use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet."
+  "guidance": "Blocked: this proposal is semantically unchanged from the failed bind attempt. Title/confidence only changes do not count; change a binding, derivation, sort, or topN based on evidence, otherwise ask-user or use list-templates, list-available-fields, build-worksheets-from-templates, then apply-worksheet."
 }
 ```
 

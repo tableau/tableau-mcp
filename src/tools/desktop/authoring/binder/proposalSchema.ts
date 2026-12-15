@@ -11,11 +11,6 @@ import {
 // fail-open the watch-class audit guards against — a
 // laxer copy would let a proposal slip past a gate the stricter tool enforces (over-long
 // title, missing confidence). One source of truth makes drift impossible.
-//
-// The snake_case inside `bindings` mirrors the binder library's public data contract
-// (`BindingProposal` / `PROPOSAL_OUTPUT_SCHEMA`) VERBATIM so a Call-1 `propose` payload
-// round-trips into a filled `proposal` unchanged. That is a serialized library data
-// contract, NOT tool ergonomics — the top-level tool params stay camelCase per AGENTS.md.
 
 // WATCH-CLASS (strictness): both objects are `.strict()`. PROPOSAL_OUTPUT_SCHEMA (and the
 // advertised JSON schema derived from these) declares `additionalProperties: false`, but a
@@ -25,8 +20,8 @@ import {
 // closed instead of being quietly accepted with the extra dropped.
 export const bindingSchema = z
   .object({
-    slot_id: z.string(),
-    field: z.string().describe('Exact llm_input.fields[].name'),
+    slotId: z.string(),
+    field: z.string().describe('Exact llmInput.fields[].name'),
     derivation: z.enum(DERIVATION_SHORT_FORMS).optional(),
   })
   .strict();
@@ -60,8 +55,8 @@ export const proposalSchema = z
       })
       .strict()
       .optional(),
-    top_n: z.number().int().positive().optional(),
-    bin_size: z.number().finite().positive().optional(),
+    topN: z.number().int().positive().optional(),
+    binSize: z.number().finite().positive().optional(),
     // Declarative interactive dimension filters. Mirrors the
     // library's FilterSpec / PROPOSAL_OUTPUT_SCHEMA `filters` sibling. `.strict()` on each
     // filter object matches the advertised additionalProperties:false so a smuggled key
@@ -80,7 +75,7 @@ export const proposalSchema = z
       .optional(),
     // Fills {{KEY}} tokens in a template with literal text, e.g. a date filter's
     // {{DATE_MIN}}/{{DATE_MAX}}.
-    template_parameters: z.record(z.string(), z.string()).optional(),
+    templateParameters: z.record(z.string(), z.string()).optional(),
   })
   .strict()
-  .describe('Use call_2_contract.');
+  .describe('Use call2Contract.');

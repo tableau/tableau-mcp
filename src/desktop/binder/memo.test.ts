@@ -348,10 +348,10 @@ describe('memo/createMemoizedBinder — validated proposals cached (seconds fore
       template: 'correlation-scatter-plot-chart',
       title: 'Profit vs Sales',
       bindings: [
-        { slot_id: 'sales', field: 'Sales' },
-        { slot_id: 'profit', field: 'Profit' },
-        { slot_id: 'customer_name', field: 'Customer Name' },
-        { slot_id: 'region', field: 'Region' },
+        { slotId: 'sales', field: 'Sales' },
+        { slotId: 'profit', field: 'Profit' },
+        { slotId: 'customer_name', field: 'Customer Name' },
+        { slotId: 'region', field: 'Region' },
       ],
       confidence: 0.95,
     };
@@ -383,10 +383,10 @@ describe('memo/createMemoizedBinder — validated proposals cached (seconds fore
       template: 'correlation-scatter-plot-chart',
       title: 'Profit vs Sales',
       bindings: [
-        { slot_id: 'sales', field: 'Sales' },
-        { slot_id: 'profit', field: 'Profit' },
-        { slot_id: 'customer_name', field: 'Customer Name' },
-        { slot_id: 'region', field: 'Region' },
+        { slotId: 'sales', field: 'Sales' },
+        { slotId: 'profit', field: 'Profit' },
+        { slotId: 'customer_name', field: 'Customer Name' },
+        { slotId: 'region', field: 'Region' },
       ],
       confidence: 0.9,
     };
@@ -502,7 +502,7 @@ describe('memo/createMemoizedBinder — property: memo never changes results', (
       proposal: {
         template: 'x-qualkey',
         title: 'Q',
-        bindings: [{ slot_id: 'val', field: 'Sales' }],
+        bindings: [{ slotId: 'val', field: 'Sales' }],
         confidence: 0.9,
       },
     },

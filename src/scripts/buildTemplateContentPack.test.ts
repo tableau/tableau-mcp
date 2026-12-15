@@ -566,7 +566,7 @@ describe('two-artifact packaging boundary', () => {
       const bindings = descriptor!.slots
         .filter(({ required, bindable }) => required && bindable)
         .map(({ slot_id: slotId, kind }) => ({
-          slot_id: slotId,
+          slotId,
           field: kind === 'quantitative' ? 'Value' : 'Member',
         }));
       const result = await bindTemplate({

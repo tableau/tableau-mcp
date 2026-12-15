@@ -441,11 +441,11 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     );
     expect(res.status, JSON.stringify(res)).toBe('propose');
     if (res.status !== 'propose') return;
-    expect(res.decline_reason.detail).toContain('"State/Province"');
-    expect(res.decline_reason.detail).toContain('49');
-    expect(res.decline_reason.detail).toContain('sorted bar');
-    expect(res.decline_reason.detail).toContain('ranking-ordered-bar');
-    expect(res.decline_reason.detail).not.toContain('lower-cardinality');
+    expect(res.declineReason.detail).toContain('"State/Province"');
+    expect(res.declineReason.detail).toContain('49');
+    expect(res.declineReason.detail).toContain('sorted bar');
+    expect(res.declineReason.detail).toContain('ranking-ordered-bar');
+    expect(res.declineReason.detail).not.toContain('lower-cardinality');
   });
 
   it('offers ranking-ordered-bar as a Call 2 choice when the pie gate fires', async () => {
@@ -455,9 +455,9 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     );
     expect(res.status, JSON.stringify(res)).toBe('propose');
     if (res.status !== 'propose') return;
-    const bar = res.llm_input.candidate_templates.find((t) => t.template === 'ranking-ordered-bar');
+    const bar = res.llmInput.candidateTemplates.find((t) => t.template === 'ranking-ordered-bar');
     expect(bar).toBeDefined();
-    expect(res.llm_input.fields.map((f) => f.name)).toEqual(
+    expect(res.llmInput.fields.map((f) => f.name)).toEqual(
       expect.arrayContaining(['State/Province', 'Sales']),
     );
     const proposal = {
@@ -465,8 +465,8 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       title: 'Sales by State/Province',
       confidence: 1,
       bindings: [
-        { slot_id: 'field_base_1', field: 'State/Province' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'State/Province' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     const call2 = await bindTemplate({
@@ -486,14 +486,14 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       workbookXml: withExtractApproxCount('State/Province', 49),
       manifests,
       llmPropose: async (input) => {
-        seen = input.candidate_templates.map((t) => t.template);
+        seen = input.candidateTemplates.map((t) => t.template);
         return {
           template: 'ranking-ordered-bar',
           title: 'Sales by State/Province',
           confidence: 1,
           bindings: [
-            { slot_id: 'field_base_1', field: 'State/Province' },
-            { slot_id: 'field_base_2', field: 'Sales' },
+            { slotId: 'field_base_1', field: 'State/Province' },
+            { slotId: 'field_base_2', field: 'Sales' },
           ],
         };
       },
@@ -511,15 +511,15 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     );
   });
 
-  describe('keep_large_pie (user-confirmed large pie)', () => {
+  describe('keepLargePie (user-confirmed large pie)', () => {
     const ask = 'pie chart of Sales by State/Province';
     const pie = (measure = 'Sales'): BindingProposal => ({
       template: 'part-to-whole-pie-chart',
       title: 'Sales by State/Province',
       confidence: 1,
       bindings: [
-        { slot_id: 'field_base_1', field: 'State/Province' },
-        { slot_id: 'field_base_2', field: measure },
+        { slotId: 'field_base_1', field: 'State/Province' },
+        { slotId: 'field_base_2', field: measure },
       ],
     });
     const call2 = (
@@ -540,12 +540,12 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       expect(res.status, JSON.stringify(res)).toBe('escalate');
       if (res.status !== 'escalate') return;
       expect(res.blockers).toHaveLength(1);
-      expect(res.blockers[0].pie_slice_gate).toBe(true);
+      expect(res.blockers[0].pieSliceGate).toBe(true);
       expect(res.blockers[0].detail).toContain('49');
       expect(res.blockers[0].detail).toContain('ranking-ordered-bar');
     });
 
-    it('binds the same 49-slice pie proposal when the user confirmed keep_large_pie', async () => {
+    it('binds the same 49-slice pie proposal when the user confirmed keepLargePie', async () => {
       const res = await call2(pie(), { keepLargePie: true });
       expect(res.status, JSON.stringify(res)).toBe('bound');
       if (res.status !== 'bound') return;
@@ -564,7 +564,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       expect(res.status, JSON.stringify(res)).toBe('escalate');
       if (res.status !== 'escalate') return;
       expect(res.blockers.map((b) => b.detail).join(' ')).toContain('donut');
-      expect(res.blockers.some((b) => b.pie_slice_gate)).toBe(false);
+      expect(res.blockers.some((b) => b.pieSliceGate)).toBe(false);
     });
 
     it('has no effect on a non-pie template', async () => {
@@ -593,12 +593,12 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       const res = await bind(ask, withExtractApproxCount('State/Province', 49));
       expect(res.status, JSON.stringify(res)).toBe('propose');
       if (res.status !== 'propose') return;
-      expect(res.decline_reason.detail).toContain('keep_large_pie:true');
-      expect(res.decline_reason.detail).toContain('explicitly');
-      expect(res.decline_reason.detail).toContain('blocks it once');
-      expect(res.decline_reason.detail).toContain('Never set keep_large_pie');
-      expect(res.decline_reason.detail).not.toContain('Stop calling');
-      expect(res.decline_reason.detail).not.toContain('build-worksheets-from-templates');
+      expect(res.declineReason.detail).toContain('keepLargePie:true');
+      expect(res.declineReason.detail).toContain('explicitly');
+      expect(res.declineReason.detail).toContain('blocks it once');
+      expect(res.declineReason.detail).toContain('Never set keepLargePie');
+      expect(res.declineReason.detail).not.toContain('Stop calling');
+      expect(res.declineReason.detail).not.toContain('build-worksheets-from-templates');
     });
   });
 
@@ -663,7 +663,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     const res = await bind('symbol map of Sales by Country/Region for the admin dashboard');
     expect(res.status, JSON.stringify(res)).toBe('propose');
     if (res.status === 'propose') {
-      expect(res.decline_reason.code).toBe('no_llm_classifier_declined');
+      expect(res.declineReason.code).toBe('no_llm_classifier_declined');
     }
   });
 

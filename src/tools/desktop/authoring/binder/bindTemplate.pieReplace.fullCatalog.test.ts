@@ -102,7 +102,7 @@ describe('bind-template offered sorted-bar replacement on the full template cata
     };
     const call = async (args: Record<string, unknown>): Promise<any> => {
       const callback = await Provider.from(getBindTemplateTool(new DesktopMcpServer()).callback);
-      const result = await callback({ session: '7', auto_apply: true, ...args } as any, extra);
+      const result = await callback({ session: '7', autoApply: true, ...args } as any, extra);
       invariant(result.content[0].type === 'text');
       return JSON.parse(result.content[0].text);
     };
@@ -134,8 +134,8 @@ describe('bind-template offered sorted-bar replacement on the full template cata
         title: 'pie',
         confidence: 0.9,
         bindings: [
-          { slot_id: 'field_base_1', field: '[Superstore].[none:Region:nk]' },
-          { slot_id: 'field_base_2', field: '[Superstore].[sum:Sales:qk]' },
+          { slotId: 'field_base_1', field: '[Superstore].[none:Region:nk]' },
+          { slotId: 'field_base_2', field: '[Superstore].[sum:Sales:qk]' },
         ],
       },
     });
@@ -163,8 +163,8 @@ describe('bind-template offered sorted-bar replacement on the full template cata
         title: 'pie',
         confidence: 0.9,
         bindings: [
-          { slot_id: 'field_base_1', field: '[Superstore].[none:Region:nk]' },
-          { slot_id: 'field_base_2', field: '[Superstore].[sum:Metric:qk]' },
+          { slotId: 'field_base_1', field: '[Superstore].[none:Region:nk]' },
+          { slotId: 'field_base_2', field: '[Superstore].[sum:Metric:qk]' },
         ],
       },
     });

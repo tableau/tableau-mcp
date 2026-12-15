@@ -4,7 +4,7 @@
 //   • Call 1 — `bindTemplate({ ask, ... })`: run classifyNoLlm + role-greedy
 //     binding. If it fully binds AND passes the gate → `{status:"bound"}` with
 //     `used_llm:false`. On a miss → `{status:"propose"}` carrying the compact
-//     `LlmProposeInput` and the strict JSON `output_schema`, so the
+//     `LlmProposeInput` and the strict JSON `outputSchema`, so the
 //     CALLING agent produces the BindingProposal itself.
 //   • Call 2 — `bindTemplate({ ask, proposal, ... })`: validate the agent's
 //     proposal through `validateBinding` (gates 1–7) → `{status:"bound"}`
@@ -201,9 +201,9 @@ export type BinderResult =
     }
   | {
       status: 'propose';
-      decline_reason: DeclineReason;
-      llm_input: LlmProposeInput;
-      output_schema: Record<string, unknown>;
+      declineReason: DeclineReason;
+      llmInput: LlmProposeInput;
+      outputSchema: Record<string, unknown>;
     }
   | { status: 'escalate'; reason: EscalateReason; blockers: Blocker[]; proposal?: BindingProposal };
 
@@ -221,7 +221,7 @@ export const DERIVATION_OVERRIDE_INSTRUCTION =
 
 /**
  * The strict JSON output schema the small-LLM is constrained to.
- * The model picks a template, maps slot_id→field name, titles the sheet, and MAY
+ * The model picks a template, maps slotId→field name, titles the sheet, and MAY
  * set an optional per-slot `derivation` override — the ONLY derivation surface it
  * controls. Datasource, instance syntax, and (in the absence of an override) the
  * aggregation are all outside its output, so the deterministic gate can fully
@@ -238,10 +238,10 @@ export const PROPOSAL_OUTPUT_SCHEMA: Record<string, unknown> = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['slot_id', 'field'],
+        required: ['slotId', 'field'],
         additionalProperties: false,
         properties: {
-          slot_id: {
+          slotId: {
             type: 'string',
             description: 'Slot id; include optional slots when the ask/data calls for them.',
           },
@@ -264,8 +264,8 @@ export const PROPOSAL_OUTPUT_SCHEMA: Record<string, unknown> = {
         direction: { type: 'string', enum: ['asc', 'desc'], description: 'Sort dir.' },
       },
     },
-    top_n: { type: 'integer', minimum: 1, description: 'Top N.' },
-    bin_size: {
+    topN: { type: 'integer', minimum: 1, description: 'Top N.' },
+    binSize: {
       type: 'number',
       exclusiveMinimum: 0,
     },
@@ -402,10 +402,10 @@ function validateAndBuild(
   }
 
   if (
-    proposal.bin_size !== undefined &&
+    proposal.binSize !== undefined &&
     (m.template !== 'distribution-histogram' ||
-      !Number.isFinite(proposal.bin_size) ||
-      proposal.bin_size <= 0)
+      !Number.isFinite(proposal.binSize) ||
+      proposal.binSize <= 0)
   ) {
     return {
       status: 'escalate',
@@ -415,8 +415,8 @@ function validateAndBuild(
           code: 'kind-mismatch',
           detail:
             m.template === 'distribution-histogram'
-              ? 'histogram bin_size must be a positive finite number'
-              : 'bin_size is supported only by distribution-histogram',
+              ? 'histogram binSize must be a positive finite number'
+              : 'binSize is supported only by distribution-histogram',
         },
       ],
       proposal,
@@ -485,11 +485,11 @@ function validateAndBuild(
     }
   }
 
-  if (proposal.top_n !== undefined && (!Number.isInteger(proposal.top_n) || proposal.top_n < 1)) {
+  if (proposal.topN !== undefined && (!Number.isInteger(proposal.topN) || proposal.topN < 1)) {
     return {
       status: 'escalate',
       reason: 'kind-mismatch',
-      blockers: [{ code: 'kind-mismatch', detail: 'top_n must be a positive integer' }],
+      blockers: [{ code: 'kind-mismatch', detail: 'topN must be a positive integer' }],
       proposal,
     };
   }
@@ -571,13 +571,13 @@ function validateAndBuild(
     title: escapeXml(proposal.title),
     sheet_type: 'worksheet',
     template_parameters: {
-      ...sanitizeTemplateParameters(proposal.template_parameters),
+      ...sanitizeTemplateParameters(proposal.templateParameters),
       DATASOURCE: v.datasource,
     },
     field_mapping: v.field_mapping,
     ...(sort ? { sort } : {}),
-    ...(proposal.top_n !== undefined ? { top_n: proposal.top_n } : {}),
-    ...(proposal.bin_size !== undefined ? { bin_size: proposal.bin_size } : {}),
+    ...(proposal.topN !== undefined ? { top_n: proposal.topN } : {}),
+    ...(proposal.binSize !== undefined ? { bin_size: proposal.binSize } : {}),
     ...(proposal.filters && proposal.filters.length > 0 ? { filters: proposal.filters } : {}),
     ...(v.dateparse_axis ? { dateparse_axis: v.dateparse_axis } : {}),
     ...(v.optional_field_prunes ? { optional_field_prunes: v.optional_field_prunes } : {}),
@@ -689,7 +689,7 @@ export async function bindTemplate(args: {
       template: cls.template,
       title: makeTitle(args.ask),
       bindings: cls.bindings,
-      ...(cls.top_n !== undefined ? { top_n: cls.top_n } : {}),
+      ...(cls.topN !== undefined ? { topN: cls.topN } : {}),
       ...(cls.filters ? { filters: cls.filters } : {}),
     };
     const res = validateAndBuild(proposal, args.manifests, summary, minConfidence, false, args.ask);
@@ -756,13 +756,13 @@ export async function bindTemplate(args: {
   // ── Model-free MCP server: hand the propose payload to the agent ──
   return {
     status: 'propose',
-    decline_reason: declineReason,
-    llm_input: buildLlmInput(
+    declineReason,
+    llmInput: buildLlmInput(
       args.ask,
       args.manifests,
       summary,
       pieGateDetail ? { alsoOffer: ['ranking-ordered-bar'] } : undefined,
     ),
-    output_schema: PROPOSAL_OUTPUT_SCHEMA,
+    outputSchema: PROPOSAL_OUTPUT_SCHEMA,
   };
 }
