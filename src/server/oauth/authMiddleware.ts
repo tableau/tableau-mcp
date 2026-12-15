@@ -3,6 +3,7 @@ import { NextFunction, RequestHandler, Response } from 'express';
 
 import { getConfig } from '../../config.js';
 import { isMcpWildcardScopeEnabled } from '../../features/mcpWildcardScope.js';
+import { isScopeGroupingsEnabled } from '../../features/scopeGroupings.js';
 import { log } from '../../logging/logger.js';
 import {
   OAUTH_AUTH_CHALLENGE_GUIDANCE,
@@ -11,13 +12,14 @@ import {
 import { getToolNameFromRequestBody } from '../requestUtils.js';
 import { AccessTokenValidator } from './accessTokenValidator.js';
 import {
+  collapseGroupScopes,
   collapseMcpScopes,
   formatScopes,
   getRequiredApiScopesForTool,
   getRequiredMcpScopesForTool,
+  getScopeGrantChecker,
   getSupportedApiScopes,
   getSupportedMcpScopes,
-  isScopeGranted,
   MCP_SITE_SETTINGS_READ_SCOPE,
 } from './scopes.js';
 import { isSiteSettingsScopeRequired } from './siteSettingsScope.js';
@@ -118,9 +120,7 @@ export function authMiddleware(accessTokenValidator: AccessTokenValidator): Requ
       const requiredMcpScopes = toolName === undefined ? [] : getRequiredMcpScopesForTool(toolName);
       const requiredApiScopes =
         advertiseApiScopes && toolName !== undefined ? getRequiredApiScopesForTool(toolName) : [];
-      const wildcardEnabled = await isMcpWildcardScopeEnabled();
-      const isGranted = (scope: string): boolean =>
-        wildcardEnabled ? isScopeGranted(scope, authInfo.scopes) : authInfo.scopes.includes(scope);
+      const isGranted = await getScopeGrantChecker(authInfo.scopes);
       const missingMcpScopes = requiredMcpScopes.filter((scope) => !isGranted(scope));
       const shouldCheckApiScopes = advertiseApiScopes;
       const missingApiScopes = shouldCheckApiScopes
@@ -226,11 +226,15 @@ export async function getOAuthChallenge(
 }
 
 async function formatChallengeScopes(scopes: string[], clientId?: string): Promise<string> {
+  let collapsed = scopes;
   if (await isMcpWildcardScopeEnabled()) {
-    return formatScopes(collapseMcpScopes(scopes, await getSupportedMcpScopes(clientId)));
+    collapsed = collapseMcpScopes(collapsed, await getSupportedMcpScopes(clientId));
+  }
+  if (await isScopeGroupingsEnabled(getConfig())) {
+    collapsed = collapseGroupScopes(collapsed);
   }
 
-  return formatScopes(scopes);
+  return formatScopes(collapsed);
 }
 
 async function getChallengeMcpScopes(body: unknown): Promise<ReadonlyArray<string>> {
