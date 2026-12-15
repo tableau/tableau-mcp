@@ -120,6 +120,7 @@ import {
   type SummaryDataReadScope,
   type SummaryRowOrder,
 } from '../../api/summaryDataCore.js';
+import { objectIdParam } from '../../params.js';
 import {
   doneNextAction,
   jsonToolResult,
@@ -139,10 +140,6 @@ import {
   prepareCalculationsInWorkbook,
   roleSchema,
 } from '../datasource/authorCalcCore.js';
-// The nested `proposal` mirrors the binder library's public data contract
-// (`BindingProposal` / `PROPOSAL_OUTPUT_SCHEMA`) verbatim so a Call-1 `propose` payload
-// round-trips into a Call-2 `proposal` unchanged. The schema (incl. the watch-class
-// confidence-required + title-max-80 tightening) lives in proposalSchema.ts.
 import { appliedSheetSignature } from './appliedSheetSignature.js';
 import { proposalSchema } from './proposalSchema.js';
 import { IDEMPOTENCY_TEMPLATE_PARAMETER, proposalSignature } from './proposalSignature.js';
@@ -159,8 +156,8 @@ const paramsSchema = {
   // Undescribed, this parameter cost 299 repeat binds and 2,562 seconds: with no way to
   // learn that it means "edit THIS sheet", the agent left it out on an edit-in-place ask,
   // bind-template created a second sheet, and the follow-up edits chased the new sheet.
-  target_worksheet: z.string().optional().describe('Sheet id/name; omit to add.'),
-  datasource: z.string().optional().describe('Internal datasource name or unique caption.'),
+  worksheetId: objectIdParam('worksheet').optional().describe('Worksheet id; omit to add.'),
+  datasourceId: objectIdParam('datasource').optional(),
   calcs: z
     .array(
       z.object({
@@ -206,6 +203,7 @@ type BindTemplateToolResultBase = PublicBinderResult & {
   advisories?: string[];
   applied?: boolean;
   sheet_name?: string;
+  worksheetId?: string;
   phase_ms?: AuthoringPhaseMs;
   apply_error?: string;
   retry_safe?: boolean;
@@ -254,6 +252,7 @@ type AppliedFastPathResult = {
   /** Desktop's own apply warnings; present only when Desktop returned any. */
   desktop_warnings?: ExecuteCommandWarning[];
   sheet_name: string;
+  worksheetId?: string;
   phase_ms: AuthoringPhaseMs;
   verification?: ReadbackVerificationResult;
   completionEvidence?: CompletionEvidence;
@@ -542,7 +541,7 @@ async function pieSliceWarningFor({
   args,
   templateSnapshot,
   schemaSummary,
-  sheetName,
+  worksheetId,
   uncertain,
   unfilledEncodings,
   dryBindOffer,
@@ -555,7 +554,7 @@ async function pieSliceWarningFor({
   args: BoundResult['args'];
   templateSnapshot: TemplateRuntimeSnapshot;
   schemaSummary: SchemaSummary;
-  sheetName: string;
+  worksheetId: string;
 }): Promise<{ flag: PieSliceWarning; guidance: string }> {
   type Slot = TemplateRuntimeSnapshot['descriptor']['slots'][number];
   const resolveSlot = (
@@ -637,7 +636,7 @@ async function pieSliceWarningFor({
   const count = exceedsPreview ? `more than ${SUMMARY_ROWS_MAX_ROWS}` : String(rows);
   const offer = !offerVerified
     ? 'A sorted bar would read better; offer it to the user.'
-    : `A sorted bar of ${measureCaption} by ${sliceCaption} would read better. Offer to build it; only if the user says yes, call bind-template with ask "${offeredAsk}" and target_worksheet "${sheetName}".`;
+    : `A sorted bar of ${measureCaption} by ${sliceCaption} would read better. Offer to build it; only if the user says yes, call bind-template with ask "${offeredAsk}" and worksheetId "${worksheetId}".`;
   return {
     flag: {
       field: sliceField,
@@ -807,7 +806,7 @@ function pieSliceLimitResult(detail: string): StructuredBindTemplateToolResult {
   return blockedResult(
     'pie_slice_limit',
     `Not applied: ${detail}. If the user picks the sorted bar, bind it as a new ask. ` +
-      'Only if the user explicitly says they want the pie anyway, resubmit this same ask and the same pie proposal with keep_large_pie:true, keeping the same datasource and target_worksheet. ' +
+      'Only if the user explicitly says they want the pie anyway, resubmit this same ask and the same pie proposal with keep_large_pie:true, keeping the same datasourceId and worksheetId. ' +
       'Never set keep_large_pie without that confirmation.',
     'Offer sorted bar; keep pie only if asked',
   );
@@ -1400,14 +1399,15 @@ function isProposalFilterResolutionFailure(
   );
 }
 
+type ResolvedBindScope = { datasource: string | undefined; worksheetId: string | undefined };
+
 /** keep_large_pie counts only on the exact proposal the server already blocked for its slice count. */
 function largePieConfirmedBy(
   record: ReturnType<typeof sessionRouteState.getBindRecovery>,
   currentProposalSignature: string | undefined,
   keepLargePie: boolean | undefined,
-  targetWorksheet: string | undefined,
-  // Resolved internal name; omit before the workbook read, when a caption cannot be compared yet.
-  resolvedDatasource?: string,
+  // Omit before the workbook read, when a name and an id cannot be compared yet.
+  resolved?: ResolvedBindScope,
 ): boolean {
   const grant = record?.largePieConfirmation;
   return (
@@ -1419,8 +1419,8 @@ function largePieConfirmedBy(
     // A tagged grant is borrowed by an in-flight confirmed call; a duplicate must not reuse it.
     grant.reservationId === undefined &&
     grant.proposalSignature === currentProposalSignature &&
-    grant.targetWorksheet === targetWorksheet &&
-    (resolvedDatasource === undefined || grant.datasource === resolvedDatasource)
+    (resolved === undefined ||
+      (grant.datasource === resolved.datasource && grant.targetWorksheet === resolved.worksheetId))
   );
 }
 
@@ -1431,7 +1431,7 @@ function recoveryGateBlock(
   askKey: string,
   targetWorksheet: string | undefined,
   keepLargePie?: boolean,
-  resolvedDatasource?: string,
+  resolved?: ResolvedBindScope,
 ): StructuredBindTemplateToolResult | undefined {
   if (!record) {
     return undefined;
@@ -1442,15 +1442,7 @@ function recoveryGateBlock(
     record.largePieConfirmation !== undefined &&
     record.largePieConfirmation.reservationId === undefined
   ) {
-    if (
-      largePieConfirmedBy(
-        record,
-        currentProposalSignature,
-        keepLargePie,
-        targetWorksheet,
-        resolvedDatasource,
-      )
-    ) {
+    if (largePieConfirmedBy(record, currentProposalSignature, keepLargePie, resolved)) {
       return undefined;
     }
     // Any other follow-up keeps the pie choice open; the artifact path would re-block the pie.
@@ -1691,7 +1683,7 @@ function encodingColumnRefGuidance(
 
 function appendUnfilledEncodingGuidance(
   receipt: string,
-  sheetName: string,
+  worksheetId: string,
   encodings: EncodingReport,
   ask: string,
   schemaSummary: SchemaSummary,
@@ -1702,7 +1694,7 @@ function appendUnfilledEncodingGuidance(
       (role, index) =>
         `add-field{${
           index === 0
-            ? `worksheetName:'${sheetName}'`
+            ? `worksheetId:'${worksheetId}'`
             : 'worksheetFile:<path returned by previous add-field>'
         },target:'encoding',encodingType:'${role}',columnRef:${encodingColumnRefGuidance(
           ask,
@@ -1711,7 +1703,7 @@ function appendUnfilledEncodingGuidance(
         )}}`,
     )
     .join(', then ');
-  const applyCall = `apply-worksheet{worksheetName:'${sheetName}',worksheetFile:<path returned by previous add-field>}`;
+  const applyCall = `apply-worksheet{worksheetId:'${worksheetId}',worksheetFile:<path returned by previous add-field>}`;
   const filled = encodings.filled.length > 0 ? encodings.filled.join(', ') : 'none';
   return (
     `${receipt} INCOMPLETE — the ask asked for ${missing}, and this bind did NOT fill it: ` +
@@ -1785,8 +1777,8 @@ function buildCall2Contract({
     arguments: {
       session,
       ask,
-      ...(targetWorksheet !== undefined ? { target_worksheet: targetWorksheet } : {}),
-      ...(datasource !== undefined ? { datasource } : {}),
+      ...(targetWorksheet !== undefined ? { worksheetId: targetWorksheet } : {}),
+      ...(datasource !== undefined ? { datasourceId: datasource } : {}),
       auto_apply: true,
     },
     ...(llmInput.recommended ? { recommended: llmInput.recommended } : {}),
@@ -2929,6 +2921,11 @@ async function performAutoApply({
         }
       : undefined;
   const readbackMs = Date.now() - readbackStart;
+  const appliedWorksheetId =
+    verification?.worksheetId ??
+    (intendedWorksheetXml
+      ? (worksheetFragmentSimpleId(intendedWorksheetXml) ?? undefined)
+      : undefined);
   const verificationReport = await verifyAppliedWorksheetFields({
     structural: verification ?? {
       ok: true,
@@ -2936,11 +2933,7 @@ async function performAutoApply({
       findings: [],
       message: `Applied worksheet "${literalTitle}" could not be extracted for verification.`,
     },
-    worksheetId:
-      verification?.worksheetId ??
-      (intendedWorksheetXml
-        ? (worksheetFragmentSimpleId(intendedWorksheetXml) ?? undefined)
-        : undefined),
+    worksheetId: appliedWorksheetId,
     expectedInstanceId,
     executor,
     signal,
@@ -3003,6 +2996,7 @@ async function performAutoApply({
       result: {
         ...failed,
         sheet_name: literalTitle,
+        ...(appliedWorksheetId !== undefined ? { worksheetId: appliedWorksheetId } : {}),
         may_have_applied: true,
         retry_safe: false,
         verification: verificationReport,
@@ -3087,7 +3081,7 @@ async function performAutoApply({
           args,
           templateSnapshot,
           schemaSummary,
-          sheetName: literalTitle,
+          worksheetId: appliedWorksheetId ?? literalTitle,
           uncertain: promiseOutcome === 'failed' || postApplyUncertain,
           unfilledEncodings: unfilledEncodings !== undefined,
         })
@@ -3118,7 +3112,7 @@ async function performAutoApply({
       : unfilledEncodings
         ? appendUnfilledEncodingGuidance(
             receiptText,
-            literalTitle,
+            appliedWorksheetId ?? literalTitle,
             unfilledEncodings,
             ask,
             schemaSummary,
@@ -3220,6 +3214,7 @@ async function performAutoApply({
     ...(appliedDefault ? { applied_default: appliedDefault } : {}),
     applied: true,
     sheet_name: literalTitle,
+    ...(appliedWorksheetId !== undefined ? { worksheetId: appliedWorksheetId } : {}),
     phase_ms: trustedDeterministicApply
       ? {
           bind: bindMs,
@@ -3444,9 +3439,9 @@ function reusedSheetResult(
         // prose contradict the receipt after a user edits the remembered sheet.
         `The remembered sheet "${remembered.sheetName}" (template ${remembered.template}) ` +
         'is still present by name, so no second copy was created. To rebuild it, call ' +
-        `bind-template again with target_worksheet:"${remembered.sheetName}".`,
+        `bind-template again with worksheetId:"${remembered.sheetName}".`,
     },
-    prefillNextAction('Rebuild sheet with target_worksheet'),
+    prefillNextAction('Rebuild sheet with worksheetId'),
   );
 }
 
@@ -3559,8 +3554,8 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
         minConfidence,
         auto_apply,
         requireCompleteRequest,
-        target_worksheet,
-        datasource,
+        worksheetId,
+        datasourceId,
         calcs,
         skip_validation,
         keep_large_pie,
@@ -3576,8 +3571,8 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
           minConfidence,
           auto_apply,
           requireCompleteRequest,
-          target_worksheet,
-          datasource,
+          worksheetId,
+          datasourceId,
           calcs,
           skip_validation,
           keep_large_pie,
@@ -3608,8 +3603,8 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                   calcs !== undefined ||
                   skip_validation !== undefined ||
                   keep_large_pie !== undefined ||
-                  target_worksheet !== undefined ||
-                  datasource !== undefined)
+                  worksheetId !== undefined ||
+                  datasourceId !== undefined)
               ) {
                 return new Ok(completeRequestDecline(ask));
               }
@@ -3636,9 +3631,9 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               const retainedCall2Contract = priorRecovery?.proposalContext as
                 Call2Contract | undefined;
               const retainedDatasource =
-                retainedCall2Contract?.arguments.datasource ??
+                retainedCall2Contract?.arguments.datasourceId ??
                 priorRecovery?.largePieConfirmation?.datasource;
-              const requestedDatasource = datasource ?? retainedDatasource;
+              const requestedDatasource = datasourceId ?? retainedDatasource;
               const isStructuredCorrectionCall =
                 currentProposalSignature !== undefined &&
                 priorRecovery?.attempts.some(
@@ -3684,7 +3679,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                   currentProposalSignature,
                   resolvedSession,
                   askKey,
-                  target_worksheet,
+                  worksheetId,
                   keep_large_pie,
                 );
                 if (blocked) {
@@ -3695,7 +3690,6 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                   priorRecovery,
                   currentProposalSignature,
                   keep_large_pie,
-                  target_worksheet,
                 );
                 if (requestedDatasource === undefined) {
                   admission.reservationId = sessionRouteState.reserveBindRecoveryAdmission(
@@ -3770,14 +3764,19 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                   : resolveUniqueDatasourceName(workbookXml, requestedDatasource);
               if (effectiveDatasource === null) {
                 return new ArgsValidationError(
-                  `datasource "${requestedDatasource}" not found or ambiguous in the workbook; use an internal datasource name or unique caption`,
+                  `datasourceId "${requestedDatasource}" not found or ambiguous in the workbook; pass the datasource id`,
                 ).toErr();
               }
               if (retainedDatasource !== undefined && effectiveDatasource !== retainedDatasource) {
                 return new ArgsValidationError(
-                  `datasource must match the retained bind-template datasource "${retainedDatasource}"`,
+                  `datasourceId must match the retained bind-template datasource "${retainedDatasource}"`,
                 ).toErr();
               }
+              const resolvedTarget =
+                worksheetId === undefined
+                  ? undefined
+                  : (resolveWorksheetRef(workbookXml, worksheetId) ?? undefined);
+              const targetWorksheetId = resolvedTarget?.id ?? resolvedTarget?.name ?? worksheetId;
               if (requestedDatasource !== undefined) {
                 try {
                   // The workbook read can overlap another call; reject its reservation before mutation.
@@ -3791,18 +3790,25 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                     effectiveDatasource !== grantedDatasource
                   ) {
                     return new ArgsValidationError(
-                      `datasource must match the retained bind-template datasource "${grantedDatasource}"`,
+                      `datasourceId must match the retained bind-template datasource "${grantedDatasource}"`,
                     ).toErr();
                   }
-                  if (currentRecovery !== priorRecovery) {
+                  const resolvedScope = {
+                    datasource: effectiveDatasource,
+                    worksheetId: targetWorksheetId,
+                  };
+                  if (
+                    currentRecovery !== priorRecovery ||
+                    currentRecovery?.largePieConfirmation !== undefined
+                  ) {
                     const blocked = recoveryGateBlock(
                       currentRecovery,
                       currentProposalSignature,
                       resolvedSession,
                       askKey,
-                      target_worksheet,
+                      worksheetId,
                       keep_large_pie,
-                      effectiveDatasource,
+                      resolvedScope,
                     );
                     if (blocked) {
                       return new IncompleteOperationError(blocked).toErr();
@@ -3812,8 +3818,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                     currentRecovery,
                     currentProposalSignature,
                     keep_large_pie,
-                    target_worksheet,
-                    effectiveDatasource,
+                    resolvedScope,
                   );
                   admission.reservationId = sessionRouteState.reserveBindRecoveryAdmission(
                     resolvedSession,
@@ -3932,23 +3937,20 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               // or a dashboard-member sheet would make removeSameNamedWorksheet defer and
               // Desktop dedup the inject into a stray "Name (1)" copy, the exact failure
               // this parameter exists to prevent.
-              let resolvedTarget: { id?: string; name: string } | undefined;
-              let canonicalTargetWorksheet = target_worksheet;
-              if (target_worksheet !== undefined) {
-                resolvedTarget = resolveWorksheetRef(workbookXml, target_worksheet) ?? undefined;
-                canonicalTargetWorksheet = resolvedTarget?.name ?? target_worksheet;
+              const canonicalTargetWorksheet = resolvedTarget?.name ?? worksheetId;
+              if (canonicalTargetWorksheet !== undefined) {
                 const target = classifyWorksheetReplaceTarget(
                   workbookXml,
                   canonicalTargetWorksheet,
                 );
                 if (target === 'not-found') {
                   return new ArgsValidationError(
-                    `target_worksheet "${canonicalTargetWorksheet}" not found in the workbook — check get-sheets, or omit target_worksheet to create a new sheet`,
+                    `worksheetId "${canonicalTargetWorksheet}" not found in the workbook — check get-sheets, or omit worksheetId to create a new sheet`,
                   ).toErr();
                 }
                 if (target === 'in-dashboard') {
                   return new ArgsValidationError(
-                    `target_worksheet "${canonicalTargetWorksheet}" is a dashboard member sheet — replacing it in place could corrupt the dashboard; omit target_worksheet to create a new sheet`,
+                    `worksheetId "${canonicalTargetWorksheet}" is a dashboard member sheet — replacing it in place could corrupt the dashboard; omit worksheetId to create a new sheet`,
                   ).toErr();
                 }
               }
@@ -4099,7 +4101,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                       llmInput: res.llm_input,
                       session: resolvedSession,
                       ask,
-                      targetWorksheet: resolvedTarget?.id ?? target_worksheet,
+                      targetWorksheet: resolvedTarget?.id ?? worksheetId,
                       datasource: effectiveDatasource,
                       requiredFilterFields,
                       requiredFilterValues,
@@ -4132,7 +4134,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                       pieDetail,
                       {
                         datasource: pieDatasource,
-                        targetWorksheet: target_worksheet,
+                        targetWorksheet: targetWorksheetId,
                       },
                     );
                   }
@@ -4284,10 +4286,10 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               // for the SAME chart binds identical args under a new title and today builds a
               // duplicate sheet. Signature is title-free, so the paraphrase collapses onto the
               // sheet already applied. Only when the caller did NOT name a target: an explicit
-              // target_worksheet is an explicit instruction to rewrite that sheet (a reset of
+              // worksheetId is an explicit instruction to rewrite that sheet (a reset of
               // hand edits is legitimate) and always applies.
               const sheetSignature = appliedSheetSignature(res.args);
-              if (target_worksheet === undefined && atomicCalcs.length === 0) {
+              if (worksheetId === undefined && atomicCalcs.length === 0) {
                 const remembered = rememberedSheetStillPresent({
                   session: resolvedSession,
                   signature: sheetSignature,
@@ -4298,7 +4300,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                 }
               }
 
-              if (target_worksheet === undefined && trustedDeterministicApply && idempotencyKey) {
+              if (worksheetId === undefined && trustedDeterministicApply && idempotencyKey) {
                 const existingTitle = existingDeterministicWorksheetTitle(
                   workbookXml,
                   decodeXmlEntities(res.args.title),

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { qualifyDatasourceColumn } from '../../../desktop/wrappers/qualifyDatasourceColumn.js';
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { artifactNameParam, sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { isDatasourceQualified } from './qualifyColumnField.js';
 import { resolveDatasourceRef } from './resolveDatasourceRef.js';
@@ -13,7 +13,7 @@ const title = 'Validate Calculated Field';
 
 const paramsSchema = {
   session: sessionParam(),
-  datasourceName: artifactNameParam('datasource', { min: 1 }),
+  datasourceId: objectIdParam('datasource', { min: 1 }),
   formula: z.string().min(1).describe('Calculated field formula to check.'),
   caption: z
     .string()
@@ -46,18 +46,22 @@ export const getValidateCalculatedFieldTool = (
       openWorldHint: false,
     },
     callback: async (
-      { session, datasourceName, formula, caption, fieldName },
+      { session, datasourceId, formula, caption, fieldName },
       extra,
     ): Promise<CallToolResult> => {
       return await tool.logAndExecute({
         extra,
-        args: { session, datasourceName, formula, caption, fieldName },
+        args: { session, datasourceId, formula, caption, fieldName },
         callback: async () => {
-          const resolved = await resolveDatasourceRef({ session, datasourceName, extra });
+          const resolved = await resolveDatasourceRef({
+            session,
+            datasourceName: datasourceId,
+            extra,
+          });
           if (resolved.isErr()) {
             return resolved;
           }
-          const { id: datasourceId, name: internalName } = resolved.value;
+          const { id: resolvedDatasourceId, name: internalName } = resolved.value;
 
           return await runExternalApiReadTool({
             session: resolved.value.resolvedSession,
@@ -72,7 +76,7 @@ export const getValidateCalculatedFieldTool = (
                 'calculated field validation',
                 async (executor, signal) =>
                   await executor.validateDatasourceCalculatedField(
-                    datasourceId,
+                    resolvedDatasourceId,
                     {
                       formula,
                       ...(caption !== undefined ? { caption } : {}),

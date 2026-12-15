@@ -928,7 +928,7 @@ export function selectTargetDatasource(
     );
     if (captionMatches.length > 1) {
       return new ArgsValidationError(
-        `Datasource caption "${requested}" is ambiguous. Use an internal datasource name: ${formatDatasourceNames(captionMatches)}`,
+        `Datasource caption "${requested}" is ambiguous. Pass the datasourceId: ${formatDatasourceNames(captionMatches)}`,
       ).toErr();
     }
     return new ArgsValidationError(
@@ -942,7 +942,7 @@ export function selectTargetDatasource(
     return new ArgsValidationError('No non-Parameters datasource found.').toErr();
   }
   return new ArgsValidationError(
-    `Multiple datasources found; specify datasource. Candidates: ${formatDatasourceNames(candidates)}`,
+    `Multiple datasources found; specify datasourceId. Candidates: ${formatDatasourceNames(candidates)}`,
   ).toErr();
 }
 

@@ -8,7 +8,7 @@ sidebar_position: 3
 <span className="toolAvailability">Available September 2026 and later.</span>
 {/* /availability */}
 
-Builds one finished worksheet from a chart template and the fields of the workbook currently open in %product_name%, without changing anything in that workbook. You name the template, the worksheet title, the live datasource, and which live field fills each of the template's slots; the tool reads the open workbook, binds the template to those fields, and keeps the finished worksheet as an *artifact* — a prepared worksheet held by this MCP server and identified by the `artifactId` it returns.
+Builds one finished worksheet from a chart template and the fields of the workbook currently open in %product_name%, without changing anything in that workbook. You name the template, the worksheet title, the live datasource id, and which live field fills each of the template's slots; the tool reads the open workbook, binds the template to those fields, and keeps the finished worksheet as an *artifact* — a prepared worksheet held by this MCP server and identified by the `artifactId` it returns.
 
 The artifact is the unit of work that a later step applies. Nothing appears in %product_name% until that `artifactId` is applied: [`apply-worksheet`](../worksheet/apply-worksheet.md) applies a single artifact, and `run-dashboard-batch` applies several artifacts in order and composes them into a dashboard.
 
@@ -57,18 +57,18 @@ The name to give the worksheet being built. It is the name the artifact carries,
 
 <hr />
 
-### `datasource`
+### `datasourceId`
 
-Name of the live datasource in the open workbook that the mapped fields belong to.
+Id of the live datasource in the open workbook that the mapped fields belong to. A unique datasource caption also works.
 
-This is checked, not trusted: the tool binds the mapping first and then compares the datasource the mapping actually resolved to against the one you named. On a disagreement it refuses and names the resolved datasource, so you can correct `datasource` and retry with the same mapping.
+This is checked, not trusted: the tool binds the mapping first and then compares the datasource the mapping actually resolved to against the one you passed. On a disagreement it refuses and names the resolved datasource, so you can correct `datasourceId` and retry with the same mapping.
 
 #### Example
 
 `"Sales Extract"`
 
 :::note
-Datasource "the name you passed" is not a unique live datasource name or caption. Datasource "the name you passed" does not match the bound datasource "the datasource the mapping resolved to".
+Datasource "the id you passed" is not a unique live datasource id or caption. Datasource "the id you passed" does not match the bound datasource "the datasource the mapping resolved to".
 :::
 
 <hr />

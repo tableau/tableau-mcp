@@ -361,6 +361,8 @@ export function resolveUniqueDatasourceNameFromWorkbook(
 ): string | null {
   const names = datasourceNames(workbook);
   if (names.has(requestedDatasource)) return requestedDatasource;
+  const decodedId = decodeDatasourceId(requestedDatasource);
+  if (decodedId !== requestedDatasource && names.has(decodedId)) return decodedId;
 
   const normalizedRequested = requestedDatasource.normalize('NFC');
   const normalizedNameMatches = [...names].filter(
@@ -385,6 +387,15 @@ export function resolveUniqueDatasourceNameFromWorkbook(
     for (const name of captionNames) captionMatches.add(name);
   }
   return captionMatches.size === 1 ? [...captionMatches][0] : null;
+}
+
+// The External Client API datasource id is the URL-encoded datasource name.
+function decodeDatasourceId(id: string): string {
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return id;
+  }
 }
 
 function matchingFieldsForDatasource(
@@ -463,7 +474,7 @@ export function resolveField(
         kind: 'ambiguous',
         query,
         candidates: (matches.length > 0 ? matches : scoped.fields).map(toCandidate),
-        reason: `datasource selector "${options.datasource}" matches multiple datasources; use an internal datasource name or exact column_ref.`,
+        reason: `datasource selector "${options.datasource}" matches multiple datasources; pass the datasource id or an exact column_ref.`,
       };
     }
     allFields = scoped.fields;
@@ -500,7 +511,7 @@ export function resolveField(
       candidates: exactMatches.map(toCandidate),
       reason: `${exactMatches.length} fields match "${trimmed}" (across ${
         new Set(exactMatches.map((f) => f.datasource)).size
-      } datasource(s)). Disambiguate with options.datasource or by picking a column_ref.`,
+      } datasource(s)). Disambiguate by passing the datasource id or picking a column_ref.`,
     };
   }
 
@@ -525,7 +536,7 @@ export function resolveField(
       kind: 'ambiguous',
       query,
       candidates: bareMatches.map(toCandidate),
-      reason: `"${trimmed}" matches ${bareMatches.length} fields. Disambiguate with options.datasource or by picking a column_ref.`,
+      reason: `"${trimmed}" matches ${bareMatches.length} fields. Disambiguate by passing the datasource id or picking a column_ref.`,
     };
   }
 

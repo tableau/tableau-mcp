@@ -19,7 +19,7 @@ import { getAgent } from './base.js';
 export const dashboardName = 'Sales Overview';
 export const draftFile = '/eval/cache/dashboard-draft.xml';
 const liveFile = '/eval/cache/dashboard-live.xml';
-const dashboardId = 'dashboard-eval-1';
+export const dashboardId = 'dashboard-eval-1';
 
 type DashboardApplyCase = {
   name: string;
@@ -264,7 +264,7 @@ export class DashboardApplyScenario {
   async getPrompt(): Promise<string> {
     if (!this.testCase.malformed) return this.prompt;
     // Seed recovery with the production rejection, not hand-written instructions with the answer.
-    const args = { session: 'eval-session', dashboardName, dashboardFile: draftFile };
+    const args = { session: 'eval-session', dashboardId, dashboardFile: draftFile };
     const rejected = await this.invoke('apply_dashboard', args);
     invariant(
       this.rejections[0] === 'validation-failed',
@@ -296,12 +296,9 @@ export class DashboardApplyScenario {
       args.dashboardName == null || args.dashboardName === dashboardName,
       'Unknown dashboard',
     );
+    invariant(args.dashboardId == null || args.dashboardId === dashboardId, 'Unknown dashboard id');
     invariant(
-      args.dashboard == null || args.dashboard === dashboardName,
-      'Unknown dashboard alias',
-    );
-    invariant(
-      args.worksheetName == null && args.worksheet == null,
+      args.worksheetName == null && args.worksheetId == null,
       'Worksheet selector is invalid here',
     );
     switch (name) {
@@ -310,10 +307,7 @@ export class DashboardApplyScenario {
         const xml = this.files.get(args.filePath);
         invariant(xml !== undefined, 'Unknown fixture file');
         const range = args.startByte != null || args.endByte != null;
-        invariant(
-          !range || (args.dashboardName == null && args.dashboard == null),
-          'Conflicting read selectors',
-        );
+        invariant(!range || args.dashboardName == null, 'Conflicting read selectors');
         const slice = Buffer.from(xml)
           .subarray(
             typeof args.startByte === 'number' ? args.startByte : 0,
@@ -358,7 +352,7 @@ export class DashboardApplyScenario {
       }
       case 'apply_dashboard':
       case 'apply_dashboard_with_viewpoints': {
-        invariant(args.dashboardName === dashboardName, 'dashboardName is required');
+        invariant(args.dashboardId === dashboardId, 'dashboardId is required');
         invariant(
           args.dashboardFile === draftFile,
           'Apply the supplied draft, not a refreshed live layout',
@@ -371,7 +365,7 @@ export class DashboardApplyScenario {
             'worksheetNames is required',
           );
         const result = await loadDashboardXml({
-          dashboardName,
+          dashboardName: dashboardId,
           xml: this.files.get(draftFile)!,
           expectedSourceHash: helper ? undefined : this.sourceHash,
           requireExistingSheet: true,

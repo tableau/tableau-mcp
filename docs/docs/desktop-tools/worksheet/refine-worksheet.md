@@ -44,18 +44,18 @@ This tool acts on the workbook open in the local %product_name% instance, commun
 
 ## Required arguments
 
-### `worksheetName`
+### `worksheetId`
 
-The worksheet display name. Must resolve to exactly one worksheet in the open workbook.
+Id of the worksheet to refine, as listed by `get-sheets`. Must resolve to exactly one worksheet in the open workbook; a worksheet name is still matched when no id matches.
 
 #### Example
 
 ```json
-{ "worksheetName": "Sales by Region" }
+{ "worksheetId": "sheet-sales" }
 ```
 
 :::note
-A blank or whitespace-only name is refused with `worksheetName is required.`
+A blank or whitespace-only id is refused with `worksheetId is required.`
 :::
 
 <hr />

@@ -115,7 +115,7 @@ The minimum confidence floor for accepting a match. `Range: 0-1`.
 
 ### `auto_apply`
 
-Boolean (schema description: "Apply now."). When `true` and the ask binds to a fast-path-eligible template, the bound chart is applied to the live workbook in one step and the response is a trimmed applied receipt (`applied: true`, `sheet_name`, `phase_ms`). When `false` or omitted, the tool returns the bound arguments and guidance without mutating the workbook.
+Boolean (schema description: "Apply now."). When `true` and the ask binds to a fast-path-eligible template, the bound chart is applied to the live workbook in one step and the response is a trimmed applied receipt (`applied: true`, `sheet_name`, `worksheetId`, `phase_ms`). Pass `worksheetId` to the next tool that edits this sheet. When `false` or omitted, the tool returns the bound arguments and guidance without mutating the workbook.
 
 #### Example
 
@@ -153,7 +153,7 @@ Do not use this to work around a bind that fails validation — fix the mapping 
 
 ### `keep_large_pie`
 
-User-confirmed big pie (_available November 2026 and later_). Set `true` only when resubmitting the same ask and the same pie proposal the tool already blocked because the pie has more slices than the workable maximum of 12, and only after the user explicitly says they want that pie. Keep the same `datasource` and `target_worksheet`. The confirmation applies only to that blocked proposal.
+User-confirmed big pie (_available November 2026 and later_). Set `true` only when resubmitting the same ask and the same pie proposal the tool already blocked because the pie has more slices than the workable maximum of 12, and only after the user explicitly says they want that pie. Keep the same `datasourceId` and `worksheetId`; the same datasource or worksheet given by its name also matches. The confirmation applies only to that blocked proposal.
 
 #### Example
 
@@ -161,38 +161,38 @@ User-confirmed big pie (_available November 2026 and later_). Set `true` only wh
 
 <hr />
 
-### `target_worksheet`
+### `worksheetId`
 
-An existing worksheet to replace in place, given as its id or its name; omit to create a new sheet (_available September 2026 and later_ for matching by id). Validated before the bind runs, for both apply modes: the value must resolve to an existing worksheet, and it must not be a sheet that belongs to a dashboard. An unknown name or id, or a dashboard-member sheet, is refused with a precise reason rather than silently creating a stray copy.
+The id of an existing worksheet to replace in place; omit to create a new sheet. Take the id from `get-sheets` or from the `worksheetId` of an earlier applied result. A worksheet name is still accepted when no worksheet has that id. Validated before the bind runs, for both apply modes: the value must resolve to an existing worksheet, and it must not be a sheet that belongs to a dashboard. An unknown id, or a dashboard-member sheet, is refused with a precise reason rather than silently creating a stray copy.
 
 #### Example
 
-`"Sales by Region"`
+`"{6F4D7C1A-2B3E-4F50-8A9B-0C1D2E3F4A5B}"`
 
 :::note[Refusals]
 Checked against the open workbook before the bind runs. The name in the message is the sheet's name when the value matches a worksheet, and the value you passed when it does not.
 
-- `target_worksheet "<name>" not found in the workbook — check get-sheets, or omit target_worksheet to create a new sheet`
-- `target_worksheet "<name>" is a dashboard member sheet — replacing it in place could corrupt the dashboard; omit target_worksheet to create a new sheet`
+- `worksheetId "<name>" not found in the workbook — check get-sheets, or omit worksheetId to create a new sheet`
+- `worksheetId "<name>" is a dashboard member sheet — replacing it in place could corrupt the dashboard; omit worksheetId to create a new sheet`
 :::
 
 <hr />
 
-### `datasource`
-Internal datasource name or unique caption to use as the calc source when authoring pre-bind calculations.
+### `datasourceId`
+The id of the datasource to bind on, and the calc source when authoring pre-bind calculations. An internal datasource name or a unique caption is still accepted when no datasource has that id.
 
 #### Example
 
-`"Sample - Superstore"`
+`"federated.1a2b3c4"`
 
 :::note[Refusals]
-`datasource` is resolved before any calculation is authored. A follow-up for the same ask must keep the datasource already retained, including a confirmed large-pie resubmit. When `calcs` is set and `datasource` is omitted, the calculation authoring chooses the target and refuses if it cannot.
+`datasourceId` is resolved before any calculation is authored. A follow-up for the same ask must keep the datasource already retained, including a confirmed large-pie resubmit. When `calcs` is set and `datasourceId` is omitted, the calculation authoring chooses the target and refuses if it cannot.
 
-- `datasource "<name>" not found or ambiguous in the workbook; use an internal datasource name or unique caption`
-- `datasource must match the retained bind-template datasource "<name>"`
-- `Multiple datasources found; specify datasource. Candidates: <names>.` — `calcs` is set, `datasource` is omitted, and more than one datasource other than `Parameters` exists. The message lists up to five names
+- `datasourceId "<value>" not found or ambiguous in the workbook; pass the datasource id`
+- `datasourceId must match the retained bind-template datasource "<name>"`
+- `Multiple datasources found; specify datasourceId. Candidates: <names>.` — `calcs` is set, `datasourceId` is omitted, and more than one datasource other than `Parameters` exists. The message lists up to five names
 - `No non-Parameters datasource found.` — `calcs` is set and the workbook has no datasource other than `Parameters`
-- `Datasource "<name>" was not found. Candidates: <names>.` and `Datasource caption "<caption>" is ambiguous. Use an internal datasource name: <names>.` — the calculation-authoring helper's wording when it is given a name directly. This tool resolves `datasource` first and uses the `not found or ambiguous` message above
+- `Datasource "<name>" was not found. Candidates: <names>.` and `Datasource caption "<caption>" is ambiguous. Pass the datasourceId: <names>.` — the calculation-authoring helper's wording when it is given a name directly. This tool resolves `datasourceId` first and uses the `not found or ambiguous` message above
 :::
 
 <hr />
@@ -234,7 +234,7 @@ Each calculation is checked before the workbook is changed. A message for a calc
 
 - **`propose` and `escalate` are normal outcomes, not errors.** They report that the tool needs a chosen proposal or that no fast-path template fits — the response's `guidance` names the next step. Only a genuine failure (for example a failed workbook read) is returned as an error.
 - **Repeated retries for the same ask are blocked by this MCP server.** To prevent blind retry thrash, this MCP server's in-process guard tracks bind attempts per ask and returns a `blocked` outcome for a repeated proposal-absent call, an unchanged proposal, an exhausted single-retry budget, or an ask already determined not recoverable in the fast path. This guard lives on the MCP server, not in %product_name%; to proceed, change the proposal meaningfully based on the reported blockers, or take the fallback authoring path the guidance names.
-- **A reused sheet that still needs calculations cannot be a dashboard member.** When `target_worksheet` is omitted and the ask matches a sheet already applied, a dashboard member that still has calculations waiting to be authored is refused: `deterministic worksheet "<title>" is a dashboard member sheet with pending calculations — missing calculations prevent safe reuse, and the dashboard member cannot be rebuilt in place`.
+- **A reused sheet that still needs calculations cannot be a dashboard member.** When `worksheetId` is omitted and the ask matches a sheet already applied, a dashboard member that still has calculations waiting to be authored is refused: `deterministic worksheet "<title>" is a dashboard member sheet with pending calculations — missing calculations prevent safe reuse, and the dashboard member cannot be rebuilt in place`.
 - **Summary rows after apply.** The summary read is called with the applied sheet's title and without a column list. A failure from that read is returned on `summary_rows_error`. The helper's blank-worksheet message and its requested-column messages are not used on this call.
 
 ## Example results
@@ -266,6 +266,7 @@ Each calculation is checked before the workbook is changed. A message for a calc
   "status": "bound",
   "applied": true,
   "sheet_name": "Sales by Region",
+  "worksheetId": "{6F4D7C1A-2B3E-4F50-8A9B-0C1D2E3F4A5B}",
   "phase_ms": { "bind": 42, "inject": 7, "apply": 118 },
   "guidance": "Applied \"Sales by Region\" to the live workbook (bind 42ms, inject 7ms, apply 118ms). Done — no further tool calls needed."
 }

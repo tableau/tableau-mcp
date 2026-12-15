@@ -107,17 +107,17 @@ The data type of the new field. One of `real`, `integer`, `string`, `boolean`, `
 
 <hr />
 
-### `datasource`
-Name of the workbook datasource to add the field to. Type: string. When omitted, the tool targets the workbook's single non-`Parameters` datasource automatically.
+### `datasourceId`
+Id of the workbook datasource to add the field to. Type: string. A unique datasource caption also works. When omitted, the tool targets the workbook's single non-`Parameters` datasource automatically.
 
 #### Datasource selection
 
-If the workbook has more than one datasource (excluding the built-in `Parameters` datasource), you must name the target with `datasource`; otherwise the tool lists the candidate datasources and asks you to choose. If the named datasource is not found, the tool returns the list of available candidates so you can correct the name.
+If the workbook has more than one datasource (excluding the built-in `Parameters` datasource), you must pass the target's `datasourceId`; otherwise the tool lists the candidate datasources and asks you to choose. If the named datasource is not found, the tool returns the list of available candidates so you can correct the id.
 
 :::note[Refusals]
 - `Datasource "<name>" was not found. Candidates: <names>` — the message lists up to five candidate names
-- `Datasource caption "<caption>" is ambiguous. Use an internal datasource name: <names>`
-- `Multiple datasources found; specify datasource. Candidates: <names>`
+- `Datasource caption "<caption>" is ambiguous. Pass the datasourceId: <names>`
+- `Multiple datasources found; specify datasourceId. Candidates: <names>`
 - `No non-Parameters datasource found.`
 - `Datasource "<name>" has no id in Tableau Desktop's datasource list.` — the resolved datasource is not in the running %product_name% datasource list
 :::

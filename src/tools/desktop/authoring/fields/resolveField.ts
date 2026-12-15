@@ -14,10 +14,11 @@ import {
 import { log } from '../../../../logging/logger.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import { getExceptionMessage } from '../../../../utils/getExceptionMessage.js';
+import { objectIdParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import { refreshWorkbookCache } from './refreshWorkbookCache.js';
 
-// A bare `query` / `datasource` / `session` left the agent guessing what to send here; the
+// A bare `query` / `session` left the agent guessing what to send here; the
 // same guessing sent a sheet name as workbookFile on the sibling tools. Each value that
 // comes from another call names that call.
 const paramsSchema = {
@@ -26,10 +27,7 @@ const paramsSchema = {
     .optional()
     .describe('Cached workbook path returned by field resolution; omit to read the workbook live.'),
   query: z.string().describe('Field name to resolve, as the user said it.'),
-  datasource: z
-    .string()
-    .optional()
-    .describe('Existing datasource name used when multiple datasources share a field name.'),
+  datasourceId: objectIdParam('datasource').optional(),
   session: z
     .string()
     .optional()
@@ -41,11 +39,6 @@ interface ResolveFieldResult {
   status: 'resolved' | 'ambiguous' | 'not_found' | 'stale_not_found';
   /** The cache file this resolve read. Pass it back as workbookFile to reuse the snapshot. */
   workbookFile: string;
-  /**
-   * @deprecated Kept for existing consumers that still falsy-check the JSON body.
-   * Remove after callers migrate to `status`; keep true for ambiguous/not_found/error statuses.
-   */
-  isError: boolean;
   stale?: true;
   /** Optional guidance included in the JSON body (self-heal outcome). */
   note?: string;
@@ -69,12 +62,12 @@ export const getResolveFieldTool = (server: DesktopMcpServer): DesktopTool<typeo
       openWorldHint: false,
     },
     callback: async (
-      { workbookFile, query, datasource, session },
+      { workbookFile, query, datasourceId, session },
       extra,
     ): Promise<CallToolResult> => {
       return await resolveFieldTool.logAndExecute({
         extra,
-        args: { workbookFile, query, datasource, session },
+        args: { workbookFile, query, datasourceId, session },
         callback: async () => {
           // workbookFile is a CACHE PATH minted by an earlier call, not a name. Every
           // bad value production sent was a bare worksheet/workbook name ("Sheet 1",
@@ -123,7 +116,7 @@ export const getResolveFieldTool = (server: DesktopMcpServer): DesktopTool<typeo
 
           let resolution: FieldResolution;
           try {
-            resolution = resolveField(workbookXml, query, { datasource });
+            resolution = resolveField(workbookXml, query, { datasource: datasourceId });
           } catch (error) {
             return new XmlModificationError(
               error instanceof Error ? error.message : String(error),
@@ -167,7 +160,7 @@ export const getResolveFieldTool = (server: DesktopMcpServer): DesktopTool<typeo
                 if (refresh.ok) {
                   refreshed = true;
                   workbookXml = refresh.xml;
-                  resolution = resolveField(workbookXml, query, { datasource });
+                  resolution = resolveField(workbookXml, query, { datasource: datasourceId });
                 } else {
                   refreshFailure = refresh.reason;
                 }
@@ -208,7 +201,6 @@ export const getResolveFieldTool = (server: DesktopMcpServer): DesktopTool<typeo
             resolution,
             status,
             workbookFile: resolvedWorkbookFile,
-            isError: isResolutionStatusError(status),
             ...(stale ? { stale } : {}),
             ...(note ? { note } : {}),
           });
@@ -240,8 +232,4 @@ function getResolutionStatus(
     return 'ambiguous';
   }
   return stale ? 'stale_not_found' : 'not_found';
-}
-
-function isResolutionStatusError(status: ResolveFieldResult['status']): boolean {
-  return status !== 'resolved';
 }

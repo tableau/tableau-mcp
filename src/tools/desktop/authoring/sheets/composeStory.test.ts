@@ -158,7 +158,7 @@ describe('compose-story tool', () => {
     expect(tool.name).toBe('compose-story');
     expect(Object.keys(tool.paramsSchema)).toEqual([
       'session',
-      'storyboard',
+      'storyboardId',
       'points',
       'replaceExisting',
     ]);
@@ -177,8 +177,8 @@ describe('compose-story tool', () => {
     const { result, applyStoryboardDocument, getDashboardDocument, listDashboards } =
       await callTool({
         points: [
-          { dashboard: 'Sales Overview', caption: 'Overview' },
-          { dashboard: 'Regional Performance', caption: 'Regions' },
+          { dashboardId: 'dashboard-1', caption: 'Overview' },
+          { dashboardId: 'dashboard-2', caption: 'Regions' },
         ],
       });
 
@@ -205,7 +205,7 @@ describe('compose-story tool', () => {
 
   it('refuses a populated story by default before applying', async () => {
     const { result, applyStoryboardDocument } = await callTool(
-      { points: [{ dashboard: 'Regional Performance', caption: 'Regions' }] },
+      { points: [{ dashboardId: 'dashboard-2', caption: 'Regions' }] },
       { storyboardXml: POPULATED_STORY_XML },
     );
 
@@ -218,7 +218,7 @@ describe('compose-story tool', () => {
   it('replaces a populated story only when replaceExisting is true', async () => {
     const { result, applyStoryboardDocument } = await callTool(
       {
-        points: [{ dashboard: 'Regional Performance', caption: 'Regions' }],
+        points: [{ dashboardId: 'dashboard-2', caption: 'Regions' }],
         replaceExisting: true,
       },
       { storyboardXml: POPULATED_STORY_XML },
@@ -231,7 +231,7 @@ describe('compose-story tool', () => {
   it('refuses to rewrite populated story zone mappings even with replacement permission', async () => {
     const { result, applyStoryboardDocument } = await callTool(
       {
-        points: [{ dashboard: 'Regional Performance', caption: 'Regions' }],
+        points: [{ dashboardId: 'dashboard-2', caption: 'Regions' }],
         replaceExisting: true,
       },
       { storyboardXml: DECORATED_MATCHING_STORY_XML },
@@ -245,7 +245,7 @@ describe('compose-story tool', () => {
 
   it('accepts an exact decorated story replay without applying', async () => {
     const { result, applyStoryboardDocument } = await callTool(
-      { points: [{ dashboard: 'Sales Overview', caption: 'Overview' }] },
+      { points: [{ dashboardId: 'dashboard-1', caption: 'Overview' }] },
       { storyboardXml: DECORATED_MATCHING_STORY_XML },
     );
 
@@ -255,7 +255,7 @@ describe('compose-story tool', () => {
 
   it('accepts an empty Tableau placeholder without replacement permission', async () => {
     const { result, applyStoryboardDocument } = await callTool({
-      points: [{ dashboard: 'Sales Overview', caption: 'Overview' }],
+      points: [{ dashboardId: 'dashboard-1', caption: 'Overview' }],
     });
 
     expect(result.isError).toBe(false);
@@ -269,7 +269,7 @@ describe('compose-story tool', () => {
       .replace("minheight='964'", "minheight='1000'")
       .replace("minwidth='1016'", "minwidth='1400'");
     const { result, applyStoryboardDocument } = await callTool(
-      { points: [{ dashboard: 'Sales Overview', caption: 'Overview' }] },
+      { points: [{ dashboardId: 'dashboard-1', caption: 'Overview' }] },
       { storyboardXml: exact },
     );
 
@@ -281,8 +281,8 @@ describe('compose-story tool', () => {
     const { result, applyStoryboardDocument } = await callTool(
       {
         points: [
-          { dashboard: 'Sales Overview', caption: 'Overview' },
-          { dashboard: 'Regional Performance', caption: 'Regions' },
+          { dashboardId: 'dashboard-1', caption: 'Overview' },
+          { dashboardId: 'dashboard-2', caption: 'Regions' },
         ],
       },
       { storyboardXml: SECOND_POINT_ACTIVE_STORY_XML },
@@ -295,7 +295,7 @@ describe('compose-story tool', () => {
   it('recomposes a matching automatic story as fixed before reporting verified', async () => {
     const { result, applyStoryboardDocument } = await callTool(
       {
-        points: [{ dashboard: 'Sales Overview', caption: 'Overview' }],
+        points: [{ dashboardId: 'dashboard-1', caption: 'Overview' }],
         replaceExisting: true,
       },
       { storyboardXml: AUTOMATIC_MATCHING_STORY_XML },
@@ -316,7 +316,7 @@ describe('compose-story tool', () => {
     try {
       const pending = callTool(
         {
-          points: [{ dashboard: 'Sales Overview', caption: 'Overview' }],
+          points: [{ dashboardId: 'dashboard-1', caption: 'Overview' }],
           replaceExisting: true,
         },
         {
@@ -338,7 +338,7 @@ describe('compose-story tool', () => {
 
   it('rejects an explicitly non-fixed dashboard size', async () => {
     const { result, applyStoryboardDocument } = await callTool(
-      { points: [{ dashboard: 'Sales Overview' }] },
+      { points: [{ dashboardId: 'dashboard-1' }] },
       { sizingMode: 'automatic' },
     );
 
@@ -350,7 +350,7 @@ describe('compose-story tool', () => {
 
   it('accepts a legacy dashboard with equal bounds and no sizing mode', async () => {
     const { result } = await callTool(
-      { points: [{ dashboard: 'Sales Overview' }] },
+      { points: [{ dashboardId: 'dashboard-1' }] },
       { omitSizingMode: true },
     );
 
@@ -360,7 +360,7 @@ describe('compose-story tool', () => {
   it('rejects inconsistent dashboard sizes before applying', async () => {
     const { result, applyStoryboardDocument } = await callTool(
       {
-        points: [{ dashboard: 'Sales Overview' }, { dashboard: 'Regional Performance' }],
+        points: [{ dashboardId: 'dashboard-1' }, { dashboardId: 'dashboard-2' }],
       },
       { secondSize: { width: 1200, height: 800 } },
     );
@@ -373,7 +373,7 @@ describe('compose-story tool', () => {
 
   it('rejects duplicate dashboard targets before applying', async () => {
     const { result, applyStoryboardDocument } = await callTool({
-      points: [{ dashboard: 'Sales Overview' }, { dashboard: 'Sales Overview' }],
+      points: [{ dashboardId: 'dashboard-1' }, { dashboardId: 'dashboard-1' }],
     });
 
     expect(result.isError).toBe(true);
@@ -382,7 +382,7 @@ describe('compose-story tool', () => {
 
   it('rejects an implicit caption over 80 characters before applying', async () => {
     const { result, applyStoryboardDocument } = await callTool(
-      { points: [{ dashboard: 'dashboard-1' }] },
+      { points: [{ dashboardId: 'dashboard-1' }] },
       { firstDashboardName: 'D'.repeat(81) },
     );
 
@@ -395,7 +395,7 @@ describe('compose-story tool', () => {
   it('refuses to apply when a selected dashboard changes after preflight', async () => {
     const { result, applyStoryboardDocument, getDashboardDocument } = await callTool(
       {
-        points: [{ dashboard: 'Sales Overview' }, { dashboard: 'Regional Performance' }],
+        points: [{ dashboardId: 'dashboard-1' }, { dashboardId: 'dashboard-2' }],
       },
       { secondDashboardRead: 'drift' },
     );
@@ -417,7 +417,7 @@ describe('compose-story tool', () => {
     const { result, applyStoryboardDocument, getDashboardDocument, listDashboards } =
       await callTool(
         {
-          points: [{ dashboard: 'Sales Overview' }, { dashboard: 'Regional Performance' }],
+          points: [{ dashboardId: 'dashboard-1' }, { dashboardId: 'dashboard-2' }],
         },
         { secondDashboardList: 'renamed' },
       );
@@ -437,7 +437,7 @@ describe('compose-story tool', () => {
   it('reports the selected dashboard when its locked reread fails', async () => {
     const { result, applyStoryboardDocument, getDashboardDocument } = await callTool(
       {
-        points: [{ dashboard: 'Sales Overview' }, { dashboard: 'Regional Performance' }],
+        points: [{ dashboardId: 'dashboard-1' }, { dashboardId: 'dashboard-2' }],
       },
       { secondDashboardRead: 'deleted' },
     );
@@ -457,7 +457,7 @@ describe('compose-story tool', () => {
 });
 
 type Args = {
-  points: Array<{ dashboard: string; caption?: string }>;
+  points: Array<{ dashboardId: string; caption?: string }>;
   replaceExisting?: boolean;
 };
 
@@ -558,7 +558,7 @@ async function callTool(
   const result = await callback(
     {
       session: '12345',
-      storyboard: 'Executive Story',
+      storyboardId: 'story-1',
       points: args.points,
       replaceExisting: args.replaceExisting,
     },

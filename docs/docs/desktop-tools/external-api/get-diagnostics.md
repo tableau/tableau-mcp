@@ -22,6 +22,6 @@ Talks to the open %product_name% workbook through the External Client API.
 
 Session ID; optional if pinned or unique.
 
-### `worksheetName`
+### `worksheetId`
 
-Worksheet name or stable id; omit for diagnostics for the entire workbook.
+Worksheet id; omit for diagnostics for the entire workbook.

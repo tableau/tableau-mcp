@@ -41,7 +41,7 @@ a model to invent a decision path, and it moves on to involving the model rather
 | Recognizable single-view chart | [`bind-template`](../desktop-tools/binder/bind-template.md). One call can bind and apply. |
 | Calculated metric, no chart named (margin %, ratio, growth) | Create the calculation first ([`author-calc`](../desktop-tools/data-source/author-calc.md)), then follow the chart path above. [`bind-template`](../desktop-tools/binder/bind-template.md) can also author those fields in the same call via `calcs`. |
 | Unfamiliar, calculation-heavy, or "which chart?" | When an expertise library is configured, search it ([Expertise tools](../desktop-tools/expertise/search-expertise.md)) *before* building |
-| Dashboard | Finish each worksheet, then assemble with [`run-dashboard-batch`](../desktop-tools/dashboard/run-dashboard-batch.md) (`existingWorksheetNames` when the sheets are already live, or `artifactIds` when applying a queue of built artifacts) |
+| Dashboard | Finish each worksheet, then assemble with [`run-dashboard-batch`](../desktop-tools/dashboard/run-dashboard-batch.md) (`existingWorksheetIds` when the sheets are already live, or `artifactIds` when applying a queue of built artifacts) |
 | Change to an existing sheet | Edit in place: [`refine-worksheet`](../desktop-tools/worksheet/refine-worksheet.md) (top-N / sort) or [`add-field`](../desktop-tools/fields/add-field.md). New sheets only if asked |
 | Number or data question against an existing sheet | Read that worksheet's summary rows ([`get-summary-data`](../desktop-tools/data-source/get-summary-data.md)). This is not a general datasource-query tool, and the row order it returns does not prove the chart's visual order |
 

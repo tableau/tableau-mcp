@@ -9,14 +9,14 @@ import {
 } from '../../../errors/mcpToolError.desktop.js';
 import { UnknownError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { artifactFileParam, artifactNameParam, sessionParam } from '../params.js';
+import { artifactFileParam, objectIdParam, sessionParam } from '../params.js';
 import { jsonToolResult } from '../structuredContent.js';
 import { DesktopTool } from '../tool.js';
 import { acceptedDashboardLoadResult, runApplyPreamble } from './applyPreamble.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  storyboardName: artifactNameParam('storyboard'),
+  storyboardId: objectIdParam('storyboard'),
   storyboardFile: artifactFileParam('storyboard').optional(),
 };
 
@@ -38,13 +38,10 @@ export const getApplyStoryboardTool = (
       destructiveHint: true,
       idempotentHint: false,
     },
-    callback: async (
-      { session, storyboardName, storyboardFile },
-      extra,
-    ): Promise<CallToolResult> => {
+    callback: async ({ session, storyboardId, storyboardFile }, extra): Promise<CallToolResult> => {
       return await applyStoryboardTool.logAndExecute({
         extra,
-        args: { session, storyboardName, storyboardFile },
+        args: { session, storyboardId, storyboardFile },
         callback: async () => {
           const preamble = runApplyPreamble({
             kind: 'storyboard',
@@ -65,14 +62,14 @@ export const getApplyStoryboardTool = (
           // `<dashboard type='storyboard'>`), so error cases below carry the
           // dashboard loader's 'load-dashboard-xml-error' label.
           const result = await loadStoryboardXml({
-            storyboardName,
+            storyboardName: storyboardId,
             xml: storyboardXml,
             expectedSourceHash: sourceHash,
-            focus: { navigate: 'artifact', sheetName: storyboardName },
+            focus: { navigate: 'artifact', sheetName: storyboardId },
             executor,
             signal: extra.signal,
             // apply-storyboard updates an existing storyboard in place via the per-sheet `/document`
-            // route; a name that does not resolve surfaces as an error rather than creating a
+            // route; an id that does not resolve surfaces as an error rather than creating a
             // storyboard through the whole-workbook path.
             requireExistingSheet: true,
           });
@@ -110,7 +107,7 @@ export const getApplyStoryboardTool = (
             acceptedDashboardLoadResult({
               kind: 'storyboard',
               loaded: result.value,
-              fallbackName: storyboardName,
+              fallbackName: storyboardId,
             }),
           );
         },

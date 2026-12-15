@@ -892,17 +892,17 @@ describe('bindTemplateTool', () => {
       minConfidence: expect.any(Object),
       auto_apply: expect.any(Object),
       requireCompleteRequest: expect.any(Object),
-      datasource: expect.any(Object),
+      datasourceId: expect.any(Object),
       calcs: expect.any(Object),
     });
     expect(paramsSchema['session']!.description).toBe('Desktop PID; omit if pinned or sole.');
-    expect(paramsSchema['target_worksheet']!.description).toBe('Sheet id/name; omit to add.');
+    expect(paramsSchema['worksheetId']!.description).toBe('Worksheet id; omit to add.');
     expect(paramsSchema['auto_apply']!.description).toBe('Apply now');
     expect(paramsSchema['requireCompleteRequest']!.description).toBe(
       'Prove full ask or decline, no writes',
     );
-    expect(paramsSchema['datasource']!.description).toBe(
-      'Internal datasource name or unique caption.',
+    expect((paramsSchema['datasourceId'] as z.ZodOptional<z.ZodString>).unwrap().description).toBe(
+      'Datasource id.',
     );
     expect(paramsSchema['calcs']!.description).toBe('Author fields.');
     expect(
@@ -1232,7 +1232,7 @@ describe('bindTemplateTool', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
-      target_worksheet: 'P&L',
+      worksheetId: 'P&L',
     });
 
     invariant(result.content[0].type === 'text');
@@ -1242,7 +1242,7 @@ describe('bindTemplateTool', () => {
       arguments: {
         session: '1',
         ask: 'P&L waterfall',
-        target_worksheet: 'P&L',
+        worksheetId: 'P&L',
         auto_apply: true,
       },
       proposal_choices: [
@@ -2703,7 +2703,7 @@ describe('bindTemplateTool', () => {
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('keeps requiring the corrected proposal when target_worksheet is added after a real contract mismatch', async () => {
+  it('keeps requiring the corrected proposal when worksheetId is added after a real contract mismatch', async () => {
     const ask = 'P&L waterfall';
     const rejectedProposal: BindingProposal & { confidence: number } = {
       template: 'part-to-whole-waterfall',
@@ -2733,7 +2733,7 @@ describe('bindTemplateTool', () => {
     const blocked = await getToolResult({
       session: 'target-correction-bypass',
       ask,
-      target_worksheet: 'P&L Waterfall',
+      worksheetId: 'P&L Waterfall',
       auto_apply: true,
       getExecutor,
     });
@@ -3916,7 +3916,7 @@ describe('bindTemplateTool bind recovery gate', () => {
         proposal: pieProposal,
         auto_apply: true,
         keep_large_pie: true,
-        datasource: 'M7',
+        datasourceId: 'M7',
         getExecutor,
       });
       expect(call3.isError, JSON.stringify(call3)).toBe(false);
@@ -4422,8 +4422,8 @@ async function getToolResult({
   minConfidence,
   auto_apply,
   requireCompleteRequest,
-  target_worksheet,
-  datasource,
+  worksheetId,
+  datasourceId,
   calcs,
   skip_validation,
   keep_large_pie,
@@ -4441,8 +4441,8 @@ async function getToolResult({
   minConfidence?: number;
   auto_apply?: boolean;
   requireCompleteRequest?: boolean;
-  target_worksheet?: string;
-  datasource?: string;
+  worksheetId?: string;
+  datasourceId?: string;
   calcs?: Array<{
     caption: string;
     formula: string;
@@ -4483,8 +4483,8 @@ async function getToolResult({
       minConfidence,
       auto_apply,
       requireCompleteRequest,
-      target_worksheet,
-      datasource,
+      worksheetId,
+      datasourceId,
       calcs,
       skip_validation,
       keep_large_pie,
@@ -5093,6 +5093,7 @@ describe('bindTemplateTool auto_apply gate', () => {
           'Applied "Sales by Region" to the live workbook (bind 0ms, inject 0ms, apply 0ms). Post-apply state is uncertain: inspect live worksheet state with get-xml before any correction. Do NOT call bind-template again or replay apply.',
         applied: true,
         sheet_name: 'Sales by Region',
+        worksheetId: 'sheet-sales-by-region',
         phase_ms: { bind: 0, inject: 0, apply: 0 },
         verification: {
           ok: true,
@@ -5229,6 +5230,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       'status',
       'summary_rows_error',
       'verification',
+      'worksheetId',
     ]);
     expect(body.status).toBe('bound');
     expect(body.apply_instruction).toBeUndefined();
@@ -5743,6 +5745,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       'status',
       'summary_rows_error',
       'verification',
+      'worksheetId',
     ]);
     expect(body.guidance).toContain('HOST VERIFICATION — verified');
     expect((body.guidance as string).length).toBeLessThan(400);
@@ -6610,7 +6613,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       session: 'returns-filter-target',
       ask: 'top 10 products by sales with Region and Regional Manager filters',
       auto_apply: true,
-      target_worksheet: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       getExecutor,
     });
 
@@ -6870,7 +6873,7 @@ describe('bindTemplateTool auto_apply gate', () => {
         session: '1',
         ask: 'Sales by Region',
         proposal: sampleProposal,
-        datasource: 'Inventory',
+        datasourceId: 'Inventory',
         calcs: [{ caption: 'Double Quantity', formula: '[Quantity] * 2' }],
         auto_apply: true,
         skip_validation: true,
@@ -7319,7 +7322,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Double Quantity by Region',
-      datasource: 'Inventory',
+      datasourceId: 'Inventory',
       calcs: [{ caption: 'Double Quantity', formula: '[Quantity] * 2' }],
       auto_apply: true,
       getExecutor,
@@ -7346,7 +7349,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Double Quantity by Region',
-      datasource: 'Inventory',
+      datasourceId: 'Inventory',
       calcs: [{ caption: 'Double Quantity', formula: '[Quantity] * 2' }],
       auto_apply: true,
       getExecutor,
@@ -7372,7 +7375,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Double Quantity by Region',
-      datasource: 'Missing Datasource',
+      datasourceId: 'Missing Datasource',
       calcs: [{ caption: 'Double Quantity', formula: '[Quantity] * 2' }],
       auto_apply: true,
       getExecutor,
@@ -7381,7 +7384,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toContain(
-      'datasource "Missing Datasource" not found or ambiguous in the workbook',
+      'datasourceId "Missing Datasource" not found or ambiguous in the workbook',
     );
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
     expect(binderModule.bindTemplate).not.toHaveBeenCalled();
@@ -8087,7 +8090,7 @@ describe('bindTemplateTool session-default-when-unique', () => {
   });
 });
 
-describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () => {
+describe('bindTemplateTool auto_apply worksheetId (stray-sheet class)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(externalDiscovery.discoverInstances).mockReturnValue([]);
@@ -8107,7 +8110,7 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
       session: '1',
       ask: 'bar chart of Sales by Region',
       auto_apply: true,
-      target_worksheet: 'se-eval-scratch',
+      worksheetId: 'se-eval-scratch',
       getExecutor,
     });
 
@@ -8146,7 +8149,7 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
       session: '1',
       ask: 'bar chart of Sales by Region',
       auto_apply: true,
-      target_worksheet: 'sheet-guid-1',
+      worksheetId: 'sheet-guid-1',
       getExecutor,
     });
 
@@ -8172,13 +8175,13 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
       session: '1',
       ask: 'bar chart of Sales by Region',
       auto_apply: true,
-      target_worksheet: 'No Such Sheet',
+      worksheetId: 'No Such Sheet',
       getExecutor,
     });
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('target_worksheet "No Such Sheet" not found');
+    expect(result.content[0].text).toContain('worksheetId "No Such Sheet" not found');
     expect(result.content[0].text).toContain('get-sheets');
     expect(vi.mocked(binderModule.bindTemplate)).not.toHaveBeenCalled();
     expect(vi.mocked(buildInjectedWorkbookXml)).not.toHaveBeenCalled();
@@ -8193,7 +8196,7 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
       session: '1',
       ask: 'bar chart of Sales by Region',
       auto_apply: true,
-      target_worksheet: 'Dash Member',
+      worksheetId: 'Dash Member',
       getExecutor,
     });
 
@@ -8213,7 +8216,7 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      target_worksheet: 'se-eval-scratch',
+      worksheetId: 'se-eval-scratch',
     });
 
     expect(result.isError).toBe(false);
@@ -8223,7 +8226,7 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     expect(body.args.title).toBe('se-eval-scratch');
   });
 
-  it('no target_worksheet: behavior unchanged, inject titled from the bound args', async () => {
+  it('no worksheetId: behavior unchanged, inject titled from the bound args', async () => {
     const { getExecutor } = setupAutoApplyMocks();
 
     const result = await getToolResult({
@@ -8543,7 +8546,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     expect(second.applied).toBe(false);
     expect(second.sheet_name).toBe('Sales by Region');
     expect(second.guidance).toContain('still present by name');
-    expect(second.guidance).toContain('target_worksheet');
+    expect(second.guidance).toContain('worksheetId');
     expect(second.guidance).not.toContain('no further tool calls needed');
     expect(
       (secondResult.structuredContent as { nextAction: { kind: string; label: string } })
@@ -8554,7 +8557,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       session: '1',
       ask,
       auto_apply: true,
-      target_worksheet: 'Sales by Region',
+      worksheetId: 'Sales by Region',
       getExecutor,
     });
     const third = body(thirdResult);
@@ -8746,7 +8749,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(3);
   });
 
-  it('an explicit target_worksheet always applies, even for byte-identical args', async () => {
+  it('an explicit worksheetId always applies, even for byte-identical args', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW },
       structuralReadback: true,
@@ -8764,7 +8767,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
         session: '1',
         ask: 'bar chart of Sales by Region',
         auto_apply: true,
-        target_worksheet: 'Sales by Region',
+        worksheetId: 'Sales by Region',
         getExecutor,
       }),
     );
@@ -8774,7 +8777,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(2);
   });
 
-  it('blocks an explicit target_worksheet rebuild after a terminal escalation', async () => {
+  it('blocks an explicit worksheetId rebuild after a terminal escalation', async () => {
     const ask = 'bar chart of Sales by Region';
     const askKey = normalizeAskForMatch(ask);
     sessionRouteState.recordBindRecoveryTerminal('1', askKey, { outcome: 'escalate' });
@@ -8785,7 +8788,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
         session: '1',
         ask,
         auto_apply: true,
-        target_worksheet: 'Sales by Region',
+        worksheetId: 'Sales by Region',
         getExecutor,
       }),
     );
@@ -8798,7 +8801,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
   });
 
   it.each(['proposal-attempted', 'terminal'] as const)(
-    'blocks an explicit target_worksheet rebuild after a %s Call 2',
+    'blocks an explicit worksheetId rebuild after a %s Call 2',
     async (phase) => {
       const ask = 'bar chart of Sales by Region';
       const askKey = normalizeAskForMatch(ask);
@@ -8816,7 +8819,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
           session: '1',
           ask,
           auto_apply: true,
-          target_worksheet: 'Sales by Region',
+          worksheetId: 'Sales by Region',
           getExecutor,
         }),
       );
@@ -9123,6 +9126,7 @@ describe('bind-template — reports what it actually built', () => {
       'status',
       'summary_rows_error',
       'verification',
+      'worksheetId',
     ]);
     expect(body.encodings).toBeUndefined();
   });
@@ -9171,7 +9175,7 @@ describe('bind-template — reports what it actually built', () => {
     invariant(result.content[0].type === 'text');
     const guidance = JSON.parse(result.content[0].text).guidance as string;
     expect(guidance).toContain(
-      "add-field{worksheetName:'Sales by Region',target:'encoding',encodingType:'size'",
+      "add-field{worksheetId:'00000000-0000-0000-0000-000000000001',target:'encoding',encodingType:'size'",
     );
     expect(guidance).toContain(
       "add-field{worksheetFile:<path returned by previous add-field>,target:'encoding',encodingType:'color'",
@@ -9180,7 +9184,7 @@ describe('bind-template — reports what it actually built', () => {
       "add-field{worksheetFile:<path returned by previous add-field>,target:'encoding',encodingType:'tooltip'",
     );
     expect(guidance).toContain(
-      "apply-worksheet{worksheetName:'Sales by Region',worksheetFile:<path returned by previous add-field>}",
+      "apply-worksheet{worksheetId:'00000000-0000-0000-0000-000000000001',worksheetFile:<path returned by previous add-field>}",
     );
   });
 });
@@ -9279,7 +9283,7 @@ describe('bindTemplateTool incomplete bind is not remembered as applied', () => 
     expect(first.applied).toBe(true);
     expect((first.encodings as { unfilled: string[] }).unfilled).toEqual(['color']);
 
-    // The same chart in new words with no target_worksheet: the exact re-bind the
+    // The same chart in new words with no worksheetId: the exact re-bind the
     // duplicate-sheet reuse path is built to collapse.
     invariant(boundWithUnfilledColorResult.status === 'bound');
     const rewordedAsk = 'color the Sales by State dots by how much they sold';
@@ -10560,7 +10564,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
           `The pie is already on the sheet and has ${n > 20 ? 'more than 20' : n} slices of Region, above the workable maximum of 12.`,
         );
         expect(body.guidance).toContain(
-          'A sorted bar of Sales by Region would read better. Offer to build it; only if the user says yes, call bind-template with ask "sorted bar chart of Sales by Region" and target_worksheet "Sales by Region".',
+          'A sorted bar of Sales by Region would read better. Offer to build it; only if the user says yes, call bind-template with ask "sorted bar chart of Sales by Region" and worksheetId "00000000-0000-0000-0000-000000000001".',
         );
         expect(body.guidance).toContain('If the user wants the pie, nothing more is needed.');
         expect(body.guidance).not.toContain('Do NOT call bind-template again');
@@ -10695,7 +10699,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
   it('a plain SUM unfiltered pie still gets the concrete bar call', async () => {
     const { body } = await applyPie(pieRows(13));
     expect(body.guidance).toContain(
-      'call bind-template with ask "sorted bar chart of Sales by Region" and target_worksheet "Sales by Region".',
+      'call bind-template with ask "sorted bar chart of Sales by Region" and worksheetId "00000000-0000-0000-0000-000000000001".',
     );
   });
 
@@ -11152,7 +11156,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
       session: '1',
       ask: 'sorted bar chart of Sales by Region',
       auto_apply: true,
-      target_worksheet: 'Sales by Region',
+      worksheetId: 'Sales by Region',
       getExecutor,
     });
     invariant(rebuild.content[0].type === 'text');

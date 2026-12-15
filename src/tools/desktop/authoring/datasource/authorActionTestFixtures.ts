@@ -99,15 +99,15 @@ export type AuthorActionArgs = {
   actionName?: string;
   mode?: 'parameter' | 'set' | 'url' | 'filter' | 'highlight';
   caption?: string;
-  sourceWorksheet?: string;
+  sourceWorksheetId?: string;
   sourceField?: string;
   targetParameter?: string;
   targetSet?: string;
-  targetSheet?: string;
+  targetSheetId?: string;
   filterFields?: string[];
   highlightFields?: string[];
   highlightBy?: 'all-fields' | 'dates-and-times';
-  datasource?: string;
+  datasourceId?: string;
   setMembership?: 'assign' | 'add' | 'remove';
   clearSelection?: 'do-nothing' | 'show-all' | 'exclude-all';
   sourceFieldAggregation?: SourceFieldAggregation;
@@ -116,9 +116,9 @@ export type AuthorActionArgs = {
   singleSelect?: boolean;
   activation?: 'on-select' | 'on-hover' | 'on-menu';
   url?: string;
-  sourceDashboard?: string;
-  excludeSourceSheets?: string[];
-  excludeTargetSheets?: string[];
+  sourceDashboardId?: string;
+  excludeSourceSheetIds?: string[];
+  excludeTargetSheetIds?: string[];
   urlTarget?: 'default-zone-or-browser' | 'browser' | 'specific-zone';
   zoneId?: string;
   urlEncode?: boolean;
@@ -169,16 +169,16 @@ export async function getToolResult({
       operation: parsedArgs.operation,
       actionName: parsedArgs.actionName,
       caption: parsedArgs.caption,
-      sourceWorksheet: parsedArgs.sourceWorksheet,
+      sourceWorksheetId: parsedArgs.sourceWorksheetId,
       mode: parsedArgs.mode,
       sourceField: parsedArgs.sourceField,
       targetParameter: parsedArgs.targetParameter,
       targetSet: parsedArgs.targetSet,
-      targetSheet: parsedArgs.targetSheet,
+      targetSheetId: parsedArgs.targetSheetId,
       filterFields: parsedArgs.filterFields,
       highlightFields: parsedArgs.highlightFields,
       highlightBy: parsedArgs.highlightBy,
-      datasource: parsedArgs.datasource,
+      datasourceId: parsedArgs.datasourceId,
       singleSelect: parsedArgs.singleSelect,
       activation: parsedArgs.activation,
       setMembership: parsedArgs.setMembership,
@@ -187,9 +187,9 @@ export async function getToolResult({
       clearValue: parsedArgs.clearValue,
       onClear: parsedArgs.onClear,
       url: parsedArgs.url,
-      sourceDashboard: parsedArgs.sourceDashboard,
-      excludeSourceSheets: parsedArgs.excludeSourceSheets,
-      excludeTargetSheets: parsedArgs.excludeTargetSheets,
+      sourceDashboardId: parsedArgs.sourceDashboardId,
+      excludeSourceSheetIds: parsedArgs.excludeSourceSheetIds,
+      excludeTargetSheetIds: parsedArgs.excludeTargetSheetIds,
       urlTarget: parsedArgs.urlTarget,
       zoneId: parsedArgs.zoneId,
       urlEncode: parsedArgs.urlEncode,

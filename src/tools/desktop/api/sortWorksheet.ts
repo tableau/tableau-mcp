@@ -10,14 +10,14 @@ import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js
 import { DesktopCommandExecutionError } from '../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { commandOk, commandSuccessResult } from './desktopCommandResult.js';
 import { resolveShelfField } from './resolveShelfField.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  worksheet: z.string().describe('Worksheet name/id to sort.'),
+  worksheetId: objectIdParam('worksheet'),
   fieldName: z
     .string()
     .min(1)
@@ -51,12 +51,12 @@ export const getSortWorksheetTool = (
     },
     paramsSchema,
     callback: async (
-      { session, worksheet, fieldName, direction, sortType, clearSort },
+      { session, worksheetId, fieldName, direction, sortType, clearSort },
       extra,
     ): Promise<CallToolResult> => {
       return await sortWorksheetTool.logAndExecute({
         extra,
-        args: { session, worksheet, fieldName, direction, sortType, clearSort },
+        args: { session, worksheetId, fieldName, direction, sortType, clearSort },
         getSuccessResult: commandSuccessResult,
         callback: async () => {
           const sessionResult = resolveSession(session);
@@ -78,7 +78,7 @@ export const getSortWorksheetTool = (
                 }
                 const resolved = resolveItemByNameOrId(
                   'Worksheet',
-                  worksheet,
+                  worksheetId,
                   worksheets.value.worksheets ?? [],
                 );
                 if (resolved.isErr()) {

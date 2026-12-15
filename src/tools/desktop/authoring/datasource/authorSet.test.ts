@@ -308,7 +308,7 @@ describe('authorSetTool', () => {
         mode: 'empty',
         caption: 'Shared',
         dimension: 'Category',
-        datasource: 'Datasource B',
+        datasourceId: 'Datasource B',
       },
       initialXml: twoDatasourceXml,
       readbackXml,
@@ -328,7 +328,7 @@ describe('authorSetTool', () => {
         mode: 'empty',
         caption: 'Returned Orders',
         dimension: 'Order ID',
-        datasource: 'Returns',
+        datasourceId: 'Returns',
       },
       initialXml: CAPTIONED_DATASOURCES_XML,
       readbackXml: withGroupInDatasource(
@@ -359,7 +359,7 @@ describe('authorSetTool', () => {
         mode: 'empty',
         caption: 'Returned Orders',
         dimension: 'Order ID',
-        datasource: 'Returns',
+        datasourceId: 'Returns',
       },
       initialXml: duplicateCaptionXml,
     });
@@ -621,7 +621,7 @@ type AuthorSetArgs = {
   count?: string;
   conditionExpression?: string;
   end?: 'top' | 'bottom';
-  datasource?: string;
+  datasourceId?: string;
 };
 
 async function getToolResult({
@@ -667,7 +667,7 @@ async function getToolResult({
       count: args.count,
       conditionExpression: args.conditionExpression,
       end: args.end ?? 'top',
-      datasource: args.datasource,
+      datasourceId: args.datasourceId,
     },
     extra,
   );

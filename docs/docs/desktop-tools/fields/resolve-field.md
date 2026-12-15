@@ -95,15 +95,15 @@ guidance rather than a second read.
 
 <hr />
 
-### `datasource`
-Restricts resolution to a single datasource by name, so a name that appears in
-more than one datasource resolves within only the named one. String. When omitted,
+### `datasourceId`
+Restricts resolution to a single datasource by id, so a name that appears in
+more than one datasource resolves within only that one. A unique datasource caption also works. String. When omitted,
 all datasources in the workbook are searched.
 
 #### Example
 
 ```json
-{ "datasource": "Sample - Superstore" }
+{ "datasourceId": "Sample - Superstore" }
 ```
 
 <hr />
@@ -178,7 +178,7 @@ mirror of `status`: it is `true` for anything other than `resolved`.
         "is_aggregated": false
       }
     ],
-    "reason": "\"Profit\" matches 2 fields. Disambiguate with options.datasource or by picking a column_ref."
+    "reason": "\"Profit\" matches 2 fields. Disambiguate by passing the datasource id or picking a column_ref."
   },
   "status": "ambiguous",
   "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml",

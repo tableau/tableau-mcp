@@ -6,7 +6,7 @@ import { DatasourceLogicalTableDataQuery } from '../../../desktop/externalApi/ty
 import { qualifyDatasourceColumn } from '../../../desktop/wrappers/qualifyDatasourceColumn.js';
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { artifactNameParam, sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { isDatasourceQualified } from './qualifyColumnField.js';
 import { resolveDatasourceRef } from './resolveDatasourceRef.js';
@@ -16,11 +16,8 @@ const MAX_ROWS_CAP = 1000;
 
 const paramsSchema = {
   session: sessionParam(),
-  datasourceName: artifactNameParam('datasource', { min: 1 }),
-  logicalTable: z
-    .string()
-    .min(1)
-    .describe("A logical table caption or id from the datasource's logical tables."),
+  datasourceId: objectIdParam('datasource', { min: 1 }),
+  logicalTableId: objectIdParam('logical table', { min: 1 }),
   maxRows: z.number().int().positive().optional().describe('Default 200; max 1000.'),
   columns: z
     .array(z.string().min(1))
@@ -46,18 +43,22 @@ export const getDatasourceUnderlyingDataTool = (
       openWorldHint: false,
     },
     callback: async (
-      { session, datasourceName, logicalTable, maxRows, columns },
+      { session, datasourceId, logicalTableId, maxRows, columns },
       extra,
     ): Promise<CallToolResult> => {
       return await getDatasourceUnderlyingData.logAndExecute({
         extra,
-        args: { session, datasourceName, logicalTable, maxRows, columns },
+        args: { session, datasourceId, logicalTableId, maxRows, columns },
         callback: async () => {
-          const resolved = await resolveDatasourceRef({ session, datasourceName, extra });
+          const resolved = await resolveDatasourceRef({
+            session,
+            datasourceName: datasourceId,
+            extra,
+          });
           if (resolved.isErr()) {
             return resolved;
           }
-          const { id: datasourceId, name: internalName } = resolved.value;
+          const { id: resolvedDatasourceId, name: internalName } = resolved.value;
 
           return await runExternalApiReadTool({
             session: resolved.value.resolvedSession,
@@ -66,7 +67,7 @@ export const getDatasourceUnderlyingDataTool = (
               const tablesResult = await read(
                 'datasource logical tables',
                 async (executor, signal) =>
-                  await executor.listDatasourceLogicalTables(datasourceId, signal),
+                  await executor.listDatasourceLogicalTables(resolvedDatasourceId, signal),
               );
               if (tablesResult.isErr()) {
                 return tablesResult;
@@ -75,11 +76,11 @@ export const getDatasourceUnderlyingDataTool = (
                 id: table.id ?? '',
                 name: table.caption ?? table.id ?? '',
               }));
-              const tableMatch = resolveItemByNameOrId('Logical table', logicalTable, tables);
+              const tableMatch = resolveItemByNameOrId('Logical table', logicalTableId, tables);
               if (tableMatch.isErr()) {
                 return tableMatch.error.toErr();
               }
-              const logicalTableId = tableMatch.value.id;
+              const resolvedLogicalTableId = tableMatch.value.id;
 
               const query: DatasourceLogicalTableDataQuery = {
                 maxRows: Math.min(maxRows ?? DEFAULT_MAX_ROWS, MAX_ROWS_CAP),
@@ -99,8 +100,8 @@ export const getDatasourceUnderlyingDataTool = (
                 'datasource underlying data',
                 async (executor, signal) =>
                   await executor.getDatasourceLogicalTableData(
-                    datasourceId,
-                    logicalTableId,
+                    resolvedDatasourceId,
+                    resolvedLogicalTableId,
                     query,
                     signal,
                   ),
