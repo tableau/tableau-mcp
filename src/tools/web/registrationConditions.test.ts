@@ -59,11 +59,25 @@ function stubPulseProbe(definitionsResult: unknown, entitlementsResult?: unknown
   );
 }
 
+function knowledgeError(code: string, status: number): AxiosError {
+  return new AxiosError(code, 'ERR_BAD_REQUEST', undefined, undefined, {
+    status,
+  } as AxiosResponse);
+}
+
+function stubKnowledgeMethods(knowledgeMethods: Record<string, unknown>): void {
+  mocks.useRestApi.mockImplementation(async ({ callback }: { callback: (api: any) => unknown }) =>
+    callback({ knowledgeMethods }),
+  );
+}
+
 function stubKnowledgeProbe(result: unknown, reject = false): void {
   mocks.useRestApi.mockImplementation(async ({ callback }: { callback: (api: any) => unknown }) =>
     callback({
       knowledgeMethods: {
-        listGraphs: reject ? vi.fn().mockRejectedValue(result) : vi.fn().mockResolvedValue(result),
+        getKnowledgeStatus: reject
+          ? vi.fn().mockRejectedValue(result)
+          : vi.fn().mockResolvedValue(result),
       },
     }),
   );
@@ -158,8 +172,8 @@ describe('checkRegistrationConditions', () => {
   });
 
   describe('RequiresKnowledge', () => {
-    it('is met when the Knowledge graph endpoint is available and reuses the result', async () => {
-      stubKnowledgeProbe([]);
+    it('is met when the Knowledge status says enabled and reuses the result', async () => {
+      stubKnowledgeProbe({ enabled: true });
       const context: RegistrationContext = {};
 
       await expect(
@@ -174,18 +188,37 @@ describe('checkRegistrationConditions', () => {
       );
     });
 
+    it('checks the Knowledge status without listing graphs', async () => {
+      const listGraphs = vi.fn();
+      const getKnowledgeStatus = vi.fn().mockResolvedValue({ enabled: false });
+      stubKnowledgeMethods({ listGraphs, getKnowledgeStatus });
+
+      await checkRegistrationConditions(['RequiresKnowledge'], {}, restApiArgs);
+
+      expect(getKnowledgeStatus).toHaveBeenCalledTimes(1);
+      expect(listGraphs).not.toHaveBeenCalled();
+    });
+
+    it('is unmet without retrying when the Knowledge status says disabled', async () => {
+      stubKnowledgeProbe({ enabled: false });
+      const context: RegistrationContext = {};
+
+      await expect(
+        checkRegistrationConditions(['RequiresKnowledge'], context, restApiArgs),
+      ).resolves.toEqual({
+        registrationConditionsMet: false,
+        failingCondition: 'RequiresKnowledge',
+      });
+      expect(context.isKnowledgeAvailable).toBe(false);
+      expect(mocks.useRestApi).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
-      ['the site is not entitled', 'site_not_entitled', 403],
       ['the caller lacks a Knowledge role', 'tableau_forbidden', 403],
       ['authentication fails', 'unauthorized', 401],
-      ['the Knowledge endpoint is unavailable', 'not_found', 404],
+      ['the status route is not found', 'not_found', 404],
     ])('is unmet without retrying when %s', async (_, code, status) => {
-      stubKnowledgeProbe(
-        new AxiosError(code, 'ERR_BAD_REQUEST', undefined, undefined, {
-          status,
-        } as AxiosResponse),
-        true,
-      );
+      stubKnowledgeProbe(knowledgeError(code, status), true);
 
       await expect(
         checkRegistrationConditions(['RequiresKnowledge'], {}, restApiArgs),
@@ -196,11 +229,34 @@ describe('checkRegistrationConditions', () => {
       expect(mocks.useRestApi).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      ['denied', 'tableau_forbidden', 403],
+      ['not found', 'not_found', 404],
+    ])('does not list graphs when the Knowledge status is %s', async (_, code, status) => {
+      const listGraphs = vi.fn();
+      stubKnowledgeMethods({
+        getKnowledgeStatus: vi.fn().mockRejectedValue(knowledgeError(code, status)),
+        listGraphs,
+      });
+
+      await expect(
+        checkRegistrationConditions(['RequiresKnowledge'], {}, restApiArgs),
+      ).resolves.toEqual({
+        registrationConditionsMet: false,
+        failingCondition: 'RequiresKnowledge',
+      });
+      expect(listGraphs).not.toHaveBeenCalled();
+    });
+
     it('retries a transient failure and succeeds when the endpoint recovers', async () => {
       mocks.useRestApi
         .mockRejectedValueOnce(new Error('transient'))
         .mockImplementationOnce(async ({ callback }: { callback: (api: any) => unknown }) =>
-          callback({ knowledgeMethods: { listGraphs: vi.fn().mockResolvedValue([]) } }),
+          callback({
+            knowledgeMethods: {
+              getKnowledgeStatus: vi.fn().mockResolvedValue({ enabled: true }),
+            },
+          }),
         );
 
       const result = await resolveWithFakeTimers(() =>
