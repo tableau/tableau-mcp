@@ -1,12 +1,12 @@
-# Resources/.agents/
+# Resources/
 
 This folder holds context docs for AI agents (and people) that build or change this Tableau data
-app. It ships inside the packaged `.twbx` under `Resources/`, next to the `.twb` and `Packages/`, so
-it travels with the workbook through publish and download. Tableau ignores it; it is not part of the
-app's runtime.
+app. It ships inside the packaged `.twbx` next to the `.twb` and `Packages/`, so it travels with the
+workbook through publish and download. None of it is part of the app's runtime.
 
-Before you modify this app, read every file in this folder. If this README is the only file here,
-nobody has written docs for the app yet.
+Before you modify this app, read every file in this folder and in `Agent/`. If this README is the
+only file here and `Agent/BusinessPreferences.md` has no preferences, nobody has written docs for
+the app yet.
 
 ## Rules
 
