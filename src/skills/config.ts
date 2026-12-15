@@ -6,13 +6,13 @@ export type SkillsRepositoryConfig = Readonly<{
   downloadTimeoutMs: number;
 }>;
 
-function positiveInteger(
+function readPositiveIntegerEnv(
   name: string,
-  fallback: number,
+  defaultValue: number,
   maximum = Number.MAX_SAFE_INTEGER,
 ): number {
   const configured = process.env[name];
-  if (configured === undefined) return fallback;
+  if (configured === undefined) return defaultValue;
   const raw = configured.trim();
   const value = Number(raw);
   if (!raw || !/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value <= 0 || value > maximum) {
@@ -24,11 +24,11 @@ function positiveInteger(
 /** Read once per repository load, before any network request. Environment overrides replace provisional input budgets. */
 export function getSkillsRepositoryConfig(): SkillsRepositoryConfig {
   return {
-    maxDownloadBytes: positiveInteger('SKILLS_MAX_DOWNLOAD_BYTES', 32 * 1024 * 1024),
-    maxArchiveBytes: positiveInteger('SKILLS_MAX_ARCHIVE_BYTES', 128 * 1024 * 1024),
-    maxSkillBytes: positiveInteger('SKILLS_MAX_SKILL_BYTES', 16 * 1024 * 1024),
-    maxSkillFiles: positiveInteger('SKILLS_MAX_SKILL_FILES', 512),
+    maxDownloadBytes: readPositiveIntegerEnv('SKILLS_MAX_DOWNLOAD_BYTES', 32 * 1024 * 1024),
+    maxArchiveBytes: readPositiveIntegerEnv('SKILLS_MAX_ARCHIVE_BYTES', 128 * 1024 * 1024),
+    maxSkillBytes: readPositiveIntegerEnv('SKILLS_MAX_SKILL_BYTES', 16 * 1024 * 1024),
+    maxSkillFiles: readPositiveIntegerEnv('SKILLS_MAX_SKILL_FILES', 512),
     // Larger durations are clamped to 1 ms by Node's underlying timer.
-    downloadTimeoutMs: positiveInteger('SKILLS_DOWNLOAD_TIMEOUT_MS', 30_000, 0x7fff_ffff),
+    downloadTimeoutMs: readPositiveIntegerEnv('SKILLS_DOWNLOAD_TIMEOUT_MS', 30_000, 0x7fff_ffff),
   };
 }

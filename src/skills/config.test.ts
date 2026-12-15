@@ -50,8 +50,8 @@ it('allows individual overrides while retaining other defaults', () => {
   });
 });
 
-it.each(['', ' ', '0', '-1', '1.5', '100ms', '1e3', '0x100', 'Infinity', '9007199254740992'])(
-  'rejects invalid budgets: %j',
+it.each(['', ' ', '0', '-1', '1.5', '32MiB', '1e3', '0x100', 'Infinity', '9007199254740992'])(
+  'rejects invalid environment overrides: %j',
   (value) => {
     for (const name of VARIABLES) {
       vi.stubEnv(name, value);
