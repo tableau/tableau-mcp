@@ -85,14 +85,14 @@ describe('RestApi', () => {
       expect(JSON.stringify(notify.mock.calls)).not.toContain('secret-session-token');
     });
 
-    it('uses the existing 400 fallback for a connection failure', async () => {
+    it('does not invent an HTTP status for a connection failure', async () => {
       sendRequest.mockRejectedValueOnce(new AxiosError(jwtAuth.jwt, 'ECONNREFUSED'));
       const restApi = new RestApi({ maxRequestTimeoutMs: 1000 });
 
       const error = await restApi.signIn(jwtAuth).catch((error: unknown) => error);
 
       expect(error).toBeInstanceOf(Error);
-      expect(error).toMatchObject({ statusCode: '400' });
+      expect(error).not.toHaveProperty('statusCode');
       expect(String(error)).toContain('Tableau request failed');
       expect(String(error)).not.toContain(jwtAuth.jwt);
     });
