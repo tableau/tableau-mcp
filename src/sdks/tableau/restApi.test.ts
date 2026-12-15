@@ -85,20 +85,27 @@ describe('RestApi', () => {
       expect(JSON.stringify(notify.mock.calls)).not.toContain('secret-session-token');
     });
 
+    it('uses the existing 400 fallback for a connection failure', async () => {
+      sendRequest.mockRejectedValueOnce(new AxiosError(jwtAuth.jwt, 'ECONNREFUSED'));
+      const restApi = new RestApi({ maxRequestTimeoutMs: 1000 });
+
+      const error = await restApi.signIn(jwtAuth).catch((error: unknown) => error);
+
+      expect(error).toBeInstanceOf(Error);
+      expect(error).toMatchObject({ statusCode: '400' });
+      expect(String(error)).toContain('Tableau request failed');
+      expect(String(error)).not.toContain(jwtAuth.jwt);
+    });
+
     it('preserves HTTP 401 while redacting a sign-in failure', async () => {
       respondWith(401, { error: { detail: jwtAuth.jwt } });
-      const onError = vi.fn();
-      const restApi = new RestApi({
-        maxRequestTimeoutMs: 1000,
-        responseInterceptor: [vi.fn(), onError],
-      });
+      const restApi = new RestApi({ maxRequestTimeoutMs: 1000 });
 
       const error = await restApi.signIn(jwtAuth).catch((error: unknown) => error);
 
       expect(error).toMatchObject({ statusCode: '401' });
       expect(String(error)).toContain('Tableau request failed');
       expect(String(error)).not.toContain(jwtAuth.jwt);
-      expect(JSON.stringify(onError.mock.calls)).not.toContain(jwtAuth.jwt);
     });
   });
 

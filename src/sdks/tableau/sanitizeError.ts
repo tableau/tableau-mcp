@@ -6,7 +6,7 @@ import { TableauRestError } from './tableauRestError.js';
 export function sanitizeTableauError(error: unknown): Error {
   if (error instanceof RouteSafetyError) return error;
   return new TableauRestError({
-    code: String(getHttpStatusCode(error) ?? 500),
+    code: getHttpStatusCode(error)?.toString(),
     summary: 'Tableau request failed',
   });
 }

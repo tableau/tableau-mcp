@@ -414,8 +414,6 @@ export class RestApi {
         // `createGuardedZodios` installed would run after this one. Check the URL here first so an
         // unsafe URL is never logged or sent to the client as a notification.
         assertSafeRequestUrl(config.url, config.baseURL);
-        // Redirects bypass request interceptors and could resend JWTs or session headers elsewhere.
-        config.maxRedirects = 0;
         this._requestInterceptor?.[0]({
           baseUrl,
           ...getRequestInterceptorConfig(config),
@@ -423,7 +421,7 @@ export class RestApi {
         return config;
       },
       (error) => {
-        this._requestInterceptor?.[1]?.(sanitizeTableauError(error), baseUrl);
+        this._requestInterceptor?.[1]?.(error, baseUrl);
         return Promise.reject(error);
       },
     );
@@ -437,7 +435,7 @@ export class RestApi {
         return response;
       },
       (error) => {
-        this._responseInterceptor?.[1]?.(sanitizeTableauError(error), baseUrl);
+        this._responseInterceptor?.[1]?.(error, baseUrl);
         return Promise.reject(error);
       },
     );
