@@ -224,13 +224,23 @@ describe('createDataAppWorkspace', () => {
         // Data/ ships empty except its placeholder, for datasource files the workbook embeds.
         expect(readdirSync(join(root, 'Data'))).toEqual(['.gitkeep']);
 
-        // Resources/.agents/ ships the agent-docs README, which carries no identity tokens.
-        const agentsReadme = await readFile(
-          join(root, 'Resources', '.agents', 'README.md'),
+        // Resources/ ships the agent-docs README and a business preferences file with no
+        // preferences yet; neither carries identity tokens.
+        expect(existsSync(join(root, 'Resources', '.agents'))).toBe(false);
+        const resourcesReadme = await readFile(join(root, 'Resources', 'README.md'), 'utf8');
+        expect(resourcesReadme).toContain('# Resources/');
+        expect(resourcesReadme).not.toContain('TODO');
+        // Tableau reads business preferences from this exact path.
+        const businessPreferences = await readFile(
+          join(root, 'Resources', 'Agent', 'BusinessPreferences.md'),
           'utf8',
         );
-        expect(agentsReadme).toContain('# Resources/.agents/');
-        expect(agentsReadme).not.toContain('TODO');
+        expect(businessPreferences).not.toContain('TODO');
+        // Each H1 is a preference Tableau Agent applies, so the seed keeps its guidance in front
+        // matter and has no H1 outside it.
+        const [, frontMatter, afterFrontMatter] = businessPreferences.split(/^---$/m);
+        expect(frontMatter).toBeTruthy();
+        expect(afterFrontMatter.trim()).toBe('');
       } finally {
         await rm(extractDir, { recursive: true, force: true });
       }
