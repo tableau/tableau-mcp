@@ -1,9 +1,67 @@
 import { AxiosError, AxiosInstance } from 'axios';
 import { describe, expect, it, vi } from 'vitest';
 
+import { workbookConnectionEmbedStateSchema } from '../types/workbook.js';
 import WorkbooksMethods from './workbooksMethods.js';
 
 describe('WorkbooksMethods', () => {
+  describe('queryWorkbookConnectionEmbedStates', () => {
+    it.each([
+      { embedPassword: true, expected: true },
+      { embedPassword: false, expected: false },
+      { embedPassword: 'true', expected: true },
+      { embedPassword: ' FALSE ', expected: false },
+      { embedPassword: null, expected: undefined },
+      { embedPassword: 'yes', expected: undefined },
+      { embedPassword: undefined, expected: undefined },
+    ])('parses embedPassword $embedPassword as $expected', ({ embedPassword, expected }) => {
+      const parsed = workbookConnectionEmbedStateSchema.parse({
+        id: 'conn-1',
+        type: 'sqlproxy',
+        ...(embedPassword === undefined ? {} : { embedPassword }),
+      });
+
+      expect(parsed.embedPassword).toBe(expected);
+    });
+
+    it('returns each connection with its type and whether it embeds credentials', async () => {
+      const mockQueryWorkbookConnections = vi.fn().mockResolvedValue({
+        connections: {
+          connection: [
+            {
+              id: 'conn-1',
+              type: 'sqlproxy',
+              embedPassword: true,
+              datasource: { id: 'ds-1', name: 'Superstore' },
+            },
+            { id: 'conn-2', type: 'textscan', embedPassword: false },
+          ],
+        },
+      });
+      const workbooksMethods = new WorkbooksMethods(
+        'http://test',
+        { type: 'Bearer', token: 'test' },
+        {},
+      );
+      // @ts-expect-error - Mocking private property
+      workbooksMethods._apiClient = { queryWorkbookConnections: mockQueryWorkbookConnections };
+
+      const connections = await workbooksMethods.queryWorkbookConnectionEmbedStates({
+        siteId: 'site-1',
+        workbookId: 'wb-1',
+      });
+
+      expect(connections).toStrictEqual([
+        { id: 'conn-1', type: 'sqlproxy', embedPassword: true },
+        { id: 'conn-2', type: 'textscan', embedPassword: false },
+      ]);
+      expect(mockQueryWorkbookConnections).toHaveBeenCalledWith({
+        params: { siteId: 'site-1', workbookId: 'wb-1' },
+        headers: { Authorization: 'Bearer test' },
+      });
+    });
+  });
+
   describe('queryWorkbookConnections', () => {
     it('extracts each connection with its datasource id and name', async () => {
       const mockQueryWorkbookConnections = vi.fn().mockResolvedValue({
@@ -49,6 +107,29 @@ describe('WorkbooksMethods', () => {
         params: { siteId: 'site-1', workbookId: 'wb-1' },
         headers: { Authorization: 'Bearer test' },
       });
+    });
+
+    it('does not return whether a connection embeds credentials', async () => {
+      const workbooksMethods = new WorkbooksMethods(
+        'http://test',
+        { type: 'Bearer', token: 'test' },
+        {},
+      );
+      // @ts-expect-error - Mocking private property
+      workbooksMethods._apiClient = {
+        queryWorkbookConnections: vi.fn().mockResolvedValue({
+          connections: {
+            connection: [{ id: 'conn-1', type: 'sqlproxy', embedPassword: true }],
+          },
+        }),
+      };
+
+      const [connection] = await workbooksMethods.queryWorkbookConnections({
+        siteId: 'site-1',
+        workbookId: 'wb-1',
+      });
+
+      expect(connection).not.toHaveProperty('embedPassword');
     });
 
     it('passes through connections that omit datasource or its name', async () => {

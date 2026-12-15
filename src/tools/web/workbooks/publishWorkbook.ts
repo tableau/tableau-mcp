@@ -19,6 +19,7 @@ import { ValidationIssue } from '../../../sdks/tableau/types/workbookValidation.
 import { WebMcpServer } from '../../../server.web.js';
 import {
   getScopeGrantChecker,
+  PUBLISH_WORKBOOK_OVERWRITE_CHECK_API_SCOPE,
   PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE,
 } from '../../../server/oauth/scopes.js';
 import { getExceptionMessage } from '../../../utils/getExceptionMessage.js';
@@ -81,9 +82,9 @@ const paramsSchema = {
     ),
   embedPublishedDataSourceCredentials: z
     .boolean()
-    .default(false)
+    .optional()
     .describe(
-      'Embeds the publishing user\'s identity in every connection from this workbook to a published data source, like "Embed password" in Tableau Desktop. Anyone who can view the workbook then queries those data sources with the publishing user\'s permissions, even without access of their own, until the workbook is republished without this option. Does not embed database passwords. Set it only when the user explicitly asks, for example so that On Demand Access viewers of an embedded data app can see its data. Only available when the MCP server sets PUBLISH_EMBED_CREDENTIALS_ENABLED=true. Defaults to false.',
+      'Embeds the publishing user\'s identity in every connection from this workbook to a published data source, like "Embed password" in Tableau Desktop. Anyone who can view the workbook then queries those data sources with the publishing user\'s permissions, even without access of their own, until the workbook is republished without this parameter. Does not embed database passwords. Set it to true only when the user explicitly asks, for example so that On Demand Access viewers of an embedded data app can see its data. When overwriting a workbook that already embeds this identity, the tool refuses the overwrite while this is unset; ask the user, then set true to keep the embedding or false to remove it. Only available when the MCP server operator and a site administrator both enable PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED. Unset means false.',
     ),
 };
 
@@ -143,8 +144,9 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
         projectId,
         personalSpace,
         overwrite = false,
-        embedPublishedDataSourceCredentials = false,
+        embedPublishedDataSourceCredentials,
       } = args;
+      const embedRequested = embedPublishedDataSourceCredentials === true;
       return await tool.logAndExecute<PublishWorkbookResult>({
         extra,
         args: {
@@ -162,19 +164,36 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
           if (projectId === undefined && !usePersonalSpace) {
             throw new ArgsValidationError('projectId is required to publish a workbook.');
           }
-          if (embedPublishedDataSourceCredentials && !extra.config.publishEmbedCredentialsEnabled) {
-            throw new ArgsValidationError(
-              'embedPublishedDataSourceCredentials is disabled on this MCP server. The server operator must set PUBLISH_EMBED_CREDENTIALS_ENABLED=true to allow it.',
-            );
-          }
           assertMinimumRestApiVersionSupported();
           const configWithOverrides = await extra.getConfigWithOverrides();
+          const embedAllowed =
+            configWithOverrides.publishEmbedPublishedDataSourceCredentialsEnabled;
+          if (embedRequested && !embedAllowed) {
+            throw new ArgsValidationError(
+              "embedPublishedDataSourceCredentials is not enabled for this site. The MCP server operator must set PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED=true, and a site administrator must set the same key to true in the site's MCP settings.",
+            );
+          }
           // Only an explicit projectId is gated by the bounded-context allow-list. The
           // personalSpace path resolves the caller's own Personal Space, which an operator's
           // "publish only into these shared projects" allow-list is not meant to block
           // (intentional, confirmed asymmetry — do not make symmetric).
           if (projectId !== undefined) {
             assertProjectAllowedByBoundedContext(projectId, configWithOverrides.boundedContext);
+          }
+
+          // Overwriting without embed="true" makes Tableau drop the embedded identity, so require an
+          // explicit choice when the workbook being replaced has one. The workbook can still change
+          // between this check and the publish; the check guards against mistakes, not races.
+          if (overwrite && embedPublishedDataSourceCredentials === undefined) {
+            const check = await checkExistingWorkbookEmbedding({
+              extra,
+              name,
+              projectId,
+              usePersonalSpace,
+            });
+            if (check.state !== 'no') {
+              throw new ArgsValidationError(overwriteRefusalMessage(name, check, embedAllowed));
+            }
           }
 
           const result = await useRestApi<Result<PublishWorkbookResult, McpToolError>>({
@@ -210,7 +229,7 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
                 );
               }
 
-              const scan = embedPublishedDataSourceCredentials
+              const scan = embedRequested
                 ? scanPublishedDataSourceConnections(fileType, resolvedWorkbookFile.bytes)
                 : undefined;
               const embedCredentialsForServers = scan?.servers ?? [];
@@ -317,14 +336,7 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
           // here. When the caller didn't grant the optional scope, skipping the read is the expected
           // path — not a failure. Log it and return the published workbook so a withheld optional
           // scope never breaks an already-completed publish.
-          // A group scope that covers it counts as granting it, as in the middleware.
-          const isGranted = await getScopeGrantChecker(extra.authInfo?.scopes ?? []);
-          const optionalScopeWithheld =
-            (extra.authInfo !== undefined || extra.tableauAuthInfo !== undefined) &&
-            extra.config.oauth.enforceScopes &&
-            extra.config.oauth.advertiseApiScopes &&
-            !isGranted(PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE);
-          if (optionalScopeWithheld) {
+          if (await isOptionalApiScopeWithheld(extra, PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE)) {
             log({
               message: `publish-workbook: optional scope ${PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE} not granted; skipping the workbook permissions read and returning the published workbook`,
               level: 'info',
@@ -378,6 +390,134 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
 
   return tool;
 };
+
+/**
+ * Whether the caller withheld an optional Tableau API scope under enforced OAuth scopes. Optional
+ * scopes are not in requiredApiScopes, so the tool's scope middleware does not check them.
+ */
+async function isOptionalApiScopeWithheld(
+  extra: TableauWebRequestHandlerExtra,
+  scope: string,
+): Promise<boolean> {
+  if (
+    (extra.authInfo === undefined && extra.tableauAuthInfo === undefined) ||
+    !extra.config.oauth.enforceScopes ||
+    !extra.config.oauth.advertiseApiScopes
+  ) {
+    return false;
+  }
+  // A group scope that covers it counts as granting it, as in the middleware.
+  const isGranted = await getScopeGrantChecker(extra.authInfo?.scopes ?? []);
+  return !isGranted(scope);
+}
+
+type EmbeddingCheck = { state: 'yes' } | { state: 'no' } | { state: 'unknown'; reason?: string };
+
+/**
+ * Whether the workbook named `name` in the publish destination embeds an identity in a connection
+ * to a published data source. Runs in its own REST session with the optional overwrite-check scope,
+ * so a missing scope cannot block a plain publish. Anything it cannot confirm is 'unknown'.
+ */
+async function checkExistingWorkbookEmbedding({
+  extra,
+  name,
+  projectId,
+  usePersonalSpace,
+}: {
+  extra: TableauWebRequestHandlerExtra;
+  name: string;
+  projectId: string | undefined;
+  usePersonalSpace: boolean;
+}): Promise<EmbeddingCheck> {
+  if (await isOptionalApiScopeWithheld(extra, PUBLISH_WORKBOOK_OVERWRITE_CHECK_API_SCOPE)) {
+    return {
+      state: 'unknown',
+      reason: `the optional ${PUBLISH_WORKBOOK_OVERWRITE_CHECK_API_SCOPE} scope was not granted`,
+    };
+  }
+  // A comma separates expressions in a REST filter, so such a name cannot be looked up.
+  if (name.includes(',')) {
+    return { state: 'unknown', reason: 'the workbook name contains a comma' };
+  }
+  try {
+    return await useRestApi({
+      ...extra,
+      jwtScopes: [PUBLISH_WORKBOOK_OVERWRITE_CHECK_API_SCOPE, 'tableau:projects:read'],
+      callback: async (restApi): Promise<EmbeddingCheck> => {
+        let destinationId = projectId;
+        if (usePersonalSpace) {
+          const personalSpace = await resolvePersonalSpace(restApi, 'publish');
+          if (personalSpace.isErr()) {
+            // The publish session resolves Personal Space again and reports this error; returning
+            // 'unknown' here would hide it behind a less useful message.
+            return { state: 'no' };
+          }
+          destinationId = personalSpace.value.luid;
+        }
+        const { pagination, workbooks } = await restApi.workbooksMethods.queryWorkbooksForSite({
+          siteId: restApi.siteId,
+          filter: `name:eq:${name}`,
+          pageSize: 1000,
+        });
+        const destinationOf = (workbook: Workbook): string | undefined =>
+          usePersonalSpace ? workbook.location?.id : workbook.project?.id;
+        const existing = workbooks.find((workbook) => destinationOf(workbook) === destinationId);
+        if (!existing) {
+          const incomplete =
+            pagination.totalAvailable > workbooks.length ||
+            workbooks.some((workbook) => destinationOf(workbook) === undefined);
+          return incomplete ? { state: 'unknown' } : { state: 'no' };
+        }
+        const connections = await restApi.workbooksMethods.queryWorkbookConnectionEmbedStates({
+          siteId: restApi.siteId,
+          workbookId: existing.id,
+        });
+        const publishedDataSourceConnections = connections.filter(
+          (connection) => connection.type === 'sqlproxy',
+        );
+        if (
+          publishedDataSourceConnections.some((connection) => connection.embedPassword === true)
+        ) {
+          return { state: 'yes' };
+        }
+        return publishedDataSourceConnections.some(
+          (connection) => connection.embedPassword === undefined,
+        )
+          ? { state: 'unknown' }
+          : { state: 'no' };
+      },
+    });
+  } catch (error) {
+    log({
+      message: 'publish-workbook: could not check the workbook being overwritten for embedding',
+      level: 'warning',
+      logger: 'publish-workbook',
+      data: getExceptionMessage(error),
+    });
+    return { state: 'unknown' };
+  }
+}
+
+/**
+ * Error text for an overwrite that would remove, or might remove, an embedded identity. It tells the
+ * agent to ask the user, because either choice changes who can see the workbook's data.
+ */
+function overwriteRefusalMessage(
+  name: string,
+  check: Exclude<EmbeddingCheck, { state: 'no' }>,
+  embedAllowed: boolean,
+): string {
+  const consequence =
+    'Overwriting without it removes it, and viewers without their own Tableau account (such as On Demand Access users) lose access to the data.';
+  const finding =
+    check.state === 'yes'
+      ? `The workbook "${name}" that this publish overwrites embeds the publisher's identity for its published data sources. ${consequence}`
+      : `Could not check whether the workbook "${name}" that this publish overwrites embeds the publisher's identity for its published data sources${check.reason ? `, because ${check.reason}` : ''}. If it does: ${consequence}`;
+  const choice = embedAllowed
+    ? 'Ask the user which they want: set embedPublishedDataSourceCredentials to true to keep the embedding, or to false to remove it.'
+    : 'This MCP server cannot keep the embedding on this site, because embedPublishedDataSourceCredentials is not enabled for it. Tell the user; to keep the embedding, they can republish from Tableau Desktop with "Embed password", or ask the MCP server operator and a site administrator to enable PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED. Set embedPublishedDataSourceCredentials to false only if the user agrees to remove the embedding.';
+  return `${finding} ${choice} Do not choose for the user.`;
+}
 
 function embedWarnings(scan: PublishedDataSourceScan): ValidationFinding[] {
   const warnings: ValidationFinding[] = [];

@@ -36,7 +36,7 @@ Whether to overwrite an existing workbook with the same name in the selected des
 ### `embedPublishedDataSourceCredentials`
 
 Embeds the publishing user's identity in every connection from the workbook to a published data
-source, like **Embed password** in Tableau Desktop. Defaults to `false`.
+source, like **Embed password** in Tableau Desktop. Unset means `false`.
 
 Use it when viewers have no Tableau account of their own, for example On Demand Access users of an
 embedded data app. Without an embedded identity, Tableau cannot authorize their queries to the
@@ -45,18 +45,24 @@ workbook's published data sources.
 :::warning[Viewers query with your permissions]
 Anyone who can view the published workbook queries its published data sources with the publishing
 user's permissions, even if they have no access to those data sources themselves. This lasts until
-the workbook is republished without the option. Database passwords are not embedded.
+the workbook is republished without the parameter. Database passwords are not embedded.
 :::
 
-- Only available when the server sets
-  [`PUBLISH_EMBED_CREDENTIALS_ENABLED`](../../configuration/mcp-config/env-vars.md#publish_embed_credentials_enabled)
-  to `true`. Otherwise the tool returns an error.
+- Only available when both the MCP server operator and a site administrator enable
+  [`PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED`](../../configuration/mcp-config/env-vars.md#publish_embed_published_datasource_credentials_enabled).
+  Otherwise the tool returns an error.
+- When `overwrite` is `true` and this parameter is not set, the tool checks the workbook being
+  replaced, whether or not embedding is enabled. If it embeds the publisher's identity for a
+  published data source, or the check cannot run, the tool returns an error and asks you to choose:
+  `true` keeps the embedding, `false` removes it. On a site where embedding is not enabled, only
+  `false` is possible through this tool. The check needs the optional `tableau:content:read` scope;
+  without it, every such overwrite asks you to choose.
 - The tool reads the server address of each published data source connection in the TWB (or the
   root TWB of a TWBX) and asks Tableau to embed credentials for it. Tableau always embeds the
   identity of the signed-in user; the request cannot name another user.
 - The result lists the servers in `embeddedCredentialsForServers`. A warning is returned when the
   workbook has no published data source connections.
-- Each publish with the option writes a `publish-embed-credentials-audit` record to the `audit`
+- Each publish with the parameter set to `true` writes a `publish-embed-credentials-audit` record to the `audit`
   logger.
 
 {/* tool-details */}

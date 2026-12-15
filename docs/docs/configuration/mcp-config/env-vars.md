@@ -734,16 +734,25 @@ including unset, leaves them unregistered.
 
 <hr />
 
-## `PUBLISH_EMBED_CREDENTIALS_ENABLED`
+## `PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED`
 
-Must be exactly `true` to allow the `embedPublishedDataSourceCredentials` option of
+Allows the `embedPublishedDataSourceCredentials` parameter of
 [`publish-workbook`](../../web-tools/workbooks/publish-workbook.md#embedpublisheddatasourcecredentials).
-Any other value, including unset, makes the tool reject that option.
+With that parameter set to `true`, viewers of the published workbook query its published data sources with the
+publishing user's permissions.
 
 - Default: `false`
-- With the option, viewers of the published workbook query its published data sources with the
-  publishing user's permissions. Enable it only if the agents using this server may grant that, for
-  example to publish data apps for On Demand Access users.
+- Two settings must both be exactly `true` for a site to use the parameter:
+  - this environment variable, set by the MCP server operator;
+  - the same key in the site's MCP settings, set by a site administrator.
+- Unlike other variables that a site can override, the site setting cannot enable the parameter
+  when this variable is not `true`, and a request override can never set it.
+- If MCP site settings are disabled (`ENABLE_MCP_SITE_SETTINGS=false`), no site can opt in.
+- Site settings are cached, so turning the site setting off takes effect after
+  [`MCP_SITE_SETTINGS_CHECK_INTERVAL_IN_MINUTES`](site-settings.md#mcp_site_settings_check_interval_in_minutes).
+- Whatever this variable is set to, `publish-workbook` refuses to overwrite a workbook that embeds
+  the publisher's identity unless the parameter is set explicitly. See
+  [`publish-workbook`](../../web-tools/workbooks/publish-workbook.md#embedpublisheddatasourcecredentials).
 
 <hr />
 
