@@ -2,6 +2,7 @@ import { CallToolResult } from '@modelcontextprotocol/server';
 import { existsSync } from 'fs';
 import { z } from 'zod';
 
+import { DataAppType } from '../../../dataApps/dataAppTypes.js';
 import * as loggerModule from '../../../logging/logger.js';
 import { buildTemplateZip } from '../../../scripts/buildTemplateZip.js';
 import { ProductVersion } from '../../../sdks/tableau/types/serverInfo.js';
@@ -11,7 +12,7 @@ import invariant from '../../../utils/invariant.js';
 import { Provider } from '../../../utils/provider.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import * as workspaceStore from './dataAppWorkspaceStore.js';
-import { getScaffoldDataAppTool } from './scaffoldDataApp.js';
+import { getScaffoldDataAppTool, ScaffoldDataAppResult } from './scaffoldDataApp.js';
 
 const mocks = vi.hoisted(() => ({
   mockIsFeatureEnabled: vi.fn(),
@@ -45,6 +46,13 @@ function makeTool(
   return getScaffoldDataAppTool(new WebMcpServer(), productVersion);
 }
 
+async function parseArgs(
+  args: unknown,
+  tool = makeTool(),
+): Promise<ReturnType<z.ZodObject['safeParse']>> {
+  return z.object(await Provider.from(tool.paramsSchema)).safeParse(args);
+}
+
 beforeEach(() => {
   vi.spyOn(loggerModule, 'log').mockImplementation(() => {});
 });
@@ -66,9 +74,7 @@ describe('getScaffoldDataAppTool', () => {
     const tool = makeTool();
     expect(tool.name).toBe('scaffold-data-app');
     expect(tool.description).toContain('data app');
-    expect(tool.paramsSchema).toMatchObject({
-      datappName: expect.any(Object),
-    });
+    expect((await parseArgs({ datappName: 'Sales Demo' }, tool)).success).toBe(true);
 
     const annotations = await Provider.from(tool.annotations);
     expect(annotations.title).toBe('Scaffold Data App');
@@ -77,25 +83,40 @@ describe('getScaffoldDataAppTool', () => {
   });
 
   describe('datappName schema', () => {
-    async function datappNameSchema(): Promise<z.ZodType<string>> {
-      const tool = makeTool();
-      return (await Provider.from(tool.paramsSchema)).datappName;
+    async function acceptsName(datappName: string): Promise<boolean> {
+      return (await parseArgs({ datappName })).success;
     }
 
     it('accepts ordinary names including internal spaces', async () => {
-      const schema = await datappNameSchema();
-      expect(schema.safeParse('Sales Demo').success).toBe(true);
-      expect(schema.safeParse('report_2024-Q1').success).toBe(true);
+      expect(await acceptsName('Sales Demo')).toBe(true);
+      expect(await acceptsName('report_2024-Q1')).toBe(true);
     });
 
     it('rejects path separators, traversal, empty, and overlong names', async () => {
-      const schema = await datappNameSchema();
-      expect(schema.safeParse('a/b').success).toBe(false);
-      expect(schema.safeParse('../evil').success).toBe(false);
-      expect(schema.safeParse('..').success).toBe(false);
-      expect(schema.safeParse('').success).toBe(false);
-      expect(schema.safeParse(' leading').success).toBe(false);
-      expect(schema.safeParse('a'.repeat(101)).success).toBe(false);
+      expect(await acceptsName('a/b')).toBe(false);
+      expect(await acceptsName('../evil')).toBe(false);
+      expect(await acceptsName('..')).toBe(false);
+      expect(await acceptsName('')).toBe(false);
+      expect(await acceptsName(' leading')).toBe(false);
+      expect(await acceptsName('a'.repeat(101))).toBe(false);
+    });
+  });
+
+  describe('type schema', () => {
+    it('offers type when data app types are on', async () => {
+      expect((await parseArgs({ datappName: 'Sales Review', type: 'storytelling' })).data).toEqual({
+        datappName: 'Sales Review',
+        type: 'storytelling',
+      });
+      // A template such as a deck is not a type.
+      expect((await parseArgs({ datappName: 'Sales Review', type: 'deck' })).success).toBe(false);
+    });
+
+    it('drops type when data app types are off', async () => {
+      mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => flag !== 'data-app-types');
+      expect((await parseArgs({ datappName: 'Sales Review', type: 'storytelling' })).data).toEqual({
+        datappName: 'Sales Review',
+      });
     });
   });
 
@@ -226,11 +247,47 @@ describe('getScaffoldDataAppTool', () => {
         createWorkspace.mockRestore();
       }
     });
+
+    describe('data app types', () => {
+      it('echoes the type for a typed scaffold', async () => {
+        const payload = await invokeForPayload('Sales Review', 'storytelling');
+        expect(payload.type).toBe('storytelling');
+        expect(payload).not.toHaveProperty('availableTypes');
+        expect(existsSync(payload.filePath)).toBe(true);
+      });
+
+      it('lists the available types for an untyped scaffold', async () => {
+        const payload = await invokeForPayload('Sales Demo');
+        expect(payload).not.toHaveProperty('type');
+        expect(payload.availableTypes).toEqual([
+          { type: 'exploratory', use: expect.stringContaining('viewer drives') },
+          { type: 'storytelling', use: expect.stringContaining('author drives') },
+        ]);
+      });
+
+      it("returns today's result when data app types are off, even with a type", async () => {
+        mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => flag !== 'data-app-types');
+        const payload = await invokeForPayload('Sales Review', 'storytelling');
+        expect(payload).not.toHaveProperty('type');
+        expect(payload).not.toHaveProperty('availableTypes');
+        expect(existsSync(payload.filePath)).toBe(true);
+      });
+    });
   });
 });
 
-async function invokeCallback(datappName: string): Promise<CallToolResult> {
+async function invokeCallback(datappName: string, type?: DataAppType): Promise<CallToolResult> {
   const tool = makeTool();
   const callback = await Provider.from(tool.callback);
-  return await callback({ datappName }, getMockRequestHandlerExtra());
+  return await callback({ datappName, type }, getMockRequestHandlerExtra());
+}
+
+async function invokeForPayload(
+  datappName: string,
+  type?: DataAppType,
+): Promise<ScaffoldDataAppResult & { filePath: string }> {
+  const result = await invokeCallback(datappName, type);
+  expect(result.isError).toBeFalsy();
+  invariant(result.content[0].type === 'text');
+  return JSON.parse(result.content[0].text);
 }

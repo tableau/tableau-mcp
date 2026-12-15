@@ -4,6 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { Ok } from 'ts-results-es';
 
+import { DataAppType } from '../../../../dataApps/dataAppTypes.js';
 import { makeExecutorMock } from '../../../../desktop/externalApi/executor.mock.js';
 import * as sessionResolution from '../../../../desktop/session/sessionResolution.js';
 import { buildTemplateZip } from '../../../../scripts/buildTemplateZip.js';
@@ -23,12 +24,18 @@ import {
   getScaffoldDataAppTool,
   resetTemplatePackageCache,
   resolveTemplatePackageDir,
+  ScaffoldDesktopDataAppResult,
 } from './scaffoldDataApp.js';
 
 vi.mock('../../../../desktop/session/sessionResolution.js');
 
 const mocks = vi.hoisted(() => ({
   hideDiskZip: false,
+  mockIsFeatureEnabled: vi.fn(),
+}));
+
+vi.mock('../../../../features/init.js', () => ({
+  getFeatureGate: vi.fn(() => ({ isFeatureEnabled: mocks.mockIsFeatureEnabled })),
 }));
 
 vi.mock('fs', async (importOriginal) => {
@@ -153,6 +160,7 @@ describe('scaffold-data-app tool', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mocks.mockIsFeatureEnabled.mockResolvedValue(true);
     vi.mocked(sessionResolution.resolveSession).mockReturnValue(Ok('999'));
     root = await mkdtemp(join(tmpdir(), 'scaffold-data-app-'));
     vi.stubEnv('TABLEAU_MCP_CACHE_DIR', join(root, 'cache'));
@@ -193,12 +201,56 @@ describe('scaffold-data-app tool', () => {
     expect(result.content[0].text).toContain('TABLEAU_DATA_APP_WORKSPACE_DIR');
   });
 
+  describe('data app types', () => {
+    async function runTyped(type?: DataAppType): Promise<ScaffoldDesktopDataAppResult> {
+      const { result } = await run({
+        configured: join(root, 'configured'),
+        repositoryLocation: undefined,
+        type,
+      });
+      expect(result.isError).toBe(false);
+      return payload(result);
+    }
+
+    it('offers type in the schema only when data app types are on', async () => {
+      const tool = getScaffoldDataAppTool(new DesktopMcpServer());
+      expect(await Provider.from(tool.paramsSchema)).toHaveProperty('type');
+
+      mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => flag !== 'data-app-types');
+      expect(await Provider.from(tool.paramsSchema)).not.toHaveProperty('type');
+    });
+
+    it('echoes the type for a typed scaffold', async () => {
+      const prepared = await runTyped('storytelling');
+      expect(prepared.type).toBe('storytelling');
+      expect(prepared).not.toHaveProperty('availableTypes');
+    });
+
+    it('lists the available types for an untyped scaffold', async () => {
+      const prepared = await runTyped();
+      expect(prepared).not.toHaveProperty('type');
+      expect(prepared.availableTypes?.map(({ type }) => type)).toEqual([
+        'exploratory',
+        'storytelling',
+      ]);
+    });
+
+    it("returns today's result when data app types are off, even with a type", async () => {
+      mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => flag !== 'data-app-types');
+      const prepared = await runTyped('storytelling');
+      expect(prepared).not.toHaveProperty('type');
+      expect(prepared).not.toHaveProperty('availableTypes');
+    });
+  });
+
   async function run({
     configured,
     repositoryLocation,
+    type,
   }: {
     configured: string | undefined;
     repositoryLocation: string | undefined;
+    type?: DataAppType;
   }): Promise<{ result: CallToolResult; getApp: ReturnType<typeof vi.fn> }> {
     const getApp = vi.fn().mockResolvedValue(Ok({ repositoryLocation }));
     const extra = getMockRequestHandlerExtra();
@@ -223,14 +275,19 @@ describe('scaffold-data-app tool', () => {
         datappName: 'Sales Demo',
         worksheetId: '{SHEET-GUID-1}',
         datasourceId: 'Sales%20West',
+        type,
       },
       extra,
     );
     return { result, getApp };
   }
 
-  function sourceDir(result: CallToolResult): string {
+  function payload(result: CallToolResult): ScaffoldDesktopDataAppResult {
     invariant(result.content[0].type === 'text');
-    return (JSON.parse(result.content[0].text) as { sourceDir: string }).sourceDir;
+    return JSON.parse(result.content[0].text);
+  }
+
+  function sourceDir(result: CallToolResult): string {
+    return payload(result).sourceDir;
   }
 });

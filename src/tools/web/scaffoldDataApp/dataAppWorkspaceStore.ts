@@ -6,6 +6,7 @@ import { readFile } from 'fs/promises';
 import { Ok, Result } from 'ts-results-es';
 
 import { Config } from '../../../config.js';
+import { DataAppType } from '../../../dataApps/dataAppTypes.js';
 import { DataAppTemplateUnavailableError, McpToolError } from '../../../errors/mcpToolError.js';
 import { TEMPLATE_ZIP_FILENAME } from '../../../scripts/buildTemplateZip.js';
 import { ProductVersion } from '../../../sdks/tableau/types/serverInfo.js';
@@ -38,6 +39,7 @@ import {
  */
 export type DataAppWorkspaceResult = {
   datappName: string;
+  type?: DataAppType;
   allowedOrigins: string[];
   requestedOrigins: RequestedOriginsGuide;
   filePath?: string;
@@ -51,11 +53,13 @@ export const exportedForTesting = {
 
 export async function createDataAppWorkspace({
   datappName,
+  type,
   productVersion,
   allowedOrigins,
   config,
 }: {
   datappName: string;
+  type?: DataAppType;
   productVersion: ProductVersion;
   allowedOrigins: string[];
   config: Config;
@@ -63,6 +67,7 @@ export async function createDataAppWorkspace({
   const identity = deriveIdentity(datappName);
   const workspace: DataAppWorkspaceResult = {
     datappName,
+    type,
     allowedOrigins,
     requestedOrigins: buildRequestedOriginsGuide(identity),
     postUnzip: buildPostUnzipPlan(identity, productVersion),
