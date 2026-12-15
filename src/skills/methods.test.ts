@@ -49,6 +49,7 @@ function makeRegistry(skills: SkillEntry[]): SkillRegistry {
     list: () => ({ skills }),
     get: (uri) => skills.find((s) => s.uri === uri),
     files: () => [],
+    getFile: () => undefined,
   };
 }
 
@@ -63,7 +64,7 @@ async function requestSkills(
     '@modelcontextprotocol/server',
   );
   const mcpServer = new McpServer({ name: 'test', version: '0.0.0' });
-  registerSkillMethodHandlers(mcpServer, registry);
+  registerSkillMethodHandlers(mcpServer, async () => registry);
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test-client', version: '0.0.0' });
@@ -86,7 +87,10 @@ async function callHandler(
   params: unknown,
 ): Promise<unknown> {
   const setRequestHandler = vi.fn();
-  registerSkillMethodHandlers({ server: { setRequestHandler } } as unknown as McpServer, registry);
+  registerSkillMethodHandlers(
+    { server: { setRequestHandler } } as unknown as McpServer,
+    async () => registry,
+  );
   const call = setRequestHandler.mock.calls.find(([name]) => name === method)!;
   return call[2](params, {});
 }

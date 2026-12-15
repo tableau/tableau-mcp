@@ -38,6 +38,9 @@ it('reads encoded advertised URIs through the real MCP SDK without changing byte
     expect(skill.resources.map((resource) => resource.uri)).toContain(
       'skill://Uppercase/references/caf%C3%A9%20%231%3F%25.md',
     );
+    await expect(client.readResource({ uri: 'skill://Uppercase/missing.md' })).rejects.toThrow(
+      'not found',
+    );
     for (const resource of skill.resources) {
       const result = await client.readResource({ uri: resource.uri });
       const content = result.contents[0];

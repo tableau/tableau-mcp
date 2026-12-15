@@ -282,31 +282,16 @@ describe('server', () => {
     expect(server.mcpServer.server.registerCapabilities).not.toHaveBeenCalled();
   });
 
-  it('registers ordinary tools before a slow skills download finishes', async () => {
+  it('registers tools without starting a skills download', async () => {
     resetSkillRegistry();
-    let finish!: (files: Awaited<ReturnType<typeof fetchSkillFiles>>) => void;
-    vi.mocked(fetchSkillFiles).mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
+    vi.mocked(fetchSkillFiles).mockClear();
     mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
       (name: string) => name === 'skills-over-mcp',
     );
     const server = getServer();
-    let settled = false;
-    const registration = server.registerTools().finally(() => {
-      settled = true;
-    });
-    try {
-      await vi.waitFor(() => expect(fetchSkillFiles).toHaveBeenCalled());
-      expect(server.mcpServer.registerTool).toHaveBeenCalled();
-      expect(settled).toBe(false);
-    } finally {
-      finish([]);
-      await registration;
-      resetSkillRegistry();
-    }
+    await server.registerTools();
+    expect(server.mcpServer.registerTool).toHaveBeenCalled();
+    expect(fetchSkillFiles).not.toHaveBeenCalled();
   });
 
   it('keeps Tableau tools available when the public skills repository cannot be loaded', async () => {
@@ -327,6 +312,8 @@ describe('server', () => {
         .mocked(server.mcpServer.server.setRequestHandler)
         .mock.calls.find(([method]) => method === 'skills/list');
       expect(call).toBeDefined();
+      const handler = call![2] as (params: unknown) => Promise<unknown>;
+      await expect(handler({})).rejects.toThrow('Skills repository unavailable.');
     } finally {
       resetSkillRegistry();
     }
@@ -1387,7 +1374,7 @@ describe('server', () => {
     expect(
       vi
         .mocked(server.mcpServer.registerResource)
-        .mock.calls.some(([name]) => String(name).startsWith('skill://')),
+        .mock.calls.some(([name]) => name === 'public-skills'),
     ).toBe(true);
     expect(vi.mocked(server.mcpServer.registerTool).mock.calls.map((call) => call[0])).toEqual([
       'load-web-tools',

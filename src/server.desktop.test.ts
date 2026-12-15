@@ -1057,31 +1057,16 @@ describe('DesktopMcpServer TOOL_PROFILE env wiring', () => {
     }
   });
 
-  it('registers ordinary tools before a slow skills download finishes', async () => {
+  it('registers tools without starting a skills download', async () => {
     resetSkillRegistry();
-    let finish!: (files: Awaited<ReturnType<typeof fetchSkillFiles>>) => void;
-    vi.mocked(fetchSkillFiles).mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
+    vi.mocked(fetchSkillFiles).mockClear();
     mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
       (name: string) => name === 'skills-over-mcp',
     );
     const server = getServer();
-    let settled = false;
-    const registration = server.registerTools().finally(() => {
-      settled = true;
-    });
-    try {
-      await vi.waitFor(() => expect(fetchSkillFiles).toHaveBeenCalled());
-      expect(server.mcpServer.registerTool).toHaveBeenCalled();
-      expect(settled).toBe(false);
-    } finally {
-      finish([]);
-      await registration;
-      resetSkillRegistry();
-    }
+    await server.registerTools();
+    expect(server.mcpServer.registerTool).toHaveBeenCalled();
+    expect(fetchSkillFiles).not.toHaveBeenCalled();
   });
 
   it('keeps Desktop tools available when the skills repository fails', async () => {
@@ -1094,11 +1079,12 @@ describe('DesktopMcpServer TOOL_PROFILE env wiring', () => {
     try {
       await expect(server.registerTools()).resolves.toBeUndefined();
       expect(server.mcpServer.registerTool).toHaveBeenCalled();
-      expect(
-        vi
-          .mocked(server.mcpServer.server.setRequestHandler)
-          .mock.calls.some(([method]) => method === 'skills/list'),
-      ).toBe(true);
+      const call = vi
+        .mocked(server.mcpServer.server.setRequestHandler)
+        .mock.calls.find(([method]) => method === 'skills/list');
+      expect(call).toBeDefined();
+      const handler = call![2] as (params: unknown) => Promise<unknown>;
+      await expect(handler({})).rejects.toThrow('Skills repository unavailable.');
     } finally {
       resetSkillRegistry();
     }

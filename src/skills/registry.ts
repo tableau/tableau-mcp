@@ -27,6 +27,7 @@ export type SkillRegistry = {
   list: (cursor?: string) => { skills: SkillData[]; nextCursor?: string };
   get: (uri: string) => SkillData | undefined;
   files: () => SkillFile[];
+  getFile: (uri: string) => SkillFile | undefined;
 };
 
 const SKILL_MANIFEST = 'SKILL.md';
@@ -85,6 +86,7 @@ function byUriAsc(a: { uri: string }, b: { uri: string }): number {
 
 function makeRegistry(sortedEntries: SkillData[], fileEntries: SkillFile[]): SkillRegistry {
   const byUri = new Map<string, SkillData>(sortedEntries.map((e) => [e.uri, e]));
+  const filesByUri = new Map(fileEntries.map((file) => [file.uri, file]));
   return {
     list: (cursor) => {
       const offset = cursor === undefined ? 0 : decodeCursor(cursor, sortedEntries.length);
@@ -94,6 +96,7 @@ function makeRegistry(sortedEntries: SkillData[], fileEntries: SkillFile[]): Ski
     },
     get: (uri: string) => byUri.get(uri),
     files: () => fileEntries,
+    getFile: (uri) => filesByUri.get(uri),
   };
 }
 
