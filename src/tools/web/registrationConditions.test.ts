@@ -216,6 +216,7 @@ describe('checkRegistrationConditions', () => {
     it.each([
       ['the caller lacks a Knowledge role', 'tableau_forbidden', 403],
       ['authentication fails', 'unauthorized', 401],
+      ['the status route is not found', 'not_found', 404],
     ])('is unmet without retrying when %s', async (_, code, status) => {
       stubKnowledgeProbe(knowledgeError(code, status), true);
 
@@ -228,10 +229,13 @@ describe('checkRegistrationConditions', () => {
       expect(mocks.useRestApi).toHaveBeenCalledTimes(1);
     });
 
-    it('does not list graphs when the Knowledge status is denied', async () => {
+    it.each([
+      ['denied', 'tableau_forbidden', 403],
+      ['not found', 'not_found', 404],
+    ])('does not list graphs when the Knowledge status is %s', async (_, code, status) => {
       const listGraphs = vi.fn();
       stubKnowledgeMethods({
-        getKnowledgeStatus: vi.fn().mockRejectedValue(knowledgeError('tableau_forbidden', 403)),
+        getKnowledgeStatus: vi.fn().mockRejectedValue(knowledgeError(code, status)),
         listGraphs,
       });
 
@@ -243,40 +247,6 @@ describe('checkRegistrationConditions', () => {
       });
       expect(listGraphs).not.toHaveBeenCalled();
     });
-
-    it('lists graphs instead when the Knowledge status route is not deployed', async () => {
-      const listGraphs = vi.fn().mockResolvedValue([]);
-      stubKnowledgeMethods({
-        getKnowledgeStatus: vi.fn().mockRejectedValue(knowledgeError('not_found', 404)),
-        listGraphs,
-      });
-
-      await expect(
-        checkRegistrationConditions(['RequiresKnowledge'], {}, restApiArgs),
-      ).resolves.toEqual({ registrationConditionsMet: true });
-      expect(listGraphs).toHaveBeenCalledTimes(1);
-    });
-
-    it.each([
-      ['the graph list is denied', 'site_not_entitled', 403],
-      ['the graph list is not found either', 'not_found', 404],
-    ])(
-      'is unmet without retrying when the status route is not deployed and %s',
-      async (_, code, status) => {
-        stubKnowledgeMethods({
-          getKnowledgeStatus: vi.fn().mockRejectedValue(knowledgeError('not_found', 404)),
-          listGraphs: vi.fn().mockRejectedValue(knowledgeError(code, status)),
-        });
-
-        await expect(
-          checkRegistrationConditions(['RequiresKnowledge'], {}, restApiArgs),
-        ).resolves.toEqual({
-          registrationConditionsMet: false,
-          failingCondition: 'RequiresKnowledge',
-        });
-        expect(mocks.useRestApi).toHaveBeenCalledTimes(1);
-      },
-    );
 
     it('retries a transient failure and succeeds when the endpoint recovers', async () => {
       mocks.useRestApi

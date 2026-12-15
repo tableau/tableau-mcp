@@ -227,13 +227,10 @@ export function getUnmetConditionInstructions(condition: RegistrationCondition):
 /** Number of retries for API calls for a condition check (1 initial attempt + {@link MAX_API_RETRY_ATTEMPTS} retries = 3 total attempts). */
 export const MAX_API_RETRY_ATTEMPTS = 2;
 
-const KNOWLEDGE_STATUS_NOT_DEPLOYED = 404;
-
 /**
  * `/status` answers 200 `{enabled: false}` for a site without Knowledge, so that site is not a denied call.
  * On a site with Knowledge it still checks the caller's role, so a caller without a Knowledge role gets
  * 403, as `/graphs` did, and the tools stay hidden.
- * A Tableau Knowledge build without `/status` answers 404; then `/graphs` decides, as it did before.
  */
 async function checkKnowledgeAvailable(restApiArgs: RestApiArgs): Promise<boolean | undefined> {
   try {
@@ -243,19 +240,8 @@ async function checkKnowledgeAvailable(restApiArgs: RestApiArgs): Promise<boolea
           ...restApiArgs,
           jwtScopes: REGISTRATION_CONDITION_API_SCOPES.RequiresKnowledge,
           callback: async (restApi) => {
-            try {
-              const { enabled } = await restApi.knowledgeMethods.getKnowledgeStatus();
-              return enabled;
-            } catch (error) {
-              if (
-                !isAxiosError(error) ||
-                error.response?.status !== KNOWLEDGE_STATUS_NOT_DEPLOYED
-              ) {
-                throw error;
-              }
-              await restApi.knowledgeMethods.listGraphs();
-              return true;
-            }
+            const { enabled } = await restApi.knowledgeMethods.getKnowledgeStatus();
+            return enabled;
           },
         }),
       {
