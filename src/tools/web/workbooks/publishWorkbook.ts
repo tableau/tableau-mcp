@@ -18,6 +18,7 @@ import { Workbook } from '../../../sdks/tableau/types/workbook.js';
 import { ValidationIssue } from '../../../sdks/tableau/types/workbookValidation.js';
 import { WebMcpServer } from '../../../server.web.js';
 import { PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE } from '../../../server/oauth/scopes.js';
+import { getTableauPublicUrl } from '../../../server/tableauEndpoints.js';
 import { getExceptionMessage } from '../../../utils/getExceptionMessage.js';
 import { Provider } from '../../../utils/provider.js';
 import { type BucketS3Config } from '../s3Client.js';
@@ -239,7 +240,11 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
               }
 
               const url =
-                getDefaultViewWebUrl(publishedWorkbook, extra.config.server, extra.getSiteName()) ??
+                getDefaultViewWebUrl(
+                  publishedWorkbook,
+                  getTableauPublicUrl(extra.config, extra.tableauAuthInfo?.server),
+                  extra.getSiteName(),
+                ) ??
                 publishedWorkbook.webpageUrl ??
                 '';
 

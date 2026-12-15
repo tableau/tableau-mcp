@@ -12,6 +12,7 @@ import { formatZodError } from '../../utils/formatZodError.js';
 import { milliseconds } from '../../utils/milliseconds.js';
 import { parseUrl } from '../../utils/parseUrl.js';
 import { retry } from '../../utils/retry.js';
+import { getTableauPublicUrl } from '../tableauEndpoints.js';
 import { checkRedirectUriAllowed } from './authorizeRedirectUri.js';
 import { clientMetadataCache } from './clientMetadataCache.js';
 import { getDeviceId, getDeviceName } from './device.js';
@@ -194,7 +195,7 @@ export function authorize(
     });
 
     // Redirect to Tableau OAuth
-    const server = config.server || TABLEAU_CLOUD_SERVER_URL;
+    const server = getTableauPublicUrl(config, TABLEAU_CLOUD_SERVER_URL);
     const oauthUrl = new URL(`${server}/oauth2/v1/auth`);
     oauthUrl.searchParams.set('client_id', tableauClientId);
     oauthUrl.searchParams.set('code_challenge', tableauCodeChallenge);

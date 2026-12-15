@@ -9,6 +9,7 @@ import { useRestApi } from '../../../restApiInstance.js';
 import { luidSchema } from '../../../sdks/routeSafety/ids.js';
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
 import { WebMcpServer } from '../../../server.web.js';
+import { getTableauPublicUrl } from '../../../server/tableauEndpoints.js';
 import { Provider } from '../../../utils/provider.js';
 import { getAppConfig } from '../../../web/apps/appConfig.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
@@ -85,7 +86,7 @@ export const getRenderInteractiveVizTool = (server: WebMcpServer): WebTool<typeo
             });
 
             const url = constructViewWebUrl(
-              extra.config.server,
+              getTableauPublicUrl(extra.config, extra.tableauAuthInfo?.server),
               extra.getSiteName(),
               view.contentUrl,
             );
@@ -118,7 +119,11 @@ export const getRenderInteractiveVizTool = (server: WebMcpServer): WebTool<typeo
           });
 
           const url =
-            getDefaultViewWebUrl(workbook, extra.config.server, extra.getSiteName()) ??
+            getDefaultViewWebUrl(
+              workbook,
+              getTableauPublicUrl(extra.config, extra.tableauAuthInfo?.server),
+              extra.getSiteName(),
+            ) ??
             workbook.webpageUrl ??
             '';
 

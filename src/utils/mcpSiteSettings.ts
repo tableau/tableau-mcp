@@ -9,6 +9,7 @@ import {
 import { RestApiArgs, useRestApi } from '../restApiInstance.js';
 import { RestApi } from '../sdks/tableau/restApi.js';
 import { McpSiteSettings, McpSiteSettingsResult } from '../sdks/tableau/types/mcpSiteSettings.js';
+import { getTableauPublicUrl } from '../server/tableauEndpoints.js';
 import { isAxiosError } from './axios.js';
 import { ExpiringMap } from './expiringMap.js';
 import { getExceptionMessage } from './getExceptionMessage.js';
@@ -48,7 +49,7 @@ async function getMcpSiteSettings({
       ? getSiteLuidFromAccessToken(tableauAuthInfo.raw)
       : getSiteLuidFromAccessToken(tableauAuthInfo);
   const site = siteLuid ? `luid:${siteLuid.toLowerCase()}` : `name:${config.siteName || 'Default'}`;
-  const cacheKey = `${config.server || tableauAuthInfo?.server || ''}|${site}`;
+  const cacheKey = `${getTableauPublicUrl(config, tableauAuthInfo?.server)}|${site}`;
 
   const cacheable =
     tableauAuthInfo?.type !== 'Passthrough' ||

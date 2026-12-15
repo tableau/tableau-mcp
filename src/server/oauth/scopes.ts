@@ -20,6 +20,7 @@ import { getTableauServerInfo } from '../../getTableauServerInfo.js';
 import { REGISTRATION_CONDITION_API_SCOPES } from '../../tools/web/registrationConditions.js';
 import { isDataAppVersionSupported } from '../../tools/web/scaffoldDataApp/dataAppVersion.js';
 import type { WebToolName } from '../../tools/web/toolName.js';
+import { getTableauPublicUrl } from '../tableauEndpoints.js';
 
 /**
  * MCP Scopes supported by the Tableau MCP server
@@ -725,7 +726,7 @@ async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>>
   }
 
   if (enabledTools.has('scaffold-data-app')) {
-    const { productVersion } = await getTableauServerInfo(config.server);
+    const { productVersion } = await getTableauServerInfo(getTableauPublicUrl(config));
     if (!isDataAppVersionSupported(productVersion)) {
       enabledTools.delete('scaffold-data-app');
     }

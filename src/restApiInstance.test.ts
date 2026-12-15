@@ -813,6 +813,34 @@ describe('restApiInstance', () => {
         }),
       );
     });
+
+    it('should expose the public Tableau URL when logging an internal request', () => {
+      const publicUrl = 'https://tableau-public.example.com';
+      const internalUrl = 'https://10.0.1.10';
+      vi.stubEnv('TABLEAU_PUBLIC_URL', publicUrl);
+      vi.stubEnv('TABLEAU_INTERNAL_URL', internalUrl);
+
+      const server = new WebMcpServer();
+      const interceptor = getRequestInterceptor(server, mockRequestId);
+      const mockRequest = {
+        headers: {} as Record<string, string>,
+        method: 'GET',
+        url: '/serverinfo',
+        baseUrl: `${internalUrl}/api/3.24`,
+      };
+
+      interceptor(mockRequest);
+
+      expect(notifier.info).toHaveBeenCalledWith(
+        server.mcpServer,
+        expect.objectContaining({
+          type: 'request',
+          url: `${publicUrl}/api/3.24/serverinfo`,
+        }),
+        expect.anything(),
+      );
+      expect(JSON.stringify(vi.mocked(notifier.info).mock.calls)).not.toContain('10.0.1.10');
+    });
   });
 
   describe('Response Interceptor', () => {
@@ -845,6 +873,36 @@ describe('restApiInstance', () => {
         }),
       );
     });
+
+    it('should expose the public Tableau URL when logging an internal response', () => {
+      const publicUrl = 'https://tableau-public.example.com';
+      const internalUrl = 'https://10.0.1.10';
+      vi.stubEnv('TABLEAU_PUBLIC_URL', publicUrl);
+      vi.stubEnv('TABLEAU_INTERNAL_URL', internalUrl);
+
+      const server = new WebMcpServer();
+      const interceptor = getResponseInterceptor(server, mockRequestId);
+      const mockResponse = {
+        status: 200,
+        url: '/serverinfo',
+        baseUrl: `${internalUrl}/api/3.24`,
+        params: {},
+        headers: {},
+        data: {},
+      };
+
+      interceptor(mockResponse);
+
+      expect(notifier.info).toHaveBeenCalledWith(
+        server.mcpServer,
+        expect.objectContaining({
+          type: 'response',
+          url: `${publicUrl}/api/3.24/serverinfo`,
+        }),
+        expect.anything(),
+      );
+      expect(JSON.stringify(vi.mocked(notifier.info).mock.calls)).not.toContain('10.0.1.10');
+    });
   });
 
   describe('Error Handling', () => {
@@ -870,6 +928,21 @@ describe('restApiInstance', () => {
           requestId: mockRequestId,
         }),
       );
+    });
+
+    it('should hide the internal Tableau URL from request error notifications', () => {
+      const publicUrl = 'https://tableau-public.example.com';
+      const internalUrl = 'https://10.0.1.10';
+      vi.stubEnv('TABLEAU_PUBLIC_URL', publicUrl);
+      vi.stubEnv('TABLEAU_INTERNAL_URL', internalUrl);
+
+      const server = new WebMcpServer();
+      const errorInterceptor = getRequestErrorInterceptor(server, mockRequestId);
+      errorInterceptor(new Error('connect ECONNREFUSED 10.0.1.10:443'), `${internalUrl}/api/3.24`);
+
+      const errorMessage = vi.mocked(notifier.error).mock.calls[0]?.[1] as string;
+      expect(errorMessage).toContain('tableau-public.example.com');
+      expect(errorMessage).not.toContain('10.0.1.10');
     });
 
     it('should handle AxiosError request errors', () => {

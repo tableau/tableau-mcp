@@ -75,7 +75,7 @@ vi.mock('./logging/notification.js', () => ({
 }));
 
 vi.mock('./sdks/tableau/restApi.js', () => ({
-  RestApi: { host: '' },
+  RestApi: { host: '', configureEndpointRouting: vi.fn() },
 }));
 
 vi.mock('./server.web.js', () => ({

@@ -12,6 +12,40 @@ The URL of the Tableau server.
 
 - For Tableau Cloud, specify your site's specific pod e.g.
   `https://prod-useast-c.online.tableau.com`
+- Used as the existing Tableau server setting when the optional endpoint variables below are unset.
+
+<hr />
+
+## `TABLEAU_PUBLIC_URL`
+
+Optional public Tableau Server origin used for browser-facing Tableau OAuth authorization and
+Tableau links. When set, it takes precedence over `SERVER` for the public Tableau host. It must be
+an HTTPS origin with a hostname and no credentials, path, query, or fragment.
+
+- If unset, `SERVER` remains the public Tableau host.
+- If `TABLEAU_INTERNAL_URL` is also unset, Tableau API requests use this public URL.
+- This does not change the meaning of `SERVER`, `OAUTH_ISSUER`, `OAUTH_RESOURCE_URI`, or
+  `OAUTH_REDIRECT_URI`.
+
+<hr />
+
+## `TABLEAU_INTERNAL_URL`
+
+Optional HTTPS origin used for server-to-server Tableau requests, including REST and Metadata API
+calls, session validation, compatible OAuth token exchanges, and sign-out.
+
+- When set, backend requests use this endpoint while browser-facing Tableau URLs continue to use
+  `TABLEAU_PUBLIC_URL`, or `SERVER` when the public URL is unset.
+- IP addresses are allowed. The configured Tableau hostname is sent as the HTTP `Host` header and
+  TLS SNI when the internal hostname differs. Certificate verification remains enabled.
+- If the internal endpoint is an IP, its TLS endpoint must present a certificate valid for the
+  public hostname. Private DNS that resolves the public hostname to the internal address is another
+  supported option.
+- If `SERVER` is an IP address, also set `TABLEAU_PUBLIC_URL` to a hostname so the internal address
+  is never used as the browser-facing Tableau host.
+- If `TABLEAU_PUBLIC_URL` is unset, `SERVER` must be set so OAuth can retain its existing Tableau
+  authorization host.
+- With only `TABLEAU_INTERNAL_URL`, `SERVER` continues to determine the OAuth authorization host.
 
 <hr />
 

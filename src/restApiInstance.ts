@@ -21,6 +21,7 @@ import { buildAuthConfig } from './sdks/tableau/buildAuthConfig.js';
 import { RestApi } from './sdks/tableau/restApi.js';
 import { Server } from './server.js';
 import { assertSignedInSiteMatchesToken } from './server/oauth/siteBinding.js';
+import { getTableauApiRoute, getTableauPublicUrl } from './server/tableauEndpoints.js';
 import { TableauWebRequestHandlerExtra } from './tools/web/toolContext.js';
 import { isAxiosError } from './utils/axios.js';
 import { getExceptionMessage } from './utils/getExceptionMessage.js';
@@ -123,7 +124,7 @@ const getNewRestApiInstanceAsync = async (
     );
   }
 
-  const tableauServer = config.server || tableauAuthInfo?.server;
+  const tableauServer = getTableauApiRoute(config, tableauAuthInfo?.server).url;
   invariant(tableauServer, 'Tableau server could not be determined');
 
   const restApi = new RestApi({
@@ -228,7 +229,7 @@ function getPatSessionLockKey(args: RestApiArgs): string | undefined {
   }
 
   const { config, tableauAuthInfo } = args;
-  const tableauServer = config.server || tableauAuthInfo?.server || '';
+  const tableauServer = getTableauApiRoute(config, tableauAuthInfo?.server).url;
   return JSON.stringify([tableauServer, config.siteName, config.patName]);
 }
 
@@ -358,7 +359,7 @@ export const getRequestErrorInterceptor =
       );
       notifier.error(
         server.mcpServer,
-        `Request ${requestId} failed with error: ${getExceptionMessage(error)}`,
+        `Request ${requestId} failed with error: ${getClientFacingErrorMessage(error, baseUrl)}`,
         {
           notifier: 'rest-api',
           requestId,
@@ -410,7 +411,7 @@ export const getResponseErrorInterceptor =
       );
       notifier.error(
         server.mcpServer,
-        `Response from request ${requestId} failed with error: ${getExceptionMessage(error)}`,
+        `Response from request ${requestId} failed with error: ${getClientFacingErrorMessage(error, baseUrl)}`,
         { notifier: 'rest-api', requestId },
       );
       return;
@@ -448,11 +449,31 @@ function logRouteSafetyRejection(
   );
 }
 
+function getClientFacingTableauUrl(
+  value: string,
+  baseUrl: string,
+  config: ReturnType<typeof getConfig>,
+): string {
+  const internalEndpoint = new URL(baseUrl);
+  const publicEndpoint = new URL(getTableauPublicUrl(config, internalEndpoint.origin));
+
+  return value
+    .replaceAll(internalEndpoint.origin, () => publicEndpoint.origin)
+    .replaceAll(internalEndpoint.host, () => publicEndpoint.host)
+    .replaceAll(internalEndpoint.hostname, () => publicEndpoint.hostname);
+}
+
+function getClientFacingErrorMessage(error: unknown, baseUrl: string): string {
+  const config = getConfig();
+  return getClientFacingTableauUrl(getExceptionMessage(error), baseUrl, config);
+}
+
 function logRequest(server: Server, request: RequestInterceptorConfig, requestId: RequestId): void {
   const config = getConfig();
   const maskedRequest = config.disableLogMasking ? request : maskRequest(request);
+  const baseUrl = getClientFacingTableauUrl(maskedRequest.baseUrl, maskedRequest.baseUrl, config);
   const url = new URL(
-    `${maskedRequest.baseUrl.replace(/\/$/, '')}/${maskedRequest.url?.replace(/^\//, '') ?? ''}`,
+    `${baseUrl.replace(/\/$/, '')}/${maskedRequest.url?.replace(/^\//, '') ?? ''}`,
   );
   if (request.params && Object.keys(request.params).length > 0) {
     url.search = new URLSearchParams(request.params).toString();
@@ -480,8 +501,9 @@ function logResponse(
 ): void {
   const config = getConfig();
   const maskedResponse = config.disableLogMasking ? response : maskResponse(response);
+  const baseUrl = getClientFacingTableauUrl(maskedResponse.baseUrl, maskedResponse.baseUrl, config);
   const url = new URL(
-    `${maskedResponse.baseUrl.replace(/\/$/, '')}/${maskedResponse.url?.replace(/^\//, '') ?? ''}`,
+    `${baseUrl.replace(/\/$/, '')}/${maskedResponse.url?.replace(/^\//, '') ?? ''}`,
   );
   if (response.params && Object.keys(response.params).length > 0) {
     url.search = new URLSearchParams(response.params).toString();

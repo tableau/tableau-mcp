@@ -39,6 +39,60 @@ When OAuth is enabled:
 For more information, please see the
 [MCP Authorization spec](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).
 
+## Separate public and internal Tableau endpoints
+
+Self-hosted deployments can use a public Tableau hostname for the user's browser and a private
+endpoint for MCP-to-Tableau traffic. Set `TABLEAU_PUBLIC_URL` and `TABLEAU_INTERNAL_URL` in
+addition to the existing `SERVER` and OAuth settings:
+
+```bash
+SERVER=https://tableau.example.com
+TABLEAU_PUBLIC_URL=https://tableau.example.com
+TABLEAU_INTERNAL_URL=https://10.0.1.10
+OAUTH_ISSUER=https://mcp.example.com
+```
+
+The network flow is:
+
+```mermaid
+flowchart LR
+  Browser -->|OAuth login| PublicTableau["TABLEAU_PUBLIC_URL"]
+  PublicTableau -->|redirects browser| Callback["MCP /Callback"]
+  Callback -->|code exchange and session validation| InternalTableau["TABLEAU_INTERNAL_URL"]
+  MCP["MCP server"] -->|REST, Metadata API, refresh, sign-out| InternalTableau
+```
+
+For the embedded Tableau Server OAuth flow, the browser is redirected to
+`TABLEAU_PUBLIC_URL`. Tableau then redirects the browser to the existing MCP callback URI. MCP
+exchanges the code and validates the Tableau session through `TABLEAU_INTERNAL_URL`; subsequent
+REST and Metadata API requests use that internal endpoint too. The Tableau origin, OAuth state,
+PKCE checks, selected-site binding, and `OAUTH_REDIRECT_URI` remain unchanged. `OAUTH_ISSUER`
+continues to identify the MCP authorization server; it is not the Tableau public URL.
+
+Both variables are optional. With neither set, existing `SERVER` behavior is unchanged. With only
+`TABLEAU_PUBLIC_URL`, that URL is used for Tableau connections. With only `TABLEAU_INTERNAL_URL`,
+`SERVER` remains the browser-facing OAuth host; use a public hostname in `SERVER`, or set
+`TABLEAU_PUBLIC_URL` explicitly when `SERVER` is an IP address.
+
+TLS certificate verification is never disabled. For an internal IP or DNS alias, the internal
+Tableau endpoint must accept the public hostname as its HTTP `Host` and TLS SNI and present a
+certificate valid for that hostname. A private DNS entry that resolves the public Tableau hostname
+to the internal address is also supported. Do not use a client-controlled URL for either setting.
+
+### Troubleshooting
+
+- **Browser cannot reach Tableau:** make sure `TABLEAU_PUBLIC_URL` is reachable from the user's
+  browser; private routing is only for MCP server-to-server calls.
+- **TLS hostname or certificate error:** configure the internal route to accept the public
+  hostname/SNI and present its valid certificate, or use private DNS for that hostname. Do not turn
+  off certificate verification.
+- **Invalid origin host or site mismatch:** make sure `TABLEAU_PUBLIC_URL` identifies the same
+  Tableau Server that issued the OAuth response and that the user selected the configured
+  `SITE_NAME`.
+- **External authorization server:** when `OAUTH_EMBEDDED_AUTHZ_SERVER=false`, the external
+  authorization server controls browser authorization. These Tableau endpoint settings do not
+  change `OAUTH_ISSUER` or the external provider's redirect behavior.
+
 <hr />
 
 ## Use your own identity provider (self-hosted only)

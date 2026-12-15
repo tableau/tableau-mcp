@@ -1,3 +1,5 @@
+import { Agent as HttpsAgent } from 'node:https';
+
 import { formatZodError } from '../../utils/formatZodError.js';
 import { getSiteLuidFromAccessToken } from '../../utils/getSiteLuidFromAccessToken.js';
 import {
@@ -48,6 +50,8 @@ export type RestApiCredentials =
  */
 export class RestApi {
   private static _host: string;
+  private static _hostHeader: string | undefined;
+  private static _httpsAgent: HttpsAgent | undefined;
   private static _version = '3.24';
 
   private _creds?: RestApiCredentials;
@@ -75,6 +79,7 @@ export class RestApi {
 
   public static set host(host: string) {
     RestApi._host = host;
+    RestApi.configureEndpointRouting({});
   }
 
   public static get host(): string {
@@ -91,6 +96,20 @@ export class RestApi {
 
   public static set version(version: string) {
     RestApi._version = version;
+  }
+
+  public static configureEndpointRouting({
+    hostHeader,
+    tlsServerName,
+  }: {
+    hostHeader?: string;
+    tlsServerName?: string;
+  }): void {
+    RestApi._httpsAgent?.destroy();
+    RestApi._hostHeader = hostHeader;
+    RestApi._httpsAgent = tlsServerName
+      ? new HttpsAgent({ servername: tlsServerName, rejectUnauthorized: true })
+      : undefined;
   }
 
   private static get baseUrl(): string {
@@ -401,6 +420,13 @@ export class RestApi {
   private _addInterceptors = (baseUrl: string, interceptors: AxiosInterceptor): void => {
     interceptors.request.use(
       (config) => {
+        if (RestApi._hostHeader) {
+          config.headers['Host'] = RestApi._hostHeader;
+        }
+        if (RestApi._httpsAgent) {
+          config.httpsAgent = RestApi._httpsAgent;
+        }
+
         // Axios runs request interceptors in reverse registration order, so the route guard that
         // `createGuardedZodios` installed would run after this one. Check the URL here first so an
         // unsafe URL is never logged or sent to the client as a notification.

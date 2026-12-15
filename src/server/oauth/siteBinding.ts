@@ -49,11 +49,12 @@ export function siteBindingRequired(config: Pick<Config, 'auth' | 'oauth'>): boo
 }
 
 export function checkEmbeddedTokenBinding(
-  config: Pick<Config, 'auth' | 'oauth' | 'server' | 'siteName'>,
+  config: Pick<Config, 'auth' | 'oauth' | 'server' | 'tableauPublicUrl' | 'siteName'>,
   claims: SiteBindingClaims,
   liveSite?: { name?: string; contentUrl?: string },
 ): string | undefined {
-  if (config.server && !serversMatch(config.server, claims.tableauServer)) {
+  const expectedServer = config.tableauPublicUrl || config.server;
+  if (expectedServer && !serversMatch(expectedServer, claims.tableauServer)) {
     return 'Access token was issued for a different Tableau server';
   }
 

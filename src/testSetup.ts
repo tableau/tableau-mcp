@@ -59,7 +59,10 @@ vi.mock('./sdks/tableau/restApi.js', async (importOriginal) => {
         },
       };
     }),
-    { versionIsAtLeast: vi.fn().mockReturnValue(true) },
+    {
+      versionIsAtLeast: vi.fn().mockReturnValue(true),
+      configureEndpointRouting: vi.fn(),
+    },
   );
   return {
     ...original,

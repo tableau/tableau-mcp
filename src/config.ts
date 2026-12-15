@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+
 import { CorsOptions } from 'cors';
 import { existsSync, readFileSync } from 'fs';
 
@@ -44,6 +46,8 @@ export const PENDING_DELETION_MAX_AGE_DAYS_MAX = 90;
 export class Config extends BaseConfig {
   auth: AuthType;
   server: string;
+  tableauPublicUrl: string | undefined;
+  tableauInternalUrl: string | undefined;
   sslKey: string;
   sslCert: string;
   httpHost: string;
@@ -127,6 +131,8 @@ export class Config extends BaseConfig {
     const {
       AUTH: auth,
       SERVER: server,
+      TABLEAU_PUBLIC_URL: tableauPublicUrl,
+      TABLEAU_INTERNAL_URL: tableauInternalUrl,
       SITE_NAME: siteName,
       TRANSPORT: transport,
       SSL_KEY: sslKey,
@@ -202,6 +208,9 @@ export class Config extends BaseConfig {
       MCP_IMAGE_PREFIX: bucketS3KeyPrefix,
       FILE_TTL: bucketS3PresignTtlSeconds,
     } = cleansedVars;
+
+    this.tableauPublicUrl = validateTableauEndpoint(tableauPublicUrl, 'TABLEAU_PUBLIC_URL', true);
+    this.tableauInternalUrl = validateTableauEndpoint(tableauInternalUrl, 'TABLEAU_INTERNAL_URL');
 
     let jwtUsername = '';
 
@@ -463,6 +472,29 @@ export class Config extends BaseConfig {
     this.auth = isAuthType(normalizedAuth) ? normalizedAuth : this.oauth.enabled ? 'oauth' : 'pat';
     this.transport = isTransport(transport) ? transport : this.oauth.enabled ? 'http' : 'stdio';
 
+    if (this.tableauInternalUrl && !this.tableauPublicUrl) {
+      if (!server) {
+        throw new Error(
+          'TABLEAU_INTERNAL_URL requires SERVER or TABLEAU_PUBLIC_URL to identify the Tableau server',
+        );
+      }
+
+      let serverUrl: URL;
+      try {
+        serverUrl = new URL(server);
+      } catch {
+        throw new Error(
+          'SERVER must be a valid URL when TABLEAU_INTERNAL_URL is set without TABLEAU_PUBLIC_URL',
+        );
+      }
+
+      if (isIpAddress(serverUrl.hostname)) {
+        throw new Error(
+          'TABLEAU_PUBLIC_URL is required when SERVER is an IP address and TABLEAU_INTERNAL_URL is set',
+        );
+      }
+    }
+
     if (this.oauth.external) {
       validateOAuthExternal({
         auth: this.auth,
@@ -578,7 +610,8 @@ export class Config extends BaseConfig {
     this.server = server ?? '';
 
     // Configure CSP domains with serverOrigin in defaults
-    const serverOrigin = this.server ? new URL(this.server).origin : '';
+    const publicServer = this.tableauPublicUrl || this.server;
+    const serverOrigin = publicServer ? new URL(publicServer).origin : '';
     const defaultDomains = [
       'https://*.online.tableau.com',
       'https://*.tableau.com',
@@ -630,6 +663,52 @@ function validateServer(server: string): void {
       `The environment variable SERVER is not a valid URL: ${server} -- ${errorMessage}`,
     );
   }
+}
+
+function validateTableauEndpoint(
+  endpoint: string | undefined,
+  environmentVariable: string,
+  requireHostname = false,
+): string | undefined {
+  const value = endpoint?.trim();
+  if (!value) {
+    return undefined;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(
+      `${environmentVariable} must be a valid HTTPS origin without credentials, path, query, or fragment`,
+    );
+  }
+
+  if (
+    url.protocol !== 'https:' ||
+    !url.hostname ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error(
+      `${environmentVariable} must be an HTTPS origin without credentials, path, query, or fragment`,
+    );
+  }
+
+  if (requireHostname && isIpAddress(url.hostname)) {
+    throw new Error(`${environmentVariable} must use a hostname rather than an IP address`);
+  }
+
+  return url.origin;
+}
+
+function isIpAddress(hostname: string): boolean {
+  const unbracketedHostname =
+    hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
+  return isIP(unbracketedHostname) !== 0;
 }
 
 function validateOAuthExternal({

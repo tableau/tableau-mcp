@@ -9,6 +9,11 @@ import { getTokenResult } from '../../sdks/tableau-oauth/methods.js';
 import { TableauAccessToken } from '../../sdks/tableau-oauth/types.js';
 import { SessionStore } from '../../sessionStore/sessionStore.js';
 import { formatZodError } from '../../utils/formatZodError.js';
+import {
+  getTableauApiRoute,
+  getTableauAxiosRequestConfig,
+  getTableauPublicUrl,
+} from '../tableauEndpoints.js';
 import { TABLEAU_CLOUD_SERVER_URL } from './provider.js';
 import { callbackSchema } from './schemas.js';
 import { siteBindingRequired, siteMatchesConfig } from './siteBinding.js';
@@ -71,8 +76,9 @@ export function callback(
         return;
       }
 
+      const tableauApiRoute = getTableauApiRoute(config, TABLEAU_CLOUD_SERVER_URL);
       const tokensResult = await exchangeAuthorizationCode({
-        server: config.server || TABLEAU_CLOUD_SERVER_URL,
+        route: tableauApiRoute,
         code: code ?? '',
         redirectUri: config.oauth.redirectUri,
         clientId: pendingAuth.tableauClientId,
@@ -90,14 +96,15 @@ export function callback(
       const { accessToken, refreshToken, expiresInSeconds, originHost } = tokensResult.value;
       const originHostUrl = new URL(`https://${originHost}`);
 
-      if (config.server) {
-        const configServerUrl = new URL(config.server);
+      const configuredPublicUrl = getTableauPublicUrl(config);
+      if (configuredPublicUrl) {
+        const configServerUrl = new URL(configuredPublicUrl);
         if (originHostUrl.hostname !== configServerUrl.hostname) {
           // Not sure if this can actually happen but without returning an error here,
           // this would fail downstream when attempting to authenticate to the REST API.
           res.status(400).json({
             error: 'invalid_request',
-            error_description: `Invalid origin host: ${originHost}. Expected: ${new URL(config.server).hostname}`,
+            error_description: `Invalid origin host: ${originHost}. Expected: ${configServerUrl.hostname}`,
           });
           return;
         }
@@ -206,13 +213,13 @@ export function callback(
  * @returns token response with access_token and refresh_token
  */
 async function exchangeAuthorizationCode({
-  server,
+  route,
   code,
   redirectUri,
   clientId,
   codeVerifier,
 }: {
-  server: string;
+  route: ReturnType<typeof getTableauApiRoute>;
   code: string;
   redirectUri: string;
   clientId: string;
@@ -220,7 +227,7 @@ async function exchangeAuthorizationCode({
 }): Promise<Result<TableauAccessToken, string>> {
   try {
     const result = await getTokenResult(
-      server,
+      route.url,
       {
         grant_type: 'authorization_code',
         code,
@@ -230,6 +237,7 @@ async function exchangeAuthorizationCode({
       },
       {
         timeout: getConfig().maxRequestTimeoutMs,
+        ...getTableauAxiosRequestConfig(route),
       },
     );
 
