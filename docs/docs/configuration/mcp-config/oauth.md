@@ -523,6 +523,18 @@ Include Tableau API scopes in OAuth metadata and scope challenges.
 
 <hr />
 
+### `ENABLE_SCOPE_GROUPINGS`
+
+Advertise group API scopes in place of the individual Tableau API scopes to shorten the
+scope list clients request.
+
+- Default: `false`
+- Has an effect only when [`ADVERTISE_API_SCOPES`](#advertise_api_scopes) is `true`.
+- When `true`, the MCP server will advertise a shortened scope list that replaces various API scopes with group scopes. A group scope is an API scope that has an access span equivalent to multiple individual API scopes. MCP server will continue to support preexisting API scopes even if they are not advertised.
+- Should be set to `true` for MCP server deployments hosted against Tableau Cloud pods.
+
+<hr />
+
 ### `OAUTH_AUTHORIZATION_CODE_TIMEOUT_MS`
 
 The timeout for the OAuth authorization codes.
