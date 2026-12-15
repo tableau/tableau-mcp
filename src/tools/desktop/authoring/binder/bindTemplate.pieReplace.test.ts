@@ -115,7 +115,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
     };
 
     const pie = await callback(
-      { session: '7', ask: 'pie chart of Sales by Region', auto_apply: true } as any,
+      { session: '7', ask: 'pie chart of Sales by Region', autoApply: true } as any,
       extra,
     );
     invariant(pie.content[0].type === 'text');
@@ -134,7 +134,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
       {
         session: '7',
         ask: offeredAsk,
-        auto_apply: true,
+        autoApply: true,
         worksheetId: offeredTarget,
       } as any,
       extra,
@@ -216,7 +216,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
     };
     const call = async (args: Record<string, unknown>): Promise<any> => {
       const callback = await Provider.from(getBindTemplateTool(new DesktopMcpServer()).callback);
-      const result = await callback({ session: '7', auto_apply: true, ...args } as any, extra);
+      const result = await callback({ session: '7', autoApply: true, ...args } as any, extra);
       invariant(result.content[0].type === 'text');
       return JSON.parse(result.content[0].text);
     };
@@ -246,9 +246,9 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
     title: 'pie',
     confidence: 0.9,
     bindings: [
-      { slot_id: 'field_base_1', field: `[${ds_}].[${dim_}]` },
+      { slotId: 'field_base_1', field: `[${ds_}].[${dim_}]` },
       {
-        slot_id: 'field_base_2',
+        slotId: 'field_base_2',
         field: measure.includes(':') ? `[${ds_}].[${measure}]` : measure,
       },
     ],

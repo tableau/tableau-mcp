@@ -141,8 +141,8 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: 'Sales over time',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Sales' },
-          { slot_id: 'field_base_2', field: 'Order Date' },
+          { slotId: 'field_base_1', field: 'Sales' },
+          { slotId: 'field_base_2', field: 'Order Date' },
         ],
         confidence: 0.9,
       },
@@ -175,9 +175,9 @@ describe('createPuppetCompatibilityProjection', () => {
       template,
       title: 'P&L Waterfall',
       bindings: [
-        { slot_id: 'field_base_1_sum', field: 'amount' },
-        { slot_id: 'field_base_2', field: 'line_item' },
-        { slot_id: 'field_base_1_none', field: 'amount' },
+        { slotId: 'field_base_1_sum', field: 'amount' },
+        { slotId: 'field_base_2', field: 'line_item' },
+        { slotId: 'field_base_1_none', field: 'amount' },
       ],
       confidence: 0.9,
     };
@@ -237,9 +237,9 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'magnitude-paired-bar',
       ask: 'grouped bar chart of Sales by Category and Region',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Category' },
-        { slot_id: 'field_base_2', field: 'Region' },
-        { slot_id: 'field_base_3', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Category' },
+        { slotId: 'field_base_2', field: 'Region' },
+        { slotId: 'field_base_3', field: 'Sales' },
       ],
       slots: [
         { slot_id: 'field_base_1', kind: 'categorical', derivation: 'none', role: ['rows'] },
@@ -266,9 +266,9 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'trend-line-chart',
       ask: 'line chart of Sales over Order Date by Category',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Sales' },
-        { slot_id: 'field_base_2', field: 'Order Date' },
-        { slot_id: 'field_base_3', field: 'Category' },
+        { slotId: 'field_base_1', field: 'Sales' },
+        { slotId: 'field_base_2', field: 'Order Date' },
+        { slotId: 'field_base_3', field: 'Category' },
       ],
       slots: [
         { slot_id: 'field_base_1', kind: 'quantitative', derivation: 'sum', role: ['rows'] },
@@ -286,9 +286,9 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'correlation-scatter-plot-chart',
       ask: 'scatter plot of Sales vs Profit by Product Name',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Sales' },
-        { slot_id: 'field_base_2', field: 'Profit' },
-        { slot_id: 'field_base_3', field: 'Product Name' },
+        { slotId: 'field_base_1', field: 'Sales' },
+        { slotId: 'field_base_2', field: 'Profit' },
+        { slotId: 'field_base_3', field: 'Product Name' },
       ],
       slots: [
         { slot_id: 'field_base_1', kind: 'quantitative', derivation: 'sum', role: ['rows'] },
@@ -309,8 +309,8 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'spatial-symbol-map',
       ask: 'symbol map of Sales by State/Province',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Sales' },
-        { slot_id: 'field_base_2', field: 'State/Province' },
+        { slotId: 'field_base_1', field: 'Sales' },
+        { slotId: 'field_base_2', field: 'State/Province' },
       ],
       slots: [
         { slot_id: 'field_base_1', kind: 'quantitative', derivation: 'sum', role: ['size'] },
@@ -332,9 +332,9 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'part-to-whole-treemap-chart',
       ask: 'treemap of Sales by Category and Sub-Category',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Category' },
-        { slot_id: 'field_base_2', field: 'Sub-Category' },
-        { slot_id: 'field_base_3', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Category' },
+        { slotId: 'field_base_2', field: 'Sub-Category' },
+        { slotId: 'field_base_3', field: 'Sales' },
       ],
       slots: [
         {
@@ -373,9 +373,9 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'correlation-highlight-table',
       ask: 'heatmap of Sales by Category and Region',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Category' },
-        { slot_id: 'field_base_2', field: 'Region' },
-        { slot_id: 'field_base_3', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Category' },
+        { slotId: 'field_base_2', field: 'Region' },
+        { slotId: 'field_base_3', field: 'Sales' },
       ],
       slots: [
         { slot_id: 'field_base_1', kind: 'categorical', derivation: 'none', role: ['rows'] },
@@ -406,8 +406,8 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'part-to-whole-pie-chart',
       ask: 'pie chart of Sales by Region',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Region' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
       slots: [
         {
@@ -533,9 +533,9 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: template,
         bindings: [
-          { slot_id: 'field_base_1', field: 'Region' },
-          { slot_id: 'field_base_2', field: 'Sales' },
-          { slot_id: 'field_base_3', field: 'Target' },
+          { slotId: 'field_base_1', field: 'Region' },
+          { slotId: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_3', field: 'Target' },
         ],
         confidence: 0.9,
       },
@@ -581,9 +581,9 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: template,
         bindings: [
-          { slot_id: 'field_base_1', field: 'Sales' },
-          { slot_id: 'field_base_2', field: 'Category' },
-          { slot_id: 'field_base_3', field: 'Order ID' },
+          { slotId: 'field_base_1', field: 'Sales' },
+          { slotId: 'field_base_2', field: 'Category' },
+          { slotId: 'field_base_3', field: 'Order ID' },
         ],
         confidence: 0.9,
       },
@@ -620,8 +620,8 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: template,
         bindings: [
-          { slot_id: 'field_base_1', field: 'Category' },
-          { slot_id: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_1', field: 'Category' },
+          { slotId: 'field_base_2', field: 'Sales' },
         ],
         confidence: 0.9,
       },
@@ -653,10 +653,10 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: template,
         bindings: [
-          { slot_id: 'field_base_1', field: 'Order ID' },
-          { slot_id: 'field_base_2_min', field: 'Order Date' },
-          { slot_id: 'field_base_2_none', field: 'Order Date' },
-          { slot_id: 'field_base_3', field: 'Ship Date' },
+          { slotId: 'field_base_1', field: 'Order ID' },
+          { slotId: 'field_base_2_min', field: 'Order Date' },
+          { slotId: 'field_base_2_none', field: 'Order Date' },
+          { slotId: 'field_base_3', field: 'Ship Date' },
         ],
         confidence: 0.9,
       },
@@ -680,11 +680,11 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: template,
         bindings: [
-          { slot_id: 'field_base_1_cnt', field: 'Sales' },
-          { slot_id: 'field_base_1_none', field: 'Sales' },
+          { slotId: 'field_base_1_cnt', field: 'Sales' },
+          { slotId: 'field_base_1_none', field: 'Sales' },
         ],
         confidence: 0.9,
-        bin_size: 250,
+        binSize: 250,
       },
     });
     expect(result.status, JSON.stringify(result)).toBe('bound');
@@ -748,9 +748,9 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: template,
         bindings: [
-          { slot_id: 'field_base_1_sum', field: 'amount' },
-          { slot_id: 'field_base_2', field: 'line_item' },
-          { slot_id: 'field_base_1_none', field: 'amount' },
+          { slotId: 'field_base_1_sum', field: 'amount' },
+          { slotId: 'field_base_2', field: 'line_item' },
+          { slotId: 'field_base_1_none', field: 'amount' },
         ],
         confidence: 0.9,
       },
@@ -796,11 +796,11 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: 'colored bubble',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Profit' },
-          { slot_id: 'field_base_2', field: 'Sales' },
-          { slot_id: 'field_base_3', field: 'Quantity' },
-          { slot_id: 'field_base_4', field: 'Product Name' },
-          { slot_id: 'field_base_5', field: 'Category' },
+          { slotId: 'field_base_1', field: 'Profit' },
+          { slotId: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_3', field: 'Quantity' },
+          { slotId: 'field_base_4', field: 'Product Name' },
+          { slotId: 'field_base_5', field: 'Category' },
         ],
         confidence: 0.9,
       },
@@ -830,10 +830,10 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: 'plain bubble',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Profit' },
-          { slot_id: 'field_base_2', field: 'Sales' },
-          { slot_id: 'field_base_3', field: 'Quantity' },
-          { slot_id: 'field_base_4', field: 'Product Name' },
+          { slotId: 'field_base_1', field: 'Profit' },
+          { slotId: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_3', field: 'Quantity' },
+          { slotId: 'field_base_4', field: 'Product Name' },
         ],
         confidence: 0.9,
       },

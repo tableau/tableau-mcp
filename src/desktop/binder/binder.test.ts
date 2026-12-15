@@ -119,8 +119,8 @@ function pieProposal(field = 'Region'): BindingProposal {
     template: 'part-to-whole-pie-chart',
     title: `Sales by ${field}`,
     bindings: [
-      { slot_id: 'field_base_1', field },
-      { slot_id: 'field_base_2', field: 'Sales' },
+      { slotId: 'field_base_1', field },
+      { slotId: 'field_base_2', field: 'Sales' },
     ],
     confidence: 0.9,
   };
@@ -144,8 +144,8 @@ function rankingProposal(title = 'Sales by Region'): BindingProposal {
     template: 'ranking-ordered-bar',
     title,
     bindings: [
-      { slot_id: 'field_base_1', field: 'Region' },
-      { slot_id: 'field_base_2', field: 'Sales' },
+      { slotId: 'field_base_1', field: 'Region' },
+      { slotId: 'field_base_2', field: 'Sales' },
     ],
     confidence: 0.9,
   };
@@ -156,9 +156,9 @@ function scatterProposal(): BindingProposal {
     template: 'correlation-scatter-plot-chart',
     title: 'Profit vs Sales',
     bindings: [
-      { slot_id: 'field_base_1', field: 'Sales' },
-      { slot_id: 'field_base_2', field: 'Profit' },
-      { slot_id: 'field_base_3', field: 'Customer Name' },
+      { slotId: 'field_base_1', field: 'Sales' },
+      { slotId: 'field_base_2', field: 'Profit' },
+      { slotId: 'field_base_3', field: 'Customer Name' },
     ],
     confidence: 0.9,
   };
@@ -347,9 +347,9 @@ describe('opt-in complete request binding', () => {
     const reversed = {
       ...classified,
       bindings: classified.bindings.map((binding) =>
-        binding.slot_id === 'field_base_1'
+        binding.slotId === 'field_base_1'
           ? { ...binding, field: 'Profit' }
-          : binding.slot_id === 'field_base_2'
+          : binding.slotId === 'field_base_2'
             ? { ...binding, field: 'Sales' }
             : binding,
       ),
@@ -598,9 +598,9 @@ it('binds explicit Insights bar, line, and KPI proposals through the non-discove
         template: 'insights__bar_chart',
         title: 'ARR by Product',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Product' },
-          { slot_id: 'field_base_2', field: 'ARR' },
-          { slot_id: 'field_base_3', field: 'Close Date' },
+          { slotId: 'field_base_1', field: 'Product' },
+          { slotId: 'field_base_2', field: 'ARR' },
+          { slotId: 'field_base_3', field: 'Close Date' },
         ],
         confidence: 1,
       },
@@ -616,9 +616,9 @@ it('binds explicit Insights bar, line, and KPI proposals through the non-discove
         template: 'insights__line_chart',
         title: 'ARR over time',
         bindings: [
-          { slot_id: 'field_base_1', field: 'ARR' },
-          { slot_id: 'field_base_2_tdy', field: 'Close Date' },
-          { slot_id: 'field_base_2_none', field: 'Close Date' },
+          { slotId: 'field_base_1', field: 'ARR' },
+          { slotId: 'field_base_2_tdy', field: 'Close Date' },
+          { slotId: 'field_base_2_none', field: 'Close Date' },
         ],
         confidence: 1,
       },
@@ -634,14 +634,14 @@ it('binds explicit Insights bar, line, and KPI proposals through the non-discove
         template: 'insights__kpi',
         title: 'Period change — ARR',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Product' },
-          { slot_id: 'field_base_2', field: 'ARR' },
-          { slot_id: 'field_base_3', field: 'ARR' },
-          { slot_id: 'field_base_4', field: 'ARR' },
-          { slot_id: 'field_base_5', field: 'ARR' },
+          { slotId: 'field_base_1', field: 'Product' },
+          { slotId: 'field_base_2', field: 'ARR' },
+          { slotId: 'field_base_3', field: 'ARR' },
+          { slotId: 'field_base_4', field: 'ARR' },
+          { slotId: 'field_base_5', field: 'ARR' },
         ],
         confidence: 1,
-        template_parameters: {
+        templateParameters: {
           METRIC_NAME: 'ARR',
           TARGET_PERIOD_CONTEXT: 'Aug 2026 · Aug 1 – 31, 2026',
           COMPARISON_PERIOD_CONTEXT: 'Jul 2026 · Jul 1 – 31, 2026',
@@ -716,8 +716,8 @@ describe('binder/classifyNoLlm', () => {
       expect.objectContaining({
         template: 'ranking-ordered-bar',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Region' },
-          { slot_id: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_1', field: 'Region' },
+          { slotId: 'field_base_2', field: 'Sales' },
         ],
       }),
     );
@@ -730,8 +730,8 @@ describe('binder/classifyNoLlm', () => {
       expect.objectContaining({
         template: 'ranking-ordered-column',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Sales' },
-          { slot_id: 'field_base_2', field: 'Region' },
+          { slotId: 'field_base_1', field: 'Sales' },
+          { slotId: 'field_base_2', field: 'Region' },
         ],
       }),
     );
@@ -747,9 +747,9 @@ describe('binder/classifyNoLlm', () => {
     expect(result?.template).toBe('part-to-whole-stacked-bar-chart');
     expect(result?.bindings).toEqual(
       expect.arrayContaining([
-        { slot_id: 'field_base_1', field: expect.any(String) },
-        { slot_id: 'field_base_2', field: 'Sales' },
-        { slot_id: 'field_base_3', field: expect.any(String) },
+        { slotId: 'field_base_1', field: expect.any(String) },
+        { slotId: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_3', field: expect.any(String) },
       ]),
     );
   });
@@ -800,9 +800,9 @@ describe('binder/classifyNoLlm', () => {
         template: 'trend-line-chart',
         title: 'Sales over Order Date',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Sales' },
-          { slot_id: 'field_base_2', field: 'Order Date' },
-          { slot_id: 'field_base_3', field: 'Category' },
+          { slotId: 'field_base_1', field: 'Sales' },
+          { slotId: 'field_base_2', field: 'Order Date' },
+          { slotId: 'field_base_3', field: 'Category' },
         ],
         confidence: 1,
         filters: [{ field: 'Order Date' }],
@@ -829,7 +829,7 @@ describe('binder/classifyNoLlm', () => {
 
     expect(result?.template).toBe('spatial-symbol-map-latlon');
     expect(result?.bindings).toEqual(
-      expect.arrayContaining([{ slot_id: 'field_base_6', field: 'Country' }]),
+      expect.arrayContaining([{ slotId: 'field_base_6', field: 'Country' }]),
     );
     expect(result?.filters).toEqual([{ field: 'Country' }]);
   });
@@ -952,16 +952,16 @@ describe('binder/bindTemplate — two-call protocol', () => {
 
     expect(result.status).toBe('propose');
     if (result.status !== 'propose') return;
-    const scatter = result.llm_input.candidate_templates.find(
+    const scatter = result.llmInput.candidateTemplates.find(
       (candidate) => candidate.template === 'correlation-scatter-plot-chart',
     );
-    expect(scatter?.slots.map((slot) => slot.slot_id)).toEqual([
+    expect(scatter?.slots.map((slot) => slot.slotId)).toEqual([
       'field_base_1',
       'field_base_2',
       'field_base_3',
     ]);
     expect(scatter?.slots.every((slot) => slot.kind !== 'calc')).toBe(true);
-    expect(result.output_schema).toBe(PROPOSAL_OUTPUT_SCHEMA);
+    expect(result.outputSchema).toBe(PROPOSAL_OUTPUT_SCHEMA);
   });
 
   it('exposes only bindable runtime slots for every proposal candidate', async () => {
@@ -973,9 +973,9 @@ describe('binder/bindTemplate — two-call protocol', () => {
 
     expect(result.status).toBe('propose');
     if (result.status !== 'propose') return;
-    for (const candidate of result.llm_input.candidate_templates) {
+    for (const candidate of result.llmInput.candidateTemplates) {
       const descriptor = descriptors.get(candidate.template)!;
-      expect(candidate.slots.map((slot) => slot.slot_id)).toEqual(
+      expect(candidate.slots.map((slot) => slot.slotId)).toEqual(
         descriptor.slots.filter((slot) => slot.bindable).map((slot) => slot.slot_id),
       );
     }
@@ -1022,8 +1022,8 @@ describe('binder/bindTemplate — two-call protocol', () => {
         template: 'correlation-highlight-table',
         title: 'Sales heatmap',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Category' },
-          { slot_id: 'field_base_2', field: 'Region' },
+          { slotId: 'field_base_1', field: 'Category' },
+          { slotId: 'field_base_2', field: 'Region' },
         ],
         confidence: 0.9,
       },
@@ -1042,9 +1042,9 @@ describe('binder/bindTemplate — two-call protocol', () => {
         template: 'quota-attainment-bullet',
         title: 'Sales vs target',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Region' },
-          { slot_id: 'field_base_2', field: 'Sales' },
-          { slot_id: 'field_base_3', field: 'Sales' },
+          { slotId: 'field_base_1', field: 'Region' },
+          { slotId: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_3', field: 'Sales' },
         ],
         confidence: 0.9,
       },
@@ -1065,8 +1065,8 @@ describe('binder/bindTemplate — two-call protocol', () => {
         template: 'quota-attainment-bullet',
         title: 'Sales bullet',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Region' },
-          { slot_id: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_1', field: 'Region' },
+          { slotId: 'field_base_2', field: 'Sales' },
         ],
         confidence: 0.9,
       },
@@ -1102,9 +1102,9 @@ describe('binder/bindTemplate — two-call protocol', () => {
         template: 'box-plot-chart',
         title: 'Sales box plot',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Sales' },
-          { slot_id: 'field_base_2', field: 'Category' },
-          { slot_id: 'field_base_3', field: 'Category' },
+          { slotId: 'field_base_1', field: 'Sales' },
+          { slotId: 'field_base_2', field: 'Category' },
+          { slotId: 'field_base_3', field: 'Category' },
         ],
         confidence: 0.9,
       },
@@ -1124,9 +1124,9 @@ describe('binder/bindTemplate — two-call protocol', () => {
         template: 'box-plot-chart',
         title: 'Sales box plot',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Sales' },
-          { slot_id: 'field_base_2', field: 'Category' },
-          { slot_id: 'field_base_3', field: 'Region' },
+          { slotId: 'field_base_1', field: 'Sales' },
+          { slotId: 'field_base_2', field: 'Category' },
+          { slotId: 'field_base_3', field: 'Region' },
         ],
         confidence: 0.9,
       },
@@ -1143,9 +1143,9 @@ describe('binder/bindTemplate — two-call protocol', () => {
       template: 'box-plot-chart',
       title: 'Sales box plot',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Sales' },
-        { slot_id: 'field_base_2', field: 'Customer Name' },
-        { slot_id: 'field_base_3', field: 'Order ID' },
+        { slotId: 'field_base_1', field: 'Sales' },
+        { slotId: 'field_base_2', field: 'Customer Name' },
+        { slotId: 'field_base_3', field: 'Order ID' },
       ],
       confidence: 0.9,
     };
@@ -1167,7 +1167,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
       proposal: {
         ...proposal,
         bindings: proposal.bindings.map((binding) =>
-          binding.slot_id === 'field_base_2' ? { ...binding, field: 'Category' } : binding,
+          binding.slotId === 'field_base_2' ? { ...binding, field: 'Category' } : binding,
         ),
       },
     });
@@ -1185,9 +1185,9 @@ describe('binder/bindTemplate — two-call protocol', () => {
           template: 'box-plot-chart',
           title: 'Sales box plot',
           bindings: [
-            { slot_id: 'field_base_1', field: 'Sales' },
-            { slot_id: 'field_base_2', field: 'Category' },
-            { slot_id: 'field_base_3', field: 'Order ID' },
+            { slotId: 'field_base_1', field: 'Sales' },
+            { slotId: 'field_base_2', field: 'Category' },
+            { slotId: 'field_base_3', field: 'Order ID' },
           ],
           confidence: 0.9,
         },
@@ -1206,10 +1206,10 @@ describe('binder/bindTemplate — two-call protocol', () => {
         template: 'gantt-task-rollup-chart',
         title: 'Order gantt',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Customer Name' },
-          { slot_id: 'field_base_2_min', field: 'Ship Date' },
-          { slot_id: 'field_base_2_none', field: 'Ship Date' },
-          { slot_id: 'field_base_3', field: 'Order Date' },
+          { slotId: 'field_base_1', field: 'Customer Name' },
+          { slotId: 'field_base_2_min', field: 'Ship Date' },
+          { slotId: 'field_base_2_none', field: 'Ship Date' },
+          { slotId: 'field_base_3', field: 'Order Date' },
         ],
         confidence: 0.9,
       },
@@ -1230,10 +1230,10 @@ describe('binder/bindTemplate — two-call protocol', () => {
         template: 'gantt-task-rollup-chart',
         title: 'Order gantt',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Customer Name' },
-          { slot_id: 'field_base_2_min', field: 'Ship Date' },
-          { slot_id: 'field_base_2_none', field: 'Ship Date' },
-          { slot_id: 'field_base_3', field: 'Order Date' },
+          { slotId: 'field_base_1', field: 'Customer Name' },
+          { slotId: 'field_base_2_min', field: 'Ship Date' },
+          { slotId: 'field_base_2_none', field: 'Ship Date' },
+          { slotId: 'field_base_3', field: 'Order Date' },
         ],
         confidence: 0.9,
       },
@@ -1250,10 +1250,10 @@ describe('binder/bindTemplate — two-call protocol', () => {
       template: 'gantt-task-rollup-chart',
       title: 'Order gantt',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Category' },
-        { slot_id: 'field_base_2_min', field: 'Order Date' },
-        { slot_id: 'field_base_2_none', field: 'Order Date' },
-        { slot_id: 'field_base_3', field: 'Ship Date' },
+        { slotId: 'field_base_1', field: 'Category' },
+        { slotId: 'field_base_2_min', field: 'Order Date' },
+        { slotId: 'field_base_2_none', field: 'Order Date' },
+        { slotId: 'field_base_3', field: 'Ship Date' },
       ],
       confidence: 0.9,
     };
@@ -1275,7 +1275,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
       proposal: {
         ...proposal,
         bindings: proposal.bindings.map((binding) =>
-          binding.slot_id === 'field_base_1' ? { ...binding, field: 'Customer Name' } : binding,
+          binding.slotId === 'field_base_1' ? { ...binding, field: 'Customer Name' } : binding,
         ),
       },
     });
@@ -1296,11 +1296,11 @@ describe('binder/bindTemplate — two-call protocol', () => {
         template: 'distribution-histogram',
         title: 'Sales histogram',
         bindings: [
-          { slot_id: 'field_base_1_cnt', field: 'Sales' },
-          { slot_id: 'field_base_1_none', field: 'Sales' },
+          { slotId: 'field_base_1_cnt', field: 'Sales' },
+          { slotId: 'field_base_1_none', field: 'Sales' },
         ],
         confidence: 0.9,
-        bin_size: 250,
+        binSize: 250,
       },
     });
 
@@ -1314,8 +1314,8 @@ describe('binder/bindTemplate — two-call protocol', () => {
       template: 'distribution-histogram',
       title: 'Histogram',
       bindings: [
-        { slot_id: 'field_base_1_cnt', field: 'Sales' },
-        { slot_id: 'field_base_1_none', field: 'Profit' },
+        { slotId: 'field_base_1_cnt', field: 'Sales' },
+        { slotId: 'field_base_1_none', field: 'Profit' },
       ],
       confidence: 0.9,
     };
@@ -1332,7 +1332,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
       proposal: {
         ...base,
         bindings: base.bindings.map((binding) => ({ ...binding, field: 'Sales' })),
-        bin_size: 0,
+        binSize: 0,
       },
     });
 
@@ -1341,7 +1341,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
       expect(distinct.blockers[0].detail).toContain('same underlying measure');
     }
     expect(invalid.status).toBe('escalate');
-    if (invalid.status === 'escalate') expect(invalid.blockers[0].detail).toContain('bin_size');
+    if (invalid.status === 'escalate') expect(invalid.blockers[0].detail).toContain('binSize');
   });
 
   it('rejects a Call-2 bubble proposal that omits the required size measure', async () => {
@@ -1353,9 +1353,9 @@ describe('binder/bindTemplate — two-call protocol', () => {
         template: 'correlation-bubble-chart',
         title: 'Bubble chart',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Profit' },
-          { slot_id: 'field_base_2', field: 'Sales' },
-          { slot_id: 'field_base_4', field: 'Customer Name' },
+          { slotId: 'field_base_1', field: 'Profit' },
+          { slotId: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_4', field: 'Customer Name' },
         ],
         confidence: 0.9,
       },
@@ -1374,11 +1374,11 @@ describe('binder/bindTemplate — two-call protocol', () => {
         template: 'correlation-bubble-chart',
         title: 'Bubble chart',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Profit' },
-          { slot_id: 'field_base_2', field: 'Sales' },
-          { slot_id: 'field_base_3', field: 'Quantity' },
-          { slot_id: 'field_base_4', field: 'Customer Name' },
-          { slot_id: 'field_base_5', field: 'Category' },
+          { slotId: 'field_base_1', field: 'Profit' },
+          { slotId: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_3', field: 'Quantity' },
+          { slotId: 'field_base_4', field: 'Customer Name' },
+          { slotId: 'field_base_5', field: 'Category' },
         ],
         confidence: 0.9,
       },
@@ -1394,10 +1394,10 @@ describe('binder/bindTemplate — two-call protocol', () => {
       template: 'correlation-bubble-chart',
       title: 'Bubble chart',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Sales' },
-        { slot_id: 'field_base_2', field: 'Quantity' },
-        { slot_id: 'field_base_3', field: 'Profit' },
-        { slot_id: 'field_base_4', field: 'Category' },
+        { slotId: 'field_base_1', field: 'Sales' },
+        { slotId: 'field_base_2', field: 'Quantity' },
+        { slotId: 'field_base_3', field: 'Profit' },
+        { slotId: 'field_base_4', field: 'Category' },
       ],
       confidence: 0.9,
     };
@@ -1422,10 +1422,10 @@ describe('binder/bindTemplate — two-call protocol', () => {
       proposal: {
         ...proposal,
         bindings: [
-          { slot_id: 'field_base_1', field: 'Profit' },
-          { slot_id: 'field_base_2', field: 'Sales' },
-          { slot_id: 'field_base_3', field: 'Quantity' },
-          { slot_id: 'field_base_4', field: 'Customer Name' },
+          { slotId: 'field_base_1', field: 'Profit' },
+          { slotId: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_3', field: 'Quantity' },
+          { slotId: 'field_base_4', field: 'Customer Name' },
         ],
       },
     });
@@ -1437,8 +1437,8 @@ describe('binder/bindTemplate — two-call protocol', () => {
       template: 'distribution-histogram',
       title: 'Histogram',
       bindings: [
-        { slot_id: 'field_base_1_cnt', field: 'Profit' },
-        { slot_id: 'field_base_1_none', field: 'Profit' },
+        { slotId: 'field_base_1_cnt', field: 'Profit' },
+        { slotId: 'field_base_1_none', field: 'Profit' },
       ],
       confidence: 0.9,
     };
@@ -1487,11 +1487,11 @@ describe('binder/bindTemplate — two-call protocol', () => {
         template: 'distribution-histogram',
         title: 'Histogram',
         bindings: [
-          { slot_id: 'field_base_1_cnt', field: 'Sales' },
-          { slot_id: 'field_base_1_none', field: 'Sales' },
+          { slotId: 'field_base_1_cnt', field: 'Sales' },
+          { slotId: 'field_base_1_none', field: 'Sales' },
         ],
         confidence: 0.9,
-        bin_size: 250,
+        binSize: 250,
       },
     });
     expect(sized.status).toBe('bound');
@@ -1507,9 +1507,9 @@ describe('binder/bindTemplate — two-call protocol', () => {
         template: 'part-to-whole-waterfall',
         title: 'Profit waterfall',
         bindings: [
-          { slot_id: 'field_base_1_sum', field: 'Profit' },
-          { slot_id: 'field_base_2', field: 'Sub-Category' },
-          { slot_id: 'field_base_1_none', field: 'Profit' },
+          { slotId: 'field_base_1_sum', field: 'Profit' },
+          { slotId: 'field_base_2', field: 'Sub-Category' },
+          { slotId: 'field_base_1_none', field: 'Profit' },
         ],
         confidence: 0.9,
       },
@@ -1535,9 +1535,9 @@ describe('binder/bindTemplate — two-call protocol', () => {
           template: 'part-to-whole-waterfall',
           title: 'Orders waterfall',
           bindings: [
-            { slot_id: 'field_base_1_sum', field: 'Order ID', derivation },
-            { slot_id: 'field_base_2', field: 'Sub-Category' },
-            { slot_id: 'field_base_1_none', field: 'Order ID', derivation },
+            { slotId: 'field_base_1_sum', field: 'Order ID', derivation },
+            { slotId: 'field_base_2', field: 'Sub-Category' },
+            { slotId: 'field_base_1_none', field: 'Order ID', derivation },
           ],
           confidence: 0.9,
         },
@@ -1548,7 +1548,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
       expect(result.reason).toBe('aggregation-level-mismatch');
       expect(result.blockers).toContainEqual({
         code: 'aggregation-level-mismatch',
-        slot_id: 'field_base_1_none',
+        slotId: 'field_base_1_none',
         detail: expect.stringContaining(
           `requested count override '${derivation}' would change mapped shelf instances`,
         ),
@@ -1565,9 +1565,9 @@ describe('binder/bindTemplate — two-call protocol', () => {
       template: 'part-to-whole-waterfall',
       title: 'Profit waterfall',
       bindings: [
-        { slot_id: 'field_base_1_sum', field: 'Profit' },
-        { slot_id: 'field_base_2', field: 'Sub-Category' },
-        { slot_id: 'field_base_1_none', field: 'Profit' },
+        { slotId: 'field_base_1_sum', field: 'Profit' },
+        { slotId: 'field_base_2', field: 'Sub-Category' },
+        { slotId: 'field_base_1_none', field: 'Profit' },
       ],
       confidence: 0.9,
     };
@@ -1623,7 +1623,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
       proposal: {
         ...rankingProposal('Top Sales by Region'),
         sort: { by: 'Sales', direction: 'desc' },
-        top_n: 10,
+        topN: 10,
       },
     });
 
@@ -1667,8 +1667,8 @@ describe('binder/bindTemplate — two-call protocol', () => {
       proposal: {
         ...rankingProposal(),
         bindings: [
-          { slot_id: 'field_base_1', field: 'Category' },
-          { slot_id: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_1', field: 'Category' },
+          { slotId: 'field_base_2', field: 'Sales' },
         ],
         filters: [{ field, context: true }],
       },
@@ -1696,8 +1696,8 @@ describe('binder/within-datasource resolution of sort and filters', () => {
       proposal: {
         ...rankingProposal(),
         bindings: [
-          { slot_id: 'field_base_1', field: 'Category' },
-          { slot_id: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_1', field: 'Category' },
+          { slotId: 'field_base_2', field: 'Sales' },
         ],
         ...extra,
       },
@@ -1721,8 +1721,8 @@ describe('binder/within-datasource resolution of sort and filters', () => {
           proposal: {
             ...rankingProposal(),
             bindings: [
-              { slot_id: 'field_base_1', field: 'Category' },
-              { slot_id: 'field_base_2', field: 'Sales' },
+              { slotId: 'field_base_1', field: 'Category' },
+              { slotId: 'field_base_2', field: 'Sales' },
             ],
             ...extra,
           },
@@ -1769,14 +1769,14 @@ describe('binder/proposal contract', () => {
       descriptors,
       summarizeSchema(WORKBOOK_XML),
     );
-    const candidate = input.candidate_templates.find(
+    const candidate = input.candidateTemplates.find(
       (item) => item.template === 'ranking-ordered-bar',
     );
 
     expect(candidate?.slots).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ slot_id: 'field_base_1', purpose: expect.any(String) }),
-        expect.objectContaining({ slot_id: 'field_base_2', purpose: expect.any(String) }),
+        expect.objectContaining({ slotId: 'field_base_1', purpose: expect.any(String) }),
+        expect.objectContaining({ slotId: 'field_base_2', purpose: expect.any(String) }),
       ]),
     );
   });
@@ -1810,7 +1810,7 @@ describe('binder/proposal contract', () => {
     );
 
     const input = buildLlmInput('shared', synthetic, { datasource: '', fields: [] });
-    expect(input.candidate_templates.map((candidate) => candidate.template)).toHaveLength(6);
+    expect(input.candidateTemplates.map((candidate) => candidate.template)).toHaveLength(6);
   });
 
   it('uses a closed proposal schema with a constrained derivation override', () => {
@@ -1822,7 +1822,7 @@ describe('binder/proposal contract', () => {
     const bindings = (PROPOSAL_OUTPUT_SCHEMA.properties as Record<string, any>).bindings;
     expect(bindings.items.properties.derivation.enum).toContain('sum');
     expect(bindings.items.properties.derivation.description).toMatch(/ONLY|only/i);
-    expect((PROPOSAL_OUTPUT_SCHEMA.properties as Record<string, any>).bin_size).toEqual({
+    expect((PROPOSAL_OUTPUT_SCHEMA.properties as Record<string, any>).binSize).toEqual({
       type: 'number',
       exclusiveMinimum: 0,
     });
@@ -1950,7 +1950,7 @@ describe('binder/schema width cap', () => {
       proposal: {
         template: 'kpi-text',
         title: 'F0 KPI',
-        bindings: [{ slot_id: 'field_base_1', field: 'F0' }],
+        bindings: [{ slotId: 'field_base_1', field: 'F0' }],
         confidence: 1,
       },
     });
@@ -1989,7 +1989,7 @@ describe('binder/KPI derivation and injected proposal seam', () => {
 
     expect(result.status).toBe('propose');
     if (result.status === 'propose') {
-      expect(result.decline_reason).toEqual(
+      expect(result.declineReason).toEqual(
         expect.objectContaining({ code: 'no_llm_validation_declined' }),
       );
     }
@@ -2003,7 +2003,7 @@ describe('binder/KPI derivation and injected proposal seam', () => {
       proposal: {
         template: 'kpi-text',
         title: 'Sales, Profit, and Quantity',
-        bindings: [{ slot_id: 'field_base_1', field: 'Sales' }],
+        bindings: [{ slotId: 'field_base_1', field: 'Sales' }],
         confidence: 1,
       },
     });
@@ -2025,7 +2025,7 @@ describe('binder/KPI derivation and injected proposal seam', () => {
       workbookXml: WORKBOOK_XML,
       manifests: descriptors,
       llmPropose: (input) => {
-        expect(input.candidate_templates.length).toBeGreaterThan(0);
+        expect(input.candidateTemplates.length).toBeGreaterThan(0);
         return Promise.resolve(scatterProposal());
       },
     });

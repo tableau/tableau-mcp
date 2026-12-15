@@ -3,7 +3,7 @@
 // prompt. These tests pin the narrowing contract:
 //   - rank-1: fields whose name/caption tokens overlap the ask survive (even past N)
 //   - rank-2: fields kind-compatible with a candidate's required slots come next
-//   - cap at top-N (default 20, opt param) with an accurate more_available flag
+//   - cap at top-N (default 20, opt param) with an accurate moreAvailable flag
 //   - determinism: stable sort, name tiebreak
 //   - PROMPT BUDGET: serialized LlmProposeInput stays under ~8k chars at 300 & 1000.
 
@@ -19,7 +19,7 @@ import type { SchemaField, SchemaSummary } from './schema-summary.js';
 // slice that leaves ample headroom for the framing/schema in any small-context
 // model. The cap (default 20 fields) is what makes the input WIDTH-INVARIANT:
 // 20 fields at ≤ ~90 chars each ≈ 1.8k, plus ≤5 small candidate templates ≈ 2k,
-// plus the ask + more_available note — well under budget at 300 AND 1000 fields.
+// plus the ask + moreAvailable note — well under budget at 300 AND 1000 fields.
 const CHAR_BUDGET = 8000;
 
 function field(
@@ -128,7 +128,7 @@ describe('binder/buildLlmInput — field narrowing', () => {
     const names = new Set(input.fields.map((f) => f.name));
     for (const f of askedFields) expect(names.has(f.name)).toBe(true);
 
-    expect(input.more_available?.count).toBe(280);
+    expect(input.moreAvailable?.count).toBe(280);
   });
 
   it('PROMPT BUDGET: stays under budget and keeps asked fields at 1000 fields', () => {
@@ -142,7 +142,7 @@ describe('binder/buildLlmInput — field narrowing', () => {
     const names = new Set(input.fields.map((f) => f.name));
     for (const f of askedFields) expect(names.has(f.name)).toBe(true);
 
-    expect(input.more_available?.count).toBe(980);
+    expect(input.moreAvailable?.count).toBe(980);
   });
 
   it('rank-1: an asked-for field beyond the cap still surfaces', () => {
@@ -197,7 +197,7 @@ describe('binder/buildLlmInput — field narrowing', () => {
 
     expect(input.fields).toHaveLength(20);
     expect(input.fields.some((candidate) => candidate.name === 'Customer Segment')).toBe(true);
-    const categoricalSlot = input.candidate_templates[0]?.slots.find(
+    const categoricalSlot = input.candidateTemplates[0]?.slots.find(
       (slot) => slot.kind === 'categorical',
     );
     expect(categoricalSlot).toBeDefined();
@@ -240,7 +240,7 @@ describe('binder/buildLlmInput — field narrowing', () => {
     expect(input.fields).toEqual(
       fields.map((f) => ({ name: f.name, role: f.role, type: f.type, datatype: f.datatype })),
     );
-    expect(input.more_available).toBeUndefined();
+    expect(input.moreAvailable).toBeUndefined();
   });
 
   // The propose model can't respect geo tags it never sees.
@@ -268,19 +268,19 @@ describe('binder/buildLlmInput — field narrowing', () => {
     });
   });
 
-  it('more_available reports the exact withheld count', () => {
+  it('moreAvailable reports the exact withheld count', () => {
     const summary = wideSummary(50, askedFields);
     const input = buildLlmInput(ask, barTemplate(), summary);
     expect(input.fields.length).toBe(20);
-    expect(input.more_available?.count).toBe(30);
-    expect(input.more_available?.note).toMatch(/hint/i);
+    expect(input.moreAvailable?.count).toBe(30);
+    expect(input.moreAvailable?.note).toMatch(/hint/i);
   });
 
   it('respects the maxFields opt param', () => {
     const summary = wideSummary(50, askedFields);
     const input = buildLlmInput(ask, barTemplate(), summary, { maxFields: 10 });
     expect(input.fields.length).toBe(10);
-    expect(input.more_available?.count).toBe(40);
+    expect(input.moreAvailable?.count).toBe(40);
   });
 
   it('is deterministic — same inputs produce byte-identical output', () => {

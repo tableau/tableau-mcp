@@ -124,8 +124,8 @@ describe('binder encoding honesty — requested vs filled', () => {
     expect(result).not.toBeNull();
     // The bind itself is unchanged: still fail-closed, still no guessed color field.
     expect(result!.bindings).toEqual([
-      { slot_id: 'country', field: 'Country Code' },
-      { slot_id: 'sales', field: 'Goals' },
+      { slotId: 'country', field: 'Country Code' },
+      { slotId: 'sales', field: 'Goals' },
     ]);
     // ...but the binder now says so, instead of leaving the caller to assume color landed.
     expect(result!.encodings).toEqual({ filled: ['size'], unfilled: ['color'] });
@@ -137,10 +137,10 @@ describe('binder encoding honesty — requested vs filled', () => {
     expect(result).toEqual({
       template: 'spatial-symbol-map',
       bindings: [
-        { slot_id: 'country', field: 'Country Code' },
-        { slot_id: 'sales', field: 'Goals' },
-        { slot_id: 'color', field: 'Goals' },
-        { slot_id: 'tooltip', field: 'Goals' },
+        { slotId: 'country', field: 'Country Code' },
+        { slotId: 'sales', field: 'Goals' },
+        { slotId: 'color', field: 'Goals' },
+        { slotId: 'tooltip', field: 'Goals' },
       ],
       encodings: { filled: ['size', 'color', 'tooltip'], unfilled: [] },
     });

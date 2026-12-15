@@ -72,39 +72,39 @@ export interface BindRecoveryProposalContext {
     ask: string;
     worksheetId?: string;
     datasourceId?: string;
-    auto_apply: true;
+    autoApply: true;
   };
   recommended?: {
     measure: string;
-    top_n: number;
+    topN: number;
     reason: string;
-    context_measures: string[];
+    contextMeasures: string[];
     binding: {
       template: string;
-      bindings: Array<{ slot_id: string; field: string }>;
+      bindings: Array<{ slotId: string; field: string }>;
     };
   };
-  proposal_choices: Array<{
+  proposalChoices: Array<{
     template: string;
     slots: Array<{
-      slot_id: string;
+      slotId: string;
       required: boolean;
-      compatible_field_names: string[];
-      compatible_field_options?: Array<{ name: string; label: string }>;
-      conditional_field_options?: Array<{
+      compatibleFieldNames: string[];
+      compatibleFieldOptions?: Array<{ name: string; label: string }>;
+      conditionalFieldOptions?: Array<{
         name: string;
         label?: string;
-        requires_derivation: Array<'cnt' | 'ctd'>;
+        requiresDerivation: Array<'cnt' | 'ctd'>;
       }>;
     }>;
   }>;
-  proposal_requirements: {
+  proposalRequirements: {
     title: string;
     confidence: string;
-    field_selection: string;
+    fieldSelection: string;
   };
   /** Exact explicit filter field set retained from the full workbook schema, when proven. */
-  required_filter_fields?: string[];
+  requiredFilterFields?: string[];
 }
 
 export type BindRecoveryCorrectionChange =
@@ -189,7 +189,7 @@ export interface BindRecoveryAttemptInput {
 
 export interface BindRecoveryAdmissionInput {
   proposalSignature?: string;
-  /** True only for the admission a keep_large_pie confirmation was read for. */
+  /** True only for the admission a keepLargePie confirmation was read for. */
   borrowsLargePie?: boolean;
 }
 

@@ -10,34 +10,34 @@ describe('proposalSchema — strict object contract', () => {
   const valid = {
     template: 'ranking-ordered-bar',
     title: 'Sales by Region',
-    bindings: [{ slot_id: 'cat', field: 'Region' }],
+    bindings: [{ slotId: 'cat', field: 'Region' }],
     confidence: 0.9,
   };
 
   it('points callers to the returned proposal contract and exact field names', () => {
-    expect(proposalSchema.description).toBe('Use call_2_contract.');
-    expect(bindingSchema.shape.field.description).toMatch(/exact llm_input\.fields\[\]\.name/i);
+    expect(proposalSchema.description).toBe('Use call2Contract.');
+    expect(bindingSchema.shape.field.description).toMatch(/exact llmInput\.fields\[\]\.name/i);
   });
 
   it('accepts a well-formed proposal', () => {
     expect(proposalSchema.safeParse(valid).success).toBe(true);
   });
 
-  it('accepts only a positive finite histogram bin_size', () => {
-    expect(proposalSchema.safeParse({ ...valid, bin_size: 25 }).success).toBe(true);
-    expect(proposalSchema.safeParse({ ...valid, bin_size: 0 }).success).toBe(false);
-    expect(proposalSchema.safeParse({ ...valid, bin_size: -1 }).success).toBe(false);
-    expect(proposalSchema.safeParse({ ...valid, bin_size: Number.POSITIVE_INFINITY }).success).toBe(
+  it('accepts only a positive finite histogram binSize', () => {
+    expect(proposalSchema.safeParse({ ...valid, binSize: 25 }).success).toBe(true);
+    expect(proposalSchema.safeParse({ ...valid, binSize: 0 }).success).toBe(false);
+    expect(proposalSchema.safeParse({ ...valid, binSize: -1 }).success).toBe(false);
+    expect(proposalSchema.safeParse({ ...valid, binSize: Number.POSITIVE_INFINITY }).success).toBe(
       false,
     );
   });
 
-  it('accepts optional sort and top_n vocabulary', () => {
+  it('accepts optional sort and topN vocabulary', () => {
     expect(
       proposalSchema.safeParse({
         ...valid,
         sort: { by: 'Sales', direction: 'desc' },
-        top_n: 10,
+        topN: 10,
       }).success,
     ).toBe(true);
   });
@@ -47,11 +47,11 @@ describe('proposalSchema — strict object contract', () => {
     expect(result.success).toBe(false);
   });
 
-  it('rejects malformed sort and top_n vocabulary', () => {
+  it('rejects malformed sort and topN vocabulary', () => {
     expect(
       proposalSchema.safeParse({ ...valid, sort: { by: 'Sales', direction: 'down' } }).success,
     ).toBe(false);
-    expect(proposalSchema.safeParse({ ...valid, top_n: 0 }).success).toBe(false);
+    expect(proposalSchema.safeParse({ ...valid, topN: 0 }).success).toBe(false);
   });
 
   it('accepts declarative filters — values optional, context optional', () => {
@@ -80,7 +80,7 @@ describe('proposalSchema — strict object contract', () => {
 describe('proposalSchema — title control-char rejection', () => {
   const base = {
     template: 'ranking-ordered-bar',
-    bindings: [{ slot_id: 'cat', field: 'Region' }],
+    bindings: [{ slotId: 'cat', field: 'Region' }],
     confidence: 0.9,
   };
 
@@ -105,7 +105,7 @@ describe('proposalSchema — title control-char rejection', () => {
 });
 
 describe('bindingSchema — strict object contract', () => {
-  const valid = { slot_id: 'cat', field: 'Region' };
+  const valid = { slotId: 'cat', field: 'Region' };
 
   it('accepts a well-formed binding (with optional derivation)', () => {
     expect(bindingSchema.safeParse(valid).success).toBe(true);

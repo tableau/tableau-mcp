@@ -83,15 +83,15 @@ export interface FilterSpec {
 export interface BindingProposal {
   template: string;
   title: string;
-  bindings: Array<{ slot_id: string; field: string; derivation?: Derivation }>; // field = a NAME from SchemaSummary.fields
+  bindings: Array<{ slotId: string; field: string; derivation?: Derivation }>; // field = a NAME from SchemaSummary.fields
   sort?: { by: string; direction: 'asc' | 'desc' };
-  top_n?: number;
+  topN?: number;
   /** Histogram-only positive bin width. Omit to preserve the Tableau-authored default. */
-  bin_size?: number;
+  binSize?: number;
   filters?: FilterSpec[];
   /** Literal {{KEY}} template substitutions (e.g. date-range {{DATE_MIN}}); reserved
    *  keys DATASOURCE/field_base_* are stripped before use. */
-  template_parameters?: Record<string, string>;
+  templateParameters?: Record<string, string>;
   confidence?: number;
 }
 
@@ -118,32 +118,32 @@ export type EscalateReason =
   | 'no-datasource-fields';
 
 export function pieSliceGateDetail(blockers: readonly Blocker[]): string | undefined {
-  return blockers.find((b) => b.pie_slice_gate === true)?.detail;
+  return blockers.find((b) => b.pieSliceGate === true)?.detail;
 }
 
 /** The internal datasource name of the pie slice field the gate blocked on. */
 export function pieSliceGateDatasource(blockers: readonly Blocker[]): string | undefined {
-  return blockers.find((b) => b.pie_slice_gate === true)?.datasource;
+  return blockers.find((b) => b.pieSliceGate === true)?.datasource;
 }
 
 /** True when the too-many-slices pie gate is the ONLY blocker, so user confirmation can lift it. */
 export function onlyPieSliceGate(blockers: readonly Blocker[]): boolean {
-  return blockers.length > 0 && blockers.every((b) => b.pie_slice_gate === true);
+  return blockers.length > 0 && blockers.every((b) => b.pieSliceGate === true);
 }
 
 export const PIE_TEMPLATE_NAME = 'part-to-whole-pie-chart';
 
 export const KEEP_LARGE_PIE_HINT =
-  'Only if the user explicitly says they want the pie anyway, send the pie proposal; the tool blocks it once and says how to keep it (keep_large_pie:true on the same proposal). Never set keep_large_pie without the user saying so';
+  'Only if the user explicitly says they want the pie anyway, send the pie proposal; the tool blocks it once and says how to keep it (keepLargePie:true on the same proposal). Never set keepLargePie without the user saying so';
 
 export interface Blocker {
   code: EscalateReason | BlockerCode;
-  slot_id?: string;
+  slotId?: string;
   detail: string;
   candidates?: string[];
   /** Marks the too-many-slices pie blocker so callers can steer to a sorted bar. */
-  pie_slice_gate?: true;
-  /** Internal datasource name of the pie slice field; ties a keep_large_pie grant to its source. */
+  pieSliceGate?: true;
+  /** Internal datasource name of the pie slice field; ties a keepLargePie grant to its source. */
   datasource?: string;
 }
 
@@ -517,12 +517,12 @@ export function validateBinding(
     }
   }
 
-  // Index the proposed bindings by slot_id (a duplicate is blocked in gate 1).
+  // Index the proposed bindings by slotId (a duplicate is blocked in gate 1).
   const boundBySlot = new Map<string, string>();
   const overrideBySlot = new Map<string, Derivation>(); // optional per-slot derivation override
   for (const b of p.bindings) {
-    boundBySlot.set(b.slot_id, b.field);
-    if (b.derivation !== undefined) overrideBySlot.set(b.slot_id, b.derivation);
+    boundBySlot.set(b.slotId, b.field);
+    if (b.derivation !== undefined) overrideBySlot.set(b.slotId, b.derivation);
   }
 
   const isRequiredSlot = (slot: SlotSpec): boolean =>
@@ -546,7 +546,7 @@ export function validateBinding(
     if (isRequiredSlot(slot) && slot.bindable && !boundBySlot.has(slot.slot_id)) {
       blockers.push({
         code: 'missing-required-slot',
-        slot_id: slot.slot_id,
+        slotId: slot.slot_id,
         detail:
           m.template === 'quota-attainment-bullet' && slot.role.includes('reference-line')
             ? `required bullet target reference-line slot '${slot.slot_id}' (${slot.template_field}) has no binding`
@@ -556,26 +556,26 @@ export function validateBinding(
   }
   const seenBindingSlots = new Set<string>();
   for (const b of p.bindings) {
-    if (seenBindingSlots.has(b.slot_id)) {
+    if (seenBindingSlots.has(b.slotId)) {
       blockers.push({
         code: 'duplicate-slot-binding',
-        slot_id: b.slot_id,
-        detail: `slot '${b.slot_id}' is bound more than once; give each slot exactly one binding`,
+        slotId: b.slotId,
+        detail: `slot '${b.slotId}' is bound more than once; give each slot exactly one binding`,
       });
     }
-    seenBindingSlots.add(b.slot_id);
-    const slot = slotById.get(b.slot_id);
+    seenBindingSlots.add(b.slotId);
+    const slot = slotById.get(b.slotId);
     if (!slot) {
       // Binding to a calc slot or a wholly unknown slot_id.
-      const detail = calcById.has(b.slot_id)
-        ? `slot '${b.slot_id}' is a template-owned calc and is not user-bindable`
-        : `binding names unknown slot_id '${b.slot_id}'`;
-      blockers.push({ code: 'kind-mismatch', slot_id: b.slot_id, detail });
+      const detail = calcById.has(b.slotId)
+        ? `slot '${b.slotId}' is a template-owned calc and is not user-bindable`
+        : `binding names unknown slotId '${b.slotId}'`;
+      blockers.push({ code: 'kind-mismatch', slotId: b.slotId, detail });
     } else if (!slot.bindable) {
       blockers.push({
         code: 'kind-mismatch',
-        slot_id: b.slot_id,
-        detail: `slot '${b.slot_id}' (kind ${slot.kind}) is not user-bindable`,
+        slotId: b.slotId,
+        detail: `slot '${b.slotId}' (kind ${slot.kind}) is not user-bindable`,
       });
     }
   }
@@ -597,7 +597,7 @@ export function validateBinding(
     if (r.kind === 'ambiguous') {
       blockers.push({
         code: 'ambiguous-field',
-        slot_id: slotId,
+        slotId,
         detail: `"${fieldQuery}" matches ${r.candidates?.length ?? 0} fields; disambiguate before binding`,
         candidates: (r.candidates ?? []).map((c) => c.column_ref),
       });
@@ -606,7 +606,7 @@ export function validateBinding(
     if (r.kind === 'not_found' || !r.field) {
       blockers.push({
         code: 'field-not-found',
-        slot_id: slotId,
+        slotId,
         detail: `no field named "${fieldQuery}" in datasource(s)`,
         candidates: (r.candidates ?? []).map((c) => c.column_ref),
       });
@@ -641,7 +641,7 @@ export function validateBinding(
         override !== undefined ? 'requested count override' : 'template count derivation';
       blockers.push({
         code: 'derivation-illegal',
-        slot_id: slotId,
+        slotId,
         detail:
           `${countSource} '${effDeriv}' returns a quantitative value and cannot bind to ` +
           `${slot.kind} slot '${slotId}'. Use a quantitative or quantitative-or-categorical slot for count/count-distinct.`,
@@ -652,7 +652,7 @@ export function validateBinding(
     if (hasCountOverride && f.isAggregated) {
       blockers.push({
         code: 'aggregation-level-mismatch',
-        slot_id: slotId,
+        slotId,
         detail:
           `requested count override '${override}' cannot apply to already aggregated field "${fieldQuery}"; ` +
           "the binding would emit Tableau's user-aggregate ('usr') derivation instead of the requested count. Bind a row-level field.",
@@ -677,7 +677,7 @@ export function validateBinding(
             : 'template count derivation';
       blockers.push({
         code: 'aggregation-level-mismatch',
-        slot_id: slotId,
+        slotId,
         detail:
           `slot '${slotId}' maps template field '${slot.template_field}' used by a template calculation, so ` +
           `${countSource} '${effDeriv}' would change mapped shelf instances while leaving the calculation's ` +
@@ -708,7 +708,7 @@ export function validateBinding(
       }
       blockers.push({
         code: 'kind-mismatch',
-        slot_id: slotId,
+        slotId,
         detail:
           `slot '${slotId}' expects ${slot.kind} but "${fieldQuery}" is ` +
           `role=${f.role}, type=${f.type}, datatype=${f.datatype}`,
@@ -723,7 +723,7 @@ export function validateBinding(
     if (geoMismatch) {
       blockers.push({
         code: 'kind-mismatch',
-        slot_id: slotId,
+        slotId,
         detail:
           `slot '${slotId}' expects geo concept ${geoMismatch.slotConcept} but "${fieldQuery}" is tagged ` +
           `semanticRole=${f.semanticRole} (${geoMismatch.fieldConcept})`,
@@ -741,7 +741,7 @@ export function validateBinding(
       if (TEMPORAL_DERIVATIONS.has(effDeriv) && !TEMPORAL_DATATYPES.has(f.datatype)) {
         blockers.push({
           code: 'derivation-illegal',
-          slot_id: slotId,
+          slotId,
           detail:
             `date-grain ${src} '${effDeriv}' requires a date/datetime field, but "${fieldQuery}" ` +
             `is ${f.datatype}. Date parts (year/quarter/month/…) apply only to date/datetime fields — ` +
@@ -760,7 +760,7 @@ export function validateBinding(
       ) {
         blockers.push({
           code: 'derivation-illegal',
-          slot_id: slotId,
+          slotId,
           detail:
             `aggregation ${src} '${effDeriv}' requires a numeric measure, but "${fieldQuery}" is ` +
             `role=${f.role}, datatype=${f.datatype}. Numeric aggregations (sum/avg/median/etc.) apply only ` +
@@ -775,7 +775,7 @@ export function validateBinding(
       if (feedsCalc) {
         blockers.push({
           code: 'aggregation-level-mismatch',
-          slot_id: slotId,
+          slotId,
           detail:
             `slot '${slotId}' feeds a template calculation, but "${fieldQuery}" is already aggregated. ` +
             'Bind a row-level measure or dimension so the template does not re-aggregate it or mix aggregation levels.',
@@ -807,7 +807,7 @@ export function validateBinding(
       if (namedMeasures.length > 1) {
         blockers.push({
           code: 'kind-mismatch',
-          slot_id: valueSlot?.slot_id,
+          slotId: valueSlot?.slot_id,
           detail:
             `kpi-text supports one measure per worksheet, but the ask names ${namedMeasures.length}: ` +
             `${namedMeasures.map((field) => `"${field.name}"`).join(', ')}; create one KPI worksheet per measure`,
@@ -819,7 +819,7 @@ export function validateBinding(
       ) {
         blockers.push({
           code: 'kind-mismatch',
-          slot_id: valueSlot?.slot_id,
+          slotId: valueSlot?.slot_id,
           detail: `kpi-text ask names "${namedMeasures[0].name}" but the KPI binds "${boundMeasure.name}"`,
         });
       }
@@ -840,9 +840,9 @@ export function validateBinding(
     ) {
       blockers.push({
         code: 'kind-mismatch',
-        pie_slice_gate: true,
+        pieSliceGate: true,
         datasource: slice.datasource,
-        slot_id: sliceSlot?.slot_id,
+        slotId: sliceSlot?.slot_id,
         detail:
           `pie slice field "${slice.name}" has ${slice.approxCount} distinct values, above the ` +
           `workable maximum of ${PIE_SLICE_WORKABLE_MAX}; tell the user a pie with ${slice.approxCount} slices ` +
@@ -879,7 +879,7 @@ export function validateBinding(
     ) {
       blockers.push({
         code: 'base-column-conflict',
-        slot_id: targetSlot?.slot_id,
+        slotId: targetSlot?.slot_id,
         detail:
           'bullet actual and target must resolve to distinct underlying fields; ' +
           `both bindings resolve to "${actual.name}"`,
@@ -926,7 +926,7 @@ export function validateBinding(
       ) {
         blockers.push({
           code: 'kind-mismatch',
-          slot_id: grainSlot?.slot_id,
+          slotId: grainSlot?.slot_id,
           detail:
             'box plot requires explicit, verifiable measure, category, and "with <field> detail" roles',
         });
@@ -940,7 +940,7 @@ export function validateBinding(
       ) {
         blockers.push({
           code: 'kind-mismatch',
-          slot_id: grainSlot?.slot_id,
+          slotId: grainSlot?.slot_id,
           detail:
             `box plot ask requires measure "${expectedMeasure.name}", category "${expectedCategory.name}", ` +
             `and record grain "${expectedGrain.name}"; proposal mapped measure "${measure.name}", ` +
@@ -983,13 +983,13 @@ export function validateBinding(
     if (ask && (!expectedTask || expectedTask.role !== 'dimension')) {
       blockers.push({
         code: 'kind-mismatch',
-        slot_id: taskSlot?.slot_id,
+        slotId: taskSlot?.slot_id,
         detail: 'gantt ask requires an explicit, verifiable task field before the from/to dates',
       });
     } else if (task && expectedTask && identityOf(task) !== identityOf(expectedTask)) {
       blockers.push({
         code: 'kind-mismatch',
-        slot_id: taskSlot?.slot_id,
+        slotId: taskSlot?.slot_id,
         detail: `gantt ask requires task "${expectedTask.name}"; proposal mapped "${task.name}"`,
       });
     }
@@ -1125,7 +1125,7 @@ export function validateBinding(
       if (!clause || !expected || identityOf(color) !== identityOf(expected)) {
         blockers.push({
           code: 'kind-mismatch',
-          slot_id: colorSlot?.slot_id,
+          slotId: colorSlot?.slot_id,
           detail: 'bubble optional color must match an explicit color-by clause in the ask',
         });
       }
@@ -1191,7 +1191,7 @@ export function validateBinding(
       if (!depSlot || !depSlot.bindable || !resolved.has(dep)) {
         blockers.push({
           code: 'calc-dependency-unmet',
-          slot_id: calc.slot_id,
+          slotId: calc.slot_id,
           detail: `calc '${calc.slot_id}' ${refLabel} resolves to slot '${dep}', which is not bound; ${calc.template_field} would dangle`,
         });
       }
