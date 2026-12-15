@@ -24,6 +24,11 @@ export function asTableauAgentError(
   }
   const errorMsg = getErrorMsg(error.response.data);
   switch (error.response.status) {
+    case 400:
+      // CES answers an unknown or expired conversation with 400, not 404.
+      return tool === 'ask' && errorMsg?.includes('Invalid conversationId')
+        ? new TableauAgentConversationNotFoundError()
+        : undefined;
     case 403:
       return errorMsg && NOT_ENABLED_MESSAGES.some((message) => errorMsg.includes(message))
         ? new TableauAgentNotEnabledError()
