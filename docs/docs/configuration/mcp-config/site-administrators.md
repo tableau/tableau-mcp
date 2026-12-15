@@ -186,6 +186,55 @@ your site. For example, exclude every tool group via `EXCLUDE_TOOLS` in Site Set
 
 :::
 
+## Allowing embedded credentials for published data sources
+
+The [`publish-workbook`](../../web-tools/workbooks/publish-workbook.md) tool can embed the
+publishing user's identity in a workbook's connections to published data sources, like **Embed
+password** in Tableau Desktop. Viewers without a Tableau account of their own, such as On Demand
+Access users of an embedded data app, need this to see the workbook's data.
+
+:::warning
+
+Anyone who can view a workbook published this way queries its published data sources with the
+publishing user's permissions, even without access of their own. The embedding stays until the
+workbook is republished without it.
+
+:::
+
+It is off by default, and two settings must both be `true` before the tool accepts
+`embedPublishedDataSourceCredentials`:
+
+1. **The server allows it.** Whoever runs the MCP server sets the environment variable
+   [`PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED`](env-vars.md#publish_embed_published_datasource_credentials_enabled)
+   to `true`. On the hosted service, Tableau controls this variable.
+2. **Your site opts in.** A site administrator sets the same key to `true` in the site's
+   [Site Settings](site-settings.md), using the
+   [Tableau MCP REST API](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_tableau_mcp.htm):
+
+   ```json title="JSON"
+   {
+     "mcpSiteSettings": {
+       "settings": [
+         { "key": "PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED", "value": "true" }
+       ]
+     }
+   }
+   ```
+
+   Send it with `PUT /api/<version>/sites/<site-id>/settings/mcp`, which changes only the keys you
+   send. `POST` to the same path replaces all of the site's MCP settings, so it would remove keys
+   you did not include.
+
+- Unlike other site-overridable variables, the site setting cannot turn this on by itself: it has no
+  effect unless the server also allows it. Request overrides can never set it.
+- To turn it off for your site, set the key to `false`, or remove it. Because of
+  [caching](site-settings.md#mcp_site_settings_check_interval_in_minutes), the change can take a
+  few minutes to apply.
+- Turning it off does not change workbooks that are already published with an embedded identity.
+- Whatever these settings are, `publish-workbook` refuses to overwrite a workbook that embeds the
+  publisher's identity unless the caller says whether to keep it, so republishing never removes it
+  by accident.
+
 ## Allowing per-request overrides (self-hosted)
 
 For self-hosted HTTP deployments, you can additionally let clients adjust a curated set of variables
