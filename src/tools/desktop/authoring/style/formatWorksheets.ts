@@ -78,7 +78,6 @@ const paramsSchema = {
 
 type NumberFormat = z.infer<typeof numberFormatSchema>;
 export type WorksheetFormat = z.infer<typeof worksheetFormatSchema>;
-type NumberFormatSetting = Omit<NumberFormat, 'field'>;
 export type WorksheetFormatRequest = {
   showLabels?: boolean;
   numberFormats?: NumberFormat[];
@@ -94,14 +93,33 @@ export type FormattedWorksheet = {
   readbackWarning?: string;
 };
 
+export type NumberFormatSetting = Omit<NumberFormat, 'field'>;
+
+export type FormatControlBase = {
+  id: string;
+  label: string;
+  disabledReason?: string;
+};
+
+export type ToggleFormatControl = FormatControlBase & {
+  kind: 'toggle';
+  group: 'labels';
+  property: 'showLabels';
+  value: boolean;
+};
+
+export type NumberFormatControl = FormatControlBase & {
+  kind: 'numberFormat';
+  group: 'numberFormats';
+  property: 'numberFormats';
+  field: string;
+  value: NumberFormatSetting | null;
+  customFormat: boolean;
+};
+
 export type FormatOptions = {
-  showLabels: boolean | null;
-  numberFormats: Array<{
-    field: string;
-    caption: string;
-    current: NumberFormatSetting | null;
-    customFormat?: true;
-  }>;
+  showLabels?: ToggleFormatControl;
+  numberFormats: NumberFormatControl[];
 };
 
 const title = 'Format';
@@ -311,11 +329,22 @@ export function formatWorksheetDocument(
 
 export function readFormatOptions(worksheetXml: string): FormatOptions {
   const pane = firstElementBounds(worksheetXml, 'pane');
-  const showLabels =
+  const showLabels: ToggleFormatControl | undefined =
     pane === undefined
-      ? null
-      : readStyleFormat(worksheetXml.slice(pane.start, pane.end), 'mark', 'mark-labels-show') ===
-        'true';
+      ? undefined
+      : {
+          id: 'showLabels',
+          kind: 'toggle',
+          group: 'labels',
+          label: 'Show mark labels',
+          property: 'showLabels',
+          value:
+            readStyleFormat(
+              worksheetXml.slice(pane.start, pane.end),
+              'mark',
+              'mark-labels-show',
+            ) === 'true',
+        };
 
   const panesStart = worksheetXml.search(/<panes\b/);
   const tableScope = panesStart === -1 ? worksheetXml : worksheetXml.slice(0, panesStart);
@@ -328,18 +357,23 @@ export function readFormatOptions(worksheetXml: string): FormatOptions {
         numberFormatElements(worksheetXml, column).length > 0,
     );
 
-  const numberFormats = measures.map((column) => {
-    const caption = parseCanonicalColumnRef(column)?.localFieldName ?? column;
+  const numberFormats = measures.map((column): NumberFormatControl => {
     const raw =
       readStyleFormat(tableScope, 'label', 'text-format', column) ??
       readStyleFormat(tableScope, 'cell', 'text-format', column);
-    if (raw === undefined) return { field: column, caption, current: null };
-    const current = parseNumberFormat(raw);
-    return current === undefined
-      ? { field: column, caption, current: null, customFormat: true as const }
-      : { field: column, caption, current };
+    const value = raw === undefined ? undefined : parseNumberFormat(raw);
+    return {
+      id: `numberFormat:${column}`,
+      kind: 'numberFormat',
+      group: 'numberFormats',
+      label: parseCanonicalColumnRef(column)?.localFieldName ?? column,
+      property: 'numberFormats',
+      field: column,
+      value: value ?? null,
+      customFormat: raw !== undefined && value === undefined,
+    };
   });
-  return { showLabels, numberFormats };
+  return { ...(showLabels === undefined ? {} : { showLabels }), numberFormats };
 }
 
 function readStyleFormat(
