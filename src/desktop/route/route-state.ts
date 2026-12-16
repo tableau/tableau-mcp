@@ -221,6 +221,7 @@ export interface UnprotectedPassthroughs {
 export interface AppliedSheetRecord {
   /** The sheet name actually written to the workbook. */
   sheetName: string;
+  worksheetId?: string;
   /** The bound template, for the reuse receipt. */
   template: string;
   /** ISO timestamp of the apply. */
