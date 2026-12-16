@@ -65,7 +65,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     const tool = getSortWorksheetTool(new DesktopMcpServer());
     const paramsSchema = await Provider.from(tool.paramsSchema);
     expect(tool.description).toBe(
-      'Order members of a discrete field. For measure ranking, use refine-worksheet with operation sort_by_field.',
+      'Order members of a discrete field. For measure ranking, use refine-worksheet with operation sortByField.',
     );
     expect(paramsSchema.fieldName.description).toBe(
       'On-shelf discrete field to order (for example, "Region").',
@@ -217,7 +217,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
       expect(result.isError).toBe(true);
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toBe(
-        'Field "Sales" resolves to a quantitative/continuous shelf field, but sort-worksheet only orders members of a discrete shelf field. To rank a dimension by a measure, use refine-worksheet with operation sort_by_field.',
+        'Field "Sales" resolves to a quantitative/continuous shelf field, but sort-worksheet only orders members of a discrete shelf field. To rank a dimension by a measure, use refine-worksheet with operation sortByField.',
       );
       expect(harness.server.requests.filter((request) => request.method === 'POST')).toHaveLength(
         0,

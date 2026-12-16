@@ -12,7 +12,7 @@ Sets rounded corners on the zones of a dashboard in the workbook open in %produc
 
 - `all` — every zone in the dashboard
 - `containers` — only the dashboard's layout containers
-- `zone_ids` — only the zones whose ids you list in `zoneIds`
+- `zoneIds` — only the zones whose ids you list in `zoneIds`
 
 :::note[Not read-only, but idempotent]
 The tool changes zone formatting in the live %product_name% session, so it is not a read-only operation. It is not destructive: the corner radius on the targeted zones is the only thing it changes, and re-running with the same arguments is safe — when every targeted zone already carries the requested radius the tool writes nothing at all and reports the same result.
@@ -68,7 +68,7 @@ Zones to format. One of:
 
 - `all` — every zone in the dashboard
 - `containers` — only the dashboard's basic and flow layout containers, that is, the zones that hold other zones rather than the worksheet, text, and other content zones inside them
-- `zone_ids` — only the zones whose ids you pass in `zoneIds`
+- `zoneIds` — only the zones whose ids you pass in `zoneIds`
 
 #### Zones the tool refuses to format
 
@@ -86,13 +86,13 @@ When no zone in the dashboard matches, the tool reports `No dashboard zones matc
 
 ### `zoneIds`
 
-Ids of the specific zones to format, as an array of strings. Type: array of strings. Range: 1-64 ids, each 1-255 characters after trimming. Zone ids come from the dashboard's own layout — read it with `get-xml` to see the id on each zone. This argument pairs with `scope: "zone_ids"` and is meaningless without it.
+Ids of the specific zones to format, as an array of strings. Type: array of strings. Range: 1-64 ids, each 1-255 characters after trimming. Zone ids come from the dashboard's own layout — read it with `get-xml` to see the id on each zone. This argument pairs with `scope: "zoneIds"` and is meaningless without it.
 
 :::note[Refusals]
 Each of these is checked before the dashboard is read, except the last, which is checked against the layout once it has been read. In every case nothing is written.
 
-- `zoneIds is required when scope is "zone_ids".` — `scope` is `zone_ids` but `zoneIds` was omitted or empty
-- `zoneIds is only allowed when scope is "zone_ids".` — `zoneIds` was passed with `scope` set to `all` or `containers`
+- `zoneIds is required when scope is "zoneIds".` — `scope` is `zoneIds` but `zoneIds` was omitted or empty
+- `zoneIds is only allowed when scope is "zoneIds".` — `zoneIds` was passed with `scope` set to `all` or `containers`
 - `zoneIds must not contain duplicates.` — the same id appears more than once
 - `Dashboard zone ids were not found: <ids>.` — one or more of the ids is not a zone of the resolved dashboard; the message lists the ones that were not found
 :::
@@ -100,7 +100,7 @@ Each of these is checked before the dashboard is read, except the last, which is
 #### Example
 
 ```json
-{ "scope": "zone_ids", "zoneIds": ["2", "4"] }
+{ "scope": "zoneIds", "zoneIds": ["2", "4"] }
 ```
 
 <hr />

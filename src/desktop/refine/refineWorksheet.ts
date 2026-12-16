@@ -8,10 +8,10 @@
  * readback.
  *
  * Two operations only:
- *   - top_n: insert a native `function="end"` top/bottom filter on the sheet's single
+ *   - topN: insert a native `function="end"` top/bottom filter on the sheet's single
  *     unambiguous categorical dimension CI, keyed by its single measure CI, then
  *     create/extend <slices>.
- *   - sort_direction: flip `direction` on an existing single self-closing <computed-sort>.
+ *   - sortDirection: flip `direction` on an existing single self-closing <computed-sort>.
  *     The nested <sort class="computed-sort"> form crashes Desktop and is refused. When
  *     NO sort node exists yet, INSERT a safe self-closing <computed-sort> — but only under
  *     the confirmed simple-bar shape (exactly one categorical dimension + one measure, both
@@ -48,7 +48,7 @@ export const TABLEAU_MARK_TYPES = [
   'shape',
   'text',
   'pie',
-  'gantt_bar',
+  'ganttBar',
   'polygon',
 ] as const;
 export type TableauMarkType = (typeof TABLEAU_MARK_TYPES)[number];
@@ -63,7 +63,7 @@ const MARK_CLASS_BY_TYPE = {
   shape: 'Shape',
   text: 'Text',
   pie: 'Pie',
-  gantt_bar: 'GanttBar',
+  ganttBar: 'GanttBar',
   polygon: 'Polygon',
 } as const satisfies Record<TableauMarkType, string>;
 
@@ -145,12 +145,12 @@ export function planMarkType(
 
   const panes = [...xml.matchAll(/<pane(?=[\s/>])/g)];
   if (panes.length !== 1) {
-    return refuse(`mark_type requires exactly one pane (found ${panes.length}).`);
+    return refuse(`markType requires exactly one pane (found ${panes.length}).`);
   }
 
   const marks = [...xml.matchAll(/<mark(?=[\s/>])[^>]*>/g)];
   if (marks.length !== 1) {
-    return refuse(`mark_type requires exactly one mark (found ${marks.length}).`);
+    return refuse(`markType requires exactly one mark (found ${marks.length}).`);
   }
   const markTag = marks[0][0];
   if (!/\sclass=(?:'[^']*'|"[^"]*")/.test(markTag)) {
@@ -401,11 +401,11 @@ export function planTopN(
 ): TopNPlan | RefineRefusal {
   const n = opts.n;
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 50) {
-    return refuse(`top_n.n must be an integer between 1 and 50 (got ${JSON.stringify(opts.n)}).`);
+    return refuse(`topN.n must be an integer between 1 and 50 (got ${JSON.stringify(opts.n)}).`);
   }
   const end: TopNEnd = opts.end ?? 'top';
   if (end !== 'top' && end !== 'bottom') {
-    return refuse(`top_n.end must be "top" or "bottom" (got ${JSON.stringify(opts.end)}).`);
+    return refuse(`topN.end must be "top" or "bottom" (got ${JSON.stringify(opts.end)}).`);
   }
 
   const cis = parseColumnInstances(xml);
@@ -662,7 +662,7 @@ export function planSortDirection(
   const direction = opts.direction;
   if (direction !== 'ASC' && direction !== 'DESC') {
     return refuse(
-      `sort_direction.direction must be "ASC" or "DESC" (got ${JSON.stringify(opts.direction)}).`,
+      `sortDirection.direction must be "ASC" or "DESC" (got ${JSON.stringify(opts.direction)}).`,
     );
   }
 
@@ -716,7 +716,7 @@ export function planSortByField(
   const direction = opts.direction ?? 'ASC';
   if (direction !== 'ASC' && direction !== 'DESC') {
     return refuse(
-      `sort_by_field.direction must be "ASC" or "DESC" (got ${JSON.stringify(opts.direction)}).`,
+      `sortByField.direction must be "ASC" or "DESC" (got ${JSON.stringify(opts.direction)}).`,
     );
   }
 

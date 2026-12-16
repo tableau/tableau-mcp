@@ -68,7 +68,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(rounded?.action).toMatch(/New chart: follow plain-chart to build it/i);
     expect(rounded?.action).toMatch(/then call refine-worksheet on its returned worksheet/i);
     expect(rounded?.action).toMatch(/Existing or just-built compatible bar.*directly/i);
-    expect(rounded?.action).toContain('operation=round_bar');
+    expect(rounded?.action).toContain('operation=roundBar');
     expect(rounded?.action).toContain('preset=subtle');
     expect(rounded?.action).toContain('Polygon');
     expect(rounded?.action).toContain('not a native Bar corner property');

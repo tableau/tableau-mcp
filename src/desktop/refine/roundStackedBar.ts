@@ -361,7 +361,7 @@ function inspectLayoutNarration(
 ): { ok: true; value: LayoutNarrationState } | RoundStackedBarRefusal {
   const layouts = elements(worksheet, 'layout-options');
   if (layouts.length > 1) {
-    return refusal('round_bar refuses duplicate worksheet layout-options.');
+    return refusal('roundBar refuses duplicate worksheet layout-options.');
   }
   const layoutOptions = layouts[0] ?? null;
   if (!layoutOptions) {
@@ -374,14 +374,14 @@ function inspectLayoutNarration(
   const worksheetChildren = elements(worksheet);
   const tableIndex = worksheetChildren.findIndex((child) => child.tagName === 'table');
   if (tableIndex < 0 || worksheetChildren.indexOf(layoutOptions) > tableIndex) {
-    return refusal('round_bar requires layout-options before the worksheet table.');
+    return refusal('roundBar requires layout-options before the worksheet table.');
   }
   const exportNoCaptionValue = layoutOptions.getAttribute('export-no-caption');
   if (
     exportNoCaptionValue !== null &&
     !['true', 'false', '1', '0'].includes(exportNoCaptionValue)
   ) {
-    return refusal('round_bar refuses an invalid export-no-caption value.');
+    return refusal('roundBar refuses an invalid export-no-caption value.');
   }
 
   const children = elements(layoutOptions);
@@ -393,17 +393,17 @@ function inspectLayoutNarration(
     positions.some((position, index) => index > 0 && position <= positions[index - 1])
   ) {
     return refusal(
-      'round_bar refuses malformed, duplicate, or out-of-order layout-options children.',
+      'roundBar refuses malformed, duplicate, or out-of-order layout-options children.',
     );
   }
 
   const caption = elements(layoutOptions, 'caption')[0] ?? null;
   const altText = elements(layoutOptions, 'alt-text')[0] ?? null;
   if (caption && !formattedTextOwnerIsWellFormed(caption)) {
-    return refusal('round_bar refuses malformed caption ownership.');
+    return refusal('roundBar refuses malformed caption ownership.');
   }
   if (altText && !formattedTextOwnerIsWellFormed(altText)) {
-    return refusal('round_bar refuses malformed alt-text ownership.');
+    return refusal('roundBar refuses malformed alt-text ownership.');
   }
   return {
     ok: true,
@@ -534,17 +534,17 @@ function readFilter(
   const slices = elements(view, 'slices');
   if (filters.length === 0) {
     if (slices.some((slice) => elements(slice, 'column').length > 0)) {
-      return refusal('round_bar does not support slices without its one categorical filter.');
+      return refusal('roundBar does not support slices without its one categorical filter.');
     }
     return { ok: true };
   }
   if (filters.length !== 1) {
-    return refusal('round_bar supports at most one categorical filter.');
+    return refusal('roundBar supports at most one categorical filter.');
   }
 
   const filter = filters[0];
   if (filter.getAttribute('class') !== 'categorical' || filter.hasAttribute('context')) {
-    return refusal('round_bar supports only one ordinary categorical filter.');
+    return refusal('roundBar supports only one ordinary categorical filter.');
   }
   const filterReference = filter.getAttribute('column') ?? '';
   const filterCiName = unqualify(filterReference, datasource);
@@ -557,7 +557,7 @@ function readFilter(
     !filterDefinition ||
     filterDefinition.element.getElementsByTagName('calculation').length > 0
   ) {
-    return refusal('round_bar requires a plain source filter field.');
+    return refusal('roundBar requires a plain source filter field.');
   }
 
   const unions = elements(filter, 'groupfilter');
@@ -634,21 +634,21 @@ function baseNodes(parsed: ParsedXml):
   const simpleId = oneChild(parsed.worksheet, 'simple-id');
   const worksheetId = simpleId?.getAttribute('uuid') ?? '';
   if (!helperPrefix(worksheetId)) {
-    return refusal('round_bar requires a stable worksheet id.');
+    return refusal('roundBar requires a stable worksheet id.');
   }
   const table = oneChild(parsed.worksheet, 'table');
   const view = table ? oneChild(table, 'view') : null;
-  if (!table || !view) return refusal('round_bar requires one worksheet table and view.');
+  if (!table || !view) return refusal('roundBar requires one worksheet table and view.');
 
   const datasources = oneChild(view, 'datasources');
   const datasourceRefs = datasources ? elements(datasources, 'datasource') : [];
   if (datasourceRefs.length !== 1) {
-    return refusal(`round_bar requires exactly one datasource (found ${datasourceRefs.length}).`);
+    return refusal(`roundBar requires exactly one datasource (found ${datasourceRefs.length}).`);
   }
   const dependencies = elements(view, 'datasource-dependencies');
   if (dependencies.length !== 1) {
     return refusal(
-      `round_bar requires exactly one datasource-dependencies block (found ${dependencies.length}).`,
+      `roundBar requires exactly one datasource-dependencies block (found ${dependencies.length}).`,
     );
   }
   const datasourceName = dependencies[0].getAttribute('datasource');
@@ -670,12 +670,12 @@ function classifyOrdinary(
   base: Exclude<ReturnType<typeof baseNodes>, RoundStackedBarRefusal>,
 ): BaseShape | RoundStackedBarRefusal {
   if (base.dependency.getElementsByTagName('table-calc').length > 0) {
-    return refusal('round_bar does not support a source table calculation.');
+    return refusal('roundBar does not support a source table calculation.');
   }
   const panes = oneChild(base.table, 'panes');
   const paneList = panes ? elements(panes, 'pane') : [];
   if (paneList.length !== 1) {
-    return refusal(`round_bar requires exactly one pane (found ${paneList.length}).`);
+    return refusal(`roundBar requires exactly one pane (found ${paneList.length}).`);
   }
   const pane = paneList[0];
   const tableChildren = elements(base.table);
@@ -685,7 +685,7 @@ function classifyOrdinary(
   );
   if (unfamiliarTableChild) {
     return refusal(
-      `round_bar does not support a pre-existing <${unfamiliarTableChild.tagName}> table node.`,
+      `roundBar does not support a pre-existing <${unfamiliarTableChild.tagName}> table node.`,
     );
   }
   const unfamiliarPaneChild = elements(pane).find(
@@ -693,33 +693,33 @@ function classifyOrdinary(
   );
   if (unfamiliarPaneChild) {
     return refusal(
-      `round_bar does not support a pre-existing <${unfamiliarPaneChild.tagName}> pane node.`,
+      `roundBar does not support a pre-existing <${unfamiliarPaneChild.tagName}> pane node.`,
     );
   }
   const mark = oneChild(pane, 'mark');
   if (!mark || !['Automatic', 'Bar'].includes(mark.getAttribute('class') ?? '')) {
-    return refusal('round_bar requires a single Bar or bar-shaped Automatic mark.');
+    return refusal('roundBar requires a single Bar or bar-shaped Automatic mark.');
   }
   const encodingContainers = elements(pane, 'encodings');
   if (encodingContainers.length > 1) {
-    return refusal('round_bar requires at most one encodings container.');
+    return refusal('roundBar requires at most one encodings container.');
   }
   const encodings = encodingContainers[0] ?? null;
   if (encodings && encodings.attributes.length > 0) {
-    return refusal('round_bar requires a plain encodings container.');
+    return refusal('roundBar requires a plain encodings container.');
   }
   const encodingList = encodings ? elements(encodings) : [];
   if (
     encodingList.some((encoding) => ['label', 'text', 'tooltip'].includes(encoding.tagName)) ||
     elements(pane, 'customized-tooltip').length > 0
   ) {
-    return refusal('round_bar does not support a custom label or tooltip.');
+    return refusal('roundBar does not support a custom label or tooltip.');
   }
   if (
     encodingList.length > 1 ||
     (encodingList.length === 1 && encodingList[0].tagName !== 'color')
   ) {
-    return refusal('round_bar supports no encoding or Segment as the sole Color encoding.');
+    return refusal('roundBar supports no encoding or Segment as the sole Color encoding.');
   }
 
   const definitions = columnDefinitions(base.dependency);
@@ -739,19 +739,19 @@ function classifyOrdinary(
     rowInstance.derivation === 'None' &&
     colInstance?.type === 'quantitative';
   if (!vertical && !horizontal) {
-    return refusal('round_bar supports only one Category and one SUM measure on opposite shelves.');
+    return refusal('roundBar supports only one Category and one SUM measure on opposite shelves.');
   }
   const orientation = vertical ? 'vertical' : 'horizontal';
   const category = (vertical ? colInstance : rowInstance) as ColumnInstance;
   const measure = (vertical ? rowInstance : colInstance) as ColumnInstance;
   if (measure.derivation !== 'Sum') {
-    return refusal('round_bar requires a SUM measure.');
+    return refusal('roundBar requires a SUM measure.');
   }
   const sourceMeasureDefinitions = elements(base.dependency, 'column').filter(
     (definition) => definition.getAttribute('name') === measure.column,
   );
   if (sourceMeasureDefinitions.length !== 1) {
-    return refusal('round_bar refuses a duplicate or missing source measure definition.');
+    return refusal('roundBar refuses a duplicate or missing source measure definition.');
   }
   const colorEncoding = encodingList[0] ?? null;
   let segment: ColumnInstance | undefined;
@@ -772,7 +772,7 @@ function classifyOrdinary(
       segmentCandidates[0].derivation !== 'None'
     ) {
       return refusal(
-        'round_bar requires one plain Color encoding qualified to the selected datasource.',
+        'roundBar requires one plain Color encoding qualified to the selected datasource.',
       );
     }
     segment = segmentCandidates[0];
@@ -796,10 +796,10 @@ function classifyOrdinary(
       (breakdown.textContent?.trim() ?? '') !== '' ||
       !['auto', 'on', 'off'].includes(breakdownValue)
     ) {
-      return refusal('round_bar requires one plain Stack Marks setting for a Color bar.');
+      return refusal('roundBar requires one plain Stack Marks setting for a Color bar.');
     }
     if (breakdownValue === 'off') {
-      return refusal('round_bar does not support a Color bar when Stack Marks is off.');
+      return refusal('roundBar does not support a Color bar when Stack Marks is off.');
     }
   }
   if (
@@ -811,7 +811,7 @@ function classifyOrdinary(
             0) > 0,
       )
   ) {
-    return refusal('round_bar does not support calculated Category, Segment, or Value fields.');
+    return refusal('roundBar does not support calculated Category, Segment, or Value fields.');
   }
 
   const filter = readFilter(base.view, base.datasourceName, instances, definitions);
@@ -828,7 +828,7 @@ function classifyOrdinary(
     )
   ) {
     return refusal(
-      'round_bar refuses duplicate Category, Segment, SUM, or filter column instances.',
+      'roundBar refuses duplicate Category, Segment, SUM, or filter column instances.',
     );
   }
   const acceptedDefinitionNames = [
@@ -846,7 +846,7 @@ function classifyOrdinary(
     )
   ) {
     return refusal(
-      'round_bar refuses duplicate Category, Segment, SUM, or filter source definitions.',
+      'roundBar refuses duplicate Category, Segment, SUM, or filter source definitions.',
     );
   }
   const allowedColumns = new Set([
@@ -860,16 +860,16 @@ function classifyOrdinary(
   );
   const extraInstance = instances.find((instance) => !allowedColumns.has(instance.column));
   if (extraDefinition || extraInstance) {
-    return refusal('round_bar refuses an extra field outside Category, Segment, SUM, and filter.');
+    return refusal('roundBar refuses an extra field outside Category, Segment, SUM, and filter.');
   }
 
   const anySort = Array.from(base.view.getElementsByTagName('sort'));
   if (anySort.length > 0) {
-    return refusal('round_bar does not support a manual Segment order.');
+    return refusal('roundBar does not support a manual Segment order.');
   }
   const computedSorts = elements(base.view, 'computed-sort');
   if (computedSorts.length > 1) {
-    return refusal('round_bar supports at most one category computed sort.');
+    return refusal('roundBar supports at most one category computed sort.');
   }
   if (computedSorts.length === 1) {
     const sort = computedSorts[0];
@@ -879,12 +879,12 @@ function classifyOrdinary(
       !['ASC', 'DESC'].includes(sort.getAttribute('direction') ?? '') ||
       elements(sort).length > 0
     ) {
-      return refusal('round_bar supports only one simple category computed sort.');
+      return refusal('roundBar supports only one simple category computed sort.');
     }
   }
 
   const tableStyle = oneChild(base.table, 'style');
-  if (!tableStyle) return refusal('round_bar requires one supported worksheet style block.');
+  if (!tableStyle) return refusal('roundBar requires one supported worksheet style block.');
   const supportedTableStyleRules = new Set([
     'axis',
     'cell',
@@ -901,11 +901,11 @@ function classifyOrdinary(
   for (const styleRule of elements(tableStyle, 'style-rule')) {
     const element = styleRule.getAttribute('element') ?? '';
     if (!supportedTableStyleRules.has(element)) {
-      return refusal(`round_bar does not support the ${element || 'unnamed'} table style.`);
+      return refusal(`roundBar does not support the ${element || 'unnamed'} table style.`);
     }
     if (styleRule.getAttribute('element') !== 'axis') continue;
     if (styleRule.getElementsByTagName('encoding').length > 0) {
-      return refusal('round_bar does not support a source axis encoding.');
+      return refusal('roundBar does not support a source axis encoding.');
     }
     for (const format of Array.from(styleRule.getElementsByTagName('format'))) {
       if (format.getAttribute('attr') === 'title') {
@@ -913,54 +913,54 @@ function classifyOrdinary(
         const scope = format.getAttribute('scope') ?? '';
         if (field === sourceMeasure) {
           if (scope !== measureScope) {
-            return refusal(`round_bar requires the measure axis title on ${measureScope}.`);
+            return refusal(`roundBar requires the measure axis title on ${measureScope}.`);
           }
           sourceMeasureTitleFormats.push(format);
         } else if (scope === '' || scope === measureScope) {
-          return refusal('round_bar refuses an ambiguous measure-axis title slot.');
+          return refusal('roundBar refuses an ambiguous measure-axis title slot.');
         }
       }
       if (format.getAttribute('field') === sourceMeasure) {
         const signature = axisFormatSlotSignature(format);
         if (sourceMeasureAxisFormats.has(signature)) {
-          return refusal('round_bar refuses a duplicate source-measure axis format.');
+          return refusal('roundBar refuses a duplicate source-measure axis format.');
         }
         sourceMeasureAxisFormats.add(signature);
       }
       const attr = format.getAttribute('attr') ?? '';
       const value = (format.getAttribute('value') ?? '').toLowerCase();
       if (attr.startsWith('fixed-') || (attr === 'type' && value !== 'linear')) {
-        return refusal('round_bar requires a linear auto axis.');
+        return refusal('roundBar requires a linear auto axis.');
       }
     }
   }
   if (sourceMeasureTitleFormats.length > 1) {
-    return refusal('round_bar refuses ambiguous duplicate measure axis title slots.');
+    return refusal('roundBar refuses ambiguous duplicate measure axis title slots.');
   }
 
   const paneStyles = elements(pane, 'style');
   if (paneStyles.length > 1) {
-    return refusal('round_bar supports at most one pane style block.');
+    return refusal('roundBar supports at most one pane style block.');
   }
   if (paneStyles.length === 1) {
     const supportedPaneFormats = new Set(['mark-color', 'mark-transparency', 'size']);
     for (const styleRule of elements(paneStyles[0], 'style-rule')) {
       if (styleRule.getAttribute('element') !== 'mark') {
-        return refusal('round_bar supports only mark styling inside the pane.');
+        return refusal('roundBar supports only mark styling inside the pane.');
       }
       if (
         Array.from(styleRule.getElementsByTagName('format')).some(
           (format) => !supportedPaneFormats.has(format.getAttribute('attr') ?? ''),
         )
       ) {
-        return refusal('round_bar does not support this pane mark style.');
+        return refusal('roundBar does not support this pane mark style.');
       }
     }
   }
 
   const aggregation = oneChild(base.view, 'aggregation');
   if (!aggregation || aggregation.getAttribute('value') !== 'true') {
-    return refusal('round_bar requires an aggregated worksheet.');
+    return refusal('roundBar requires an aggregated worksheet.');
   }
   return {
     ...base,
@@ -1898,14 +1898,14 @@ export function planRoundStackedBar(
   options: { preset: RoundStackedBarPreset },
 ): RoundStackedBarPlan | RoundStackedBarRefusal {
   if ((options as { preset?: string } | undefined)?.preset !== 'subtle') {
-    return refusal('round_bar currently supports only the subtle preset.');
+    return refusal('roundBar currently supports only the subtle preset.');
   }
   const parsed = parseXml(xml);
-  if (!parsed) return refusal('round_bar requires well-formed worksheet XML.');
+  if (!parsed) return refusal('roundBar requires well-formed worksheet XML.');
   const base = baseNodes(parsed);
   if (!('table' in base)) return base;
   const prefix = helperPrefix(base.worksheetId);
-  if (!prefix) return refusal('round_bar requires a stable worksheet id.');
+  if (!prefix) return refusal('roundBar requires a stable worksheet id.');
   const names = helperNames(prefix);
   const layoutNarration = inspectLayoutNarration(parsed.worksheet);
   if (!layoutNarration.ok) return layoutNarration;

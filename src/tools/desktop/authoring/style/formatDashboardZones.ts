@@ -15,7 +15,7 @@ import { DesktopMcpServer } from '../../../../server.desktop.js';
 import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 
-const scopeSchema = z.enum(['all', 'containers', 'zone_ids']);
+const scopeSchema = z.enum(['all', 'containers', 'zoneIds']);
 const paramsSchema = {
   session: sessionParam(),
   dashboardId: objectIdParam('dashboard'),
@@ -185,7 +185,7 @@ export function formatDashboardZonesDocument(
     }
     return requested.has(zone.id);
   });
-  if (request.scope === 'zone_ids') {
+  if (request.scope === 'zoneIds') {
     const found = new Set(targets.map(({ id }) => id));
     const missing = (request.zoneIds ?? []).filter((id) => !found.has(id));
     if (missing.length > 0) {
@@ -290,11 +290,11 @@ function validateRequest(request: DashboardZoneFormatRequest): string | undefine
     return 'cornerRadius must be an integer from 0 to 100.';
   }
   const zoneIds = request.zoneIds;
-  if (request.scope === 'zone_ids' && (zoneIds === undefined || zoneIds.length === 0)) {
-    return 'zoneIds is required when scope is "zone_ids".';
+  if (request.scope === 'zoneIds' && (zoneIds === undefined || zoneIds.length === 0)) {
+    return 'zoneIds is required when scope is "zoneIds".';
   }
-  if (request.scope !== 'zone_ids' && zoneIds !== undefined) {
-    return 'zoneIds is only allowed when scope is "zone_ids".';
+  if (request.scope !== 'zoneIds' && zoneIds !== undefined) {
+    return 'zoneIds is only allowed when scope is "zoneIds".';
   }
   if (zoneIds !== undefined && new Set(zoneIds).size !== zoneIds.length) {
     return 'zoneIds must not contain duplicates.';
