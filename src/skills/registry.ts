@@ -179,11 +179,15 @@ export function buildSkillRegistry(snapshot: SkillsSnapshot): SkillRegistry {
 }
 
 let cached: Promise<SkillRegistry> | undefined;
+let readyRegistry: SkillRegistry | undefined;
 
 /** Share one initialization, including failures, across all client sessions in this process. */
 export function getSkillRegistry(): Promise<SkillRegistry> {
   cached ??= fetchSkillFiles()
-    .then(buildSkillRegistry)
+    .then((snapshot) => {
+      readyRegistry = buildSkillRegistry(snapshot);
+      return readyRegistry;
+    })
     .catch((error: unknown) => {
       log({
         level: 'warning',
@@ -196,7 +200,15 @@ export function getSkillRegistry(): Promise<SkillRegistry> {
   return cached;
 }
 
+/** Start the shared load without delaying resource enumeration or propagating its failure. */
+export function getSkillRegistryIfReady(): SkillRegistry | undefined {
+  // Loading failures are logged once above and remain explicit on skills/list, skills/get and reads.
+  void getSkillRegistry().catch(() => undefined);
+  return readyRegistry;
+}
+
 /** Test-only: clear the process snapshot. Production refreshes by restarting. */
 export function resetSkillRegistry(): void {
   cached = undefined;
+  readyRegistry = undefined;
 }

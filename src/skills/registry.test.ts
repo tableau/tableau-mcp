@@ -18,6 +18,7 @@ import { InvalidSkillsCursorError } from './cursor.js';
 import {
   buildSkillRegistry,
   getSkillRegistry,
+  getSkillRegistryIfReady,
   MAX_SKILLS_PAGE_SIZE,
   resetSkillRegistry,
   type SkillRegistry,
@@ -478,10 +479,12 @@ describe('registry', () => {
       );
       const first = getSkillRegistry();
       const second = getSkillRegistry();
+      expect(getSkillRegistryIfReady()).toBeUndefined();
       expect(fetchSkillFiles).toHaveBeenCalledTimes(1);
       finish(files);
       const registry = await first;
       expect(await second).toBe(registry);
+      expect(getSkillRegistryIfReady()).toBe(registry);
       const entry = registry.list().skills[0];
       expect(registry.get(entry.uri)).toBe(entry);
       expect(registry.files()[0].read().toString()).toBe(skillManifest('inventory'));
@@ -493,11 +496,13 @@ describe('registry', () => {
       const failure = new Error('download unavailable');
       vi.mocked(fetchSkillFiles).mockRejectedValue(failure);
       await expect(getSkillRegistry()).rejects.toBe(failure);
+      expect(getSkillRegistryIfReady()).toBeUndefined();
       await expect(getSkillRegistry()).rejects.toBe(failure);
       expect(fetchSkillFiles).toHaveBeenCalledTimes(1);
       expect(mockLogs('warning')).toHaveLength(1);
       resetSkillRegistry();
       vi.mocked(fetchSkillFiles).mockResolvedValue([]);
+      expect(getSkillRegistryIfReady()).toBeUndefined();
       expect((await getSkillRegistry()).list().skills).toEqual([]);
       expect(fetchSkillFiles).toHaveBeenCalledTimes(2);
     });

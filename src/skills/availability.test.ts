@@ -56,11 +56,17 @@ it.each(['success', 'failure'] as const)(
       await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
       expect(fetchSkillFiles).not.toHaveBeenCalled();
       expect((await client.listResourceTemplates()).resourceTemplates).toHaveLength(1);
+      expect((await client.listResources()).resources.map(({ uri }) => uri)).toEqual([
+        'test://other',
+      ]);
+      await downloading;
       const listing = client.request({ method: 'skills/list' }, ClientDecodedListResultSchema).then(
         (value) => ({ value, error: undefined }),
         (error: Error) => ({ value: undefined, error }),
       );
-      await downloading;
+      expect((await client.listResources()).resources.map(({ uri }) => uri)).toEqual([
+        'test://other',
+      ]);
       expect((await client.listTools()).tools.map(({ name }) => name)).toContain('ordinary-tool');
       expect(await client.callTool({ name: 'ordinary-tool', arguments: {} })).toMatchObject({
         content: [{ text: 'available' }],
@@ -82,6 +88,9 @@ it.each(['success', 'failure'] as const)(
         });
       } else {
         expect(result.error?.message).toContain('Skills repository unavailable.');
+        expect((await client.listResources()).resources.map(({ uri }) => uri)).toEqual([
+          'test://other',
+        ]);
         await expect(
           client.request({ method: 'skills/list' }, ClientDecodedListResultSchema),
         ).rejects.toThrow('Skills repository unavailable.');

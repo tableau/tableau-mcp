@@ -7,14 +7,18 @@ import {
 const mocks = vi.hoisted(() => ({
   gate: vi.fn(async (_name: string) => false),
   getRegistry: vi.fn(),
+  getRegistryIfReady: vi.fn(),
 }));
 vi.mock('../features/init.js', () => ({
   getFeatureGate: () => ({ isFeatureEnabled: mocks.gate }),
 }));
-vi.mock('./registry.js', () => ({ getSkillRegistry: mocks.getRegistry }));
+vi.mock('./registry.js', () => ({
+  getSkillRegistry: mocks.getRegistry,
+  getSkillRegistryIfReady: mocks.getRegistryIfReady,
+}));
 
 import { registerSkills } from './index.js';
-import { type SkillFile } from './registry.js';
+import { type SkillFile, type SkillRegistry } from './registry.js';
 import { SkillsHandlerParamsSchema } from './types.js';
 
 type ServerArg = Parameters<typeof registerSkills>[0];
@@ -34,12 +38,14 @@ function makeServer(): {
   };
 }
 function setRegistryFiles(files: SkillFile[]): void {
-  mocks.getRegistry.mockResolvedValue({
+  const registry: SkillRegistry = {
     files: () => files,
     getFile: (uri: string) => files.find((file) => file.uri === uri),
     list: () => ({ skills: [] }),
     get: () => undefined,
-  });
+  };
+  mocks.getRegistry.mockResolvedValue(registry);
+  mocks.getRegistryIfReady.mockReturnValue(registry);
 }
 const MARKDOWN: SkillFile = {
   uri: 'skill://test-skill/SKILL.md',
@@ -105,6 +111,7 @@ it('registers once per server, including an empty catalog', async () => {
 
 it('reports unavailable from skill requests without preventing registration', async () => {
   mocks.getRegistry.mockRejectedValue(new Error('GitHub unavailable'));
+  mocks.getRegistryIfReady.mockReturnValue(undefined);
   const { server, registerResource, setRequestHandler } = makeServer();
   await registerSkills(server);
   expect(mocks.getRegistry).not.toHaveBeenCalled();
@@ -117,9 +124,7 @@ it('reports unavailable from skill requests without preventing registration', as
       handler(method === 'skills/get' ? { uri: MARKDOWN.uri } : {}),
     ).rejects.toMatchObject(unavailable);
   }
-  await expect(registerResource.mock.calls[0][1].listCallback({})).rejects.toMatchObject(
-    unavailable,
-  );
+  expect(await registerResource.mock.calls[0][1].listCallback({})).toEqual({ resources: [] });
   await expect(registerResource.mock.calls[0][3](new URL(MARKDOWN.uri))).rejects.toMatchObject(
     unavailable,
   );

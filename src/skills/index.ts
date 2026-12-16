@@ -10,7 +10,7 @@ import {
 import { getFeatureGate } from '../features/init.js';
 import { type Server } from '../server.js';
 import { registerSkillMethodHandlers } from './methods.js';
-import { getSkillRegistry, type SkillRegistry } from './registry.js';
+import { getSkillRegistry, getSkillRegistryIfReady, type SkillRegistry } from './registry.js';
 
 // registeredServer tracks if a server already has registered its skills. Guards against
 // double-registration on the combined variant, where WebMcpServer and DesktopMcpServer both run
@@ -42,8 +42,8 @@ export async function registerSkills(server: Server): Promise<void> {
   mcp.registerResource(
     'public-skills',
     new ResourceTemplate('skill://{skill}/{+path}', {
-      list: async () => ({
-        resources: (await getRegistry()).files().map(({ uri, mimeType }) => ({
+      list: () => ({
+        resources: (getSkillRegistryIfReady()?.files() ?? []).map(({ uri, mimeType }) => ({
           uri,
           name: uri,
           mimeType,
