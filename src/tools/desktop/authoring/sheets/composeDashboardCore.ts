@@ -256,7 +256,7 @@ async function createDashboard({
       dashboard: dashboardName,
       worksheets: worksheetNames,
       stage: 'post-apply-read',
-      apply_error: new DesktopCommandExecutionError(readbackResult.error).getErrorText(),
+      applyError: new DesktopCommandExecutionError(readbackResult.error).getErrorText(),
       guidance:
         'Inspect the live workbook before retrying; the dashboard write may already have landed.',
     });
@@ -276,7 +276,7 @@ async function createDashboard({
       dashboard: dashboardName,
       worksheets: worksheetNames,
       stage: 'readback-verification',
-      apply_error: 'Post-apply structural verification did not match the request.',
+      applyError: 'Post-apply structural verification did not match the request.',
       verificationIssues: readbackIssues,
       guidance:
         'Call get-sheets to inspect live state before retrying; use activate-sheet to inspect the target dashboard.',
@@ -437,7 +437,7 @@ function loadFailureOutcome({
         dashboard: dashboardName,
         worksheets: worksheetNames,
         stage,
-        apply_error: describeWorkbookLoadError(error.error),
+        applyError: describeWorkbookLoadError(error.error),
       }),
     );
   }
@@ -449,7 +449,7 @@ function loadFailureOutcome({
       dashboard: dashboardName,
       worksheets: worksheetNames,
       stage: uncertainStage,
-      apply_error: describeApplyError(error),
+      applyError: describeApplyError(error),
       guidance:
         'Call get-sheets to inspect live state before retrying; use activate-sheet to inspect the target dashboard.',
     }),
