@@ -120,13 +120,13 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
     );
     invariant(pie.content[0].type === 'text');
     const pieBody = JSON.parse(pie.content[0].text);
-    expect(pieBody).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
+    expect(pieBody).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
     const offered = /call bind-template with ask "([^"]+)" and worksheetId "([^"]+)"/.exec(
       pieBody.guidance,
     );
     invariant(offered, `no concrete offer in: ${pieBody.guidance}`);
     const [, offeredAsk, offeredTarget] = offered;
-    const pieSheetName = pieBody.sheet_name as string;
+    const pieSheetName = pieBody.sheetName as string;
     expect(offeredTarget).toBe(pieBody.worksheetId);
     expect(extractSheetXml(liveXml, pieSheetName)).toMatch(/<mark class=['"]Pie['"]/);
 
@@ -141,8 +141,8 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
     );
     invariant(bar.content[0].type === 'text');
     const barBody = JSON.parse(bar.content[0].text);
-    expect(barBody).toMatchObject({ applied: true, sheet_name: pieSheetName });
-    expect(barBody.pie_slice_warning).toBeUndefined();
+    expect(barBody).toMatchObject({ applied: true, sheetName: pieSheetName });
+    expect(barBody.pieSliceWarning).toBeUndefined();
 
     expect(worksheetNames(liveXml).sort()).toEqual([pieSheetName, 'Untouched'].sort());
     // Each apply reserializes the document (quotes, xmlns:user, whitespace), so compare by content.
@@ -274,7 +274,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
       ['Sales'],
     );
     const body = await h.call({ ask: 'collision pie', proposal: pieProposal('Superstore') });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
     expect(body.guidance).toContain(PLAIN_OFFER);
     expect(concreteOffer(body)).toBeUndefined();
   });
@@ -290,8 +290,8 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
     invariant(offer, body.guidance);
     expect(offer[1]).toBe(body.worksheetId);
     const bar = await h.call({ ask: offer[0], worksheetId: offer[1] });
-    expect(bar).toMatchObject({ applied: true, sheet_name: body.sheet_name });
-    const sheet = extractSheetXml(h.live(), body.sheet_name);
+    expect(bar).toMatchObject({ applied: true, sheetName: body.sheetName });
+    const sheet = extractSheetXml(h.live(), body.sheetName);
     expect(sheet).toMatch(/<rows>\[Superstore\]\.\[none:Region:nk\]<\/rows>/);
     expect(sheet).toMatch(/<cols>\[Superstore\]\.\[sum:Sales:qk\]<\/cols>/);
   });
@@ -307,7 +307,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
       ask: 'avg pie',
       proposal: pieProposal('Superstore', 'Sales'),
     });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
     expect(concreteOffer(body)).toBeUndefined();
     expect(body.guidance).toContain(PLAIN_OFFER);
   });
@@ -320,7 +320,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
       ['Sales'],
     );
     const body = await h.call({ ask: 'sum pie', proposal: pieProposal('Superstore') });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
     expect(concreteOffer(body)).toBeUndefined();
     expect(body.guidance).toContain(PLAIN_OFFER);
   });
@@ -354,7 +354,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
       proposal: pieProposal('Superstore Copy'),
       datasourceId: 'Superstore Copy',
     });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
     expect(concreteOffer(body)).toBeUndefined();
     expect(body.guidance).toContain(PLAIN_OFFER);
   });

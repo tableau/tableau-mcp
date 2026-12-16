@@ -917,7 +917,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
 
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.used_llm).toBe(false);
+    expect(result.usedLlm).toBe(false);
     expect(result.args.template_name).toBe('ranking-ordered-bar');
     expect(result.args.template_parameters.DATASOURCE).toBe('Superstore');
     expect(result.args.field_mapping).toEqual({
@@ -991,7 +991,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
 
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.used_llm).toBe(true);
+    expect(result.usedLlm).toBe(true);
     expect(result.args.field_mapping).toEqual({
       '{{field_base_1}}': '[Superstore].[sum:Sales:qk]',
       '{{field_base_2}}': '[Superstore].[sum:Profit:qk]',
@@ -2031,7 +2031,7 @@ describe('binder/KPI derivation and injected proposal seam', () => {
     });
 
     expect(result.status).toBe('bound');
-    if (result.status === 'bound') expect(result.used_llm).toBe(true);
+    if (result.status === 'bound') expect(result.usedLlm).toBe(true);
   });
 
   it('rejects an injected-LLM pie proposal above the shared slice boundary', async () => {

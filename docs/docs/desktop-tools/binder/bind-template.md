@@ -39,7 +39,7 @@ This tool acts on the workbook open in the local %product_name% instance, commun
   - `GET /v<x>/workbook` — resolve the sheet name to its id. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/getWorkbook)
   - `POST /v<x>/workbook:goToSheet` — focus the newly applied sheet. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/goToSheet)
   - `GET /v<x>/workbook/document` — re-read to verify the sheet took focus. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/getWorkbookDocument)
-- Reads the applied sheet's summary data to fill `summary_rows` (a failure is returned on `summary_rows_error` and never changes the applied result).
+- Reads the applied sheet's summary data to fill `summaryRows` (a failure is returned on `summaryRowsError` and never changes the applied result).
   - `GET /v<x>/workbook/worksheets` — resolve the applied sheet's id. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
   - `GET /v<x>/workbook/worksheets/{id}/summaryData` — read the summary rows. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/getWorksheetSummaryData)
 
@@ -115,7 +115,7 @@ The minimum confidence floor for accepting a match. `Range: 0-1`.
 
 ### `autoApply`
 
-Boolean (schema description: "Apply now."). When `true` and the ask binds to a fast-path-eligible template, the bound chart is applied to the live workbook in one step and the response is a trimmed applied receipt (`applied: true`, `sheet_name`, `worksheetId`, `phase_ms`). Pass `worksheetId` to the next tool that edits this sheet. When `false` or omitted, the tool returns the bound arguments and guidance without mutating the workbook.
+Boolean (schema description: "Apply now."). When `true` and the ask binds to a fast-path-eligible template, the bound chart is applied to the live workbook in one step and the response is a trimmed applied receipt (`applied: true`, `sheetName`, `worksheetId`, `phaseMs`). Pass `worksheetId` to the next tool that edits this sheet. When `false` or omitted, the tool returns the bound arguments and guidance without mutating the workbook.
 
 #### Example
 
@@ -131,7 +131,7 @@ The apply is a whole-document write. If the user changes the workbook between th
 
 #### Graceful fallback on apply failure
 
-If injecting the template, in-process validation, or the apply write fails, the response is `applied: false` with an `apply_error` and the bound `args` still present, so you can fall back to the template artifact path (`list-templates` → `list-available-fields` → `build-worksheets-from-templates` → `apply-worksheet`).
+If injecting the template, in-process validation, or the apply write fails, the response is `applied: false` with an `applyError` and the bound `args` still present, so you can fall back to the template artifact path (`list-templates` → `list-available-fields` → `build-worksheets-from-templates` → `apply-worksheet`).
 
 <hr />
 
@@ -206,7 +206,7 @@ Calculated fields to author into the workbook before the bind (schema descriptio
 - `datatype` — optional field data type.
 - `role` — optional field role.
 
-Invalid calculations (for example an empty formula) are rejected before any document load or bind. Authored calc captions are echoed back in `authored_calcs`.
+Invalid calculations (for example an empty formula) are rejected before any document load or bind. Authored calc captions are echoed back in `authoredCalcs`.
 
 #### Example
 
@@ -235,7 +235,7 @@ Each calculation is checked before the workbook is changed. A message for a calc
 - **`propose` and `escalate` are normal outcomes, not errors.** They report that the tool needs a chosen proposal or that no fast-path template fits — the response's `guidance` names the next step. Only a genuine failure (for example a failed workbook read) is returned as an error.
 - **Repeated retries for the same ask are blocked by this MCP server.** To prevent blind retry thrash, this MCP server's in-process guard tracks bind attempts per ask and returns a `blocked` outcome for a repeated proposal-absent call, an unchanged proposal, an exhausted single-retry budget, or an ask already determined not recoverable in the fast path. This guard lives on the MCP server, not in %product_name%; to proceed, change the proposal meaningfully based on the reported blockers, or take the fallback authoring path the guidance names.
 - **A reused sheet that still needs calculations cannot be a dashboard member.** When `worksheetId` is omitted and the ask matches a sheet already applied, a dashboard member that still has calculations waiting to be authored is refused: `deterministic worksheet "<title>" is a dashboard member sheet with pending calculations — missing calculations prevent safe reuse, and the dashboard member cannot be rebuilt in place`.
-- **Summary rows after apply.** The summary read is called with the applied sheet's title and without a column list. A failure from that read is returned on `summary_rows_error`. The helper's blank-worksheet message and its requested-column messages are not used on this call.
+- **Summary rows after apply.** The summary read is called with the applied sheet's title and without a column list. A failure from that read is returned on `summaryRowsError`. The helper's blank-worksheet message and its requested-column messages are not used on this call.
 
 ## Example results
 
@@ -244,7 +244,7 @@ Each calculation is checked before the workbook is changed. A message for a calc
 ```json
 {
   "status": "bound",
-  "used_llm": false,
+  "usedLlm": false,
   "args": {
     "template_name": "ranking-ordered-bar",
     "title": "Sales by Region",
@@ -265,9 +265,9 @@ Each calculation is checked before the workbook is changed. A message for a calc
 {
   "status": "bound",
   "applied": true,
-  "sheet_name": "Sales by Region",
+  "sheetName": "Sales by Region",
   "worksheetId": "{6F4D7C1A-2B3E-4F50-8A9B-0C1D2E3F4A5B}",
-  "phase_ms": { "bind": 42, "inject": 7, "apply": 118 },
+  "phaseMs": { "bind": 42, "inject": 7, "apply": 118 },
   "guidance": "Applied \"Sales by Region\" to the live workbook (bind 42ms, inject 7ms, apply 118ms). Done — no further tool calls needed."
 }
 ```

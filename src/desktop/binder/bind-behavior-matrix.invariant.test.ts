@@ -25,7 +25,7 @@ import type { BindingProposal } from './validate.js';
 //
 // bindTemplate is called with the TBM-derived runtime descriptors and NO proposal / NO
 // llmPropose, so every result
-// is the pure Call-1 no-LLM decision: 'bound' (used_llm=false) or 'propose'.
+// is the pure Call-1 no-LLM decision: 'bound' (usedLlm=false) or 'propose'.
 
 const FIXTURE = fs.readFileSync(
   path.join(process.cwd(), 'src', 'desktop', 'binder', 'fixtures', 'superstore-scratch-ref.xml'),
@@ -89,7 +89,7 @@ function withExtractApproxCount(field: string, count: number): string {
   return FIXTURE.slice(0, end) + extract + FIXTURE.slice(end);
 }
 
-// ── KNOWN ONE-SHOTS (bound, used_llm=false, correct template) ─────────────────
+// ── KNOWN ONE-SHOTS (bound, usedLlm=false, correct template) ─────────────────
 const ONE_SHOTS: ReadonlyArray<readonly [ask: string, template: string]> = [
   ['bar chart of Sales by Sub-Category', 'ranking-ordered-bar'],
   ['grouped bar chart of Sales by Category and Region', 'magnitude-paired-bar'],
@@ -178,7 +178,7 @@ const SAFE_PROPOSES: ReadonlyArray<readonly [ask: string, why: string]> = [
 // ── DISCOVER-AND-PIN: eligible templates NOT in the one-shot list. Natural ask built from
 //    the manifest's intent keywords + Superstore fields, RUN once, observed status pinned as
 //    pinned-current-behavior (no behavior change — this pins what IS). ─────────────
-// Pinned BOUND (bound → assert template + used_llm=false):
+// Pinned BOUND (bound → assert template + usedLlm=false):
 const PINNED_BOUND: ReadonlyArray<readonly [ask: string, template: string, note: string]> = [
   [
     'funnel chart of Sales by Segment',
@@ -257,11 +257,11 @@ describe('binder/bind-behavior-matrix — fixture contract', () => {
 });
 
 describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
-  it.each(ONE_SHOTS)('%s → bound %s (used_llm=false)', async (ask, template) => {
+  it.each(ONE_SHOTS)('%s → bound %s (usedLlm=false)', async (ask, template) => {
     const res = await bind(ask);
     expect(res.status).toBe('bound');
     if (res.status === 'bound') {
-      expect(res.used_llm).toBe(false);
+      expect(res.usedLlm).toBe(false);
       expect(res.args.template_name).toBe(template);
       expect(res.args.template_parameters.DATASOURCE).toBe(EXPECTED_DATASOURCE);
     }
@@ -271,7 +271,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     const res = await bind('bubble chart of Sales versus Profit by Product Name sized by Quantity');
     expect(res.status).toBe('bound');
     if (res.status !== 'bound') return;
-    expect(res.used_llm).toBe(false);
+    expect(res.usedLlm).toBe(false);
     expect(res.args.field_mapping).toEqual({
       '{{field_base_1}}': '[Sample - Superstore].[avg:Profit:qk]',
       '{{field_base_2}}': '[Sample - Superstore].[sum:Sales:qk]',
@@ -501,7 +501,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     expect(seen).toContain('ranking-ordered-bar');
     expect(res.status, JSON.stringify(res)).toBe('bound');
     if (res.status !== 'bound') return;
-    expect(res.used_llm).toBe(true);
+    expect(res.usedLlm).toBe(true);
     expect(res.args.template_name).toBe('ranking-ordered-bar');
     expect(Object.values(res.args.field_mapping)).toEqual(
       expect.arrayContaining([
@@ -549,7 +549,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       const res = await call2(pie(), { keepLargePie: true });
       expect(res.status, JSON.stringify(res)).toBe('bound');
       if (res.status !== 'bound') return;
-      expect(res.used_llm).toBe(true);
+      expect(res.usedLlm).toBe(true);
       expect(res.args.template_name).toBe('part-to-whole-pie-chart');
       expect(Object.values(res.args.field_mapping)).toEqual(
         expect.arrayContaining(['[Sample - Superstore].[none:State/Province:nk]']),
@@ -693,7 +693,7 @@ describe('binder/bind-behavior-matrix — DISCOVER-AND-PIN (pinned-current-behav
     const res = await bind(ask);
     expect(res.status, `${ask} pinned bound`).toBe('bound');
     if (res.status === 'bound') {
-      expect(res.used_llm).toBe(false);
+      expect(res.usedLlm).toBe(false);
       expect(res.args.template_name).toBe(template);
       expect(res.args.template_parameters.DATASOURCE).toBe(EXPECTED_DATASOURCE);
     }

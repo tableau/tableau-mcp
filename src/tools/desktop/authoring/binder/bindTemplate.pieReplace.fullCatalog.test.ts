@@ -139,13 +139,13 @@ describe('bind-template offered sorted-bar replacement on the full template cata
         ],
       },
     });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
     const m = /call bind-template with ask "([^"]+)" and worksheetId "([^"]+)"/.exec(body.guidance);
     invariant(m, body.guidance);
     expect(m[2]).toBe(body.worksheetId);
     const bar = await h.call({ ask: m[1], worksheetId: m[2] });
-    expect(bar).toMatchObject({ applied: true, sheet_name: body.sheet_name });
-    const sheet = extractSheetXml(h.live(), body.sheet_name);
+    expect(bar).toMatchObject({ applied: true, sheetName: body.sheetName });
+    const sheet = extractSheetXml(h.live(), body.sheetName);
     expect(sheet).toMatch(/<rows>\[Superstore\]\.\[none:Region:nk\]<\/rows>/);
     expect(sheet).toMatch(/<cols>\[Superstore\]\.\[sum:Sales:qk\]<\/cols>/);
   });
@@ -168,7 +168,7 @@ describe('bind-template offered sorted-bar replacement on the full template cata
         ],
       },
     });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
     const offer = /call bind-template with ask "([^"]+)" and worksheetId "([^"]+)"/.exec(
       body.guidance,
     );
