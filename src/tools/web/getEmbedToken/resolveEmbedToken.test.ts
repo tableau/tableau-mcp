@@ -59,6 +59,14 @@ describe('resolveEmbedToken', () => {
     expect(result.unwrapErr()).toBe('embed-token-not-available');
   });
 
+  it('never returns an external IdP JWT as an embed token', async () => {
+    const result = await resolveEmbedToken({
+      authConfig: { type: 'jwt', jwt: 'secret-idp-jwt', siteName: '' },
+    });
+
+    expect(result.unwrapErr()).toBe('embed-token-not-available');
+  });
+
   describe('uat embed token', async () => {
     const { privateKey } = await generateKeyPair('RS256', { extractable: true });
     const privateKeyPem = await exportPKCS8(privateKey);
