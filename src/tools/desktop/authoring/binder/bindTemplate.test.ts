@@ -8492,6 +8492,34 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     expect(reworded.reused).toBe(true);
   });
 
+  it('points the reuse rebuild hint at the remembered worksheet id', async () => {
+    const { getExecutor } = setupAutoApplyMocks({
+      inject: { ok: true, xml: INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW },
+      structuralReadback: true,
+    });
+
+    const first = body(
+      await getToolResult({
+        session: '1',
+        ask: 'bar chart of Sales by Region',
+        autoApply: true,
+        getExecutor,
+      }),
+    );
+    expect(typeof first.worksheetId).toBe('string');
+
+    const reused = body(
+      await getToolResult({
+        session: '1',
+        ask: 'Sales by Region as a bar chart',
+        autoApply: true,
+        getExecutor,
+      }),
+    );
+    expect(reused.reused).toBe(true);
+    expect(reused.guidance).toContain(`worksheetId:"${first.worksheetId}"`);
+  });
+
   it('omits desktopWarnings when Desktop returned none', async () => {
     const { getExecutor } = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW },

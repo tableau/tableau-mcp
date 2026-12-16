@@ -3437,7 +3437,7 @@ function reusedSheetResult(
         // prose contradict the receipt after a user edits the remembered sheet.
         `The remembered sheet "${remembered.sheetName}" (template ${remembered.template}) ` +
         'is still present by name, so no second copy was created. To rebuild it, call ' +
-        `bind-template again with worksheetId:"${remembered.sheetName}".`,
+        `bind-template again with worksheetId:"${remembered.worksheetId ?? remembered.sheetName}".`,
     },
     prefillNextAction('Rebuild sheet with worksheetId'),
   );
@@ -4380,6 +4380,10 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               ) {
                 sessionRouteState.recordAppliedSheet(resolvedSession, sheetSignature, {
                   sheetName: appliedResult.sheetName,
+                  ...('worksheetId' in appliedResult &&
+                  typeof appliedResult.worksheetId === 'string'
+                    ? { worksheetId: appliedResult.worksheetId }
+                    : {}),
                   template: res.args.templateName,
                 });
               }
