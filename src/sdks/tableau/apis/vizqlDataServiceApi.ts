@@ -536,6 +536,23 @@ export const querySchema = z.strictObject({
   parameters: z.array(queryParameterSchema).optional(),
 });
 
+// Only tool discovery uses these names. Shared VDS validators retain their inline schema.
+export function getNamedQueryInputSchema(): z.core.JSONSchema.BaseSchema {
+  const metadata = z
+    .registry<{ id: string }>()
+    .add(functionSchema, { id: 'FieldFunction' })
+    .add(tableCalcSpecificationSchema, { id: 'TableCalculation' })
+    .add(filterFieldSchema, { id: 'FilterField' })
+    .add(tableCalcFieldReferenceSchema, { id: 'TableCalculationField' })
+    .add(tableCalcCustomSortSchema, { id: 'TableCalculationCustomSort' })
+    .add(secondaryTableCalcSpecificationSchema, { id: 'SecondaryTableCalculation' })
+    .add(periodTypeSchema, { id: 'DatePeriodType' });
+  for (const calculation of secondaryTableCalcSpecificationSchema.options) {
+    metadata.add(calculation, { id: calculation.shape.tableCalcType.value });
+  }
+  return z.toJSONSchema(querySchema, { target: 'draft-2020-12', io: 'input', metadata });
+}
+
 const queryDatasourceOptionsSchema = queryOptionsSchema.and(
   z
     .object({

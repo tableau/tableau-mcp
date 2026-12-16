@@ -11,6 +11,12 @@ sidebar_position: 3
 Executes VizQL queries against a published Tableau data source to answer business questions from
 your data. The tool is read-only: it runs the query you supply and returns the resulting rows.
 
+## Tool discovery
+
+The standalone Web server over stdio describes shared query rules once in `inputSchema.$defs`.
+Clients that read the schema can follow local `$ref` pointers within the same tool definition.
+The same query arguments and validation apply.
+
 ## APIs called
 
 This tool runs its queries against the VizQL Data Service (VDS) API (served by Tableau Cloud or

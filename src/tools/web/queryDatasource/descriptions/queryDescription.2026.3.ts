@@ -1,6 +1,21 @@
 export const queryDatasourceToolDescription20263 = `# Query Tableau Data Source Tool
 
-Executes VizQL queries against a Tableau data source (identified by \`datasourceLuid\`) to answer business questions, retrieving aggregated and filtered data with proper sorting and grouping. The \`datasourceLuid\` may be a published or an embedded (workbook) data source — including embedded LUIDs from \`get-workbook\`'s \`upstreamDatasources\` (\`datasourceType: 'embedded'\`); prefer the embedded copy when both exist, as it carries the workbook's local field semantics and calculations. Embedded querying must be enabled on the site — when a LUID comes from \`get-workbook\`, its \`queryability.isQueryable\` flag tells you up front whether you can query it (\`false\` → skip, and \`queryability.reason\` explains why); otherwise, querying a data source that isn't enabled returns a clear "not enabled" error. When querying an embedded data source, also pass \`workbookLuid\`: the LUID of the workbook it belongs to (the workbook LUID you passed to \`get-workbook\`). The server configuration may restrict access to embedded data sources based on their workbook.
+Executes VizQL queries against a Tableau data source (identified by \`datasourceLuid\`) to answer business questions, retrieving aggregated and filtered data with proper sorting and grouping.
+
+## Query rules (follow these to avoid tool errors)
+- Pass "query" as a JSON object, never as a string.
+- Calculated fields: every field with "calculation" needs "fieldCaption" set to a NEW name that is not already a field in the datasource. "fieldAlias" is only a display label and does not replace "fieldCaption".
+- Null checks in formulas: use ISNULL([X]) or NOT ISNULL([X]). SQL "IS NULL" / "IS NOT NULL" is a syntax error.
+- Mixing an aggregate with a {FIXED ...} expression: wrap the LOD in an aggregate, e.g. SUM([Sales]) / MIN({FIXED [Region] : SUM([Sales])}).
+- RANK, RUNNING_SUM, WINDOW_* and other table calculation functions inside "calculation" need "tableCalculation" with "tableCalcType": "CUSTOM".
+- One filter per field (YEAR and MONTH of the same date count as one field; use one QUANTITATIVE_DATE range). For a second condition on a field, filter a calculated field instead, e.g. {"calculation": "NOT ISNULL([Customer ID])"}.
+- Aggregate thresholds: a filter's field cannot use COUNTD/SUM. Use a CONDITION filter with comparison and value INSIDE "condition":
+  {"field": {"fieldCaption": "Customer ID"}, "filterType": "CONDITION", "condition": {"fieldCaption": "Order ID", "function": "COUNTD", "comparison": ">=", "value": 10}}
+- SET filters need at least one value. To exclude nulls use "values": [null], "exclude": true; otherwise omit the filter.
+- sortDirection and sortPriority go on a field, not on "query". Parameters go inside "query", not at the top level.
+- binSize works only on measure fields. For other numeric fields, bin with a calculation such as FLOOR([X] / 5) * 5.
+
+The \`datasourceLuid\` may be a published or an embedded (workbook) data source — including embedded LUIDs from \`get-workbook\`'s \`upstreamDatasources\` (\`datasourceType: 'embedded'\`); prefer the embedded copy when both exist, as it carries the workbook's local field semantics and calculations. Embedded querying must be enabled on the site — when a LUID comes from \`get-workbook\`, its \`queryability.isQueryable\` flag tells you up front whether you can query it (\`false\` → skip, and \`queryability.reason\` explains why); otherwise, querying a data source that isn't enabled returns a clear "not enabled" error. When querying an embedded data source, also pass \`workbookLuid\`: the LUID of the workbook it belongs to (the workbook LUID you passed to \`get-workbook\`). The server configuration may restrict access to embedded data sources based on their workbook.
 
 ## Error Prevention
 - **Profile first** (COUNT) for "all records" asks, high-cardinality fields without filters, or likely row-level results on large tables
