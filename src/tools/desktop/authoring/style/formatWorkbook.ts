@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok, Result } from 'ts-results-es';
 import { z } from 'zod';
 
@@ -28,10 +28,10 @@ const changeSchema = z.object({
   sheet: z.string(),
   showLabels: z.boolean().optional(),
   numberFormats: z
-    .array(z.record(z.unknown()))
+    .array(z.record(z.string(), z.unknown()))
     .optional()
     .describe('{field,kind:number|currency|percentage,decimals:0-2,displayUnits,currencySymbol}'),
-  colors: z.record(z.string()).optional().describe('member: #rrggbb'),
+  colors: z.record(z.string(), z.string()).optional().describe('member: #rrggbb'),
   colorField: z.string().optional(),
   cornerRadius: z.number().int().optional(),
   zoneIds: z.array(z.string()).optional(),

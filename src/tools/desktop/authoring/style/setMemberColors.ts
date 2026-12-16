@@ -4,10 +4,6 @@ import { z } from 'zod';
 
 import type { ExecuteCommandWarning } from '../../../../desktop/externalApi/executorTypes.js';
 import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
-import {
-  endpointNotInThisBuild,
-  isRouteMissing,
-} from '../../../../desktop/externalApi/toolUtils.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import {
   extractColorMaps,
