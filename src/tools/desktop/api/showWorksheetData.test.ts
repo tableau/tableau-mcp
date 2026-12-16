@@ -54,6 +54,29 @@ describe('show-worksheet-data', () => {
     expect(JSON.stringify(result)).not.toContain('private-cell');
   });
 
+  it('describes an empty sheet without promising rows or leaving a dangling separator', async () => {
+    vi.spyOn(sessionResolution, 'resolveSession').mockReturnValue(Ok('42'));
+    const executor = makeExecutorMock({
+      listWorksheets: vi
+        .fn()
+        .mockResolvedValue(Ok({ worksheets: [{ id: 'w1', name: 'Sales', datasources: [] }] })),
+    });
+    const extra = {
+      ...getMockRequestHandlerExtra(),
+      getExecutor: vi.fn().mockResolvedValue(executor),
+    };
+    const callback = await Provider.from(getShowWorksheetDataTool(extra.server).callback);
+    const result = await callback({ worksheet: 'Sales' }, extra);
+    expect(result.content).toEqual([
+      { type: 'text', text: 'Sales · 0 rows x 0 columns. No rows returned for this worksheet.' },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      rowCount: 0,
+      truncated: false,
+      note: 'No rows returned for this worksheet.',
+    });
+  });
+
   it('preserves a typed error thrown when resolving the executor', async () => {
     vi.spyOn(sessionResolution, 'resolveSession').mockReturnValue(Ok('42'));
     const error = new DesktopApiVersionTooOldError({

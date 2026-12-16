@@ -87,7 +87,10 @@ async function refresh(current: Target): Promise<void> {
   button.disabled = true;
   status.textContent = 'Reading from Desktop…';
   try {
-    const result = await app.callServerTool({ name: 'get-summary-data', arguments: current });
+    const result = await app.callServerTool({
+      name: 'get-summary-data',
+      arguments: { ...current, maxRows: current.maxRows + 1 },
+    });
     if (target !== current) return;
     const block = result.content[0];
     if (result.isError || block?.type !== 'text') throw new Error();
@@ -102,8 +105,9 @@ async function refresh(current: Target): Promise<void> {
       return;
     }
     render({ columns: summaryData.columns, rows });
-    const limit = count >= current.maxRows ? ' · Preview limit reached' : '';
-    status.textContent = `${count} ${count === 1 ? 'row' : 'rows'} · ${summaryData.columns.length} columns${limit}`;
+    const limit = summaryData.rows.length > current.maxRows ? ' · Preview limit reached' : '';
+    const columns = summaryData.columns.length;
+    status.textContent = `${count} ${count === 1 ? 'row' : 'rows'} · ${columns} ${columns === 1 ? 'column' : 'columns'}${limit}`;
   } catch {
     if (target !== current) return;
     data.replaceChildren();

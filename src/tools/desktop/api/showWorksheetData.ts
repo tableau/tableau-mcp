@@ -79,7 +79,10 @@ export const getShowWorksheetDataTool = (
                   columns,
                   rowCount,
                   truncated: summary.value.rows.length > maxRows,
-                  note: 'Rows are in the view. Call get-summary-data for values.',
+                  note:
+                    rowCount === 0
+                      ? 'No rows returned for this worksheet.'
+                      : 'Rows are in the view. Call get-summary-data for values.',
                   shape: `${rowLabel(rowCount)} x ${columns.length} ${columns.length === 1 ? 'column' : 'columns'}`,
                 });
               },
@@ -92,12 +95,15 @@ export const getShowWorksheetDataTool = (
           const preview = metadata.truncated
             ? `first ${rowLabel(metadata.rowCount)} (preview limit; the sheet may have more)`
             : metadata.shape;
+          const summary = [metadata.worksheet.name, preview, metadata.columns.join(', ')]
+            .filter(Boolean)
+            .join(' · ');
           return {
             structuredContent: metadata,
             content: [
               {
                 type: 'text',
-                text: `${metadata.worksheet.name} · ${preview} · ${metadata.columns.join(', ')}. ${metadata.note}`,
+                text: `${summary}. ${metadata.note}`,
               },
             ],
           };
