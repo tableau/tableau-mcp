@@ -370,7 +370,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
 
     expect(dataValueQuestion).toMatchObject({
       action:
-        'on a populated worksheet, pass its get-sheets id to get-summary-data; answer only from returned rows.',
+        'on a populated worksheet, pass its get-sheets id as worksheetId to get-summary-data; answer only from returned rows.',
       stopConditions: ['answer only from returned rows'],
       requiredEvidence: ['get-summary-data returned rows'],
     });
