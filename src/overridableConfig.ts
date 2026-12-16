@@ -22,6 +22,7 @@ export const overridableVariables = [
   'DISABLE_METADATA_API_REQUESTS',
   'STALE_CONTENT_MIN_AGE_DAYS',
   'STALE_CONTENT_MAX_ROWS',
+  'PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED',
 ] as const satisfies ReadonlyArray<keyof ProcessEnvWeb>;
 
 export const STALE_CONTENT_MIN_AGE_DAYS_DEFAULT = 90;
@@ -33,7 +34,11 @@ const STALE_CONTENT_MAX_ROWS_MIN = 1;
 const STALE_CONTENT_MAX_ROWS_MAX = 10000;
 
 export const requestOverridableVariables = overridableVariables.filter(
-  (v) => v !== 'ALLOWED_REQUEST_OVERRIDES' && v !== 'INCLUDE_TOOLS' && v !== 'EXCLUDE_TOOLS',
+  (v) =>
+    v !== 'ALLOWED_REQUEST_OVERRIDES' &&
+    v !== 'INCLUDE_TOOLS' &&
+    v !== 'EXCLUDE_TOOLS' &&
+    v !== 'PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED',
 );
 
 type OverridableVariable = (typeof overridableVariables)[number];
@@ -74,6 +79,8 @@ export class OverridableConfig {
 
   staleContentMinAgeDays: number;
   staleContentMaxRows: number;
+
+  publishEmbedPublishedDataSourceCredentialsEnabled: boolean;
 
   /**
    * General pattern for overriding variables:
@@ -165,6 +172,14 @@ export class OverridableConfig {
       siteOverrides,
       requestOverrides,
     );
+
+    // PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED
+    // Unlike the other variables, the site setting cannot widen the ENVIRONMENT: the MCP server
+    // operator must allow it and the site must opt in, because it lets every viewer of a workbook
+    // query its published data sources as the publisher. Requests can never set it.
+    this.publishEmbedPublishedDataSourceCredentialsEnabled =
+      envVariables.PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED === 'true' &&
+      siteOverrides.PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED === 'true';
   }
 
   getAllowedRequestOverrides(
