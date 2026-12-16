@@ -47,10 +47,17 @@ export const SkillsListRequestSchema = z.object({
 // Handlers take any params and validate them themselves, so bad params return our -32602 message.
 export const SkillsHandlerParamsSchema = z.unknown();
 
+/** Cache-scope marker defined by SEP-2549 / SEP-2640. */
+export const SkillCacheScopeSchema = z.enum(['private', 'public']);
+
+export type SkillCacheScope = z.infer<typeof SkillCacheScopeSchema>;
+
 export const SkillsListResultSchema = z.object({
   resultType: z.literal('complete'),
   skills: z.array(SkillEntrySchema),
   nextCursor: z.string().optional(), // omitted on the final page
+  ttlMs: z.number().int().nonnegative(),
+  cacheScope: SkillCacheScopeSchema,
 });
 
 export type SkillsListResult = z.infer<typeof SkillsListResultSchema>;
@@ -64,6 +71,8 @@ export const SkillsGetRequestSchema = z.object({
 export const SkillsGetResultSchema = z.object({
   resultType: z.literal('complete'),
   skill: SkillEntrySchema,
+  ttlMs: z.number().int().nonnegative(),
+  cacheScope: SkillCacheScopeSchema,
 });
 
 export type SkillsGetResult = z.infer<typeof SkillsGetResultSchema>;
