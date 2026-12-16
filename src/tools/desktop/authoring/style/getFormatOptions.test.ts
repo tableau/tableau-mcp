@@ -1,11 +1,23 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
-import { Ok } from 'ts-results-es';
+import { Err, Ok } from 'ts-results-es';
 
+import { makeExecutorMock } from '../../../../desktop/externalApi/executor.mock.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
+import { TableauDesktopToolContext } from '../../toolContext.js';
 import { getMockRequestHandlerExtra } from '../../toolContext.mock.js';
 import { getGetFormatOptionsTool } from './getFormatOptions.js';
+import { DATA_MAX_ROWS } from './memberColorsData.js';
+import {
+  datasourceDoc,
+  encodingXml,
+  FIELD_CATEGORY,
+  SET_CI,
+  STRING_CI,
+  styleXml,
+  worksheetXml,
+} from './memberColorsTestFixtures.js';
 
 const WORKSHEET_XML = `<worksheet name='Sales by Category'>
   <table>
@@ -22,6 +34,8 @@ const WORKSHEET_XML = `<worksheet name='Sales by Category'>
   </table>
 </worksheet>`;
 
+const CATEGORY_MEMBERS = ['Furniture', 'Office Supplies', 'Technology'];
+
 describe('get-format-options tool', () => {
   it('is a read-only tool', () => {
     const tool = getGetFormatOptionsTool(new DesktopMcpServer());
@@ -29,56 +43,231 @@ describe('get-format-options tool', () => {
     expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
   });
 
-  it('reads the current labels and number formats of each worksheet', async () => {
-    const { result } = await callTool(['Sales by Category']);
+  it('reads the labels toggle and number formats of a sheet with nothing on Color', async () => {
+    const { result, executor } = await callTool(['Sales by Category']);
 
-    expect(result.isError).toBe(false);
-    invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text)).toEqual({
-      worksheets: [
+    expect(body(result)).toEqual({
+      sheets: [
         {
-          worksheet: 'Sales by Category',
-          showLabels: true,
-          numberFormats: [
+          sheet: 'Sales by Category',
+          controls: [
             {
+              id: 'showLabels',
+              kind: 'toggle',
+              group: 'labels',
+              label: 'Show mark labels',
+              property: 'showLabels',
+              value: true,
+            },
+            {
+              id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]',
+              kind: 'numberFormat',
+              group: 'numberFormats',
+              label: 'Sales',
+              property: 'numberFormats',
               field: '[Sample - Superstore].[sum:Sales:qk]',
-              caption: 'Sales',
-              current: { kind: 'percentage', decimals: 1 },
+              value: { kind: 'percentage', decimals: 1 },
+              customFormat: false,
             },
           ],
         },
       ],
     });
+    expect(executor.listWorkbookDatasources).not.toHaveBeenCalled();
+  });
+
+  it('lists member colors with current colors and null palette defaults', async () => {
+    const { result } = await callTool(['L1'], {
+      sheetXml: worksheetXml(),
+      datasource: datasourceDoc({
+        instances: STRING_CI,
+        style: styleXml(
+          encodingXml(FIELD_CATEGORY, [
+            ['#FF0000', '&quot;Furniture&quot;'],
+            ['#00ff00', '&quot;Retired&quot;'],
+          ]),
+        ),
+      }),
+    });
+
+    expect(controls(result).find(({ kind }) => kind === 'memberColors')).toEqual({
+      id: 'memberColors:[none:Category:nk]',
+      kind: 'memberColors',
+      group: 'colors',
+      label: 'Category',
+      property: 'colors',
+      field: '[none:Category:nk]',
+      members: [
+        { member: 'Furniture', color: '#ff0000' },
+        { member: 'Office Supplies', color: null },
+        { member: 'Technology', color: null },
+        { member: 'Retired', color: '#00ff00' },
+      ],
+      truncated: false,
+    });
+  });
+
+  it('orders controls labels, colors, then number formats', async () => {
+    const sheetXml = worksheetXml().replace(
+      '<style />',
+      "<style><style-rule element='label'><format attr='text-format' field='[superstore].[sum:Sales:qk]' value='p0%'/></style-rule></style>",
+    );
+    const { result } = await callTool(['L1'], { sheetXml });
+
+    expect(controls(result).map(({ group }) => group)).toEqual([
+      'labels',
+      'colors',
+      'numberFormats',
+    ]);
+  });
+
+  it('caps the members at 24 and flags the rest as truncated', async () => {
+    const members = Array.from({ length: 30 }, (_, index) => `Member ${index}`);
+    const { result } = await callTool(['L1'], { sheetXml: worksheetXml(), members });
+
+    const colors = controls(result).find(({ kind }) => kind === 'memberColors');
+    expect(colors?.members).toHaveLength(24);
+    expect(colors?.truncated).toBe(true);
+  });
+
+  it('returns a disabled colors control when the field on Color is unsupported', async () => {
+    const { result, executor } = await callTool(['L1'], {
+      sheetXml: worksheetXml({
+        panes: ['[superstore].[io:Sub-Category Set:nk]'],
+        instances: [SET_CI],
+      }),
+    });
+
+    expect(controls(result).find(({ kind }) => kind === 'memberColors')).toEqual({
+      id: 'memberColors:[io:Sub-Category Set:nk]',
+      kind: 'memberColors',
+      group: 'colors',
+      label: 'Sub-Category Set',
+      property: 'colors',
+      field: '[io:Sub-Category Set:nk]',
+      members: [],
+      truncated: false,
+      disabledReason: '"Sub-Category Set" is a set; colors can be set only on fields.',
+    });
+    expect(executor.getDatasourceDocument).not.toHaveBeenCalled();
+  });
+
+  it('returns a disabled colors control when the datasource is not in the workbook', async () => {
+    const { result } = await callTool(['L1'], {
+      sheetXml: worksheetXml(),
+      executorOverrides: {
+        listWorkbookDatasources: vi.fn().mockResolvedValue(Ok({ datasources: [] })),
+      },
+    });
+
+    expect(controls(result).find(({ kind }) => kind === 'memberColors')).toMatchObject({
+      members: [],
+      disabledReason: 'Datasource "superstore" is not in the workbook.',
+    });
+  });
+
+  it('returns a disabled colors control and keeps the other controls when the datasource read fails', async () => {
+    const { result } = await callTool(['L1'], {
+      sheetXml: worksheetXml(),
+      executorOverrides: {
+        getDatasourceDocument: vi.fn().mockResolvedValue(
+          Err({
+            type: 'command-failed',
+            error: { code: 'read-failed', message: 'Read failed.', recoverable: false },
+          }),
+        ),
+      },
+    });
+
+    const sheetControls = controls(result);
+    expect(sheetControls.map(({ group }) => group)).toContain('labels');
+    expect(sheetControls.find(({ kind }) => kind === 'memberColors')).toMatchObject({
+      members: [],
+      disabledReason: expect.stringContaining('Read failed.'),
+    });
+  });
+
+  it('flags the members as truncated when the data read hits the row limit', async () => {
+    const members = Array.from({ length: DATA_MAX_ROWS }, (_, index) => `Member ${index % 3}`);
+    const { result } = await callTool(['L1'], { sheetXml: worksheetXml(), members });
+
+    const colors = controls(result).find(({ kind }) => kind === 'memberColors');
+    expect(colors?.members).toHaveLength(3);
+    expect(colors?.truncated).toBe(true);
+  });
+
+  it('reads each datasource once across sheets', async () => {
+    const { result, executor } = await callTool(['L1', 'Sales by Category'], {
+      sheetXml: worksheetXml(),
+    });
+
+    expect(body(result).sheets).toHaveLength(2);
+    expect(executor.listWorkbookDatasources).toHaveBeenCalledTimes(1);
+    expect(executor.getDatasourceDocument).toHaveBeenCalledTimes(1);
   });
 
   it('refuses an unknown worksheet without reading any document', async () => {
-    const { result, getWorksheetDocument } = await callTool(['Missing']);
+    const { result, executor } = await callTool(['Missing']);
 
     expect(result.isError).toBe(true);
-    expect(getWorksheetDocument).not.toHaveBeenCalled();
+    expect(executor.getWorksheetDocument).not.toHaveBeenCalled();
   });
 });
 
-async function callTool(worksheets: string[]): Promise<{
-  result: CallToolResult;
-  getWorksheetDocument: ReturnType<typeof vi.fn>;
-}> {
-  const getWorksheetDocument = vi.fn().mockResolvedValue(new Ok({ xml: WORKSHEET_XML }));
-  const executor = {
-    instanceId: 'desktop-instance',
-    listWorksheets: vi
+async function callTool(
+  worksheets: string[],
+  {
+    sheetXml = WORKSHEET_XML,
+    datasource = datasourceDoc({ instances: STRING_CI }),
+    members = CATEGORY_MEMBERS,
+    executorOverrides = {},
+  }: {
+    sheetXml?: string;
+    datasource?: string;
+    members?: string[];
+    executorOverrides?: Parameters<typeof makeExecutorMock>[0];
+  } = {},
+): Promise<{ result: CallToolResult; executor: ReturnType<typeof makeExecutorMock> }> {
+  const executor = makeExecutorMock({
+    listWorksheets: vi.fn().mockResolvedValue(
+      Ok({
+        worksheets: [
+          { id: 'worksheet-1', name: 'Sales by Category' },
+          { id: 'ws-1', name: 'L1' },
+        ],
+      }),
+    ),
+    getWorksheetDocument: vi.fn().mockResolvedValue(Ok({ xml: sheetXml })),
+    listWorkbookDatasources: vi
       .fn()
-      .mockResolvedValue(
-        new Ok({ worksheets: [{ id: 'worksheet-1', name: 'Sales by Category' }] }),
-      ),
-    getWorksheetDocument,
-  };
+      .mockResolvedValue(Ok({ datasources: [{ id: 'superstore', name: 'superstore' }] })),
+    getDatasourceDocument: vi.fn().mockResolvedValue(Ok({ xml: datasource })),
+    getWorksheetSummaryData: vi.fn().mockResolvedValue(
+      Ok({
+        columns: [{ name: 'Category', dataType: 'cstring' }],
+        rows: members.map((member) => [member]),
+      }),
+    ),
+    ...executorOverrides,
+  });
   const extra = {
     ...getMockRequestHandlerExtra(),
-    getExecutor: vi.fn().mockResolvedValue(executor),
+    getExecutor: vi
+      .fn()
+      .mockResolvedValue(executor) as unknown as TableauDesktopToolContext['getExecutor'],
   };
   const tool = getGetFormatOptionsTool(new DesktopMcpServer());
   const callback = await Provider.from(tool.callback);
   const result = await callback({ session: '12345', worksheets }, extra);
-  return { result, getWorksheetDocument };
+  return { result, executor };
+}
+
+function body(result: CallToolResult): Record<string, any> {
+  expect(result.isError).toBe(false);
+  invariant(result.content[0].type === 'text');
+  return JSON.parse(result.content[0].text);
+}
+
+function controls(result: CallToolResult): Array<Record<string, any>> {
+  return body(result).sheets[0].controls;
 }
