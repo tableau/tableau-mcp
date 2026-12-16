@@ -393,7 +393,7 @@ export default function ReleaseNotes(): ReactNode {
                           <span className={styles.category}>{group.category}</span>
                           <ul className={styles.sublist}>
                             {group.items.map((entry) => (
-                              <li key={`${entry.toolName}-${entry.changeType}`}>
+                              <li key={`${entry.toolName}-${entry.docPath}-${entry.changeType}`}>
                                 <ChangeBadge type={entry.changeType} />{' '}
                                 <TitleAndSummary entry={entry} />
                               </li>

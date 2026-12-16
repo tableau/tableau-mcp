@@ -34,7 +34,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 
 ```json
 {
-  "applicationVersion": "2026.1",
+  "applicationVersion": "2026.1.0",
   "build": "20261.26.0701.1234",
   "edition": "Professional",
   "os": "macOS",
