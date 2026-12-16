@@ -26,7 +26,7 @@ export const getRenameSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
     description: 'Rename a worksheet, dashboard, or storyboard by name or id.',
     annotations: {
       readOnlyHint: false,
-      destructiveHint: true, // replaces the sheet's existing name
+      destructiveHint: false,
       idempotentHint: false,
       openWorldHint: false,
     },

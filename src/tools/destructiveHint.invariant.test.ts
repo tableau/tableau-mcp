@@ -27,9 +27,10 @@ const NON_DESTRUCTIVE_WRITE_TOOLS: Record<string, string> = {
   'refresh-datasource': 're-reads data from its source',
   'reload-extensions': 'reloads extension pages',
   'reload-workspace-extension': 'syncs the Extensions menu with the Packages folder',
-  // Desktop: changes only how a view looks; no data, fields, or sheets are removed
+  // Desktop: cosmetic changes; no data, fields, or sheets are removed
   'format-dashboard-zones': 'restyles dashboard zones',
   'format-worksheets': 'restyles worksheet labels and number formats',
+  'rename-sheet': 'changes the sheet name; can be renamed back',
   'sort-worksheet': 'changes sort order',
   // Desktop: adds new content
   'add-dashboard': 'adds a new sheet',
