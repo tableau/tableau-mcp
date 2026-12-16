@@ -89,6 +89,13 @@ The pageSize argument.
 The limit argument.
 
 {/* tool-details */}
+
+## Registration
+
+The server uses `tableau:flows:read` to check which flows the caller can see before listing this
+tool. If you use scoped Tableau credentials, grant this scope alongside the scopes for tool calls.
+If the visibility check is denied, the tool is omitted.
+
 ## Caller-role visibility
 
 - **Non-admin callers** — Tableau returns the scheduled tasks only for flows the caller owns.
