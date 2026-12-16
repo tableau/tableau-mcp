@@ -1743,6 +1743,43 @@ describe('publishWorkbookTool', () => {
     },
   );
 
+  it.each([
+    { groupings: true, checks: true },
+    { groupings: false, checks: false },
+  ])(
+    'counts a group scope for the overwrite check when scope groupings are $groupings',
+    async ({ groupings, checks }) => {
+      vi.stubEnv('ENABLE_SCOPE_GROUPINGS', String(groupings));
+      mocks.mockValidateWorkbookAndUpload.mockResolvedValue({
+        timestamp: '2026-06-10T14:32:18.456Z',
+        uploadId: 'validated-upload-id',
+      });
+      const extra = getMockExtra();
+      extra.config.oauth = { ...extra.config.oauth, enforceScopes: true, advertiseApiScopes: true };
+      extra.authInfo = {
+        token: 'test-token',
+        clientId: 'test-client',
+        scopes: ['tableau:test_group:all'],
+      };
+      const callback = await Provider.from(getPublishWorkbookTool(new WebMcpServer()).callback);
+
+      const result = await callback(
+        { ...validArgs, workbookFilePath: undefined, personalSpace: true, overwrite: true },
+        extra,
+      );
+
+      expect(mocks.sessionEvents.includes('open:overwrite-check')).toBe(checks);
+      invariant(result.content[0].type === 'text');
+      if (checks) {
+        expect(result.isError).toBe(false);
+      } else {
+        expect(result.content[0].text).toContain(
+          'because the optional tableau:content:read scope was not granted',
+        );
+      }
+    },
+  );
+
   it('does not fetch permissions for a Personal Space publish', async () => {
     mocks.mockIsFeatureEnabled.mockResolvedValue(true);
     mocks.mockValidateWorkbookAndUpload.mockResolvedValue({
