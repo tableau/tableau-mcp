@@ -148,8 +148,8 @@ describe('bind-template datasource scope with the real binder', () => {
       ).toHaveLength(1);
       const second = body(await call({ datasourceId: datasource, proposal: PROPOSAL }));
       expect(second.status, JSON.stringify(second)).toBe('bound');
-      expect(second.args.template_parameters.DATASOURCE).toBe(SOURCE);
-      expect(second.args.field_mapping).toMatchObject({
+      expect(second.args.templateParameters.DATASOURCE).toBe(SOURCE);
+      expect(second.args.fieldMapping).toMatchObject({
         '{{field_base_1}}': `[${SOURCE}].[none:Region:nk]`,
         '{{field_base_2}}': `[${SOURCE}].[sum:Sales:qk]`,
       });
@@ -158,7 +158,7 @@ describe('bind-template datasource scope with the real binder', () => {
 
   it('inherits scope on an omitted Call-2 datasource and allows an equivalent caption', async () => {
     await call({ datasourceId: SOURCE });
-    expect(body(await call({ proposal: PROPOSAL })).args.template_parameters.DATASOURCE).toBe(
+    expect(body(await call({ proposal: PROPOSAL })).args.templateParameters.DATASOURCE).toBe(
       SOURCE,
     );
     sessionRouteState.clear();
@@ -249,7 +249,7 @@ describe('bind-template datasource scope with the real binder', () => {
     );
     expect(rejected.reason).toBe('proposal_contract_mismatch');
     expect(rejected.call2Contract.arguments.datasourceId).toBe(SOURCE);
-    expect(body(await call({ proposal: PROPOSAL })).args.template_parameters.DATASOURCE).toBe(
+    expect(body(await call({ proposal: PROPOSAL })).args.templateParameters.DATASOURCE).toBe(
       SOURCE,
     );
   });
@@ -309,7 +309,7 @@ describe('bind-template datasource scope with the real binder', () => {
           (field) => field.name,
         ),
       ).not.toContain('Double Sales');
-      expect(result.args.template_parameters.DATASOURCE).toBe(SOURCE);
+      expect(result.args.templateParameters.DATASOURCE).toBe(SOURCE);
     },
   );
 
@@ -398,14 +398,14 @@ describe('keepLargePie grant is tied to the blocked datasource and target', () =
     await blockOn('federated.a');
     const replay = body(await withAsk({ datasourceId: 'Alpha', keepLargePie: true }));
     expect(replay.status, JSON.stringify(replay)).toBe('bound');
-    expect(replay.args.template_parameters.DATASOURCE).toBe('federated.a');
+    expect(replay.args.templateParameters.DATASOURCE).toBe('federated.a');
   });
 
   it('binds a replay with no datasource onto the blocked datasource', async () => {
     await blockOn('federated.a');
     const replay = body(await withAsk({ keepLargePie: true }));
     expect(replay.status, JSON.stringify(replay)).toBe('bound');
-    expect(replay.args.template_parameters.DATASOURCE).toBe('federated.a');
+    expect(replay.args.templateParameters.DATASOURCE).toBe('federated.a');
   });
 
   it('does not confirm a replay that changes worksheetId', async () => {
@@ -462,6 +462,6 @@ describe('keepLargePie grant is tied to the blocked datasource and target', () =
     expect(betaCalls).toHaveLength(0);
     const alpha = body(await withAsk({ datasourceId: 'federated.a', keepLargePie: true }));
     expect(alpha.status, JSON.stringify(alpha)).toBe('bound');
-    expect(alpha.args.template_parameters.DATASOURCE).toBe('federated.a');
+    expect(alpha.args.templateParameters.DATASOURCE).toBe('federated.a');
   });
 });

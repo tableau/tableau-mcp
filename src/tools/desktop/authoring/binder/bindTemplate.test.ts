@@ -408,11 +408,11 @@ const boundResult: BinderResult = {
   apply_hint: 'worksheet-path',
   apply_instruction: 'Create a sheet, substitute the fragment, then apply-worksheet.',
   args: {
-    template_name: 'bar-basic',
+    templateName: 'bar-basic',
     title: 'Sales by Region',
-    sheet_type: 'worksheet',
-    template_parameters: { DATASOURCE: 'Superstore' },
-    field_mapping: { cat: '[Region]', val: '[Sales]' },
+    sheetType: 'worksheet',
+    templateParameters: { DATASOURCE: 'Superstore' },
+    fieldMapping: { cat: '[Region]', val: '[Sales]' },
   },
 };
 const PIE_WORKBOOK_XML = `<?xml version='1.0' encoding='utf-8'?>
@@ -427,11 +427,11 @@ const PIE_WORKBOOK_XML = `<?xml version='1.0' encoding='utf-8'?>
 const boundPieResult: Extract<BinderResult, { status: 'bound' }> = {
   ...boundResult,
   args: {
-    template_name: 'part-to-whole-pie-chart',
+    templateName: 'part-to-whole-pie-chart',
     title: 'Sales by Region',
-    sheet_type: 'worksheet',
-    template_parameters: { DATASOURCE: 'Superstore' },
-    field_mapping: {
+    sheetType: 'worksheet',
+    templateParameters: { DATASOURCE: 'Superstore' },
+    fieldMapping: {
       '{{field_base_1}}': '[Superstore].[none:Region:nk]',
       '{{field_base_2}}': '[Superstore].[sum:Sales:qk]',
     },
@@ -794,11 +794,11 @@ const M7_RETURNS_FILTER_WORKBOOK_XML = M7_WORKBOOK_XML.replace(
 const boundM7TopNContextFilterResult: BinderResult = {
   ...boundViaProposalResult,
   args: {
-    template_name: 'ranking-ordered-bar',
+    templateName: 'ranking-ordered-bar',
     title: 'Top 10 Products',
-    sheet_type: 'worksheet',
-    template_parameters: { DATASOURCE: 'M7' },
-    field_mapping: {
+    sheetType: 'worksheet',
+    templateParameters: { DATASOURCE: 'M7' },
+    fieldMapping: {
       Region: '[M7].[none:product:nk]',
       Sales: '[M7].[sum:sales:qk]',
     },
@@ -819,11 +819,11 @@ const boundM7TwoFilterResult: BinderResult = {
 const boundWaterfallResult: BinderResult = {
   ...boundViaProposalResult,
   args: {
-    template_name: 'part-to-whole-waterfall',
+    templateName: 'part-to-whole-waterfall',
     title: 'P&amp;L Waterfall',
-    sheet_type: 'worksheet',
-    template_parameters: { DATASOURCE: 'PL' },
-    field_mapping: {
+    sheetType: 'worksheet',
+    templateParameters: { DATASOURCE: 'PL' },
+    fieldMapping: {
       Profit: '[PL].[sum:amount:qk]',
       'Sub-Category': '[PL].[none:line_item:nk]',
     },
@@ -840,8 +840,8 @@ const boundWaterfallWithAnchorResult: BinderResult = {
   ...boundWaterfallResult,
   args: {
     ...boundWaterfallResult.args,
-    field_mapping: {
-      ...boundWaterfallResult.args.field_mapping,
+    fieldMapping: {
+      ...boundWaterfallResult.args.fieldMapping,
       'Anchor Category': '[PL].[none:category:nk]',
     },
   },
@@ -943,7 +943,7 @@ describe('bindTemplateTool', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.status).toBe('bound');
-    expect(body.args.template_name).toBe('bar-basic');
+    expect(body.args.templateName).toBe('bar-basic');
     expect(body.guidance).toBe(NOT_APPLIED_GUIDANCE);
     expect(body.guidance.startsWith(NOT_APPLIED_GUIDANCE)).toBe(true);
     expect(body.guidance).toContain('autoApply:true');
@@ -1067,7 +1067,7 @@ describe('bindTemplateTool', () => {
         ...boundWaterfallWithSortResult,
         args: {
           ...boundWaterfallWithSortResult.args,
-          field_mapping: {
+          fieldMapping: {
             '{{field_base_1}}@sum': '[PL].[sum:amount:qk]',
             '{{field_base_2}}': '[PL].[none:line_item:nk]',
             '{{field_base_1}}@none': '[PL].[none:amount:qk]',
@@ -1084,7 +1084,7 @@ describe('bindTemplateTool', () => {
 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
-    expect(body.args.field_mapping).toEqual({
+    expect(body.args.fieldMapping).toEqual({
       '{{field_base_1}}@sum': '[PL].[sum:amount:qk]',
       '{{field_base_2}}': '[PL].[none:line_item:nk]',
       '{{field_base_1}}@none': '[PL].[none:amount:qk]',
@@ -1125,7 +1125,7 @@ describe('bindTemplateTool', () => {
       ...boundWaterfallWithSortResult,
       args: {
         ...boundWaterfallWithSortResult.args,
-        template_name: 'custom__template',
+        templateName: 'custom__template',
       },
     };
     vi.mocked(binderModule.bindTemplate).mockImplementation(async (args) => {
@@ -1588,7 +1588,7 @@ describe('bindTemplateTool', () => {
         datatype: 'string',
         datasource: 'Wide',
         isAggregated: false,
-        column_ref: `[Wide].[none:Field ${index}:nk]`,
+        columnRef: `[Wide].[none:Field ${index}:nk]`,
       }),
     );
 
@@ -2151,7 +2151,7 @@ describe('bindTemplateTool', () => {
       ask: 'Create a histogram of Sales with bins of 500.',
       bind: {
         ...boundResult,
-        args: { ...boundResult.args, template_name: 'distribution-histogram' },
+        args: { ...boundResult.args, templateName: 'distribution-histogram' },
       },
     },
   ])(
@@ -2917,7 +2917,7 @@ describe('bindTemplateTool', () => {
       datatype,
       datasource: 'DS',
       isAggregated: false,
-      column_ref: `[DS].[${name}]`,
+      columnRef: `[DS].[${name}]`,
     });
     const collisionWords = [
       'Booked',
@@ -3719,7 +3719,7 @@ describe('bindTemplateTool bind recovery gate', () => {
       args: {
         ...(boundM7TwoFilterResult as any).args,
         filters: undefined,
-        template_name: 'part-to-whole-pie-chart',
+        templateName: 'part-to-whole-pie-chart',
       },
     });
     const setup = (): ReturnType<typeof setupAutoApplyMocks> => {
@@ -4548,12 +4548,12 @@ function setupAutoApplyMocks({
   // The offered-bar dry bind lands on the stock SUM bar over Region and Sales, as the real binder does for a clean ask.
   vi.mocked(binderModule.bindTemplate).mockImplementation(async (args) =>
     bind.status === 'bound' &&
-    bind.args.template_name === 'part-to-whole-pie-chart' &&
+    bind.args.templateName === 'part-to-whole-pie-chart' &&
     args.ask.startsWith('sorted bar chart of ')
-      ? { ...bind, args: { ...boundPieResult.args, template_name: 'ranking-ordered-bar' } }
+      ? { ...bind, args: { ...boundPieResult.args, templateName: 'ranking-ordered-bar' } }
       : bind,
   );
-  const template = bind.status === 'bound' ? bind.args.template_name : 'bar-basic';
+  const template = bind.status === 'bound' ? bind.args.templateName : 'bar-basic';
   const catalog = mockedRuntimeCatalog();
   const base = catalog.get(template) ?? catalog.get('ranking-ordered-bar');
   invariant(base);
@@ -6205,8 +6205,8 @@ describe('bindTemplateTool autoApply gate', () => {
       ...boundWaterfallWithSortResult,
       args: {
         ...boundWaterfallWithSortResult.args,
-        template_parameters: { DATASOURCE: escapedName },
-        field_mapping: {
+        templateParameters: { DATASOURCE: escapedName },
+        fieldMapping: {
           Profit: `[${escapedName}].[sum:amount:qk]`,
           'Sub-Category': `[${escapedName}].[none:line_item:nk]`,
         },
@@ -6725,15 +6725,15 @@ describe('bindTemplateTool autoApply gate', () => {
       ...boundResult,
       args: {
         ...boundResult.args,
-        template_name: 'insights__kpi',
+        templateName: 'insights__kpi',
         title: 'Period change — Sales',
-        template_parameters: {
-          ...boundResult.args.template_parameters,
+        templateParameters: {
+          ...boundResult.args.templateParameters,
           METRIC_NAME: 'R&amp;amp;D Sales',
           VALUE_FORMAT: 'c&quot;$&quot;#,##0.0;-&quot;$&quot;#,##0.0',
         },
-        field_mapping: {
-          ...boundResult.args.field_mapping,
+        fieldMapping: {
+          ...boundResult.args.fieldMapping,
           '{{field_base_1}}': '[DS].[none:R&amp;amp;D:qk]',
         },
       },
@@ -7125,7 +7125,7 @@ describe('bindTemplateTool autoApply gate', () => {
       ...boundResult,
       args: {
         ...boundResult.args,
-        field_mapping: {
+        fieldMapping: {
           cat: '[Region]',
           val: '[Superstore].[usr:Calculation_1700000000000:qk]',
         },
@@ -7281,7 +7281,7 @@ describe('bindTemplateTool autoApply gate', () => {
       ...boundResult,
       args: {
         ...boundResult.args,
-        template_name: 'insights__kpi',
+        templateName: 'insights__kpi',
         title: 'Period change — Sales',
       },
     };
@@ -7743,7 +7743,7 @@ describe('bindTemplateTool autoApply graceful fallback', () => {
     // reacquire raw refs before constructing a fresh guarded artifact.
     expect(String(body.guidance)).toContain('inspect live worksheet state');
     expect(String(body.guidance)).toContain('list-available-fields');
-    expect(String(body.guidance)).toContain('RAW column_ref');
+    expect(String(body.guidance)).toContain('RAW columnRef');
     expect(String(body.guidance)).not.toContain('returned args');
     expect(String(body.guidance)).not.toContain('inject-template');
     // Apply is not attempted once inject fails.
@@ -8683,7 +8683,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       args: {
         ...boundResult.args,
         title: 'Profit by Category',
-        field_mapping: { cat: '[Category]', val: '[Profit]' },
+        fieldMapping: { cat: '[Category]', val: '[Profit]' },
       },
     });
     const second = body(
@@ -9387,7 +9387,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const mocks = setupAutoApplyMocks({
       bind: {
         ...boundResult,
-        args: { ...boundResult.args, template_name: 'ranking-ordered-bar' },
+        args: { ...boundResult.args, templateName: 'ranking-ordered-bar' },
         encodings: { filled: [], unfilled: [] },
         requestCoverage,
       },
@@ -9445,7 +9445,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       const mocks = setupAutoApplyMocks({
         bind: {
           ...boundResult,
-          args: { ...boundResult.args, template_name: 'ranking-ordered-bar' },
+          args: { ...boundResult.args, templateName: 'ranking-ordered-bar' },
           encodings: { filled: [], unfilled: [] },
           requestCoverage,
         },
@@ -9499,7 +9499,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     invariant(boundResult.status === 'bound');
     return {
       ...boundResult,
-      args: { ...boundResult.args, template_name: 'ranking-ordered-bar' },
+      args: { ...boundResult.args, templateName: 'ranking-ordered-bar' },
       encodings: { filled: [], unfilled: [] },
       requestCoverage: {
         version: 1,
@@ -9514,7 +9514,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     invariant(boundResult.status === 'bound');
     return {
       ...boundResult,
-      args: { ...boundResult.args, template_name: 'ranking-ordered-bar' },
+      args: { ...boundResult.args, templateName: 'ranking-ordered-bar' },
       encodings: { filled: [], unfilled: [] },
     };
   }
@@ -9694,7 +9694,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const mocks = setupAutoApplyMocks({
       bind: {
         ...boundResult,
-        args: { ...boundResult.args, template_name: 'distribution-histogram' },
+        args: { ...boundResult.args, templateName: 'distribution-histogram' },
       },
       inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
     });
@@ -9760,10 +9760,10 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
           ...boundResult,
           args: {
             ...boundResult.args,
-            template_name: 'distribution-histogram',
+            templateName: 'distribution-histogram',
             title: ask,
-            template_parameters: { DATASOURCE: datasource },
-            field_mapping: {
+            templateParameters: { DATASOURCE: datasource },
+            fieldMapping: {
               '{{field_base_1}}@cnt': `[${datasource}].[cnt:revenue:qk]`,
               '{{field_base_1}}@none': `[${datasource}].[none:revenue:qk]`,
             },
@@ -9865,7 +9865,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       const mocks = setupAutoApplyMocks({
         bind: {
           ...boundResult,
-          args: { ...boundResult.args, template_name: 'trend-line-chart' },
+          args: { ...boundResult.args, templateName: 'trend-line-chart' },
           encodings: { filled: [], unfilled: [] },
         },
         inject: {
@@ -10571,7 +10571,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
       ...boundPieResult,
       args: {
         ...boundPieResult.args,
-        field_mapping: {
+        fieldMapping: {
           '{{field_base_1}}': '[Nope].[none:Missing:nk]',
           '{{field_base_2}}': '[Nope].[sum:Missing2:qk]',
         },
@@ -10587,8 +10587,8 @@ describe('bindTemplateTool pie slice count after apply', () => {
       ...boundResult,
       args: {
         ...boundResult.args,
-        template_name: 'ranking-ordered-bar',
-        field_mapping: {
+        templateName: 'ranking-ordered-bar',
+        fieldMapping: {
           Region: '[Superstore].[none:Region:nk]',
           Sales: '[Superstore].[sum:Sales:qk]',
         },
@@ -10665,7 +10665,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     [
       'an AVG derivation',
       {
-        field_mapping: {
+        fieldMapping: {
           '{{field_base_1}}': '[Superstore].[none:Region:nk]',
           '{{field_base_2}}': '[Superstore].[avg:Sales:qk]',
         },
@@ -10674,7 +10674,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     [
       'a COUNT derivation',
       {
-        field_mapping: {
+        fieldMapping: {
           '{{field_base_1}}': '[Superstore].[none:Region:nk]',
           '{{field_base_2}}': '[Superstore].[cnt:Sales:qk]',
         },
@@ -11071,8 +11071,8 @@ describe('bindTemplateTool pie slice count after apply', () => {
     ...boundResult,
     args: {
       ...boundResult.args,
-      template_name: 'ranking-ordered-bar',
-      field_mapping: {
+      templateName: 'ranking-ordered-bar',
+      fieldMapping: {
         Region: '[Superstore].[none:Region:nk]',
         Sales: '[Superstore].[sum:Sales:qk]',
       },

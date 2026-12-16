@@ -127,7 +127,7 @@ describe('build-worksheets-from-templates', () => {
       derivationOverrides: expect.any(Object),
       topN: expect.any(Object),
     });
-    expect(schema.fieldMapping.description).toBe('Slot to column_ref.');
+    expect(schema.fieldMapping.description).toBe('Slot to columnRef.');
     expect(schema.derivationOverrides.description).toBe('Slot aggregations.');
     expect(schema.topN.description).toBe('Rank limit.');
     expect(schema).not.toHaveProperty('templates');

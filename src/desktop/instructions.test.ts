@@ -132,7 +132,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     );
     expect(rendered).toContain('Replace/supplement with bounded semantic discrete Detail');
     expect(rendered).toContain('finer than Color');
-    expect(rendered).toContain('use exact column_ref');
+    expect(rendered).toContain('use exact columnRef');
     expect(rendered).toContain('None: report/ask-user; never invent');
     expect(rendered).toContain('one-mark-per-category');
     expect(rendered).toContain('continuous color');

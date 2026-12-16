@@ -3,7 +3,7 @@
 // `summarizeSchema(workbookXml)` is the "cached schema summary" the binder
 // needs: a thin wrapper over `listAvailableFields` (src/metadata/field-builder.ts)
 // that also picks a single PRIMARY datasource. `listAvailableFields` already
-// returns the kinded, pure `FieldReference & {column_ref}` the resolver and the
+// returns the kinded, pure `FieldReference & {columnRef}` the resolver and the
 // planner use, so the binder reuses that exact source of truth rather than
 // re-parsing XML.
 //
@@ -32,7 +32,7 @@ export interface SchemaField {
   table?: string; // metadata-record parent-name for federated grain disambiguation
   isAggregated: boolean;
   isGroup?: boolean;
-  column_ref: string; // straight from listAvailableFields, e.g. "[Superstore].[sum:Sales:qk]"
+  columnRef: string; // straight from listAvailableFields, e.g. "[Superstore].[sum:Sales:qk]"
 }
 
 export interface SchemaSummary {
@@ -82,7 +82,7 @@ export function summarizeSchema(workbookXml: string, datasource?: string): Schem
       ...(f.table ? { table: f.table } : {}),
       isAggregated: !!f.isAggregated,
       ...(f.isGroup ? { isGroup: true } : {}),
-      column_ref: f.column_ref,
+      columnRef: f.columnRef,
     };
   });
 

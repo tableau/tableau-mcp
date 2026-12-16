@@ -67,7 +67,7 @@ export function searchWorkbookFields(
         datasource: field.datasource,
         caption: field.caption ?? fieldLocalName,
         localName: fieldLocalName,
-        columnRef: field.column_ref,
+        columnRef: field.columnRef,
         role: field.role,
         ...(field.datatype !== undefined ? { datatype: field.datatype } : {}),
         ...(field.formula !== undefined ? { formula: field.formula } : {}),

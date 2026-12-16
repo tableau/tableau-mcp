@@ -129,7 +129,7 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
   {
     kind: 'prose',
     id: 'dense-scatter-bubble',
-    text: 'Dense scatter/bubble + categorical color overrides terminal bind: get-xml(kind:worksheet, mode:inline) → list-available-fields → add-field → apply-worksheet. Replace/supplement with bounded semantic discrete Detail finer than Color; use exact column_ref. None: report/ask-user; never invent. Skip one-mark-per-category or continuous color. Readback: claim only Detail/Color persisted; mark density unverified.',
+    text: 'Dense scatter/bubble + categorical color overrides terminal bind: get-xml(kind:worksheet, mode:inline) → list-available-fields → add-field → apply-worksheet. Replace/supplement with bounded semantic discrete Detail finer than Color; use exact columnRef. None: report/ask-user; never invent. Skip one-mark-per-category or continuous color. Readback: claim only Detail/Color persisted; mark density unverified.',
   },
   {
     kind: 'prose',

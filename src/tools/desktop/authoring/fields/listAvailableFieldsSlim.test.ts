@@ -14,7 +14,7 @@ const baseField = {
   datatype: 'real',
   caption: 'Profit',
   isAggregated: false,
-  column_ref: '[Sample - Superstore].[sum:Profit:qk]',
+  columnRef: '[Sample - Superstore].[sum:Profit:qk]',
 };
 
 describe('listAvailableFieldsSlim', () => {

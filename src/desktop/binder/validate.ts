@@ -1,7 +1,7 @@
 // Tier-1 fast-path binder — the deterministic validation gate.
 //
 // `validateBinding(manifest, proposal, schema)` is PURE (no I/O): it takes a
-// proposed slot→field mapping and either returns the exact `field_mapping` the
+// proposed slot→field mapping and either returns the exact `fieldMapping` the
 // injector (`replaceFieldReferences`, src/server/tools/templates.ts) needs, or a
 // list of blockers describing why the fast path must escalate. It runs gates 1–7
 // in order:
@@ -63,7 +63,7 @@ import { inferStringTemporal } from './stringTemporal.js';
  * aggregation/date grain different from the template default (e.g. the ask says
  * "average" but the template slot is authored as sum). The override is gated for
  * legality against the resolved field's datatype (gate 4) exactly like a template
- * default, and emitted in the field_mapping value on success (gate 7).
+ * default, and emitted in the fieldMapping value on success (gate 7).
  */
 /**
  * A declarative interactive dimension filter. `field` is a
@@ -151,7 +151,7 @@ export type ValidateResult =
   | {
       ok: true;
       datasource: string;
-      field_mapping: Record<string, string>;
+      fieldMapping: Record<string, string>;
       warnings?: string[];
       /** Legibility hints (cardinality). Visible to the agent; never gate coverage or completion. */
       advisories?: string[];
@@ -375,8 +375,8 @@ export function resolveInSummary(s: SchemaSummary, query: string): Resolution {
   if (!q) return { kind: 'not_found', candidates: [] };
   const qBare = bareName(q);
 
-  // Exact column_ref is already datasource-qualified, so resolve it before names/captions.
-  const refMatches = s.fields.filter((f) => f.column_ref === q);
+  // Exact columnRef is already datasource-qualified, so resolve it before names/captions.
+  const refMatches = s.fields.filter((f) => f.columnRef === q);
   if (refMatches.length === 1) return exactWithNotes(s.fields, refMatches[0]);
   if (refMatches.length > 1) return { kind: 'ambiguous', candidates: refMatches };
   if (COLUMN_REF_REGEX.test(q)) return { kind: 'not_found', candidates: [] };
@@ -585,7 +585,7 @@ export function validateBinding(
   const resolved = new Map<string, { slot: SlotSpec; field: SchemaField }>();
   // temporal_axis_from_string: set when a temporal slot accepts a date-like string
   // via DATEPARSE. The apply-side splice owns that slot's XML, so gate 7 skips its
-  // field_mapping key and the result carries the axis spec to injectTemplateCore.
+  // fieldMapping key and the result carries the axis spec to injectTemplateCore.
   let dateparseAxis: DateparseAxisSpec | undefined;
   let dateparseAxisSlotId: string | undefined;
   for (const [slotId, fieldQuery] of boundBySlot) {
@@ -599,7 +599,7 @@ export function validateBinding(
         code: 'ambiguous-field',
         slotId,
         detail: `"${fieldQuery}" matches ${r.candidates?.length ?? 0} fields; disambiguate before binding`,
-        candidates: (r.candidates ?? []).map((c) => c.column_ref),
+        candidates: (r.candidates ?? []).map((c) => c.columnRef),
       });
       continue;
     }
@@ -608,7 +608,7 @@ export function validateBinding(
         code: 'field-not-found',
         slotId,
         detail: `no field named "${fieldQuery}" in datasource(s)`,
-        candidates: (r.candidates ?? []).map((c) => c.column_ref),
+        candidates: (r.candidates ?? []).map((c) => c.columnRef),
       });
       continue;
     }
@@ -815,7 +815,7 @@ export function validateBinding(
       } else if (
         namedMeasures.length === 1 &&
         boundMeasure &&
-        namedMeasures[0].column_ref !== boundMeasure.column_ref
+        namedMeasures[0].columnRef !== boundMeasure.columnRef
       ) {
         blockers.push({
           code: 'kind-mismatch',
@@ -1216,15 +1216,15 @@ export function validateBinding(
 
   if (blockers.length > 0) return { ok: false, blockers };
 
-  // ── Gate 7: emit the field_mapping ───────────────────────────────
-  const field_mapping: Record<string, string> = {};
+  // ── Gate 7: emit the fieldMapping ───────────────────────────────
+  const fieldMapping: Record<string, string> = {};
   let datasource = s.datasource;
   let first = true;
   for (const slot of m.slots) {
     if (!slot.bindable) continue;
     // The dateparse-axis slot is resolved entirely by the apply-side splice (it
     // rewrites the template's temporal base column into a DATEPARSE calc), so it must
-    // NOT emit a field_mapping key — the core rewrite must leave [templateField] alone.
+    // NOT emit a fieldMapping key — the core rewrite must leave [templateField] alone.
     if (slot.slot_id === dateparseAxisSlotId) continue;
     const entry = resolved.get(slot.slot_id);
     if (!entry) continue; // optional unbound slot
@@ -1247,7 +1247,7 @@ export function validateBinding(
     // five XML metachars EXACTLY ONCE, here at production. The KEY is the manifest's
     // template_field (trusted, shape-validated) and is NOT escaped. Tableau field-ref
     // brackets carry no metachars, so a clean value stays byte-identical.
-    field_mapping[key] = escapeXml(
+    fieldMapping[key] = escapeXml(
       `[${f.datasource}].[${deriv}:${bareName(f.columnName)}:${suffix}]`,
     );
     if (first) {
@@ -1277,7 +1277,7 @@ export function validateBinding(
     }),
   ];
   // The datasource is workbook-controlled and flows verbatim into {{DATASOURCE}} (an XML
-  // attribute), so escape it here at production alongside the field_mapping values —
+  // attribute), so escape it here at production alongside the fieldMapping values —
   // escaped exactly once (validateAndBuild consumes this value as-is, no re-escape).
   const escapedDatasource = escapeXml(datasource);
   // The dateparse splice injects raw sourceField/format into template XML; escaping is
@@ -1288,7 +1288,7 @@ export function validateBinding(
   const base = {
     ok: true as const,
     datasource: escapedDatasource,
-    field_mapping,
+    fieldMapping,
     ...(optionalFieldPrunes.length > 0 ? { optional_field_prunes: optionalFieldPrunes } : {}),
   };
   const withAxis = dateparseAxis ? { ...base, dateparse_axis: dateparseAxis } : base;

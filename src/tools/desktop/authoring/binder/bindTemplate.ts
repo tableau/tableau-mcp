@@ -563,7 +563,7 @@ async function pieSliceWarningFor({
     const key = slot.qualified_key_required
       ? `${slot.template_field}@${slot.derivation}`
       : slot.template_field;
-    const mapped = args.field_mapping[key];
+    const mapped = args.fieldMapping[key];
     const ref = mapped === undefined ? null : parseCanonicalColumnRef(decodeXmlEntities(mapped));
     if (!ref) return undefined;
     return { ref, field: schemaSummary.fields.find((f) => refMatchesSchemaField(ref, f)) };
@@ -618,10 +618,10 @@ async function pieSliceWarningFor({
       if (
         dry?.status === 'bound' &&
         !addsModifiers &&
-        dry.args.template_name === 'ranking-ordered-bar' &&
+        dry.args.templateName === 'ranking-ordered-bar' &&
         want
       ) {
-        const got = Object.values(dry.args.field_mapping)
+        const got = Object.values(dry.args.fieldMapping)
           .map((v) => parseCanonicalColumnRef(decodeXmlEntities(v)))
           .map((r) => (r ? refKey(r) : '?'))
           .sort();
@@ -1589,7 +1589,7 @@ function renderEscalationGuidance(reason: EscalateReason, blockers: Blocker[]): 
 
 function isWaterfallResult(res: BinderResult): boolean {
   if (res.status === 'bound') {
-    return res.args.template_name === WATERFALL_TEMPLATE;
+    return res.args.templateName === WATERFALL_TEMPLATE;
   }
   if (res.status === 'propose') {
     return res.llmInput.candidateTemplates.some(
@@ -1666,7 +1666,7 @@ function encodingColumnRefGuidance(
 ): string {
   const resolution = resolveEncodingFieldInAsk(ask, role, schemaSummary);
   if (resolution.field) {
-    return quoteGuidanceValue(resolution.field.column_ref);
+    return quoteGuidanceValue(resolution.field.columnRef);
   }
   if (resolution.candidates.length === 0) {
     return '<field>';
@@ -1675,7 +1675,7 @@ function encodingColumnRefGuidance(
     .slice(0, MAX_ENCODING_FIELD_CANDIDATES)
     .map((candidate) => {
       const caption = candidate.caption ?? candidate.name;
-      return `${quoteGuidanceValue(candidate.column_ref)} (${quoteGuidanceValue(caption)})`;
+      return `${quoteGuidanceValue(candidate.columnRef)} (${quoteGuidanceValue(caption)})`;
     })
     .join(', ');
   return `<one of: ${candidates}>`;
@@ -2156,7 +2156,7 @@ function ensureSortByColumnDependency(
   xml: string,
   field: NonNullable<ReturnType<typeof resolveInSummary>['field']>,
 ): { ok: true; xml: string; columnRef: string } | { ok: false; reason: string } {
-  const parsed = parseQualifiedColumnInstance(field.column_ref);
+  const parsed = parseQualifiedColumnInstance(field.columnRef);
   if (!parsed) {
     return {
       ok: false,
@@ -2171,7 +2171,7 @@ function ensureSortByColumnDependency(
   const instanceDeclared =
     xml.includes(`name='${parsed.instanceName}'`) || xml.includes(`name="${parsed.instanceName}"`);
   if (columnDeclared && instanceDeclared) {
-    return { ok: true, xml, columnRef: field.column_ref };
+    return { ok: true, xml, columnRef: field.columnRef };
   }
 
   const declarations: string[] = [];
@@ -2203,7 +2203,7 @@ function ensureSortByColumnDependency(
       reason: `could not declare sort field "${field.name}" in datasource-dependencies`,
     };
   }
-  return { ok: true, xml: out, columnRef: field.column_ref };
+  return { ok: true, xml: out, columnRef: field.columnRef };
 }
 
 /**
@@ -2219,7 +2219,7 @@ function ensureFilterColumnDependency(
 ):
   | { ok: true; xml: string; columnRef: string; instanceName: string; level: string; role: string }
   | { ok: false; reason: string } {
-  const parsed = parseQualifiedColumnInstance(field.column_ref);
+  const parsed = parseQualifiedColumnInstance(field.columnRef);
   if (!parsed) {
     return {
       ok: false,
@@ -2237,7 +2237,7 @@ function ensureFilterColumnDependency(
     return {
       ok: true,
       xml,
-      columnRef: field.column_ref,
+      columnRef: field.columnRef,
       instanceName: parsed.instanceName,
       level: parsed.instanceName,
       role: parsed.role,
@@ -2276,7 +2276,7 @@ function ensureFilterColumnDependency(
   return {
     ok: true,
     xml: out,
-    columnRef: field.column_ref,
+    columnRef: field.columnRef,
     instanceName: parsed.instanceName,
     level: parsed.instanceName,
     role: parsed.role,
@@ -2456,7 +2456,7 @@ function applyProposalSplices({
   if (!args.sort && args.top_n === undefined && (!args.filters || args.filters.length === 0)) {
     return { ok: true, xml, warnings: [], appliedFilterCount: 0 };
   }
-  const boundDatasource = args.template_parameters['DATASOURCE'];
+  const boundDatasource = args.templateParameters['DATASOURCE'];
   const schemaSummary =
     boundDatasource === undefined
       ? fullSchemaSummary
@@ -2567,7 +2567,7 @@ function applyFallback(
     ...base,
     guidance:
       guidance ??
-      `${calcPrefix}Server-side auto-apply did not complete (${applyError}). Before any correction, inspect live worksheet state with get-xml; do not replay an uncertain apply. If correction is needed, use list-available-fields to reacquire RAW column_ref values, then list-templates, build-worksheets-from-templates, and apply-worksheet. Do not pass the returned XML-escaped field_mapping into templatePlan or call bind-template again.`,
+      `${calcPrefix}Server-side auto-apply did not complete (${applyError}). Before any correction, inspect live worksheet state with get-xml; do not replay an uncertain apply. If correction is needed, use list-available-fields to reacquire RAW columnRef values, then list-templates, build-worksheets-from-templates, and apply-worksheet. Do not pass the returned XML-escaped fieldMapping into templatePlan or call bind-template again.`,
     applied: false,
     applyError,
     retrySafe: retrySafe,
@@ -2738,7 +2738,7 @@ async function performAutoApply({
     const applyNonce = `${session}:${Date.now()}:${randomUUID()}`;
     const requestedTitle = decodeXmlEntities(args.title);
     literalTitle =
-      args.sheet_type === 'worksheet'
+      args.sheetType === 'worksheet'
         ? deterministicWorksheetTitle(
             workbookXml,
             requestedTitle,
@@ -2753,15 +2753,15 @@ async function performAutoApply({
       // accepts raw values and owns the single escaping boundary, so decode the
       // binder payload before using it in this in-process auto-apply path.
       title: literalTitle,
-      sheetType: args.sheet_type,
+      sheetType: args.sheetType,
       templateParameters: Object.fromEntries(
-        Object.entries(args.template_parameters).map(([key, value]) => [
+        Object.entries(args.templateParameters).map(([key, value]) => [
           key,
           decodeXmlEntities(value),
         ]),
       ),
       fieldMapping: Object.fromEntries(
-        Object.entries(args.field_mapping).map(([key, value]) => [key, decodeXmlEntities(value)]),
+        Object.entries(args.fieldMapping).map(([key, value]) => [key, decodeXmlEntities(value)]),
       ),
       templateSlots: templateSnapshot.descriptor.slots,
       applyNonce,
@@ -2813,7 +2813,7 @@ async function performAutoApply({
         worksheetXml = addFieldToEncoding(
           worksheetXml,
           'tooltip',
-          resolution.field.column_ref,
+          resolution.field.columnRef,
           undefined,
           workbookXml,
         );
@@ -2828,7 +2828,7 @@ async function performAutoApply({
       ];
     }
   }
-  if (idempotencyKey && args.sheet_type === 'worksheet') {
+  if (idempotencyKey && args.sheetType === 'worksheet') {
     try {
       appliedWorkbookXml = stampWorksheetIdempotencyKey(
         appliedWorkbookXml,
@@ -3070,7 +3070,7 @@ async function performAutoApply({
   // computed sort). They still prevent a clean readback from minting "done" or sheet memory.
   const pieSliceWarning =
     keepLargePie !== true &&
-    args.template_name === 'part-to-whole-pie-chart' &&
+    args.templateName === 'part-to-whole-pie-chart' &&
     summaryRead.rawRowCount !== undefined &&
     summaryRead.rawRowCount > PIE_SLICE_WORKABLE_MAX
       ? await pieSliceWarningFor({
@@ -3129,7 +3129,7 @@ async function performAutoApply({
   const completionEligibleBesidesPie =
     res.requestCoverage !== undefined &&
     !trustedDeterministicApply &&
-    args.sheet_type === 'worksheet' &&
+    args.sheetType === 'worksheet' &&
     !followUpBesidesPie &&
     documentWarnings.length === 0 &&
     !emptySummaryReadback &&
@@ -3160,7 +3160,7 @@ async function performAutoApply({
   const operationEligibleBesidesPie =
     !trustedDeterministicApply &&
     res.requestCoverage === undefined &&
-    args.sheet_type === 'worksheet' &&
+    args.sheetType === 'worksheet' &&
     !followUpBesidesPie &&
     documentWarnings.length === 0 &&
     !emptySummaryReadback &&
@@ -3236,7 +3236,7 @@ async function performAutoApply({
             coverage: completionEligible ? 'complete_request' : 'applied_operation',
             application: {
               status: 'applied',
-              template: args.template_name,
+              template: args.templateName,
               sheetName: literalTitle,
             },
             caveats,
@@ -3273,7 +3273,7 @@ async function performAutoApply({
           doneNextAction(
             receipt({
               did: [
-                `applied template "${args.template_name}" as sheet "${literalTitle}"; Desktop accepted the document`,
+                `applied template "${args.templateName}" as sheet "${literalTitle}"; Desktop accepted the document`,
                 `phases: bind ${bindMs}ms, inject ${injectMs}ms, apply ${applyMs}ms`,
                 ...(successfulCalcCaptions.length > 0
                   ? [`authored calcs: ${successfulCalcCaptions.join(', ')}`]
@@ -4246,7 +4246,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               // the safer branch. The defense-in-depth guard is now binder validation plus the
               // events anchor, not Call-1/Call-2 parity.
               const selectedTemplate =
-                res.status === 'bound' ? runtimeCatalog.get(res.args.template_name) : undefined;
+                res.status === 'bound' ? runtimeCatalog.get(res.args.templateName) : undefined;
               const canAutoApply =
                 autoApply === true &&
                 res.status === 'bound' &&
@@ -4311,7 +4311,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                       reusedSheetResult(
                         {
                           sheetName: existingTitle,
-                          template: res.args.template_name,
+                          template: res.args.templateName,
                           ts: new Date().toISOString(),
                         },
                         authoredCalcCaptions,
@@ -4380,7 +4380,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               ) {
                 sessionRouteState.recordAppliedSheet(resolvedSession, sheetSignature, {
                   sheetName: appliedResult.sheetName,
-                  template: res.args.template_name,
+                  template: res.args.templateName,
                 });
               }
               const correctionDidNotFinish =

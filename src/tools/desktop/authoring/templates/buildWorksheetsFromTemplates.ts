@@ -40,7 +40,7 @@ export const buildWorksheetsFromTemplatesParamsSchema = {
   datasourceId: objectIdParam('datasource').trim().min(1).max(255),
   fieldMapping: z
     .record(z.string().trim().min(1).max(128), z.string().trim().min(1).max(255))
-    .describe('Slot to column_ref.'),
+    .describe('Slot to columnRef.'),
   derivationOverrides: z
     .record(z.string(), worksheetAggregationSchema)
     .optional()

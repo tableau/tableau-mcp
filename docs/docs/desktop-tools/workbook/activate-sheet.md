@@ -46,7 +46,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 
 - **Exact, case-sensitive matching.** `"beta"` does not match a sheet named `"Beta"`. Matching covers worksheets, dashboards, and storyboards.
 - **Not read-only, but idempotent.** The tool changes which sheet is active, so it is not a read-only operation; however, requesting focus on a sheet that is already active is safe to repeat.
-- **`focus_requested` is the outcome, not a confirmed repaint.** The go-to-sheet call settles asynchronously, so a successful result means %product_name% was asked to focus that sheet. The result's `sheetName` is the resolved display name of the sheet whose id you passed.
+- **`focusRequested` is the outcome, not a confirmed repaint.** The go-to-sheet call settles asynchronously, so a successful result means %product_name% was asked to focus that sheet. The result's `sheetName` is the resolved display name of the sheet whose id you passed.
 
 ## Example results
 
@@ -54,7 +54,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 
 ```json
 {
-  "focus_requested": true,
+  "focusRequested": true,
   "sheetName": "Beta",
   "message": "Requested focus on sheet \"Beta\".",
   "availableSheets": ["Alpha", "Beta"]

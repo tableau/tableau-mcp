@@ -762,7 +762,7 @@ export function planSortByField(
 /**
  * Bind-template / omit-targetField sort: nested pills on one discrete shelf sort innermost
  * (Tableau axis-sort default). Dims on both rows and cols still refuse.
- * If the sort field is not already a worksheet CI, callers may pass its schema column_ref.
+ * If the sort field is not already a worksheet CI, callers may pass its schema columnRef.
  */
 export function planSortByFieldOnCategoricalAxis(
   xml: string,

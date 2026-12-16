@@ -246,11 +246,11 @@ Each calculation is checked before the workbook is changed. A message for a calc
   "status": "bound",
   "usedLlm": false,
   "args": {
-    "template_name": "ranking-ordered-bar",
+    "templateName": "ranking-ordered-bar",
     "title": "Sales by Region",
-    "sheet_type": "worksheet",
-    "template_parameters": { "DATASOURCE": "Superstore" },
-    "field_mapping": {
+    "sheetType": "worksheet",
+    "templateParameters": { "DATASOURCE": "Superstore" },
+    "fieldMapping": {
       "{{field_base_1}}": "[Superstore].[none:Region:nk]",
       "{{field_base_2}}": "[Superstore].[sum:Sales:qk]"
     }

@@ -154,9 +154,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: targetWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'superstore-line-neutral-format',
     });
@@ -197,7 +197,7 @@ describe('createPuppetCompatibilityProjection', () => {
     });
     expect(rawResult.status, JSON.stringify(rawResult)).toBe('bound');
     if (rawResult.status !== 'bound') return;
-    expect(rawResult.args.field_mapping).toEqual({
+    expect(rawResult.args.fieldMapping).toEqual({
       '{{field_base_1}}@sum': '[PL].[sum:amount:qk]',
       '{{field_base_2}}': '[PL].[none:line_item:nk]',
       '{{field_base_1}}@none': '[PL].[none:amount:qk]',
@@ -206,8 +206,8 @@ describe('createPuppetCompatibilityProjection', () => {
     const result = projection.expandBinderResult(rawResult, summarizeSchema(PL_WORKBOOK));
     expect(result.status).toBe('bound');
     if (result.status === 'bound') {
-      expect(result.args.field_mapping).toEqual({
-        ...rawResult.args.field_mapping,
+      expect(result.args.fieldMapping).toEqual({
+        ...rawResult.args.fieldMapping,
         'Anchor Category': '[PL].[none:category:nk]',
       });
       expect(result.warnings?.join(' ')).toContain('auto-bound anchor_category');
@@ -218,9 +218,9 @@ describe('createPuppetCompatibilityProjection', () => {
         workbookXml: PL_WORKBOOK,
         templateXml: catalogValue.snapshot.xml,
         title: result.args.title,
-        sheetType: result.args.sheet_type,
-        templateParameters: result.args.template_parameters,
-        fieldMapping: result.args.field_mapping,
+        sheetType: result.args.sheetType,
+        templateParameters: result.args.templateParameters,
+        fieldMapping: result.args.fieldMapping,
         templateSlots: catalogValue.snapshot.descriptor.slots,
         optionalFieldPrunes: result.args.optional_field_prunes,
         applyNonce: 'waterfall-raw-slots',
@@ -472,9 +472,9 @@ describe('createPuppetCompatibilityProjection', () => {
         workbookXml: superstoreWorkbook,
         templateXml: catalogValue.snapshot.xml,
         title: result.args.title,
-        sheetType: result.args.sheet_type,
-        templateParameters: result.args.template_parameters,
-        fieldMapping: result.args.field_mapping,
+        sheetType: result.args.sheetType,
+        templateParameters: result.args.templateParameters,
+        fieldMapping: result.args.fieldMapping,
         templateSlots: catalogValue.snapshot.descriptor.slots,
         optionalFieldPrunes: result.args.optional_field_prunes,
         dateparseAxis: result.args.dateparse_axis,
@@ -546,9 +546,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: BULLET_WORKBOOK,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       optionalFieldPrunes: result.args.optional_field_prunes,
       applyNonce: 'quota-attainment-bullet-actual-target',
@@ -594,9 +594,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: superstoreWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'advanced-box',
     });
@@ -632,9 +632,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: superstoreWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'ordered-bar-visible-axis-title',
     });
@@ -693,9 +693,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: superstoreWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'advanced-histogram',
       histogramBinSize: result.args.bin_size,
@@ -719,9 +719,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: superstoreWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'advanced-histogram-default',
     });
@@ -763,9 +763,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: PL_WORKBOOK,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'advanced-waterfall',
     });
@@ -811,9 +811,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: superstoreWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: colored.args.title,
-      sheetType: colored.args.sheet_type,
-      templateParameters: colored.args.template_parameters,
-      fieldMapping: colored.args.field_mapping,
+      sheetType: colored.args.sheetType,
+      templateParameters: colored.args.templateParameters,
+      fieldMapping: colored.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       optionalFieldPrunes: colored.args.optional_field_prunes,
       applyNonce: 'advanced-bubble-color',
@@ -840,14 +840,14 @@ describe('createPuppetCompatibilityProjection', () => {
     });
     expect(uncolored.status, JSON.stringify(uncolored)).toBe('bound');
     if (uncolored.status !== 'bound') return;
-    expect(uncolored.args.field_mapping).not.toHaveProperty('{{field_base_5}}');
+    expect(uncolored.args.fieldMapping).not.toHaveProperty('{{field_base_5}}');
     const plainXml = buildInjectedWorkbookXml({
       workbookXml: superstoreWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: uncolored.args.title,
-      sheetType: uncolored.args.sheet_type,
-      templateParameters: uncolored.args.template_parameters,
-      fieldMapping: uncolored.args.field_mapping,
+      sheetType: uncolored.args.sheetType,
+      templateParameters: uncolored.args.templateParameters,
+      fieldMapping: uncolored.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       optionalFieldPrunes: uncolored.args.optional_field_prunes,
       applyNonce: 'advanced-bubble-plain',
@@ -917,8 +917,8 @@ describe('createPuppetCompatibilityProjection', () => {
 
     expect(result.status, JSON.stringify(result)).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.template_name).toBe('spatial-choropleth-map');
-    expect(result.args.field_mapping).toMatchObject({
+    expect(result.args.templateName).toBe('spatial-choropleth-map');
+    expect(result.args.fieldMapping).toMatchObject({
       '{{field_base_1}}': '[Sample - Superstore].[sum:Profit:qk]',
       '{{field_base_2}}': '[Sample - Superstore].[none:Country/Region:nk]',
       '{{field_base_3}}': '[Sample - Superstore].[none:State/Province:nk]',
@@ -942,6 +942,6 @@ describe('createPuppetCompatibilityProjection', () => {
     });
 
     expect(result.status).toBe(status);
-    if (result.status === 'bound') expect(result.args.template_name).toBe(template);
+    if (result.status === 'bound') expect(result.args.templateName).toBe(template);
   });
 });

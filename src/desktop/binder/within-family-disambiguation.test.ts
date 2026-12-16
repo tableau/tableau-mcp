@@ -37,7 +37,7 @@ function field(
     datatype,
     datasource: 'DS',
     isAggregated: role === 'measure',
-    column_ref: `[DS].[${name}]`,
+    columnRef: `[DS].[${name}]`,
   };
 }
 

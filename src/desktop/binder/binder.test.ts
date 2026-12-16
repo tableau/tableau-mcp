@@ -237,7 +237,7 @@ describe('opt-in complete request binding', () => {
     });
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.template_name).toBe(template);
+    expect(result.args.templateName).toBe(template);
     expect(result.requestCoverage).toEqual({
       version: 1,
       kind: 'complete_single_sheet_binding',
@@ -266,7 +266,7 @@ describe('opt-in complete request binding', () => {
     });
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.template_name).toBe(column.template);
+    expect(result.args.templateName).toBe(column.template);
     expect(result.requestCoverage).toEqual({
       version: 1,
       kind: 'complete_single_sheet_binding',
@@ -375,7 +375,7 @@ describe('opt-in complete request binding', () => {
       requireCompleteRequest: true,
     });
     expect(result.status).toBe('bound');
-    if (result.status === 'bound') expect(result.args.template_name).toBe(column.template);
+    if (result.status === 'bound') expect(result.args.templateName).toBe(column.template);
   });
 
   it.each([
@@ -393,8 +393,8 @@ describe('opt-in complete request binding', () => {
     });
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.template_name).toBe('trend-line-chart');
-    expect(result.args.field_mapping).toEqual({
+    expect(result.args.templateName).toBe('trend-line-chart');
+    expect(result.args.fieldMapping).toEqual({
       '{{field_base_1}}': `[Superstore].[${aggregate}:Sales:qk]`,
       '{{field_base_2}}': '[Superstore].[tmn:Order Date:qk]',
     });
@@ -417,7 +417,7 @@ describe('opt-in complete request binding', () => {
     });
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.field_mapping).toEqual({
+    expect(result.args.fieldMapping).toEqual({
       '{{field_base_1}}': '[Superstore].[sum:DAU:qk]',
       '{{field_base_2}}': '[Superstore].[tdy:Order Date:qk]',
     });
@@ -442,7 +442,7 @@ describe('opt-in complete request binding', () => {
     });
     expect(ordinary.status).toBe('bound');
     if (ordinary.status === 'bound') {
-      expect(ordinary.args.template_name).toBe('distribution-histogram');
+      expect(ordinary.args.templateName).toBe('distribution-histogram');
       expect(ordinary.encodings).toBeUndefined();
       expect(ordinary.requestCoverage).toBeUndefined();
     }
@@ -469,8 +469,8 @@ describe('opt-in complete request binding', () => {
     });
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.template_name).toBe('distribution-histogram');
-    expect(result.args.field_mapping).toEqual({
+    expect(result.args.templateName).toBe('distribution-histogram');
+    expect(result.args.fieldMapping).toEqual({
       '{{field_base_1}}@cnt': `[Superstore].[cnt:${field}:qk]`,
       '{{field_base_1}}@none': `[Superstore].[none:${field}:qk]`,
     });
@@ -681,10 +681,10 @@ it('binds explicit Insights bar, line, and KPI proposals through the non-discove
 
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') continue;
-    expect(result.args.template_name).toBe(proposal.template);
-    expect(result.args.field_mapping).toEqual(expectedMapping);
+    expect(result.args.templateName).toBe(proposal.template);
+    expect(result.args.fieldMapping).toEqual(expectedMapping);
     if (expectedParameters !== undefined) {
-      expect(result.args.template_parameters).toEqual(expectedParameters);
+      expect(result.args.templateParameters).toEqual(expectedParameters);
     }
   }
 });
@@ -782,8 +782,8 @@ describe('binder/classifyNoLlm', () => {
 
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.template_name).toBe('trend-line-chart');
-    expect(result.args.field_mapping).toEqual({
+    expect(result.args.templateName).toBe('trend-line-chart');
+    expect(result.args.fieldMapping).toEqual({
       '{{field_base_1}}': '[Superstore].[sum:Quantity:qk]',
       '{{field_base_2}}': '[Superstore].[tmn:Ship Date:qk]',
       '{{field_base_3}}': '[Superstore].[none:Returned:nk]',
@@ -811,8 +811,8 @@ describe('binder/classifyNoLlm', () => {
 
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.template_name).toBe('trend-line-chart');
-    expect(result.args.field_mapping).toEqual({
+    expect(result.args.templateName).toBe('trend-line-chart');
+    expect(result.args.fieldMapping).toEqual({
       '{{field_base_1}}': '[Superstore].[sum:Sales:qk]',
       '{{field_base_2}}': '[Superstore].[tmn:Order Date:qk]',
       '{{field_base_3}}': '[Superstore].[none:Category:nk]',
@@ -877,7 +877,7 @@ describe('binder/classifyNoLlm', () => {
 
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.field_mapping).toEqual({
+    expect(result.args.fieldMapping).toEqual({
       '{{field_base_1}}': '[Superstore].[none:Category:nk]',
       '{{field_base_2}}': '[Superstore].[sum:Sales:qk]',
     });
@@ -918,9 +918,9 @@ describe('binder/bindTemplate — two-call protocol', () => {
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
     expect(result.usedLlm).toBe(false);
-    expect(result.args.template_name).toBe('ranking-ordered-bar');
-    expect(result.args.template_parameters.DATASOURCE).toBe('Superstore');
-    expect(result.args.field_mapping).toEqual({
+    expect(result.args.templateName).toBe('ranking-ordered-bar');
+    expect(result.args.templateParameters.DATASOURCE).toBe('Superstore');
+    expect(result.args.fieldMapping).toEqual({
       '{{field_base_1}}': '[Superstore].[none:Region:nk]',
       '{{field_base_2}}': '[Superstore].[sum:Sales:qk]',
     });
@@ -936,8 +936,8 @@ describe('binder/bindTemplate — two-call protocol', () => {
 
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.template_name).toBe('ranking-ordered-column');
-    expect(result.args.field_mapping).toEqual({
+    expect(result.args.templateName).toBe('ranking-ordered-column');
+    expect(result.args.fieldMapping).toEqual({
       '{{field_base_1}}': '[Superstore].[sum:Sales:qk]',
       '{{field_base_2}}': '[Superstore].[none:Region:nk]',
     });
@@ -992,7 +992,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
     expect(result.usedLlm).toBe(true);
-    expect(result.args.field_mapping).toEqual({
+    expect(result.args.fieldMapping).toEqual({
       '{{field_base_1}}': '[Superstore].[sum:Sales:qk]',
       '{{field_base_2}}': '[Superstore].[sum:Profit:qk]',
       '{{field_base_3}}': '[Superstore].[none:Customer Name:nk]',
@@ -1473,7 +1473,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
     });
     expect(distribution.status).toBe('bound');
     if (distribution.status === 'bound') {
-      expect(distribution.args.field_mapping).toEqual({
+      expect(distribution.args.fieldMapping).toEqual({
         '{{field_base_1}}@cnt': '[Superstore].[cnt:Sales:qk]',
         '{{field_base_1}}@none': '[Superstore].[none:Sales:qk]',
       });
@@ -1517,7 +1517,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
 
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.field_mapping).toEqual({
+    expect(result.args.fieldMapping).toEqual({
       '{{field_base_1}}@sum': '[Superstore].[sum:Profit:qk]',
       '{{field_base_2}}': '[Superstore].[none:Sub-Category:nk]',
       '{{field_base_1}}@none': '[Superstore].[none:Profit:qk]',
@@ -1877,7 +1877,7 @@ describe('binder/schema width cap', () => {
         datatype: 'real',
         datasource: 'Big',
         isAggregated: false,
-        column_ref: `[Big].[sum:F${index}:qk]`,
+        columnRef: `[Big].[sum:F${index}:qk]`,
       })),
     };
   }
@@ -1974,8 +1974,8 @@ describe('binder/KPI derivation and injected proposal seam', () => {
 
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.template_name).toBe('kpi-text');
-    expect(result.args.field_mapping).toEqual({
+    expect(result.args.templateName).toBe('kpi-text');
+    expect(result.args.fieldMapping).toEqual({
       '{{field_base_1}}': '[Bets].[avg:O/U Line:qk]',
     });
   });

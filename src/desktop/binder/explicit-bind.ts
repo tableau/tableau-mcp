@@ -38,7 +38,7 @@ export interface AvailableFieldLike {
   table?: string;
   isAggregated?: boolean;
   isGroup?: boolean;
-  column_ref: string;
+  columnRef: string;
 }
 
 export interface ExplicitBindOptions {
@@ -122,7 +122,7 @@ export function schemaSummaryFromAvailableFields(fields: AvailableFieldLike[]): 
       isAggregated: !!f.isAggregated,
       ...(f.isGroup ? { isGroup: true } : {}),
       ...(f.table ? { table: f.table } : {}),
-      column_ref: f.column_ref,
+      columnRef: f.columnRef,
     };
   });
 
@@ -309,7 +309,7 @@ function buildProposalFromOrderedRefs(
     fieldBySlot.set(slot.slot_id, source.field);
     bindings.push({
       slotId: slot.slot_id,
-      field: source.field.column_ref,
+      field: source.field.columnRef,
       ...(assignedOverrides[slot.slot_id] !== undefined
         ? { derivation: assignedOverrides[slot.slot_id] }
         : {}),
@@ -380,7 +380,7 @@ function buildProposalFromFieldMapping(
     fieldBySlot.set(slot.slot_id, resolved.field);
     bindings.push({
       slotId: slot.slot_id,
-      field: resolved.field.column_ref,
+      field: resolved.field.columnRef,
       ...(derivationOverrides[slot.slot_id] !== undefined
         ? { derivation: derivationOverrides[slot.slot_id] }
         : {}),
@@ -420,12 +420,12 @@ function unmatchedMappingKeyWarnings(
       const near = validNames.find((name) => name.toLowerCase() === key.toLowerCase());
       if (ambiguous.has(key)) {
         return (
-          `field_mapping key '${key}' is ambiguous: ${bareCounts.get(key)} slots use it, so it was ignored.` +
+          `fieldMapping key '${key}' is ambiguous: ${bareCounts.get(key)} slots use it, so it was ignored.` +
           ` Use one of: ${validNames.filter((n) => n.startsWith(`${key}@`) || manifest.slots.some((s) => s.bindable && s.template_field === key && s.slot_id === n)).join(', ')}`
         );
       }
       return (
-        `Unmatched field_mapping key '${key}' matches no slot and was ignored.` +
+        `Unmatched fieldMapping key '${key}' matches no slot and was ignored.` +
         (near ? ` Did you mean '${near}'?` : '') +
         ` Valid keys: ${validNames.join(', ')}`
       );
@@ -542,7 +542,7 @@ function mappingKeyForSlot(
 }
 
 function resolveSource(raw: string, schema: SchemaSummary): ResolvedSource | ExplicitBindError {
-  const exact = schema.fields.find((f) => f.column_ref === raw);
+  const exact = schema.fields.find((f) => f.columnRef === raw);
   if (exact) return { raw, field: exact };
 
   const parsed = parseColumnRef(raw);
@@ -557,14 +557,14 @@ function resolveSource(raw: string, schema: SchemaSummary): ResolvedSource | Exp
       return {
         code: 'ambiguous-field',
         detail: `"${raw}" matches ${matches.length} fields in schema`,
-        candidates: matches.map((f) => f.column_ref),
-        fix: 'Pass a fully qualified column_ref or resolve the field before applying the template.',
+        candidates: matches.map((f) => f.columnRef),
+        fix: 'Pass a fully qualified columnRef or resolve the field before applying the template.',
       };
     }
     return {
       code: 'field-not-found',
       detail: `no schema field matches "${raw}"`,
-      fix: 'Use list-available-fields or resolve-field, then retry with a valid column_ref.',
+      fix: 'Use list-available-fields or resolve-field, then retry with a valid columnRef.',
     };
   }
 
@@ -576,8 +576,8 @@ function resolveSource(raw: string, schema: SchemaSummary): ResolvedSource | Exp
     return {
       code: 'ambiguous-field',
       detail: `"${raw}" matches ${named.length} fields in schema`,
-      candidates: named.map((f) => f.column_ref),
-      fix: 'Pass an exact column_ref instead of a bare field name.',
+      candidates: named.map((f) => f.columnRef),
+      fix: 'Pass an exact columnRef instead of a bare field name.',
     };
   }
 
@@ -665,7 +665,7 @@ function consumedFieldRefsFor(
   const seen = new Set<string>();
   for (const slot of manifest.slots) {
     if (!slot.bindable) continue;
-    const ref = fieldBySlot.get(slot.slot_id)?.column_ref;
+    const ref = fieldBySlot.get(slot.slot_id)?.columnRef;
     if (!ref || seen.has(ref)) continue;
     seen.add(ref);
     refs.push(ref);
@@ -692,7 +692,7 @@ function fixForBlocker(b: Blocker): string {
     case 'field-not-found':
       return 'Choose a candidate from list-available-fields or resolve the field, then retry.';
     case 'ambiguous-field':
-      return 'Disambiguate with resolve-field and retry with an exact column_ref.';
+      return 'Disambiguate with resolve-field and retry with an exact columnRef.';
     case 'missing-required-slot':
       return 'Provide a compatible field for this required manifest slot.';
     case 'kind-mismatch':

@@ -4,11 +4,11 @@ import type { InjectTemplateArgs } from '../../../../desktop/binder/binder.js';
 import { appliedSheetSignature } from './appliedSheetSignature.js';
 
 const base: InjectTemplateArgs = {
-  template_name: 'line-basic',
+  templateName: 'line-basic',
   title: 'line chart of monthly active users (mau) over the last 12 months, month on the x',
-  sheet_type: 'worksheet',
-  template_parameters: { DATASOURCE: 'Analytics' },
-  field_mapping: { cat: '[Month]', val: '[MAU]' },
+  sheetType: 'worksheet',
+  templateParameters: { DATASOURCE: 'Analytics' },
+  fieldMapping: { cat: '[Month]', val: '[MAU]' },
 };
 
 describe('appliedSheetSignature', () => {
@@ -21,7 +21,7 @@ describe('appliedSheetSignature', () => {
   });
 
   it('separates a different template on the same fields', () => {
-    expect(appliedSheetSignature({ ...base, template_name: 'bar-basic' })).not.toBe(
+    expect(appliedSheetSignature({ ...base, templateName: 'bar-basic' })).not.toBe(
       appliedSheetSignature(base),
     );
   });
@@ -39,17 +39,17 @@ describe('appliedSheetSignature', () => {
 
   it('separates a different field on the same template', () => {
     expect(
-      appliedSheetSignature({ ...base, field_mapping: { cat: '[Month]', val: '[Revenue]' } }),
+      appliedSheetSignature({ ...base, fieldMapping: { cat: '[Month]', val: '[Revenue]' } }),
     ).not.toBe(appliedSheetSignature(base));
   });
 
   it('is insensitive to key insertion order at every depth', () => {
     const reordered: InjectTemplateArgs = {
-      field_mapping: { val: '[MAU]', cat: '[Month]' },
-      template_parameters: { DATASOURCE: 'Analytics' },
-      sheet_type: 'worksheet',
+      fieldMapping: { val: '[MAU]', cat: '[Month]' },
+      templateParameters: { DATASOURCE: 'Analytics' },
+      sheetType: 'worksheet',
       title: base.title,
-      template_name: 'line-basic',
+      templateName: 'line-basic',
     };
     expect(appliedSheetSignature(reordered)).toBe(appliedSheetSignature(base));
   });

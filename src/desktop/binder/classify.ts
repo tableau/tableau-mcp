@@ -46,7 +46,7 @@ interface SchemaField {
   datasource: string;
   table?: string; // metadata-record parent-name for federated grain disambiguation
   isAggregated: boolean;
-  column_ref: string; // straight from listAvailableFields, e.g. "[Superstore].[sum:Sales:qk]"
+  columnRef: string; // straight from listAvailableFields, e.g. "[Superstore].[sum:Sales:qk]"
 }
 
 interface SchemaSummary {
@@ -1899,7 +1899,7 @@ function proposeField(
     role: f.role,
     type: f.type,
     datatype: f.datatype,
-    ...(exposeIdentity ? { datasource: f.datasource, columnRef: f.column_ref } : {}),
+    ...(exposeIdentity ? { datasource: f.datasource, columnRef: f.columnRef } : {}),
     ...(grainLabel && f.table ? { table: f.table, label: grainLabel } : {}),
   };
 }
@@ -2896,7 +2896,7 @@ export type EncodingReport = {
   unfilled: SymbolMapEncodingRole[];
 };
 
-export type EncodingFieldCandidate = Pick<SchemaField, 'name' | 'caption' | 'column_ref'>;
+export type EncodingFieldCandidate = Pick<SchemaField, 'name' | 'caption' | 'columnRef'>;
 
 export type EncodingFieldResolution = {
   field: EncodingFieldCandidate | null;
@@ -2993,7 +2993,7 @@ export function resolveEncodingFieldInAsk(
   const project = (candidate: SchemaField): EncodingFieldCandidate => ({
     name: candidate.name,
     ...(candidate.caption ? { caption: candidate.caption } : {}),
-    column_ref: candidate.column_ref,
+    columnRef: candidate.columnRef,
   });
   return {
     field: field ? project(field) : null,
@@ -4065,9 +4065,7 @@ function boundedAmbiguousFilterCandidateRefs(ask: string, summary: SchemaSummary
   const dimensions = summary.fields.filter((field) => field.role === 'dimension');
   const dimensionSummary: SchemaSummary = { datasource: summary.datasource, fields: dimensions };
   return [
-    ...new Set(
-      literalFieldMatchesInAsk(ask, dimensionSummary).map(({ field }) => field.column_ref),
-    ),
+    ...new Set(literalFieldMatchesInAsk(ask, dimensionSummary).map(({ field }) => field.columnRef)),
   ].slice(0, MAX_EXACT_FILTER_FIELDS);
 }
 
@@ -4110,7 +4108,7 @@ export function parseExactFilterIntent(ask: string, summary: SchemaSummary): Exa
       kind: 'ambiguous',
       candidateFieldRefs:
         fields && fields.length > 0
-          ? fields.map((field) => field.column_ref).slice(0, MAX_EXACT_FILTER_FIELDS)
+          ? fields.map((field) => field.columnRef).slice(0, MAX_EXACT_FILTER_FIELDS)
           : boundedAmbiguousFilterCandidateRefs(ask, summary),
     };
   }

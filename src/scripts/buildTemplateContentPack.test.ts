@@ -585,7 +585,7 @@ describe('two-artifact packaging boundary', () => {
       });
       expect(result.status).toBe('bound');
       if (result.status === 'bound') {
-        expect(result.args.template_name).toBe('ranking-ordered-bar');
+        expect(result.args.templateName).toBe('ranking-ordered-bar');
       }
     } finally {
       await rm(mountedDir, { recursive: true, force: true });

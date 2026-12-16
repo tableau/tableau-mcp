@@ -81,11 +81,11 @@ export function buildColumnRef(fieldRef: FieldReference): string {
 /**
  * List all available fields from the workbook's datasources
  * @param workbookXml - Full workbook XML
- * @returns Array of FieldReference objects with column_ref strings
+ * @returns Array of FieldReference objects with columnRef strings
  */
 export function listAvailableFields(
   workbookXml: string,
-): Array<FieldReference & { column_ref: string }> {
+): Array<FieldReference & { columnRef: string }> {
   return listAvailableFieldsFromWorkbook(parseXML(workbookXml));
 }
 
@@ -96,14 +96,14 @@ export function listAvailableFields(
  */
 export function listAvailableFieldsFromWorkbook(
   workbook: ParsedWorkbook,
-): Array<FieldReference & { column_ref: string }> {
+): Array<FieldReference & { columnRef: string }> {
   // Look at workbook-level datasources
   const datasources = normalizeArray(workbook.workbook?.datasources?.datasource);
   if (datasources.length === 0) {
     return [];
   }
 
-  const results: Array<FieldReference & { column_ref: string }> = [];
+  const results: Array<FieldReference & { columnRef: string }> = [];
 
   // Process each datasource (skip Parameters)
   for (const datasource of datasources) {
@@ -377,7 +377,7 @@ export function listAvailableFieldsFromWorkbook(
 
       results.push({
         ...fieldRef,
-        column_ref: buildColumnRef(fieldRef),
+        columnRef: buildColumnRef(fieldRef),
       });
     }
   }

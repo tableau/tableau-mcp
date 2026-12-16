@@ -75,7 +75,7 @@ Datasource "the id you passed" is not a unique live datasource id or caption. Da
 
 ### `fieldMapping`
 
-An object mapping each of the template's slot identifiers to the exact `column_ref` returned by field resolution. Between 1 and 32 entries; an empty mapping, or one over 32 entries, is refused before anything is built.
+An object mapping each of the template's slot identifiers to the exact `columnRef` returned by field resolution. Between 1 and 32 entries; an empty mapping, or one over 32 entries, is refused before anything is built.
 
 Field references are the fully qualified form the workbook uses, for example `[Sales Extract].[sum:Revenue:qk]`. A plainer field name or caption is also accepted, but only when it identifies exactly one field: a name that matches several is refused as ambiguous, with the qualified references it matched listed so you can pick one. Every mapping is checked against the schema of the workbook that was read, and any binding problem — a field the workbook does not contain, an ambiguous name, or a field whose role does not suit the slot it was mapped to — is reported per slot with nothing built.
 

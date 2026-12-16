@@ -246,7 +246,7 @@ describe('classifyNoLlm — trend color series', () => {
     if (e1.status !== 'bound' || m1.status !== 'bound' || s7.status !== 'bound') {
       throw new Error('expected e1, m1, and s7 to remain bound');
     }
-    expect([e1.args.template_name, m1.args.template_name, s7.args.template_name]).toEqual([
+    expect([e1.args.templateName, m1.args.templateName, s7.args.templateName]).toEqual([
       'magnitude-simple-bar',
       'part-to-whole-waterfall',
       'spatial-symbol-map',
