@@ -224,12 +224,12 @@ describe('refineWorksheetTool — instance', () => {
       markType: expect.any(Object),
       preset: expect.any(Object),
     });
-    expect(paramsSchema.operation.safeParse('round_bar').success).toBe(true);
-    expect(paramsSchema.operation.safeParse('round_stacked_bar').success).toBe(true);
+    expect(paramsSchema.operation.safeParse('roundBar').success).toBe(true);
+    expect(paramsSchema.operation.safeParse('roundStackedBar').success).toBe(true);
     expect(paramsSchema.preset.safeParse('subtle').success).toBe(true);
     expect(paramsSchema.preset.safeParse('strong').success).toBe(false);
-    expect(paramsSchema.preset.description).toContain('round_bar');
-    expect(paramsSchema.preset.description).toContain('round_stacked_bar');
+    expect(paramsSchema.preset.description).toContain('roundBar');
+    expect(paramsSchema.preset.description).toContain('roundStackedBar');
     expect(paramsSchema.sortDirection.description).toContain('numeric DESC=largest');
     expect(paramsSchema.direction.description).toContain('numeric desc=largest');
     expect(tool.annotations).toMatchObject({
@@ -245,14 +245,14 @@ describe('refineWorksheetTool — rounded bars', () => {
   it('refuses a missing subtle preset without reading or writing Tableau', async () => {
     const result = await getToolResult({
       worksheetId: 'Profit by Category',
-      operation: 'round_stacked_bar',
+      operation: 'roundStackedBar',
     });
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     expect(refusalSchema.parse(JSON.parse(result.content[0].text))).toMatchObject({
       refined: false,
-      operation: 'round_stacked_bar',
+      operation: 'roundStackedBar',
       reason: expect.stringMatching(/preset.*subtle/i),
     });
     expect(getMock()).not.toHaveBeenCalled();
@@ -262,7 +262,7 @@ describe('refineWorksheetTool — rounded bars', () => {
   it('refuses a non-subtle preset without reading or writing Tableau', async () => {
     const result = await getToolResult({
       worksheetId: 'Profit by Category',
-      operation: 'round_stacked_bar',
+      operation: 'roundStackedBar',
       preset: 'strong' as never,
     });
 
@@ -296,7 +296,7 @@ describe('refineWorksheetTool — rounded bars', () => {
 
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'round_bar',
+      operation: 'roundBar',
       preset: 'subtle',
     });
 
@@ -304,7 +304,7 @@ describe('refineWorksheetTool — rounded bars', () => {
     invariant(result.content[0].type === 'text');
     expect(successSchema.parse(JSON.parse(result.content[0].text))).toMatchObject({
       refined: true,
-      operation: 'round_bar',
+      operation: 'roundBar',
       verification: { helperFields: 14, summaryGroups: 1, summaryRows: 12 },
     });
     expect(roundedApplyMock()).toHaveBeenCalledWith(
@@ -328,7 +328,7 @@ describe('refineWorksheetTool — rounded bars', () => {
 
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'round_bar',
+      operation: 'roundBar',
       preset: 'subtle',
     });
 
@@ -364,7 +364,7 @@ describe('refineWorksheetTool — rounded bars', () => {
 
     const result = await getToolResult({
       worksheetId: 'Profit by Category',
-      operation: 'round_stacked_bar',
+      operation: 'roundStackedBar',
       preset: 'subtle',
     });
 
@@ -373,7 +373,7 @@ describe('refineWorksheetTool — rounded bars', () => {
     const parsed = successSchema.parse(JSON.parse(result.content[0].text));
     expect(parsed).toMatchObject({
       refined: true,
-      operation: 'round_stacked_bar',
+      operation: 'roundStackedBar',
       verification: {
         helperFields: 18,
         summaryGroups: 2,
@@ -397,7 +397,7 @@ describe('refineWorksheetTool — rounded bars', () => {
     expect(loadMock()).not.toHaveBeenCalled();
   });
 
-  it('routes preferred round_bar through the same planner and wrapper', async () => {
+  it('routes preferred roundBar through the same planner and wrapper', async () => {
     setupMocks({ source: ROUND_STACKED_SOURCE });
     roundedApplyMock().mockResolvedValue({
       state: 'applied',
@@ -421,7 +421,7 @@ describe('refineWorksheetTool — rounded bars', () => {
 
     const result = await getToolResult({
       worksheetId: 'Profit by Category',
-      operation: 'round_bar',
+      operation: 'roundBar',
       preset: 'subtle',
     });
 
@@ -429,7 +429,7 @@ describe('refineWorksheetTool — rounded bars', () => {
     invariant(result.content[0].type === 'text');
     expect(successSchema.parse(JSON.parse(result.content[0].text))).toMatchObject({
       refined: true,
-      operation: 'round_bar',
+      operation: 'roundBar',
       worksheetName: 'Profit by Category',
     });
     expect(roundedApplyMock()).toHaveBeenCalledOnce();
@@ -444,7 +444,7 @@ describe('refineWorksheetTool — rounded bars', () => {
 
     const result = await getToolResult({
       worksheetId: 'Profit by Category',
-      operation: 'round_stacked_bar',
+      operation: 'roundStackedBar',
       preset: 'subtle',
     });
 
@@ -452,7 +452,7 @@ describe('refineWorksheetTool — rounded bars', () => {
     invariant(result.content[0].type === 'text');
     const raw = JSON.parse(result.content[0].text);
     const parsed = refusalSchema.parse(raw);
-    expect(parsed).toMatchObject({ refined: false, operation: 'round_stacked_bar' });
+    expect(parsed).toMatchObject({ refined: false, operation: 'roundStackedBar' });
     expect(parsed.reason).toMatch(/already.*rounded/i);
     expect(parsed.reason).not.toMatch(/verif|caption|alt text|data guide|view data|visual/i);
     expect(raw).not.toHaveProperty('verification');
@@ -487,7 +487,7 @@ describe('refineWorksheetTool — rounded bars', () => {
 
     const result = await getToolResult({
       worksheetId: 'Profit by Category',
-      operation: 'round_stacked_bar',
+      operation: 'roundStackedBar',
       preset: 'subtle',
     });
 
@@ -516,7 +516,7 @@ describe('refineWorksheetTool — rounded bars', () => {
 
     const result = await getToolResult({
       worksheetId: 'Profit by Category',
-      operation: 'round_stacked_bar',
+      operation: 'roundStackedBar',
       preset: 'subtle',
     });
 
@@ -543,7 +543,7 @@ describe('refineWorksheetTool — rounded bars', () => {
 
     const result = await getToolResult({
       worksheetId: 'Profit by Category',
-      operation: 'round_stacked_bar',
+      operation: 'roundStackedBar',
       preset: 'subtle',
     });
 
@@ -552,7 +552,7 @@ describe('refineWorksheetTool — rounded bars', () => {
     const raw = JSON.parse(result.content[0].text);
     expect(raw).toMatchObject({
       refined: 'unknown',
-      operation: 'round_stacked_bar',
+      operation: 'roundStackedBar',
       retrySafe: false,
       stage: 'verification',
       guidance: expect.stringMatching(/inspect.*do not retry/i),
@@ -567,7 +567,7 @@ describe('refineWorksheetTool — rounded bars', () => {
 
     const result = await getToolResult({
       worksheetId: 'Profit by Category',
-      operation: 'round_stacked_bar',
+      operation: 'roundStackedBar',
       preset: 'subtle',
     });
 
@@ -576,7 +576,7 @@ describe('refineWorksheetTool — rounded bars', () => {
     const raw = JSON.parse(result.content[0].text);
     expect(raw).toMatchObject({
       refined: 'unknown',
-      operation: 'round_stacked_bar',
+      operation: 'roundStackedBar',
       retrySafe: false,
       stage: 'wrapper',
       guidance: expect.stringMatching(/inspect.*do not retry/i),
@@ -586,21 +586,21 @@ describe('refineWorksheetTool — rounded bars', () => {
   });
 });
 
-describe('refineWorksheetTool — mark_type', () => {
+describe('refineWorksheetTool — markType', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('fetches once, applies the requested mark type once, and confirms it on readback', async () => {
     const { applied } = setupMocks();
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'mark_type',
+      operation: 'markType',
       markType: 'area',
     });
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const parsed = successSchema.parse(JSON.parse(result.content[0].text));
-    expect(parsed).toMatchObject({ refined: true, operation: 'mark_type' });
+    expect(parsed).toMatchObject({ refined: true, operation: 'markType' });
     expect(applied()!).toContain("<mark class='Area' />");
     expect(getMock()).toHaveBeenCalledTimes(2);
     expect(loadMock()).toHaveBeenCalledTimes(1);
@@ -618,7 +618,7 @@ describe('refineWorksheetTool — mark_type', () => {
 
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'mark_type',
+      operation: 'markType',
       markType: 'area',
     });
 
@@ -651,7 +651,7 @@ describe('refineWorksheetTool — mark_type', () => {
 
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'mark_type',
+      operation: 'markType',
       markType: 'area',
     });
 
@@ -687,7 +687,7 @@ describe('refineWorksheetTool — mark_type', () => {
 
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'mark_type',
+      operation: 'markType',
       markType: 'area',
     });
 
@@ -714,7 +714,7 @@ describe('refineWorksheetTool — mark_type', () => {
 
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'mark_type',
+      operation: 'markType',
       markType: 'area',
     });
 
@@ -762,7 +762,7 @@ describe('refineWorksheetTool — source drift', () => {
 
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'mark_type',
+      operation: 'markType',
       markType: 'area',
       executor,
     });
@@ -774,14 +774,14 @@ describe('refineWorksheetTool — source drift', () => {
   });
 });
 
-describe('refineWorksheetTool — top_n happy path', () => {
+describe('refineWorksheetTool — topN happy path', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('fetches, patches, applies once, and confirms the Top-N filter on readback', async () => {
     const { applied } = setupMocks();
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
 
@@ -789,7 +789,7 @@ describe('refineWorksheetTool — top_n happy path', () => {
     invariant(result.content[0].type === 'text');
     const parsed = successSchema.parse(JSON.parse(result.content[0].text));
     expect(parsed.refined).toBe(true);
-    expect(parsed.message).toMatch(/Applied top_n/);
+    expect(parsed.message).toMatch(/Applied topN/);
 
     // Applied exactly once (never a second apply).
     expect(loadMock()).toHaveBeenCalledTimes(1);
@@ -810,7 +810,7 @@ describe('refineWorksheetTool — top_n happy path', () => {
     setupMocks();
     const result = await getToolResult({
       worksheetId: 'worksheet-1',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
 
@@ -828,7 +828,7 @@ describe('refineWorksheetTool — top_n happy path', () => {
     setupMocks({ source: AMP_WORKSHEET_SOURCE });
     const result = await getToolResult({
       worksheetId: 'P&L Waterfall: Revenue to Net Income',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
 
@@ -846,7 +846,7 @@ describe('refineWorksheetTool — top_n happy path', () => {
     setupMocks({ source: AMP_WORKSHEET_SOURCE });
     const result = await getToolResult({
       worksheetId: 'P&amp;L Waterfall: Revenue to Net Income',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
 
@@ -865,7 +865,7 @@ describe('refineWorksheetTool — top_n happy path', () => {
     setupMocks({ source: ANGLE_QUOTE_WORKSHEET_SOURCE });
     const result = await getToolResult({
       worksheetId: 'Revenue < "Gross"',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
 
@@ -880,21 +880,21 @@ describe('refineWorksheetTool — top_n happy path', () => {
   });
 });
 
-describe('refineWorksheetTool — sort_direction happy path', () => {
+describe('refineWorksheetTool — sortDirection happy path', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('flips the computed-sort direction and confirms it on readback', async () => {
     const { applied } = setupMocks();
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'sort_direction',
+      operation: 'sortDirection',
       sortDirection: { direction: 'ASC' },
     });
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const parsed = successSchema.parse(JSON.parse(result.content[0].text));
-    expect(parsed.message).toMatch(/Applied sort_direction/);
+    expect(parsed.message).toMatch(/Applied sortDirection/);
     expect(loadMock()).toHaveBeenCalledTimes(1);
     expect(loadMock()).toHaveBeenCalledWith(
       expect.objectContaining({ requireExistingSheet: true }),
@@ -904,14 +904,14 @@ describe('refineWorksheetTool — sort_direction happy path', () => {
   });
 });
 
-describe('refineWorksheetTool — sort_by_field happy path', () => {
+describe('refineWorksheetTool — sortByField happy path', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('applies a computed-sort by field caption and confirms column/using/direction on readback', async () => {
     const { applied } = setupMocks({ source: SORT_BY_FIELD_SOURCE });
     const result = await getToolResult({
       worksheetId: 'Waterfall',
-      operation: 'sort_by_field',
+      operation: 'sortByField',
       targetField: 'Line Item',
       sortByField: 'display_order',
       direction: 'asc',
@@ -920,7 +920,7 @@ describe('refineWorksheetTool — sort_by_field happy path', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const parsed = successSchema.parse(JSON.parse(result.content[0].text));
-    expect(parsed.message).toMatch(/Applied sort_by_field/);
+    expect(parsed.message).toMatch(/Applied sortByField/);
     expect(loadMock()).toHaveBeenCalledTimes(1);
     expect(loadMock()).toHaveBeenCalledWith(
       expect.objectContaining({ requireExistingSheet: true }),
@@ -930,11 +930,11 @@ describe('refineWorksheetTool — sort_by_field happy path', () => {
     );
   });
 
-  it('defaults sort_by_field direction to ascending', async () => {
+  it('defaults sortByField direction to ascending', async () => {
     const { applied } = setupMocks({ source: SORT_BY_FIELD_SOURCE });
     const result = await getToolResult({
       worksheetId: 'Waterfall',
-      operation: 'sort_by_field',
+      operation: 'sortByField',
       targetField: 'Line Item',
       sortByField: 'display_order',
     });
@@ -952,7 +952,7 @@ describe('refineWorksheetTool — sort_by_field happy path', () => {
     const { applied } = setupMocks({ source: SORT_BY_FIELD_SOURCE });
     const result = await getToolResult({
       worksheetId: 'Waterfall',
-      operation: 'sort_by_field',
+      operation: 'sortByField',
       sortByField: 'display_order',
       direction: 'desc',
     });
@@ -966,7 +966,7 @@ describe('refineWorksheetTool — sort_by_field happy path', () => {
     );
   });
 
-  it('honors nested sortDirection.direction=DESC on sort_by_field (not a silent ASC default)', async () => {
+  it('honors nested sortDirection.direction=DESC on sortByField (not a silent ASC default)', async () => {
     // The model's natural shape passes sortDirection:{direction:"DESC"} with no
     // flat `direction`. Before the fix, that nested direction was dropped, the sort defaulted
     // to ASC, and the tool FALSELY confirmed success on the wrong direction. It must now apply
@@ -974,7 +974,7 @@ describe('refineWorksheetTool — sort_by_field happy path', () => {
     const { applied } = setupMocks({ source: SORT_BY_FIELD_SOURCE });
     const result = await getToolResult({
       worksheetId: 'Waterfall',
-      operation: 'sort_by_field',
+      operation: 'sortByField',
       sortByField: 'display_order',
       sortDirection: { direction: 'DESC' },
     });
@@ -993,7 +993,7 @@ describe('refineWorksheetTool — sort_by_field happy path', () => {
     const { applied } = setupMocks({ source: SORT_BY_FIELD_SOURCE });
     const result = await getToolResult({
       worksheetId: 'Waterfall',
-      operation: 'sort_by_field',
+      operation: 'sortByField',
       sortByField: 'display_order',
       direction: 'asc',
       sortDirection: { direction: 'DESC' },
@@ -1006,7 +1006,7 @@ describe('refineWorksheetTool — sort_by_field happy path', () => {
   });
 });
 
-describe('refineWorksheetTool — sort_by_field wrong-direction (no false success)', () => {
+describe('refineWorksheetTool — sortByField wrong-direction (no false success)', () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.useRealTimers());
 
@@ -1023,7 +1023,7 @@ describe('refineWorksheetTool — sort_by_field wrong-direction (no false succes
     setupMocks({ source: SORT_BY_FIELD_SOURCE, readbackXml: wrongDirectionReadback });
     const resultPromise = getToolResult({
       worksheetId: 'Waterfall',
-      operation: 'sort_by_field',
+      operation: 'sortByField',
       sortByField: 'display_order',
       sortDirection: { direction: 'DESC' },
     });
@@ -1060,7 +1060,7 @@ describe('refineWorksheetTool — sort_by_field wrong-direction (no false succes
 
     const resultPromise = getToolResult({
       worksheetId: 'Waterfall',
-      operation: 'sort_by_field',
+      operation: 'sortByField',
       sortByField: 'display_order',
       direction: 'desc',
     });
@@ -1097,7 +1097,7 @@ describe('refineWorksheetTool — readback race (async apply settle)', () => {
     const { applied } = setupMocks({ readback: 3 });
     const resultPromise = getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
     await vi.advanceTimersByTimeAsync(8 * 250);
@@ -1120,7 +1120,7 @@ describe('refineWorksheetTool — readback race (async apply settle)', () => {
     setupMocks({ readback: 8 });
     const resultPromise = getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
     await vi.advanceTimersByTimeAsync(8 * 250);
@@ -1140,7 +1140,7 @@ describe('refineWorksheetTool — readback race (async apply settle)', () => {
     setupMocks({ readback: 'source' });
     const resultPromise = getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
     await vi.advanceTimersByTimeAsync(8 * 250);
@@ -1162,7 +1162,7 @@ describe('refineWorksheetTool — readback race (async apply settle)', () => {
     });
     const resultPromise = getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
     await vi.advanceTimersByTimeAsync(8 * 250);
@@ -1204,7 +1204,7 @@ describe('refineWorksheetTool — readback race (async apply settle)', () => {
     setupMocks({ readback: 'source', verification });
     const resultPromise = getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
     await vi.advanceTimersByTimeAsync(8 * 250);
@@ -1244,7 +1244,7 @@ describe('refineWorksheetTool — readback race (async apply settle)', () => {
     setupMocks({ readback: 'source', verification });
     const resultPromise = getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
     await vi.advanceTimersByTimeAsync(8 * 250);
@@ -1273,7 +1273,7 @@ describe('refineWorksheetTool — refusals and errors', () => {
     setupMocks();
     const result = await getToolResult({
       worksheetId: '',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
     expect(result.isError).toBe(true);
@@ -1293,7 +1293,7 @@ describe('refineWorksheetTool — refusals and errors', () => {
     setupMocks({ fetchErr });
     const result = await getToolResult({
       worksheetId: 'Ghost',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
     expect(result.isError).toBe(true);
@@ -1329,7 +1329,7 @@ describe('refineWorksheetTool — refusals and errors', () => {
 
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'mark_type',
+      operation: 'markType',
       markType: 'area',
     });
 
@@ -1381,7 +1381,7 @@ describe('refineWorksheetTool — refusals and errors', () => {
 
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'mark_type',
+      operation: 'markType',
       markType: 'area',
     });
 
@@ -1415,7 +1415,7 @@ describe('refineWorksheetTool — refusals and errors', () => {
     setupMocks({ source: PREFLIGHT_FAIL_SOURCE });
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
     expect(result.isError).toBe(false);
@@ -1441,7 +1441,7 @@ describe('refineWorksheetTool — refusals and errors', () => {
     setupMocks({ applyErr });
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
     expect(result.isError).toBe(true);
@@ -1481,7 +1481,7 @@ describe('refineWorksheetTool — refusals and errors', () => {
 
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
       executor,
     });
@@ -1501,7 +1501,7 @@ describe('refineWorksheetTool — refusals and errors', () => {
     setupMocks({ applyErr });
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
     expect(result.isError).toBe(true);
@@ -1519,7 +1519,7 @@ describe('refineWorksheetTool — refusals and errors', () => {
     setupMocks({ readback: 'source' });
     const resultPromise = getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 5 },
     });
     await vi.advanceTimersByTimeAsync(8 * 250);
@@ -1542,7 +1542,7 @@ describe('refineWorksheetTool — refusals and errors', () => {
     setupMocks();
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
       topN: { n: 999 },
     });
     expect(result.isError).toBe(false);
@@ -1552,71 +1552,71 @@ describe('refineWorksheetTool — refusals and errors', () => {
     expect(loadMock()).not.toHaveBeenCalled();
   });
 
-  it('errors when operation=sort_by_field is missing sortByField, before touching Tableau', async () => {
+  it('errors when operation=sortByField is missing sortByField, before touching Tableau', async () => {
     setupMocks();
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'sort_by_field',
+      operation: 'sortByField',
     });
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toBe(
-      new ArgsValidationError('sortByField is required when operation=sort_by_field.').message,
+      new ArgsValidationError('sortByField is required when operation=sortByField.').message,
     );
     expect(getMock()).not.toHaveBeenCalled();
     expect(loadMock()).not.toHaveBeenCalled();
   });
 
-  it('errors when operation=top_n is missing topN, before touching Tableau', async () => {
+  it('errors when operation=topN is missing topN, before touching Tableau', async () => {
     setupMocks();
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'top_n',
+      operation: 'topN',
     });
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toBe(
-      new ArgsValidationError('topN is required when operation=top_n.').message,
+      new ArgsValidationError('topN is required when operation=topN.').message,
     );
     expect(getMock()).not.toHaveBeenCalled();
     expect(loadMock()).not.toHaveBeenCalled();
   });
 
-  it('errors when operation=sort_direction is missing sortDirection, before touching Tableau', async () => {
+  it('errors when operation=sortDirection is missing sortDirection, before touching Tableau', async () => {
     setupMocks();
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'sort_direction',
+      operation: 'sortDirection',
     });
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toBe(
-      new ArgsValidationError('sortDirection is required when operation=sort_direction.').message,
+      new ArgsValidationError('sortDirection is required when operation=sortDirection.').message,
     );
     expect(getMock()).not.toHaveBeenCalled();
     expect(loadMock()).not.toHaveBeenCalled();
   });
 
-  it('errors when operation=mark_type is missing markType, before touching Tableau', async () => {
+  it('errors when operation=markType is missing markType, before touching Tableau', async () => {
     setupMocks();
     const result = await getToolResult({
       worksheetId: 'Sales by Region',
-      operation: 'mark_type',
+      operation: 'markType',
     });
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toBe(
-      new ArgsValidationError('markType is required when operation=mark_type.').message,
+      new ArgsValidationError('markType is required when operation=markType.').message,
     );
     expect(getMock()).not.toHaveBeenCalled();
     expect(loadMock()).not.toHaveBeenCalled();
   });
 
-  it('refuses an unknown sort_by_field caption and never applies', async () => {
+  it('refuses an unknown sortByField caption and never applies', async () => {
     setupMocks({ source: SORT_BY_FIELD_SOURCE });
     const result = await getToolResult({
       worksheetId: 'Waterfall',
-      operation: 'sort_by_field',
+      operation: 'sortByField',
       targetField: 'Missing Field',
       sortByField: 'display_order',
       direction: 'desc',
@@ -1633,12 +1633,12 @@ describe('refineWorksheetTool — refusals and errors', () => {
 const successSchema = z.object({
   refined: z.literal(true),
   operation: z.enum([
-    'top_n',
-    'sort_direction',
-    'sort_by_field',
-    'mark_type',
-    'round_bar',
-    'round_stacked_bar',
+    'topN',
+    'sortDirection',
+    'sortByField',
+    'markType',
+    'roundBar',
+    'roundStackedBar',
   ]),
   worksheetName: z.string(),
   message: z.string(),
@@ -1654,12 +1654,12 @@ const successSchema = z.object({
 const refusalSchema = z.object({
   refined: z.literal(false),
   operation: z.enum([
-    'top_n',
-    'sort_direction',
-    'sort_by_field',
-    'mark_type',
-    'round_bar',
-    'round_stacked_bar',
+    'topN',
+    'sortDirection',
+    'sortByField',
+    'markType',
+    'roundBar',
+    'roundStackedBar',
   ]),
   worksheetName: z.string().optional(),
   reason: z.string(),
@@ -1682,7 +1682,7 @@ it('propagates session-fatal refinement confirmation instead of a skipped verifi
   );
   const result = await getToolResult({
     worksheetId: 'Sales by Region',
-    operation: 'sort_direction',
+    operation: 'sortDirection',
     sortDirection: { direction: 'ASC' },
   });
   expect(result.isError).toBe(true);
@@ -1705,8 +1705,7 @@ async function getToolResult({
   executor = makeExecutorMock(),
 }: {
   worksheetId: string;
-  operation:
-    'top_n' | 'sort_direction' | 'sort_by_field' | 'mark_type' | 'round_bar' | 'round_stacked_bar';
+  operation: 'topN' | 'sortDirection' | 'sortByField' | 'markType' | 'roundBar' | 'roundStackedBar';
   topN?: { n: number; end?: 'top' | 'bottom' };
   sortDirection?: { direction: 'ASC' | 'DESC' };
   targetField?: string;
@@ -1722,7 +1721,7 @@ async function getToolResult({
     | 'shape'
     | 'text'
     | 'pie'
-    | 'gantt_bar'
+    | 'ganttBar'
     | 'polygon';
   preset?: 'subtle';
   session?: string;

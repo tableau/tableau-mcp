@@ -66,7 +66,7 @@ import { objectIdParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 
 type RefineOperation =
-  'top_n' | 'sort_direction' | 'sort_by_field' | 'mark_type' | 'round_bar' | 'round_stacked_bar';
+  'topN' | 'sortDirection' | 'sortByField' | 'markType' | 'roundBar' | 'roundStackedBar';
 
 type ProgrammaticRoundedBarVerification = {
   helperFields: number;
@@ -150,14 +150,7 @@ const paramsSchema = {
   session: z.string().optional().describe('Session; omit if one.'),
   worksheetId: objectIdParam('worksheet'),
   operation: z
-    .enum([
-      'top_n',
-      'sort_direction',
-      'sort_by_field',
-      'mark_type',
-      'round_bar',
-      'round_stacked_bar',
-    ])
+    .enum(['topN', 'sortDirection', 'sortByField', 'markType', 'roundBar', 'roundStackedBar'])
     .describe('Operation'),
   topN: z
     .object({
@@ -165,18 +158,18 @@ const paramsSchema = {
       end: z.enum(['top', 'bottom']).optional().describe('End; default top.'),
     })
     .optional()
-    .describe('top_n.'),
+    .describe('topN.'),
   sortDirection: z
     .object({
       direction: z.enum(['ASC', 'DESC']).describe('ASC/DESC.'),
     })
     .optional()
-    .describe('sort_direction; numeric DESC=largest.'),
+    .describe('sortDirection; numeric DESC=largest.'),
   targetField: z.string().min(1).optional().describe('Omit=innermost nested dim.'),
   sortByField: z.string().min(1).optional().describe('Sort measure.'),
-  direction: z.enum(['asc', 'desc']).optional().describe('sort_by_field; numeric desc=largest.'),
-  markType: z.enum(TABLEAU_MARK_TYPES).optional().describe('mark_type target.'),
-  preset: z.enum(['subtle']).optional().describe('round_bar|round_stacked_bar'),
+  direction: z.enum(['asc', 'desc']).optional().describe('sortByField; numeric desc=largest.'),
+  markType: z.enum(TABLEAU_MARK_TYPES).optional().describe('markType target.'),
+  preset: z.enum(['subtle']).optional().describe('roundBar|roundStackedBar'),
 };
 
 const title = 'Refining worksheet';
@@ -235,26 +228,23 @@ export const getRefineWorksheetTool = (
 
           // Per-operation required params — enforced here (not in the JSON Schema) so the
           // schema stays flat and host-portable, matching add-field's encodingType guard.
-          if (operation === 'top_n' && topN === undefined) {
-            return new ArgsValidationError('topN is required when operation=top_n.').toErr();
+          if (operation === 'topN' && topN === undefined) {
+            return new ArgsValidationError('topN is required when operation=topN.').toErr();
           }
-          if (operation === 'sort_direction' && sortDirection === undefined) {
+          if (operation === 'sortDirection' && sortDirection === undefined) {
             return new ArgsValidationError(
-              'sortDirection is required when operation=sort_direction.',
+              'sortDirection is required when operation=sortDirection.',
             ).toErr();
           }
-          if (operation === 'sort_by_field' && (!sortByField || !sortByField.trim())) {
+          if (operation === 'sortByField' && (!sortByField || !sortByField.trim())) {
             return new ArgsValidationError(
-              'sortByField is required when operation=sort_by_field.',
+              'sortByField is required when operation=sortByField.',
             ).toErr();
           }
-          if (operation === 'mark_type' && markType === undefined) {
-            return new ArgsValidationError(
-              'markType is required when operation=mark_type.',
-            ).toErr();
+          if (operation === 'markType' && markType === undefined) {
+            return new ArgsValidationError('markType is required when operation=markType.').toErr();
           }
-          const isRoundBarOperation =
-            operation === 'round_bar' || operation === 'round_stacked_bar';
+          const isRoundBarOperation = operation === 'roundBar' || operation === 'roundStackedBar';
           if (isRoundBarOperation && preset !== 'subtle') {
             return refusal(
               operation,
@@ -385,13 +375,13 @@ export const getRefineWorksheetTool = (
           let patched: string;
           let confirm: (readback: string) => boolean;
           let nodeLabel: string;
-          // For sort_by_field: when the sort node lands but with a DIFFERENT direction than
+          // For sortByField: when the sort node lands but with a DIFFERENT direction than
           // requested (e.g. Desktop silently reverted DESC to ASC), produce a precise refusal
           // instead of the generic "did not contain" async-settle message — a wrong-direction
           // apply must never be reported as success, and the reason must say what went wrong.
           let readbackMiss: ((readback: string) => string | null) | undefined;
 
-          if (operation === 'top_n') {
+          if (operation === 'topN') {
             const plan = planTopN(sourceXml, {
               n: topN?.n as number,
               end: topN?.end as TopNEnd | undefined,
@@ -403,7 +393,7 @@ export const getRefineWorksheetTool = (
             const col = plan.filterColumn;
             confirm = (rb) => confirmTopNApplied(rb, col);
             nodeLabel = `Top-N filter (function="end") on ${col}`;
-          } else if (operation === 'sort_direction') {
+          } else if (operation === 'sortDirection') {
             const plan = planSortDirection(sourceXml, {
               direction: sortDirection?.direction as SortDirection,
             });
@@ -415,7 +405,7 @@ export const getRefineWorksheetTool = (
             const dir = plan.direction;
             confirm = (rb) => confirmSortDirectionApplied(rb, col, dir);
             nodeLabel = `<computed-sort direction="${dir}">${col ? ` on ${col}` : ''}`;
-          } else if (operation === 'mark_type') {
+          } else if (operation === 'markType') {
             const plan = planMarkType(sourceXml, {
               markType: markType as TableauMarkType,
             });
@@ -428,7 +418,7 @@ export const getRefineWorksheetTool = (
             nodeLabel = `<mark class="${markClass}">`;
           } else {
             // Accept the model's natural nested shape sortDirection.direction ('ASC'/'DESC')
-            // as an alias for the flat lowercase `direction` on sort_by_field. Without this,
+            // as an alias for the flat lowercase `direction` on sortByField. Without this,
             // a call passing only sortDirection silently dropped the requested direction and
             // defaulted to ASC — then falsely confirmed success on the wrong direction. The
             // flat param wins when both are present; the nested alias is normalized to lower.

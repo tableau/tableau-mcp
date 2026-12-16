@@ -40,7 +40,7 @@ Id of the worksheet to sort. Type: string. The tool matches against the live wor
 
 - A name that matches more than one shelf field is refused with `Field "<field>" is ambiguous on worksheet "<worksheet>"'s shelves. Matching canonical fields: <fields>. Use one of those exact tokens. sort-worksheet did not send a request.`
 - A field that is on the shelf but whose type cannot be verified is refused with `Field "<field>" is on the worksheet shelf, but its field type could not be verified. sort-worksheet did not send a request.`
-- A quantitative or continuous shelf field is refused with `Field "<field>" resolves to a quantitative/continuous shelf field, but sort-worksheet only orders members of a discrete shelf field. To rank a dimension by a measure, use refine-worksheet with operation sort_by_field.` Use [`refine-worksheet`](refine-worksheet.md) for that ranking.
+- A quantitative or continuous shelf field is refused with `Field "<field>" resolves to a quantitative/continuous shelf field, but sort-worksheet only orders members of a discrete shelf field. To rank a dimension by a measure, use refine-worksheet with operation sortByField.` Use [`refine-worksheet`](refine-worksheet.md) for that ranking.
 :::
 
 <hr />

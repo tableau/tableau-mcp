@@ -42,7 +42,7 @@ export const getSortWorksheetTool = (
     name: 'sort-worksheet',
     title,
     description:
-      'Order members of a discrete field. For measure ranking, use refine-worksheet with operation sort_by_field.',
+      'Order members of a discrete field. For measure ranking, use refine-worksheet with operation sortByField.',
     annotations: {
       readOnlyHint: false,
       destructiveHint: true, // clearSort removes the existing sort; reordering changes running totals
@@ -112,7 +112,7 @@ export const getSortWorksheetTool = (
                 }
                 if (shelfField.type === 'quantitative') {
                   return new ArgsValidationError(
-                    `Field "${fieldName}" resolves to a quantitative/continuous shelf field, but sort-worksheet only orders members of a discrete shelf field. To rank a dimension by a measure, use refine-worksheet with operation sort_by_field.`,
+                    `Field "${fieldName}" resolves to a quantitative/continuous shelf field, but sort-worksheet only orders members of a discrete shelf field. To rank a dimension by a measure, use refine-worksheet with operation sortByField.`,
                   ).toErr();
                 }
                 if (shelfField.type !== 'nominal' && shelfField.type !== 'ordinal') {

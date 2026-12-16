@@ -86,7 +86,7 @@ describe('planMarkType', () => {
     ['shape', 'Shape'],
     ['text', 'Text'],
     ['pie', 'Pie'],
-    ['gantt_bar', 'GanttBar'],
+    ['ganttBar', 'GanttBar'],
     ['polygon', 'Polygon'],
   ] as const)('changes one single-pane worksheet to %s', (markType, markClass) => {
     const result = planMarkType(BASE, { markType });
