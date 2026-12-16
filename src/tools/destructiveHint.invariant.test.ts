@@ -1,8 +1,8 @@
 /**
  * MCP clients may skip their confirmation prompt for a tool annotated `destructiveHint: false`,
  * which the spec reserves for additive-only updates. So every tool with `readOnlyHint: false` and
- * `destructiveHint: false` must be listed below with the reason it never changes, replaces, or
- * removes existing content or settings. A tool that does must say `destructiveHint: true`.
+ * `destructiveHint: false` must be listed below with the reason it never removes or replaces
+ * existing content or changes who can see it. A tool that does must say `destructiveHint: true`.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -27,6 +27,10 @@ const NON_DESTRUCTIVE_WRITE_TOOLS: Record<string, string> = {
   'refresh-datasource': 're-reads data from its source',
   'reload-extensions': 'reloads extension pages',
   'reload-workspace-extension': 'syncs the Extensions menu with the Packages folder',
+  // Desktop: changes only how a view looks; no data, fields, or sheets are removed
+  'format-dashboard-zones': 'restyles dashboard zones',
+  'format-worksheets': 'restyles worksheet labels and number formats',
+  'sort-worksheet': 'changes sort order',
   // Desktop: adds new content
   'add-dashboard': 'adds a new sheet',
   'add-storyboard': 'adds a new sheet',

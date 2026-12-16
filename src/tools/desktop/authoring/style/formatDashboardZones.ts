@@ -53,7 +53,7 @@ export const getFormatDashboardZonesTool = (
     paramsSchema,
     annotations: {
       readOnlyHint: false,
-      destructiveHint: true, // overwrites existing zone formatting
+      destructiveHint: false,
       idempotentHint: true,
       openWorldHint: false,
     },

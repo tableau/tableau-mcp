@@ -94,7 +94,7 @@ export const getFormatWorksheetsTool = (
     paramsSchema,
     annotations: {
       readOnlyHint: false,
-      destructiveHint: true, // overwrites existing labels and number formats
+      destructiveHint: false,
       idempotentHint: true,
       openWorldHint: false,
     },

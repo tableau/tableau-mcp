@@ -244,7 +244,7 @@ describe('format-worksheets tool', () => {
     expect(tool.name).toBe('format-worksheets');
     expect(tool.annotations).toMatchObject({
       readOnlyHint: false,
-      destructiveHint: true,
+      destructiveHint: false,
       idempotentHint: true,
     });
     expect(Object.keys(tool.paramsSchema)).toEqual(['session', 'worksheets']);
