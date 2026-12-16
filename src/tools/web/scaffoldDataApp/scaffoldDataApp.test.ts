@@ -2,7 +2,7 @@ import { CallToolResult } from '@modelcontextprotocol/server';
 import { existsSync } from 'fs';
 import { z } from 'zod';
 
-import { DataAppType } from '../../../dataApps/dataAppTypes.js';
+import { DataAppTemplate } from '../../../dataApps/dataAppTemplates.js';
 import * as loggerModule from '../../../logging/logger.js';
 import { buildTemplateZip } from '../../../scripts/buildTemplateZip.js';
 import { ProductVersion } from '../../../sdks/tableau/types/serverInfo.js';
@@ -102,19 +102,25 @@ describe('getScaffoldDataAppTool', () => {
     });
   });
 
-  describe('type schema', () => {
-    it('offers type when data app types are on', async () => {
-      expect((await parseArgs({ datappName: 'Sales Review', type: 'storytelling' })).data).toEqual({
+  describe('template schema', () => {
+    it('offers template when data app templates are on', async () => {
+      expect(
+        (await parseArgs({ datappName: 'Sales Review', template: 'storytelling' })).data,
+      ).toEqual({
         datappName: 'Sales Review',
-        type: 'storytelling',
+        template: 'storytelling',
       });
-      // A template such as a deck is not a type.
-      expect((await parseArgs({ datappName: 'Sales Review', type: 'deck' })).success).toBe(false);
+      // A format such as a deck is not a template.
+      expect((await parseArgs({ datappName: 'Sales Review', template: 'deck' })).success).toBe(
+        false,
+      );
     });
 
-    it('drops type when data app types are off', async () => {
-      mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => flag !== 'data-app-types');
-      expect((await parseArgs({ datappName: 'Sales Review', type: 'storytelling' })).data).toEqual({
+    it('drops template when data app templates are off', async () => {
+      mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => flag !== 'data-app-templates');
+      expect(
+        (await parseArgs({ datappName: 'Sales Review', template: 'storytelling' })).data,
+      ).toEqual({
         datappName: 'Sales Review',
       });
     });
@@ -248,45 +254,50 @@ describe('getScaffoldDataAppTool', () => {
       }
     });
 
-    describe('data app types', () => {
-      it('echoes the type for a typed scaffold', async () => {
+    describe('data app templates', () => {
+      it('echoes the template', async () => {
         const payload = await invokeForPayload('Sales Review', 'storytelling');
-        expect(payload.type).toBe('storytelling');
-        expect(payload).not.toHaveProperty('availableTypes');
+        expect(payload.template).toBe('storytelling');
+        expect(payload).not.toHaveProperty('availableTemplates');
         expect(existsSync(payload.filePath)).toBe(true);
       });
 
-      it('lists the available types for an untyped scaffold', async () => {
+      it('lists the available templates when none was given', async () => {
         const payload = await invokeForPayload('Sales Demo');
-        expect(payload).not.toHaveProperty('type');
-        expect(payload.availableTypes).toEqual([
-          { type: 'exploratory', use: expect.stringContaining('viewer drives') },
-          { type: 'storytelling', use: expect.stringContaining('author drives') },
+        expect(payload).not.toHaveProperty('template');
+        expect(payload.availableTemplates).toEqual([
+          { template: 'exploratory', use: expect.stringContaining('viewer drives') },
+          { template: 'storytelling', use: expect.stringContaining('author drives') },
         ]);
       });
 
-      it("returns today's result when data app types are off, even with a type", async () => {
-        mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => flag !== 'data-app-types');
+      it("returns today's result when data app templates are off, even with a template", async () => {
+        mocks.mockIsFeatureEnabled.mockImplementation(
+          async (flag) => flag !== 'data-app-templates',
+        );
         const payload = await invokeForPayload('Sales Review', 'storytelling');
-        expect(payload).not.toHaveProperty('type');
-        expect(payload).not.toHaveProperty('availableTypes');
+        expect(payload).not.toHaveProperty('template');
+        expect(payload).not.toHaveProperty('availableTemplates');
         expect(existsSync(payload.filePath)).toBe(true);
       });
     });
   });
 });
 
-async function invokeCallback(datappName: string, type?: DataAppType): Promise<CallToolResult> {
+async function invokeCallback(
+  datappName: string,
+  template?: DataAppTemplate,
+): Promise<CallToolResult> {
   const tool = makeTool();
   const callback = await Provider.from(tool.callback);
-  return await callback({ datappName, type }, getMockRequestHandlerExtra());
+  return await callback({ datappName, template }, getMockRequestHandlerExtra());
 }
 
 async function invokeForPayload(
   datappName: string,
-  type?: DataAppType,
+  template?: DataAppTemplate,
 ): Promise<ScaffoldDataAppResult & { filePath: string }> {
-  const result = await invokeCallback(datappName, type);
+  const result = await invokeCallback(datappName, template);
   expect(result.isError).toBeFalsy();
   invariant(result.content[0].type === 'text');
   return JSON.parse(result.content[0].text);

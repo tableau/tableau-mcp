@@ -8,11 +8,11 @@ import { z } from 'zod';
 
 import { datappNameSchema } from '../../../../dataApps/dataAppName.js';
 import {
-  dataAppTypeParam,
-  gateDataAppTypeParam,
-  resolveDataAppType,
-  ResolvedDataAppType,
-} from '../../../../dataApps/dataAppTypes.js';
+  dataAppTemplateParam,
+  gateDataAppTemplateParam,
+  resolveDataAppTemplate,
+  ResolvedDataAppTemplate,
+} from '../../../../dataApps/dataAppTemplates.js';
 import { extractZip } from '../../../../dataApps/extractZip.js';
 import {
   PreparedDesktopDataApp,
@@ -40,10 +40,10 @@ const paramsSchema = {
     .min(1)
     .describe('Stable External Client API worksheet id; stamped as <simple-id> for apply.'),
   datasourceId: z.string().min(1).describe('External Client API datasource id.'),
-  type: dataAppTypeParam,
+  template: dataAppTemplateParam,
 };
 
-export type ScaffoldDesktopDataAppResult = PreparedDesktopDataApp & ResolvedDataAppType;
+export type ScaffoldDesktopDataAppResult = PreparedDesktopDataApp & ResolvedDataAppTemplate;
 
 export const DEFAULT_DATA_APP_DIRNAME = 'DataApps';
 
@@ -136,7 +136,7 @@ export const getScaffoldDataAppTool = (
     title: 'Scaffold a Desktop data app',
     description:
       "Prepares a data app package and worksheetFile for an open sheet. The fragment uses that sheet's live name and stamps worksheetId as <simple-id>. Apply with apply-worksheet; pass worksheetId as worksheetName (stable id). Replaces that sheet; does not create or rename.",
-    paramsSchema: new Provider(() => gateDataAppTypeParam(paramsSchema)),
+    paramsSchema: new Provider(() => gateDataAppTemplateParam(paramsSchema)),
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
@@ -144,12 +144,12 @@ export const getScaffoldDataAppTool = (
       openWorldHint: false,
     },
     callback: async (
-      { session, datappName, worksheetId, datasourceId, type },
+      { session, datappName, worksheetId, datasourceId, template },
       extra,
     ): Promise<CallToolResult> => {
       return await tool.logAndExecute<ScaffoldDesktopDataAppResult>({
         extra,
-        args: { session, datappName, worksheetId, datasourceId, type },
+        args: { session, datappName, worksheetId, datasourceId, template },
         callback: async () => {
           const name = datappNameSchema.safeParse(datappName);
           if (!name.success) {
@@ -225,7 +225,7 @@ export const getScaffoldDataAppTool = (
             prefix: 'data-app-worksheet',
             extension: 'xml',
           });
-          const resolvedType = await resolveDataAppType(type);
+          const resolvedTemplate = await resolveDataAppTemplate(template);
           const prepared = await prepareDesktopDataApp({
             workspaceRoot,
             worksheetFile,
@@ -236,7 +236,7 @@ export const getScaffoldDataAppTool = (
             datasources: listed.value.datasources,
             worksheets: listed.value.worksheets,
           });
-          return prepared.map((result) => ({ ...result, ...resolvedType }));
+          return prepared.map((result) => ({ ...result, ...resolvedTemplate }));
         },
       });
     },

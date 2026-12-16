@@ -18,5 +18,5 @@
   "mcp-wildcard-scope": true,
   "mcp-protocol-2026": false,
   "tableau-agent-tools": false,
-  "data-app-types": false
+  "data-app-templates": false
 }

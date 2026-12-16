@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { Ok } from 'ts-results-es';
 
-import { DataAppType } from '../../../../dataApps/dataAppTypes.js';
+import { DataAppTemplate } from '../../../../dataApps/dataAppTemplates.js';
 import { makeExecutorMock } from '../../../../desktop/externalApi/executor.mock.js';
 import * as sessionResolution from '../../../../desktop/session/sessionResolution.js';
 import { buildTemplateZip } from '../../../../scripts/buildTemplateZip.js';
@@ -201,56 +201,58 @@ describe('scaffold-data-app tool', () => {
     expect(result.content[0].text).toContain('TABLEAU_DATA_APP_WORKSPACE_DIR');
   });
 
-  describe('data app types', () => {
-    async function runTyped(type?: DataAppType): Promise<ScaffoldDesktopDataAppResult> {
+  describe('data app templates', () => {
+    async function runWithTemplate(
+      template?: DataAppTemplate,
+    ): Promise<ScaffoldDesktopDataAppResult> {
       const { result } = await run({
         configured: join(root, 'configured'),
         repositoryLocation: undefined,
-        type,
+        template,
       });
       expect(result.isError).toBe(false);
       return payload(result);
     }
 
-    it('offers type in the schema only when data app types are on', async () => {
+    it('offers template in the schema only when data app templates are on', async () => {
       const tool = getScaffoldDataAppTool(new DesktopMcpServer());
-      expect(await Provider.from(tool.paramsSchema)).toHaveProperty('type');
+      expect(await Provider.from(tool.paramsSchema)).toHaveProperty('template');
 
-      mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => flag !== 'data-app-types');
-      expect(await Provider.from(tool.paramsSchema)).not.toHaveProperty('type');
+      mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => flag !== 'data-app-templates');
+      expect(await Provider.from(tool.paramsSchema)).not.toHaveProperty('template');
     });
 
-    it('echoes the type for a typed scaffold', async () => {
-      const prepared = await runTyped('storytelling');
-      expect(prepared.type).toBe('storytelling');
-      expect(prepared).not.toHaveProperty('availableTypes');
+    it('echoes the template', async () => {
+      const prepared = await runWithTemplate('storytelling');
+      expect(prepared.template).toBe('storytelling');
+      expect(prepared).not.toHaveProperty('availableTemplates');
     });
 
-    it('lists the available types for an untyped scaffold', async () => {
-      const prepared = await runTyped();
-      expect(prepared).not.toHaveProperty('type');
-      expect(prepared.availableTypes?.map(({ type }) => type)).toEqual([
+    it('lists the available templates when none was given', async () => {
+      const prepared = await runWithTemplate();
+      expect(prepared).not.toHaveProperty('template');
+      expect(prepared.availableTemplates?.map(({ template }) => template)).toEqual([
         'exploratory',
         'storytelling',
       ]);
     });
 
-    it("returns today's result when data app types are off, even with a type", async () => {
-      mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => flag !== 'data-app-types');
-      const prepared = await runTyped('storytelling');
-      expect(prepared).not.toHaveProperty('type');
-      expect(prepared).not.toHaveProperty('availableTypes');
+    it("returns today's result when data app templates are off, even with a template", async () => {
+      mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => flag !== 'data-app-templates');
+      const prepared = await runWithTemplate('storytelling');
+      expect(prepared).not.toHaveProperty('template');
+      expect(prepared).not.toHaveProperty('availableTemplates');
     });
   });
 
   async function run({
     configured,
     repositoryLocation,
-    type,
+    template,
   }: {
     configured: string | undefined;
     repositoryLocation: string | undefined;
-    type?: DataAppType;
+    template?: DataAppTemplate;
   }): Promise<{ result: CallToolResult; getApp: ReturnType<typeof vi.fn> }> {
     const getApp = vi.fn().mockResolvedValue(Ok({ repositoryLocation }));
     const extra = getMockRequestHandlerExtra();
@@ -275,7 +277,7 @@ describe('scaffold-data-app tool', () => {
         datappName: 'Sales Demo',
         worksheetId: '{SHEET-GUID-1}',
         datasourceId: 'Sales%20West',
-        type,
+        template,
       },
       extra,
     );
