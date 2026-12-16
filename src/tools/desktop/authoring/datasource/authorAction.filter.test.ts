@@ -88,7 +88,7 @@ describe('authorActionTool (filter mode)', () => {
     const parsed = JSON.parse(result.content[0].text);
     expect(parsed.mode).toBe('filter');
     expect(parsed.actionName).toBe('[Action1]');
-    expect(parsed.target).toBe('Details');
+    expect(parsed).not.toHaveProperty('target');
     expect(parsed.targetSheetId).toBe(sheetId('Details'));
     expect(parsed.targetSheetName).toBe('Details');
 
@@ -540,7 +540,7 @@ describe('authorActionTool (filter mode)', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const parsed = JSON.parse(result.content[0].text);
-    expect(parsed.target).toBe('Details');
+    expect(parsed).not.toHaveProperty('target');
     expect(parsed.targetSheetName).toBe('Details');
     expect(parsed.hint).toContain("drive the filter. Clicks on dashboard 'Overview'");
     expect(parsed.hint.endsWith(`drive the filter${standaloneSourceWarning('Overview')}`)).toBe(
@@ -726,7 +726,7 @@ describe('authorActionTool (filter mode)', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const parsed = JSON.parse(result.content[0].text);
-    expect(parsed.target).toBe('Profit');
+    expect(parsed).not.toHaveProperty('target');
     expect(parsed.targetSheetName).toBe('Profit');
     expect(parsed.hint).not.toContain(STANDALONE_SOURCE_MARKER);
     const loaded = appliedDocumentXml(applyWorkbookDocument);
@@ -864,7 +864,7 @@ describe('authorActionTool (filter mode)', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).target).toBe('Details');
+    expect(JSON.parse(result.content[0].text).targetSheetName).toBe('Details');
     expect(receiptHint(result)).not.toContain(STANDALONE_SOURCE_MARKER);
     expect(appliedDocumentXml(applyWorkbookDocument)).toContain(expectedAction);
   });
@@ -891,7 +891,7 @@ describe('authorActionTool (filter mode)', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).target).toBe('Details');
+    expect(JSON.parse(result.content[0].text).targetSheetName).toBe('Details');
     expect(receiptHint(result)).not.toContain(STANDALONE_SOURCE_MARKER);
     expect(appliedDocumentXml(applyWorkbookDocument)).toContain(expectedAction);
   });

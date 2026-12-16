@@ -65,7 +65,7 @@ export const getApplyStoryboardTool = (
             storyboardName: storyboardId,
             xml: storyboardXml,
             expectedSourceHash: sourceHash,
-            focus: { navigate: 'artifact', sheetName: storyboardId },
+            focus: { navigate: 'artifact', sheetId: storyboardId },
             executor,
             signal: extra.signal,
             // apply-storyboard updates an existing storyboard in place via the per-sheet `/document`

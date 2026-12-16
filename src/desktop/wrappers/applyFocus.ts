@@ -16,7 +16,7 @@ import { activateSheetValidated } from './activateSheet.js';
  * call names the place. The argument is required so a new call site cannot skip the question.
  */
 export type ApplyFocus =
-  | { navigate: 'artifact'; sheetId?: string; sheetName: string }
+  | { navigate: 'artifact'; sheetId?: string; sheetName?: string }
   | { navigate: 'restore' }
   | { navigate: 'none'; reason: 'intermediate-leg' | 'no-live-write' };
 
@@ -51,7 +51,7 @@ function focusTarget(
       return undefined;
     case 'artifact': {
       const sheetId = focus.sheetId?.trim() || undefined;
-      const sheetName = focus.sheetName.trim();
+      const sheetName = focus.sheetName?.trim() ?? '';
       return sheetId || sheetName ? { sheetId, sheetName } : undefined;
     }
     case 'restore': {

@@ -1,29 +1,16 @@
 // Shared zone computation for direct and batched dashboard composition.
 
-import { z } from 'zod';
-
 import { ArgsValidationError } from '../../../../errors/mcpToolError.js';
 
-export const customZoneSchema = z.object({
-  worksheetName: z.string(),
-  x: z.number(),
-  y: z.number(),
-  width: z.number(),
-  height: z.number(),
-});
+type CustomZone = { worksheetName: string; x: number; y: number; width: number; height: number };
 
-export const layoutSpecSchema = z.object({
-  kpis: z.array(z.string()).describe('KPI worksheet names'),
-  charts: z.array(z.string()).describe('Viz worksheet names'),
-  layoutType: z.enum(['auto-grid', 'rows', 'columns', 'custom']).optional().default('auto-grid'),
-  gridColumns: z.number().optional().describe('Auto-grid column count'),
-  kpiStripHeight: z.number().optional().describe('KPI strip height percent'),
-  customZones: z.array(customZoneSchema).optional(),
-});
-
-type DirectLayoutSpec = z.infer<typeof layoutSpecSchema>;
-export type LayoutSpec = Omit<DirectLayoutSpec, 'layoutType'> & {
-  layoutType: DirectLayoutSpec['layoutType'] | 'executive-summary';
+export type LayoutSpec = {
+  kpis: string[];
+  charts: string[];
+  layoutType: 'auto-grid' | 'rows' | 'columns' | 'custom' | 'executive-summary';
+  gridColumns?: number;
+  kpiStripHeight?: number;
+  customZones?: CustomZone[];
 };
 
 const MAX_COORD = 100000;

@@ -487,6 +487,7 @@ export const getApplyWorksheetTool = (
                     ? `${staleLead}Desktop applied the worksheet update for "${appliedWorksheetName}", but verification found invalid or dropped worksheet state. Diagnose the verification findings; do not retry automatically.${readbackWarning}${colorNote}${hostVerification}`
                     : `${staleLead}Successfully applied worksheet update for "${appliedWorksheetName}". The worksheet has been updated.${readbackWarning}${colorNote}${hostVerification}`,
                 title: appliedWorksheetName,
+                ...(appliedBufferId ? { worksheetId: appliedBufferId } : {}),
                 applied: true as const,
                 retrySafe: false as const,
                 verification: readback ?? {
