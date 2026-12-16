@@ -4,11 +4,18 @@ import { getHttpStatus } from '../../../utils/getHttpStatus.js';
 export type WorkbookConnectionLookup =
   | { status: 'workbook-not-found' }
   | { status: 'no-connection'; datasourceName: string }
-  | { status: 'found'; datasourceName: string; connectionDatasourceIds: Array<string> };
+  | {
+      status: 'found';
+      datasourceName: string;
+      /** The name CES needs to resolve the connection; may differ from `datasourceName`. */
+      connectionName: string;
+      connectionDatasourceIds: Array<string>;
+    };
 
 /**
- * Finds a workbook's connections to a published data source. CES matches them by the data
- * source's name, and reports the matched connection's `datasource.id` back as `vdsDatasourceLuid`.
+ * Finds a workbook's connections to a published data source. CES matches them by the
+ * connection's exact name, and reports the matched connection's `datasource.id` back as
+ * `vdsDatasourceLuid`.
  */
 export async function findWorkbookConnections({
   restApi,
@@ -38,10 +45,23 @@ export async function findWorkbookConnections({
   }
 
   const datasourceName = datasource.name;
-  const connectionDatasourceIds = connections.flatMap((connection) =>
-    connection.datasource?.name === datasourceName ? [connection.datasource.id] : [],
+  // Some workbooks name the connection "<name> | Project : <project>" instead of "<name>".
+  const connectionNames = new Set([datasourceName]);
+  if (datasource.project?.name) {
+    connectionNames.add(`${datasourceName} | Project : ${datasource.project.name}`);
+  }
+  const matches = connections.flatMap(({ datasource: connectionDatasource }) =>
+    connectionDatasource?.name && connectionNames.has(connectionDatasource.name)
+      ? [{ id: connectionDatasource.id, name: connectionDatasource.name }]
+      : [],
   );
-  return connectionDatasourceIds.length
-    ? { status: 'found', datasourceName, connectionDatasourceIds }
+  const [firstMatch] = matches;
+  return firstMatch
+    ? {
+        status: 'found',
+        datasourceName,
+        connectionName: firstMatch.name,
+        connectionDatasourceIds: matches.map(({ id }) => id),
+      }
     : { status: 'no-connection', datasourceName };
 }
