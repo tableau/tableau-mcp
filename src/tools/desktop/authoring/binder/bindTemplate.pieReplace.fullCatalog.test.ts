@@ -2,7 +2,11 @@ import { Ok } from 'ts-results-es';
 
 import { Config } from '../../../../config.desktop.js';
 import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
-import { extractSheetXml } from '../../../../desktop/metadata/sheets.js';
+import {
+  extractSheetXml,
+  listWorksheetRefs,
+  resolveWorksheetRef,
+} from '../../../../desktop/metadata/sheets.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
@@ -70,7 +74,7 @@ describe('bind-template offered sorted-bar replacement on the full template cata
       listWorksheets: vi.fn(async () =>
         Ok({
           worksheets: worksheetNames(liveXml).map((name) => ({
-            id: `id-${name}`,
+            id: listWorksheetRefs(liveXml).find((ref) => ref.name === name)?.id ?? `id-${name}`,
             name,
             datasources,
           })),
@@ -80,7 +84,13 @@ describe('bind-template offered sorted-bar replacement on the full template cata
         Ok({ worksheets: [{ worksheetId, status: 'complete', invalidFields: [] }] }),
       ),
       getWorksheetDocument: vi.fn(async (id: string) =>
-        Ok({ xml: extractSheetXml(liveXml, id.replace(/^id-/, '')) ?? '' }),
+        Ok({
+          xml:
+            extractSheetXml(
+              liveXml,
+              resolveWorksheetRef(liveXml, id.replace(/^id-/, ''))?.name ?? '',
+            ) ?? '',
+        }),
       ),
       getWorksheetSummaryData: vi.fn(async (_id: string, options: { maxRows: number }) =>
         Ok({

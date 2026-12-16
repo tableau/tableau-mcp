@@ -111,6 +111,20 @@ type AuthorActionResultBase = {
   hint: string;
 };
 
+// Names are '' when the slot is unset.
+type ActionSheetScope = {
+  targetSheetId?: string;
+  targetSheetName: string;
+  sourceWorksheetId?: string;
+  sourceWorksheetName: string;
+  sourceDashboardId?: string;
+  sourceDashboardName: string;
+  excludeSourceSheetIds: string[];
+  excludeSourceSheetNames: string[];
+  excludeTargetSheetIds: string[];
+  excludeTargetSheetNames: string[];
+};
+
 type AuthorActionResult = AuthorActionResultBase &
   (
     | {
@@ -130,32 +144,22 @@ type AuthorActionResult = AuthorActionResultBase &
         mode: 'url';
         url: string;
       }
-    | {
+    | ({
         mode: 'highlight';
-        targetSheet: string;
-        sourceWorksheet: string;
-        sourceDashboard: string;
         activation: z.infer<typeof activationSchema>;
         clearSelection: 'show-all';
         highlightFields: string[];
         highlightBy: z.infer<typeof highlightBySchema> | 'selected-fields';
-        excludeSourceSheets: string[];
-        excludeTargetSheets: string[];
-      }
-    | {
+      } & ActionSheetScope)
+    | ({
         mode: 'filter';
-        targetSheet: string;
-        sourceWorksheet: string;
-        sourceDashboard: string;
         // Key settings echoed back: activation (on-select/on-hover/on-menu),
         // clearing behavior (do-nothing/show-all/exclude-all), and the single-select-only toggle.
         activation: z.infer<typeof activationSchema>;
         clearSelection: z.infer<typeof clearSelectionSchema>;
         singleSelect: boolean;
         specificFields: { datasourceName: string | undefined; columnNames: string[] };
-        excludeSourceSheets: string[];
-        excludeTargetSheets: string[];
-      }
+      } & ActionSheetScope)
   );
 
 type SetCandidate = {
@@ -655,6 +659,22 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
             input.mode === 'filter' || input.mode === 'highlight'
               ? input.excludeTargetSheetIds.map(sheetName)
               : [];
+          const sheetIdOf = (name: string): string | undefined =>
+            sheetRefs.find((sheet) => sheet.name === name)?.id;
+          const sheetIdsOf = (names: string[]): string[] =>
+            names.flatMap((name) => sheetIdOf(name) ?? []);
+          const sheetScope = (targetSheetName: string): ActionSheetScope => ({
+            targetSheetId: sheetIdOf(targetSheetName),
+            targetSheetName,
+            sourceWorksheetId: sheetIdOf(effectiveSourceSheet),
+            sourceWorksheetName: effectiveSourceSheet,
+            sourceDashboardId: sheetIdOf(effectiveSourceDashboard),
+            sourceDashboardName: effectiveSourceDashboard,
+            excludeSourceSheetIds: sheetIdsOf(effectiveExcludedSourceSheets),
+            excludeSourceSheetNames: effectiveExcludedSourceSheets,
+            excludeTargetSheetIds: sheetIdsOf(effectiveExcludedTargetSheets),
+            excludeTargetSheetNames: effectiveExcludedTargetSheets,
+          });
 
           const actionsBlock = workbookActionsBlock(xmlWithoutSelectedAction);
           if (actionsBlock.isErr()) return actionsBlock.error.toErr();
@@ -789,7 +809,7 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
               const sourceZoneNames = findDashboardZoneNames(liveXml, effectiveSourceDashboard);
               if (sourceZoneNames === undefined) {
                 return new ArgsValidationError(
-                  `dashboard "${effectiveSourceDashboard}" has no zones but sourceWorksheetId "${effectiveSourceSheet}" was passed.`,
+                  `dashboard "${effectiveSourceDashboard}" has no zones but worksheet "${effectiveSourceSheet}" was passed as sourceWorksheetId.`,
                 ).toErr();
               }
               const members = [...sourceZoneNames].filter((name) => worksheetNames.has(name));
@@ -1117,9 +1137,7 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
               caption,
               mode: input.mode,
               target,
-              targetSheet: target,
-              sourceWorksheet: effectiveSourceSheet,
-              sourceDashboard: effectiveSourceDashboard,
+              ...sheetScope(target),
               activation,
               clearSelection: input.clearSelection,
               highlightFields: highlightAction!.fieldCaptions,
@@ -1127,8 +1145,6 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
                 input.highlightFields === undefined
                   ? (input.highlightBy ?? 'all-fields')
                   : 'selected-fields',
-              excludeSourceSheets: effectiveExcludedSourceSheets,
-              excludeTargetSheets: effectiveExcludedTargetSheets,
               hint:
                 `readback verified the brush action targeting '${target}'; matching fields must be present in the source and target views. Test the requested click, hover, or tooltip menu interaction to confirm highlighting.` +
                 (worksheetNames.has(target)
@@ -1156,16 +1172,12 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
               actionName,
               caption,
               mode: input.mode,
-              sourceWorksheet: effectiveSourceSheet,
-              sourceDashboard: effectiveSourceDashboard,
-              target: target,
-              targetSheet: target,
+              target,
+              ...sheetScope(target),
               specificFields: {
                 datasourceName: targetDatasource?.name,
                 columnNames: resolvedFields?.map((field) => field.columnName) ?? [],
               },
-              excludeSourceSheets: effectiveExcludedSourceSheets,
-              excludeTargetSheets: effectiveExcludedTargetSheets,
               clearSelection: input.clearSelection,
               singleSelect: input.singleSelect === true,
               activation,

@@ -17,7 +17,11 @@ import { normalizeAskForMatch } from '../../../../desktop/binder/route-spec.js';
 import type { SchemaField } from '../../../../desktop/binder/schema-summary.js';
 import * as externalDiscovery from '../../../../desktop/externalApi/discovery.js';
 import { normalizeArray, parseXML } from '../../../../desktop/metadata/parser.js';
-import { extractSheetXml, extractWorksheetWindowXml } from '../../../../desktop/metadata/sheets.js';
+import {
+  extractSheetXml,
+  extractWorksheetWindowXml,
+  listWorksheetRefs,
+} from '../../../../desktop/metadata/sheets.js';
 import type { ParsedWindow } from '../../../../desktop/metadata/types.js';
 import { serializeRouteReceipt, sessionRouteState } from '../../../../desktop/route/route-state.js';
 import {
@@ -4532,7 +4536,7 @@ function setupAutoApplyMocks({
 } = {}): {
   goToSheet: ReturnType<typeof vi.fn>;
   getWorkbook: ReturnType<typeof vi.fn>;
-  applyWorkbookDocument: ReturnType<typeof vi.fn>;
+  applyWorkbookDocument: Mock<(xml: string) => Promise<typeof dispatch>>;
   getWorkbookDocument: ReturnType<typeof vi.fn>;
   getWorksheetDiagnostics: ReturnType<typeof vi.fn>;
   getExecutor: Mock<GetExecutor>;
@@ -4707,17 +4711,22 @@ function summaryRowsExecutor(
     getWorkbook: base.getWorkbook,
     applyWorkbookDocument: base.applyWorkbookDocument,
     getWorkbookDocument: base.getWorkbookDocument,
-    listWorksheets: vi.fn().mockResolvedValue(
-      Ok({
+    listWorksheets: vi.fn(async () => {
+      const name = options.worksheetName ?? 'Sales by Region';
+      const live = await getWorkbookXmlModule.getWorkbookXml({} as never);
+      const liveId = live.isOk()
+        ? listWorksheetRefs(live.value).find((ref) => ref.name === name)?.id
+        : undefined;
+      return Ok({
         worksheets: [
           {
-            id: 'sheet-sales',
-            name: options.worksheetName ?? 'Sales by Region',
+            id: liveId ?? 'sheet-sales',
+            name,
             datasources: [options.datasource ?? 'superstore'],
           },
         ],
-      }),
-    ),
+      });
+    }),
     getWorksheetDiagnostics: vi.fn(async (worksheetId: string) =>
       Ok({ worksheets: [{ worksheetId, status: 'complete', invalidFields: [] }] }),
     ),
@@ -5482,7 +5491,7 @@ describe('bindTemplateTool autoApply gate', () => {
       expect(result.structuredContent?.nextAction).toMatchObject({ kind: 'done' });
       expect(executor.exportWorksheetImage).toHaveBeenCalledTimes(1);
       expect(executor.exportWorksheetImage).toHaveBeenCalledWith(
-        'sheet-sales',
+        '00000000-0000-0000-0000-000000000001',
         { mimeType: 'image/png' },
         expect.any(AbortSignal),
       );
@@ -7061,7 +7070,7 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       applied: false,
       reused: true,
-      sheetName: 'Sales by Region',
+      worksheetName: 'Sales by Region',
     });
     expect(buildInjectedWorkbookXml).not.toHaveBeenCalled();
   });
@@ -7105,7 +7114,7 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       applied: false,
       reused: true,
-      sheetName: 'Sales by Region',
+      worksheetName: 'Sales by Region',
     });
     expect(buildInjectedWorkbookXml).not.toHaveBeenCalled();
   });
@@ -8185,20 +8194,24 @@ describe('bindTemplateTool autoApply worksheetId (stray-sheet class)', () => {
   });
 
   it('dashboard-member target is refused: in-place replace would corrupt the dashboard', async () => {
-    const { goToSheet, getExecutor } = setupAutoApplyMocks();
+    const { goToSheet, getExecutor } = setupAutoApplyMocks({
+      workbookReads: [INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW],
+    });
     vi.mocked(classifyWorksheetReplaceTarget).mockReturnValue('in-dashboard');
 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
       autoApply: true,
-      worksheetId: 'Dash Member',
+      worksheetId: 'sheet-sales-by-region',
       getExecutor,
     });
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('dashboard member sheet');
+    expect(result.content[0].text).toContain(
+      'worksheetId "sheet-sales-by-region" (worksheet "Sales by Region") is a dashboard member sheet',
+    );
     expect(vi.mocked(binderModule.bindTemplate)).not.toHaveBeenCalled();
     expect(vi.mocked(buildInjectedWorkbookXml)).not.toHaveBeenCalled();
     expect(goToSheet).not.toHaveBeenCalled();
@@ -8568,9 +8581,10 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
 
     expect(second.reused).toBe(true);
     expect(second.applied).toBe(false);
-    expect(second.sheetName).toBe('Sales by Region');
-    expect(second.guidance).toContain('still present by name');
-    expect(second.guidance).toContain('worksheetId');
+    expect(second.worksheetId).toBe('sheet-sales-by-region');
+    expect(second.worksheetName).toBe('Sales by Region');
+    expect(second.guidance).toContain('still present');
+    expect(second.guidance).toContain('worksheetId:"sheet-sales-by-region"');
     expect(second.guidance).not.toContain('no further tool calls needed');
     expect(
       (secondResult.structuredContent as { nextAction: { kind: string; label: string } })
@@ -8581,7 +8595,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       session: '1',
       ask,
       autoApply: true,
-      worksheetId: 'Sales by Region',
+      worksheetId: 'sheet-sales-by-region',
       getExecutor,
     });
     const third = body(thirdResult);
@@ -8867,7 +8881,8 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     });
 
     // The user deleted the sheet in Desktop between the two calls.
-    vi.mocked(classifyWorksheetReplaceTarget).mockReturnValue('not-found');
+    await applyWorkbookDocument(XML);
+    applyWorkbookDocument.mockClear();
     const second = body(
       await getToolResult({
         session: '1',
@@ -8879,7 +8894,33 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
 
     expect(second.reused).toBeUndefined();
     expect(second.applied).toBe(true);
-    expect(applyWorkbookDocument).toHaveBeenCalledTimes(2);
+    expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the sheet name when the remembered record has no worksheetId', async () => {
+    const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
+      workbookReads: [INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW],
+    });
+    invariant(boundResult.status === 'bound');
+    sessionRouteState.recordAppliedSheet('1', appliedSheetSignature(boundResult.args), {
+      sheetName: 'Sales by Region',
+      template: boundResult.args.templateName,
+    });
+
+    const reused = body(
+      await getToolResult({
+        session: '1',
+        ask: 'bar chart of Sales by Region',
+        autoApply: true,
+        getExecutor,
+      }),
+    );
+
+    expect(reused.reused).toBe(true);
+    expect(reused.worksheetId).toBe('sheet-sales-by-region');
+    expect(reused.worksheetName).toBe('Sales by Region');
+    expect(reused.guidance).toContain('worksheetId:"sheet-sales-by-region"');
+    expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
   it('does not leak across sessions', async () => {
@@ -9362,7 +9403,7 @@ describe('bindTemplateTool incomplete bind is not remembered as applied', () => 
     );
 
     expect(second.reused).toBe(true);
-    expect(second.guidance).toContain('still present by name');
+    expect(second.guidance).toContain('still present');
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
   });
 });

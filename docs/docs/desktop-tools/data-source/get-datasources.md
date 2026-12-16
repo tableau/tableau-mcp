@@ -31,7 +31,7 @@ Session ID. Optional when a session is pinned or only one %product_name% instanc
 
 ### `datasourceId`
 
-Datasource id as returned by the list (already percent-encoded). A unique name or caption also works. Omit it to list every datasource.
+Datasource id as returned by the list (already percent-encoded). Omit it to list every datasource.
 
 #### Example
 

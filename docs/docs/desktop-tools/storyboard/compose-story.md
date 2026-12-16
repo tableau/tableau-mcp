@@ -136,17 +136,18 @@ Identifier of the target %product_name% session. When omitted, the session is re
 
 ```json
 {
-  "storyboard": "Executive Story",
+  "storyboardId": "story-1",
+  "storyboardName": "Executive Story",
   "size": { "width": 1400, "height": 1000 },
   "points": [
-    { "dashboard": "Sales Overview", "caption": "Overview" },
-    { "dashboard": "Regional Performance", "caption": "Regions" }
+    { "dashboardId": "dashboard-1", "dashboardName": "Sales Overview", "caption": "Overview" },
+    { "dashboardId": "dashboard-2", "dashboardName": "Regional Performance", "caption": "Regions" }
   ],
   "verified": true
 }
 ```
 
-The `points` echo back the *resolved* dashboard names and the captions that were actually used, so a point you selected by id, or left without a caption, comes back naming the dashboard and the caption it was given. `size` is the shared fixed size taken from those dashboards and written onto the story.
+`storyboardId` and each `points[].dashboardId` are ids you can pass to later calls; the `*Name` keys are for display. The `points` echo back the *resolved* dashboards and the captions that were actually used, so a point left without a caption comes back with the caption it was given. `size` is the shared fixed size taken from those dashboards and written onto the story.
 
 ## Related
 

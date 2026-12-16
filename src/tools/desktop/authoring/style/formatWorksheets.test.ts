@@ -271,8 +271,8 @@ describe('format-worksheets tool', () => {
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       formatted: [
-        { worksheet: 'Sales by Category', verified: true },
-        { worksheet: 'Profit KPI', verified: true },
+        { worksheetId: 'worksheet-1', worksheetName: 'Sales by Category', verified: true },
+        { worksheetId: 'worksheet-2', worksheetName: 'Profit KPI', verified: true },
       ],
     });
     expect(applyWorksheetDocument).toHaveBeenCalledTimes(2);

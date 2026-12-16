@@ -94,7 +94,7 @@ describe('getShowMeOptionsTool', () => {
       expectedId: 'shared',
     },
     {
-      label: 'unambiguous name',
+      label: 'name fallback when no id matches',
       requested: 'Profit by Category',
       worksheets: [
         worksheet('sheet-sales', 'Sales by Region'),
@@ -128,7 +128,7 @@ describe('getShowMeOptionsTool', () => {
       })),
     } as ShowMeOptionsResult;
 
-    const { result } = await invoke({ args: { worksheetId: 'Sales by Region' }, response });
+    const { result } = await invoke({ args: { worksheetId: 'sheet-sales' }, response });
 
     expect(result.isError).toBe(false);
     expect(resultBody(result)).toEqual(response);
@@ -137,23 +137,23 @@ describe('getShowMeOptionsTool', () => {
   it.each([
     {
       label: 'ambient selection',
-      args: { worksheetId: 'Sales by Region' },
+      args: { worksheetId: 'sheet-sales' },
       expectedQuery: {},
     },
     {
       label: 'ambient selection with a datasource',
-      args: { worksheetId: 'Sales by Region', datasourceId: 'federated.sales' },
+      args: { worksheetId: 'sheet-sales', datasourceId: 'federated.sales' },
       expectedQuery: { dataSource: 'federated.sales' },
     },
     {
       label: 'explicit empty selection',
-      args: { worksheetId: 'Sales by Region', fieldsSelectedInSchemaViewer: [] },
+      args: { worksheetId: 'sheet-sales', fieldsSelectedInSchemaViewer: [] },
       expectedQuery: { fieldsSelectedInSchemaViewer: [] },
     },
     {
       label: 'ordered explicit fields',
       args: {
-        worksheetId: 'Sales by Region',
+        worksheetId: 'sheet-sales',
         datasourceId: 'federated.sales',
         fieldsSelectedInSchemaViewer: ['[federated.sales].[Profit]', '[federated.sales].[Sales]'],
       },
@@ -199,7 +199,7 @@ describe('getShowMeOptionsTool', () => {
 
   it('passes the request abort signal to inventory and discovery', async () => {
     const signal = new AbortController().signal;
-    const { executor } = await invoke({ args: { worksheetId: 'Sales by Region' }, signal });
+    const { executor } = await invoke({ args: { worksheetId: 'sheet-sales' }, signal });
 
     expect(executor.listWorksheets).toHaveBeenCalledWith(signal);
     expect(executor.getWorksheetShowMeOptions).toHaveBeenCalledWith(
@@ -213,8 +213,8 @@ describe('getShowMeOptionsTool', () => {
   it('normalizes caption selections and rejects an unknown field before discovery', async () => {
     const caption = await invoke({
       args: {
-        worksheetId: 'Sales by Region',
-        datasourceId: 'Sample - Superstore',
+        worksheetId: 'sheet-sales',
+        datasourceId: 'federated.sales',
         fieldsSelectedInSchemaViewer: ['[Sales]', '[Sample - Superstore].[Profit]'],
       },
     });
@@ -231,7 +231,7 @@ describe('getShowMeOptionsTool', () => {
     );
 
     const unknown = await invoke({
-      args: { worksheetId: 'Sales by Region', fieldsSelectedInSchemaViewer: ['Missing'] },
+      args: { worksheetId: 'sheet-sales', fieldsSelectedInSchemaViewer: ['Missing'] },
     });
     expect(unknown.result.isError).toBe(true);
     expect(unknown.executor.getWorksheetShowMeOptions).not.toHaveBeenCalled();

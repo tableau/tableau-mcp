@@ -162,7 +162,7 @@ describe('build-worksheets-from-templates', () => {
       artifactId: 'artifact-A',
       templateName: 'pulse-bar',
       title: 'Revenue by Segment',
-      datasource: 'target.ds',
+      datasourceId: 'target.ds',
       provenance: 'dev-override',
       bindings: [
         { slotId: 'field_base_1', field: '[target.ds].[none:Segment:nk]' },
@@ -743,7 +743,7 @@ describe('build-worksheets-from-templates', () => {
       );
 
       expect(result.isError).toBe(false);
-      expect(bodyOf(result).datasource).toBe(liveDatasource);
+      expect(bodyOf(result).datasourceId).toBe(encodeURIComponent(liveDatasource));
       const reserved = store.reserve('artifact-unicode', '12345');
       expect(reserved.ok).toBe(true);
       if (!reserved.ok) return;

@@ -26,6 +26,14 @@ const DATASOURCE_COLUMNS = {
 } as const;
 
 export type WorkbookField = keyof typeof DATASOURCE_COLUMNS;
+
+export function sheetId(name: string): string {
+  return `id-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+}
+
+export function worksheetXml(name: string): string {
+  return `<worksheet name='${name}'><simple-id uuid='${sheetId(name)}' /></worksheet>`;
+}
 export type WorkbookDashboard = { name: string; zones?: string[] };
 
 // Builds a workbook document from its structured parts — the worksheets, any dashboards with their member zones,
@@ -40,11 +48,11 @@ export function buildWorkbookXml({
   fields?: WorkbookField[];
 }): string {
   const columns = fields.map((field) => DATASOURCE_COLUMNS[field]).join('');
-  const worksheetXml = worksheets.map((name) => `<worksheet name='${name}' />`).join('');
-  const dashboardXml =
+  const worksheetsXml = worksheets.map(worksheetXml).join('');
+  const dashboardsXml =
     dashboards.length === 0
       ? ''
-      : `<dashboards>${dashboards.map(renderDashboard).join('')}</dashboards>`;
+      : `<dashboards>${dashboards.map(dashboardXml).join('')}</dashboards>`;
   return [
     "<?xml version='1.0' encoding='utf-8'?>",
     "<workbook version='18.1'>",
@@ -56,18 +64,19 @@ export function buildWorkbookXml({
     columns,
     '</datasource>',
     '</datasources>',
-    `<worksheets>${worksheetXml}</worksheets>`,
-    dashboardXml,
+    `<worksheets>${worksheetsXml}</worksheets>`,
+    dashboardsXml,
     '</workbook>',
   ].join('');
 }
 
-function renderDashboard({ name, zones }: WorkbookDashboard): string {
+export function dashboardXml({ name, zones }: WorkbookDashboard): string {
+  const simpleId = `<simple-id uuid='${sheetId(name)}' />`;
   if (zones === undefined || zones.length === 0) {
-    return `<dashboard name='${name}' />`;
+    return `<dashboard name='${name}'>${simpleId}</dashboard>`;
   }
   const zoneXml = zones.map((zone) => `<zone name='${zone}' />`).join('');
-  return `<dashboard name='${name}'><zones>${zoneXml}</zones></dashboard>`;
+  return `<dashboard name='${name}'><zones>${zoneXml}</zones>${simpleId}</dashboard>`;
 }
 
 export const BASE_XML = [
@@ -83,7 +92,7 @@ export const BASE_XML = [
   "<group caption='Ad Hoc Group' name='[Ad Hoc Group]' />",
   '</datasource>',
   '</datasources>',
-  "<worksheets><worksheet name='Profit' /></worksheets>",
+  `<worksheets>${worksheetXml('Profit')}</worksheets>`,
   '</workbook>',
 ].join('');
 

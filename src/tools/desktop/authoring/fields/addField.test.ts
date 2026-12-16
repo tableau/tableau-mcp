@@ -80,8 +80,7 @@ describe('addFieldTool', () => {
       ok: true,
       xml: LIVE_WORKBOOK_XML,
     });
-    // The edit buffer keys on the sheet's simple-id — the resolver lists the sheet to map
-    // "Sheet 1" to that id, so the sticky-buffer tests exercise the id path, not the fallback.
+    // The edit buffer keys on the sheet's simple-id, which the resolver confirms against this list.
     vi.mocked(listWorksheetsModule.listWorksheets).mockResolvedValue(
       Ok({ count: 1, worksheets: [{ id: 'sheet-1-uuid', name: 'Sheet 1', hidden: false }] }),
     );
@@ -281,7 +280,7 @@ describe('addFieldTool', () => {
     expect(refreshWorkbookCacheModule.refreshWorkbookCache).not.toHaveBeenCalled();
   });
 
-  // --- name-based path (no prior get-xml call) ---
+  // --- worksheetId path (no prior get-xml call) ---
   it('fetches + caches the sheet by id when no worksheetFile is given, then edits it', async () => {
     const FRAGMENT = '<worksheet name="Sheet 1"><table/></worksheet>';
     vi.mocked(getWorksheetXmlModule.getWorksheetXml).mockResolvedValue(
@@ -295,7 +294,7 @@ describe('addFieldTool', () => {
     vi.mocked(writeFileSync).mockReturnValue(undefined);
 
     const result = await getResult({
-      worksheetId: 'Sheet 1',
+      worksheetId: 'sheet-1-uuid',
       target: 'rows',
       columnRef: COLUMN_REF,
     });
@@ -307,7 +306,7 @@ describe('addFieldTool', () => {
     // The fetch happened, and the minted cache path (worksheet-Sheet_1-*) is returned so
     // follow-up edits can pass it as worksheetFile.
     expect(getWorksheetXmlModule.getWorksheetXml).toHaveBeenCalledWith(
-      expect.objectContaining({ worksheetName: 'Sheet 1' }),
+      expect.objectContaining({ worksheetName: 'sheet-1-uuid' }),
     );
     expect(body.file).toMatch(/worksheet-Sheet_1-/);
     // The minted fragment was written to the cache before the field edit.
@@ -321,9 +320,9 @@ describe('addFieldTool', () => {
     );
   });
 
-  it('rejects a worksheet name that is not in the live list, before any fetch or write', async () => {
+  it('rejects a worksheetId that is not in the live list, before any fetch or write', async () => {
     // "Ghost" is not in the mocked worksheet list, so the stable-id resolve fails and the
-    // edit stops there — it never falls back to keying the buffer on the raw name.
+    // edit stops there — it never falls back to keying the buffer on the raw value.
     const result = await getResult({
       worksheetId: 'Ghost',
       target: 'rows',
@@ -339,7 +338,7 @@ describe('addFieldTool', () => {
     expect(metadataModule.addFieldToRows).not.toHaveBeenCalled();
   });
 
-  it('fails loudly when the worksheet list cannot be read, rather than keying the buffer on the name', async () => {
+  it('fails loudly when the worksheet list cannot be read, rather than keying the buffer on the unresolved id', async () => {
     vi.mocked(listWorksheetsModule.listWorksheets).mockResolvedValue(
       Err({
         type: 'command-failed',
@@ -348,7 +347,7 @@ describe('addFieldTool', () => {
     );
 
     const result = await getResult({
-      worksheetId: 'Sheet 1',
+      worksheetId: 'sheet-1-uuid',
       target: 'rows',
       columnRef: COLUMN_REF,
     });
@@ -390,7 +389,7 @@ describe('addFieldTool', () => {
     vi.mocked(cacheFingerprintModule.checkSidecar).mockReturnValue({ ok: true });
 
     const first = await getResult({
-      worksheetId: 'Sheet 1',
+      worksheetId: 'sheet-1-uuid',
       target: 'rows',
       columnRef: COLUMN_REF,
     });
@@ -399,7 +398,7 @@ describe('addFieldTool', () => {
     const firstBody = resultSchema.parse(JSON.parse(first.content[0].text));
 
     const second = await getResult({
-      worksheetId: 'Sheet 1',
+      worksheetId: 'sheet-1-uuid',
       target: 'rows',
       columnRef: COLUMN_REF,
     });
@@ -412,6 +411,39 @@ describe('addFieldTool', () => {
     expect(secondBody.file).toBe(firstBody.file);
     expect(getWorksheetXmlModule.getWorksheetXml).toHaveBeenCalledOnce();
     expect(vi.mocked(metadataModule.addFieldToRows).mock.calls[1]?.[0]).toBe(MODIFIED_XML);
+  });
+
+  it('falls back to the worksheet name and shares the sticky buffer of its id', async () => {
+    const baseXml = '<worksheet name="Sheet 1"><table/></worksheet>';
+    const files = new Map<string, string>();
+    vi.mocked(getWorksheetXmlModule.getWorksheetXml).mockResolvedValue(
+      Ok({ xml: baseXml, name: 'Sheet 1' }),
+    );
+    vi.mocked(existsSync).mockImplementation((path) => files.has(String(path)));
+    vi.mocked(readFileSync).mockImplementation((path) => files.get(String(path)) ?? '');
+    vi.mocked(writeFileSync).mockImplementation((path, data) => {
+      files.set(String(path), String(data));
+    });
+    vi.mocked(metadataModule.addFieldToRows).mockReturnValue(MODIFIED_XML);
+    vi.mocked(cacheFingerprintModule.checkSidecar).mockReturnValue({ ok: true });
+
+    const byId = await getResult({
+      worksheetId: 'sheet-1-uuid',
+      target: 'rows',
+      columnRef: COLUMN_REF,
+    });
+    const byName = await getResult({
+      worksheetId: 'Sheet 1',
+      target: 'rows',
+      columnRef: COLUMN_REF,
+    });
+
+    invariant(byId.content[0].type === 'text');
+    invariant(byName.content[0].type === 'text');
+    expect(resultSchema.parse(JSON.parse(byName.content[0].text)).file).toBe(
+      resultSchema.parse(JSON.parse(byId.content[0].text)).file,
+    );
+    expect(getWorksheetXmlModule.getWorksheetXml).toHaveBeenCalledOnce();
   });
 
   it('mints a fresh sheet when the sticky buffer fails its sidecar/session check', async () => {
@@ -434,14 +466,14 @@ describe('addFieldTool', () => {
     } as never);
 
     const first = await getResult({
-      worksheetId: 'Sheet 1',
+      worksheetId: 'sheet-1-uuid',
       target: 'rows',
       columnRef: COLUMN_REF,
     });
     expect(first.isError).toBe(false);
 
     const second = await getResult({
-      worksheetId: 'Sheet 1',
+      worksheetId: 'sheet-1-uuid',
       target: 'rows',
       columnRef: COLUMN_REF,
     });
@@ -461,9 +493,9 @@ describe('addFieldTool', () => {
     vi.mocked(metadataModule.addFieldToRows).mockReturnValue(MODIFIED_XML);
     vi.mocked(cacheFingerprintModule.checkSidecar).mockReturnValue({ ok: true });
 
-    // First call names the sheet AND supplies the file explicitly — the override case.
+    // First call passes the sheet id AND supplies the file explicitly — the override case.
     const explicit = await getResult({
-      worksheetId: 'Sheet 1',
+      worksheetId: 'sheet-1-uuid',
       worksheetFile: WORKSHEET_FILE,
       target: 'rows',
       columnRef: COLUMN_REF,
@@ -471,14 +503,14 @@ describe('addFieldTool', () => {
     expect(explicit.isError).toBe(false);
 
     // A later id-only call continues from that same file without any fetch.
-    const nameOnly = await getResult({
-      worksheetId: 'Sheet 1',
+    const idOnly = await getResult({
+      worksheetId: 'sheet-1-uuid',
       target: 'rows',
       columnRef: COLUMN_REF,
     });
-    expect(nameOnly.isError).toBe(false);
-    invariant(nameOnly.content[0].type === 'text');
-    expect(resultSchema.parse(JSON.parse(nameOnly.content[0].text)).file).toBe(WORKSHEET_FILE);
+    expect(idOnly.isError).toBe(false);
+    invariant(idOnly.content[0].type === 'text');
+    expect(resultSchema.parse(JSON.parse(idOnly.content[0].text)).file).toBe(WORKSHEET_FILE);
     expect(getWorksheetXmlModule.getWorksheetXml).not.toHaveBeenCalled();
   });
 
@@ -489,7 +521,7 @@ describe('addFieldTool', () => {
     vi.mocked(writeFileSync).mockReturnValue(undefined);
 
     const result = await getResult({
-      worksheetId: 'Sheet 1',
+      worksheetId: 'sheet-1-uuid',
       worksheetFile: WORKSHEET_FILE,
       target: 'rows',
       columnRef: COLUMN_REF,
@@ -498,7 +530,7 @@ describe('addFieldTool', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     expect(resultSchema.parse(JSON.parse(result.content[0].text)).file).toBe(WORKSHEET_FILE);
-    // worksheetFile is authoritative — the name-based fetch must not run.
+    // worksheetFile is authoritative — the fetch must not run.
     expect(getWorksheetXmlModule.getWorksheetXml).not.toHaveBeenCalled();
   });
 

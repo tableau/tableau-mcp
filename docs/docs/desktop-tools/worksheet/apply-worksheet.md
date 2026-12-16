@@ -176,12 +176,13 @@ In a cached-file apply, the resolved session must match the session that produce
 
 ### Artifact apply
 
-An artifact apply reports the artifact it consumed and the readback outcome instead of a message. `retrySafe` is always `false`: the artifact is spent, so recovery is to inspect the sheet and build a fresh one rather than to repeat the call.
+An artifact apply reports the artifact it consumed, the %ecapi_name% id of the worksheet it created or replaced, and the readback outcome instead of a message. A template-plan apply reports the same fields without `artifactId`. `worksheetId` is omitted when the applied worksheet could not be found in the live worksheet list. `retrySafe` is always `false`: the artifact is spent, so recovery is to inspect the sheet and build a fresh one rather than to repeat the call.
 
 ```json
 {
   "artifactId": "8f1c2b90-3f5a-4a2e-9c7d-16a0b8e4f2d1",
   "title": "Revenue by Segment",
+  "worksheetId": "{3B9D7E21-5C4A-4F8E-A1D2-7E6F5C4B3A29}",
   "applied": true,
   "retrySafe": false,
   "verification": { "ok": true, "status": "passed" }

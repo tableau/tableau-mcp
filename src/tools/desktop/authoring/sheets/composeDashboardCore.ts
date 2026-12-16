@@ -486,7 +486,7 @@ export function validateComposeDashboardInput(
   }
   if (requestedKpis.length < 1) {
     return new ArgsValidationError(
-      'layoutType "executive-summary" requires at least one KPI worksheet name.',
+      'layoutType "executive-summary" requires at least one kpiWorksheetIds entry.',
     );
   }
   const duplicateKpis = requestedKpis.filter(
@@ -495,7 +495,7 @@ export function validateComposeDashboardInput(
   );
   if (duplicateKpis.length > 0) {
     return new ArgsValidationError(
-      `Duplicate KPI worksheet name(s): ${[...new Set(duplicateKpis)]
+      `Duplicate kpiWorksheetIds entries for worksheet(s): ${[...new Set(duplicateKpis)]
         .map((name) => `"${name}"`)
         .join(', ')}.`,
     );
@@ -505,7 +505,7 @@ export function validateComposeDashboardInput(
   );
   if (unknownKpis.length > 0) {
     return new ArgsValidationError(
-      `Unknown KPI worksheet name(s): ${unknownKpis.map((name) => `"${name}"`).join(', ')}.`,
+      `Unknown kpiWorksheetIds worksheet(s): ${unknownKpis.map((name) => `"${name}"`).join(', ')}.`,
     );
   }
   if (worksheetNames.length === requestedKpis.length) {

@@ -27,7 +27,7 @@ This tool reads the workbook open in the local %product_name% instance, communic
 - Reads the named template from the template library.
   - Local filesystem; no %ecapi_name% call.
 - Binds each template slot to its mapped field, builds the worksheet against a copy of the workbook that was read, and validates the result. Performed in-process; not an %ecapi_name% call, and nothing is posted back to %product_name%.
-- Stores the finished worksheet as an artifact held by this MCP server and returns its id and bindings. In-memory to the MCP server; no %ecapi_name% call and no file written.
+- Stores the finished worksheet as an artifact held by this MCP server and returns its id, the bound datasource's id, and the bindings. In-memory to the MCP server; no %ecapi_name% call and no file written.
 
 ## Required arguments
 
@@ -65,7 +65,7 @@ This is checked, not trusted: the tool binds the mapping first and then compares
 
 #### Example
 
-`"Sales Extract"`
+`"Sales%20Extract"`
 
 :::note
 Datasource "the id you passed" is not a unique live datasource id or caption. Datasource "the id you passed" does not match the bound datasource "the datasource the mapping resolved to".
@@ -144,7 +144,7 @@ If the named template is not a simple ranked worksheet that can take a Top-N fil
   "artifactId": "8f1c2b90-3f5a-4a2e-9c7d-16a0b8e4f2d1",
   "templateName": "ranking-ordered-bar",
   "title": "Revenue by Segment",
-  "datasource": "Sales Extract",
+  "datasourceId": "Sales%20Extract",
   "provenance": "protected",
   "bindings": [
     { "slotId": "field_base_1", "field": "[Sales Extract].[none:Segment:nk]" },

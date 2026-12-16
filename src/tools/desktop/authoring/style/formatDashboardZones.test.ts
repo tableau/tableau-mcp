@@ -794,7 +794,8 @@ describe('format-dashboard-zones tool', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toEqual({
-      dashboard: 'Executive Overview',
+      dashboardId: 'dashboard-1',
+      dashboardName: 'Executive Overview',
       cornerRadius: 14,
       zoneIds: ['2', '4'],
       verified: true,

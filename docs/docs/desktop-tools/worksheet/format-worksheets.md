@@ -117,13 +117,13 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ## Example result
 
-The tool reports one entry per requested worksheet, in the order they were given. A worksheet that was skipped because it already carried the requested formatting is reported the same way as one that was just changed.
+The tool reports one entry per requested worksheet, in the order they were given, with its id under `worksheetId` and its name under `worksheetName`. A worksheet that was skipped because it already carried the requested formatting is reported the same way as one that was just changed.
 
 ```json
 {
   "formatted": [
-    { "worksheet": "Sales by Category", "verified": true },
-    { "worksheet": "Margin by Segment", "verified": true }
+    { "worksheetId": "sheet-sales", "worksheetName": "Sales by Category", "verified": true },
+    { "worksheetId": "sheet-margin", "worksheetName": "Margin by Segment", "verified": true }
   ]
 }
 ```

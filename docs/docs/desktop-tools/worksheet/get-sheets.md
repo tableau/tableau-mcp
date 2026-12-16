@@ -52,7 +52,7 @@ Kind to list or read. Omit it to return every sheet. One of `worksheet`, `dashbo
 
 ### `sheetId`
 
-Id of one sheet to read. A unique sheet name also works. Requires `kind`. Omit it to list that kind.
+Id of one sheet to read. Requires `kind`. Omit it to list that kind.
 
 #### Example
 

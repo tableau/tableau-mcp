@@ -468,8 +468,8 @@ export function resolveCanonicalWorksheetName(
 function worksheetAbsentMessage(canonicalName: string): string {
   return (
     `No worksheet named "${canonicalName}" is open to update. This updates an existing worksheet ` +
-    'in place and does not create one. FIX: check the name with get-sheets, or create a new ' +
-    'worksheet with build-worksheets-from-templates and apply-worksheet.'
+    'in place and does not create one. FIX: get the worksheet id from get-sheets and retry with it, ' +
+    'or create a new worksheet with build-worksheets-from-templates and apply-worksheet.'
   );
 }
 
@@ -539,13 +539,13 @@ export async function loadWorksheetXml({
     });
   }
 
-  // Require the caller's worksheet_name to agree with the XML root name before apply, then
-  // thread the validated canonical name through the load and readback.
+  // Require the caller's worksheet ref to identify the XML root before apply, then thread the
+  // validated canonical name through the load and readback.
   const canonicalNameResult = resolveCanonicalWorksheetName(worksheetName, xml);
   if (canonicalNameResult.isErr()) {
     log({
       level: 'error',
-      message: 'worksheet_name does not match the XML worksheet name — not sent to Tableau',
+      message: 'Worksheet ref does not match the XML worksheet — not sent to Tableau',
       logger: 'worksheetCommands',
       data: { worksheetName, message: canonicalNameResult.error.message },
     });
@@ -553,7 +553,13 @@ export async function loadWorksheetXml({
   }
   const canonicalName = canonicalNameResult.value;
   const canonicalFocus: ApplyFocus =
-    focus.navigate === 'artifact' ? { ...focus, sheetName: canonicalName } : focus;
+    focus.navigate === 'artifact'
+      ? {
+          ...focus,
+          sheetId: worksheetFragmentSimpleId(xml) ?? focus.sheetId,
+          sheetName: canonicalName,
+        }
+      : focus;
 
   if (artifactApply) {
     return withApplyLock(async (): Promise<LoadWorksheetXmlResult> => {

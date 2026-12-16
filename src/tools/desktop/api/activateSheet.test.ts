@@ -12,7 +12,7 @@ import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import { getActivateSheetTool } from './activateSheet.js';
 
 function worksheetXml(name: string): string {
-  return `<worksheet name='${name}'><table><view/><style/><panes><pane><view/></pane></panes></table></worksheet>`;
+  return `<worksheet name='${name}'><simple-id uuid='id-${name}'/><table><view/><style/><panes><pane><view/></pane></panes></table></worksheet>`;
 }
 
 function dashboardXml(name: string): string {
@@ -53,18 +53,24 @@ function buildWorkbook({
 
 const successSchema = z.object({
   focusRequested: z.boolean(),
+  sheetId: z.string(),
   sheetName: z.string(),
   message: z.string(),
-  availableSheets: z.array(z.string()),
+  availableSheets: z.array(z.object({ id: z.string(), name: z.string() })),
 });
 
 describe('activateSheetValidated', () => {
   const signal = new AbortController().signal;
 
-  it('fresh-reads the workbook, then resolves the exact target name to its id for goToSheet', async () => {
+  it('fresh-reads the workbook, then dispatches goToSheet with the validated sheet id', async () => {
     const { executor, getWorkbookDocument, goToSheet } = makeXmlExecutor();
 
-    const result = await activateSheetValidated({ sheetName: 'Beta', executor, signal });
+    const result = await activateSheetValidated({
+      sheetId: 'id-Beta',
+      sheetName: 'Stale name',
+      executor,
+      signal,
+    });
 
     expect(result).toEqual({
       status: 'activated',
@@ -75,10 +81,24 @@ describe('activateSheetValidated', () => {
     expect(goToSheet).toHaveBeenCalledExactlyOnceWith('id-Beta', signal);
   });
 
+  it('falls back to the exact name when no id is given', async () => {
+    const { executor, goToSheet } = makeXmlExecutor();
+
+    const result = await activateSheetValidated({ sheetName: 'Beta', executor, signal });
+
+    expect(result).toMatchObject({ status: 'activated', previousSheet: 'Alpha' });
+    expect(goToSheet).toHaveBeenCalledExactlyOnceWith('id-Beta', signal);
+  });
+
   it('refuses a missing sheet without navigating', async () => {
     const { executor, goToSheet } = makeXmlExecutor();
 
-    const result = await activateSheetValidated({ sheetName: 'Missing', executor, signal });
+    const result = await activateSheetValidated({
+      sheetId: 'id-Missing',
+      sheetName: 'Missing',
+      executor,
+      signal,
+    });
 
     expect(result).toEqual({ status: 'not-found', availableSheets: ['Alpha', 'Beta'] });
     expect(goToSheet).not.toHaveBeenCalled();
@@ -89,7 +109,12 @@ describe('activateSheetValidated', () => {
       xml: buildWorkbook({ activeSheetName: 'Beta' }),
     });
 
-    const result = await activateSheetValidated({ sheetName: 'Beta', executor, signal });
+    const result = await activateSheetValidated({
+      sheetId: 'id-Beta',
+      sheetName: 'Beta',
+      executor,
+      signal,
+    });
 
     expect(result).toEqual({
       status: 'already-active',
@@ -100,10 +125,15 @@ describe('activateSheetValidated', () => {
     expect(goToSheet).not.toHaveBeenCalled();
   });
 
-  it('returns not-found when the name is in the XML but absent from the inventory', async () => {
+  it('returns not-found when the sheet is in the XML but absent from the inventory', async () => {
     const { executor, goToSheet } = makeXmlExecutor({ inventoryNames: ['Alpha'] });
 
-    const result = await activateSheetValidated({ sheetName: 'Beta', executor, signal });
+    const result = await activateSheetValidated({
+      sheetId: 'id-Beta',
+      sheetName: 'Beta',
+      executor,
+      signal,
+    });
 
     expect(result).toEqual({ status: 'not-found', availableSheets: ['Alpha'] });
     expect(goToSheet).not.toHaveBeenCalled();
@@ -114,7 +144,12 @@ describe('activateSheetValidated', () => {
     const { executor, getWorkbook, goToSheet } = makeXmlExecutor();
     getWorkbook.mockResolvedValue(Err(error));
 
-    const result = await activateSheetValidated({ sheetName: 'Beta', executor, signal });
+    const result = await activateSheetValidated({
+      sheetId: 'id-Beta',
+      sheetName: 'Beta',
+      executor,
+      signal,
+    });
 
     expect(result).toEqual({ status: 'read-failed', error });
     expect(goToSheet).not.toHaveBeenCalled();
@@ -125,7 +160,12 @@ describe('activateSheetValidated', () => {
     const { executor, goToSheet } = makeXmlExecutor();
     goToSheet.mockResolvedValue(Err(error));
 
-    const result = await activateSheetValidated({ sheetName: 'Beta', executor, signal });
+    const result = await activateSheetValidated({
+      sheetId: 'id-Beta',
+      sheetName: 'Beta',
+      executor,
+      signal,
+    });
 
     expect(result).toEqual({ status: 'command-failed', error });
   });
@@ -144,14 +184,15 @@ describe('activateSheetTool', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const parsed = successSchema.parse(JSON.parse(result.content[0].text));
+    expect(parsed.sheetId).toBe('sheet-sales');
     expect(parsed.sheetName).toBe('Sales by Region');
     expect(parsed.focusRequested).toBe(true);
     expect(parsed.message).toContain('Requested focus on sheet "Sales by Region"');
     expect(parsed.availableSheets).toEqual([
-      'Sales by Region',
-      'Profit',
-      'Executive Dashboard',
-      'QBR Story',
+      { id: 'sheet-sales', name: 'Sales by Region' },
+      { id: 'sheet-profit', name: 'Profit' },
+      { id: 'dash-exec', name: 'Executive Dashboard' },
+      { id: 'story-qbr', name: 'QBR Story' },
     ]);
     expect(goToSheet).toHaveBeenCalledWith('sheet-sales', expect.anything());
   });

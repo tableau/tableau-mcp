@@ -186,6 +186,7 @@ describe('applyWorksheetTool', () => {
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toEqual({
       title: 'Artifact Sheet',
+      worksheetId: 'artifact-sheet-uuid',
       applied: true,
       retrySafe: false,
       verification: { ok: true, status: 'passed' },
@@ -730,13 +731,13 @@ describe('applyWorksheetTool', () => {
     {
       artifactId: undefined,
       templatePlan: directTemplatePlan(),
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetFile: '/cache/sheet.xml',
     },
     {
       artifactId: undefined,
       templatePlan: undefined,
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetFile: undefined,
     },
     {
@@ -761,7 +762,8 @@ describe('applyWorksheetTool', () => {
   });
 
   it('should successfully apply worksheet XML in inline mode', async () => {
-    const mockXml = '<worksheet name="Sheet 1"><table></table></worksheet>';
+    const mockXml =
+      '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>';
     vi.spyOn(loadWorksheetXmlModule, 'loadWorksheetXml').mockResolvedValue(
       Ok({ readbackWarnings: [] }),
     );
@@ -770,7 +772,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetXml: mockXml,
       mockExecutor,
     });
@@ -809,7 +811,8 @@ describe('applyWorksheetTool', () => {
   });
 
   it('should successfully apply worksheet XML in file mode', async () => {
-    const mockXml = '<worksheet name="Sheet 1"><table></table></worksheet>';
+    const mockXml =
+      '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>';
     const mockFilePath = '/path/to/worksheet.xml';
 
     vi.mocked(existsSync).mockReturnValue(true);
@@ -826,7 +829,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetFile: mockFilePath,
       mockExecutor,
     });
@@ -946,14 +949,15 @@ describe('applyWorksheetTool', () => {
   });
 
   it('keeps inline worksheet XML apply nonterminal when readback is skipped', async () => {
-    const mockXml = '<worksheet name="Sheet 1"><table></table></worksheet>';
+    const mockXml =
+      '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>';
     vi.spyOn(loadWorksheetXmlModule, 'loadWorksheetXml').mockResolvedValue(
       Ok({ readbackWarnings: [], readbackVerification: skippedReadbackVerification }),
     );
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -992,7 +996,8 @@ describe('applyWorksheetTool', () => {
   });
 
   it('returns a cached native-invalid apply without failing structured response construction', async () => {
-    const mockXml = '<worksheet name="Sheet 1"><table></table></worksheet>';
+    const mockXml =
+      '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>';
     vi.spyOn(loadWorksheetXmlModule, 'loadWorksheetXml').mockResolvedValue(
       Ok({
         readbackWarnings: [],
@@ -1018,7 +1023,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1049,7 +1054,8 @@ describe('applyWorksheetTool', () => {
 
   it('post-apply contract: exposes a document warning as applied, non-retryable failed verification', async () => {
     const warning = 'Dropped filter on [Country/Region].';
-    const mockXml = '<worksheet name="Sheet 1"><table></table></worksheet>';
+    const mockXml =
+      '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>';
     vi.spyOn(loadWorksheetXmlModule, 'loadWorksheetXml').mockResolvedValue(
       Ok({
         readbackWarnings: [],
@@ -1070,7 +1076,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1100,7 +1106,8 @@ describe('applyWorksheetTool', () => {
   });
 
   it('keeps file-based worksheet apply nonterminal when readback is skipped', async () => {
-    const mockXml = '<worksheet name="Sheet 1"><table></table></worksheet>';
+    const mockXml =
+      '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>';
     const mockFilePath = '/path/to/worksheet.xml';
     vi.mocked(existsSync).mockReturnValue(true);
     vi.mocked(readFileSync).mockReturnValue(mockXml);
@@ -1110,7 +1117,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetFile: mockFilePath,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1149,7 +1156,8 @@ describe('applyWorksheetTool', () => {
   });
 
   it('fails the receipt when readback warnings show promised sort loss', async () => {
-    const mockXml = '<worksheet name="Sheet 1"><table></table></worksheet>';
+    const mockXml =
+      '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>';
     vi.spyOn(loadWorksheetXmlModule, 'loadWorksheetXml').mockResolvedValue(
       Ok({
         readbackWarnings: [promisedSortLossWarning],
@@ -1159,7 +1167,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1174,14 +1182,15 @@ describe('applyWorksheetTool', () => {
 
   it('emits apply and readback events with promise_outcome without changing response text', async () => {
     const eventSpy = vi.spyOn(episodeEvents, 'emitWorksheetPromiseEvents');
-    const mockXml = '<worksheet name="Sheet 1"><table></table></worksheet>';
+    const mockXml =
+      '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>';
     vi.spyOn(loadWorksheetXmlModule, 'loadWorksheetXml').mockResolvedValue(
       Ok({ readbackWarnings: [], readbackVerification: { ok: true, status: 'passed' } }),
     );
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1514,8 +1523,9 @@ describe('applyWorksheetTool', () => {
 
       const result = await getToolResult({
         session: '12345',
-        worksheetId: 'Sheet 1',
-        worksheetXml: '<worksheet name="Sheet 1"><table></table></worksheet>',
+        worksheetId: '{SHEET-GUID-1}',
+        worksheetXml:
+          '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>',
         mockExecutor: vi.fn().mockResolvedValue(executor),
       });
 
@@ -1528,9 +1538,10 @@ describe('applyWorksheetTool', () => {
   });
 
   it('closes the sticky edit buffer keyed on the live sheet id after a successful cached-file apply', async () => {
-    const mockXml = '<worksheet name="Sheet 1"><table></table></worksheet>';
+    const mockXml =
+      '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>';
     vi.mocked(listWorksheetsModule.listWorksheets).mockResolvedValue(
-      Ok({ count: 1, worksheets: [{ id: 'live-sheet-uuid', name: 'Sheet 1', hidden: false }] }),
+      Ok({ count: 1, worksheets: [{ id: '{SHEET-GUID-1}', name: 'Sheet 1', hidden: false }] }),
     );
     vi.spyOn(loadWorksheetXmlModule, 'loadWorksheetXml').mockResolvedValue(
       Ok({ readbackWarnings: [] }),
@@ -1538,7 +1549,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1546,7 +1557,7 @@ describe('applyWorksheetTool', () => {
     expect(result.isError).toBe(false);
     expect(worksheetEditBufferModule.clearStickyWorksheetFile).toHaveBeenCalledWith({
       session: '12345',
-      worksheetId: 'live-sheet-uuid',
+      worksheetId: '{SHEET-GUID-1}',
     });
   });
 
@@ -1585,8 +1596,9 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
-      worksheetXml: '<worksheet name="Sheet 1"><table></table></worksheet>',
+      worksheetId: '{SHEET-GUID-1}',
+      worksheetXml:
+        '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>',
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
 
@@ -1599,7 +1611,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       mockExecutor,
     });
 
@@ -1616,7 +1628,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetFile: mockFilePath,
       mockExecutor,
     });
@@ -1639,7 +1651,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetFile: mockFilePath,
       mockExecutor,
     });
@@ -1650,7 +1662,8 @@ describe('applyWorksheetTool', () => {
   });
 
   it('should return error when loadWorksheetXml command fails', async () => {
-    const mockXml = '<worksheet name="Sheet 1"><table></table></worksheet>';
+    const mockXml =
+      '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>';
     const error = {
       type: 'execute-command-error' as const,
       error: {
@@ -1665,7 +1678,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetXml: mockXml,
       mockExecutor,
     });
@@ -1676,7 +1689,8 @@ describe('applyWorksheetTool', () => {
   });
 
   it('should return error when worksheet XML load fails', async () => {
-    const mockXml = '<worksheet name="Sheet 1"><table></table></worksheet>';
+    const mockXml =
+      '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>';
     const error = {
       type: 'load-worksheet-xml-error' as const,
       error: { type: 'invalid-xml' as const },
@@ -1688,7 +1702,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetXml: mockXml,
       mockExecutor,
     });
@@ -1699,7 +1713,8 @@ describe('applyWorksheetTool', () => {
   });
 
   it('should pass the abort signal to loadWorksheetXml command', async () => {
-    const mockXml = '<worksheet name="Sheet 1"><table></table></worksheet>';
+    const mockXml =
+      '<worksheet name="Sheet 1"><simple-id uuid="{SHEET-GUID-1}" /><table></table></worksheet>';
     const mockLoadWorksheetXml = vi
       .spyOn(loadWorksheetXmlModule, 'loadWorksheetXml')
       .mockResolvedValue(Ok({ readbackWarnings: [] }));
@@ -1709,7 +1724,7 @@ describe('applyWorksheetTool', () => {
 
     await getToolResult({
       session: '12345',
-      worksheetId: 'Sheet 1',
+      worksheetId: '{SHEET-GUID-1}',
       worksheetXml: mockXml,
       mockExecutor,
       customSignal,
@@ -1747,6 +1762,7 @@ describe('applyWorksheetTool', () => {
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       artifactId: 'artifact-1',
       title: 'Artifact Sheet',
+      worksheetId: 'artifact-sheet-uuid',
       applied: true,
       retrySafe: false,
       verification: { ok: false, status: 'failed' },
@@ -1756,6 +1772,7 @@ describe('applyWorksheetTool', () => {
     expect(Object.keys(JSON.parse(result.content[0].text))).toEqual([
       'artifactId',
       'title',
+      'worksheetId',
       'applied',
       'retrySafe',
       'verification',

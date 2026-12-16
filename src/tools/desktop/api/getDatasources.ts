@@ -1,26 +1,21 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
 import { Result } from 'ts-results-es';
-import { z } from 'zod';
 
 import { ExecuteCommandError } from '../../../desktop/externalApi/executorTypes.js';
 import { ExternalApiRouteError } from '../../../desktop/externalApi/types.js';
 import { ExternalApiCall, runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { McpToolError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { projectDatasource, ProjectedDatasource } from './datasourceResult.js';
 import { resolveDatasource } from './resolveDatasourceRef.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  datasourceId: z
-    .string()
-    .min(1)
+  datasourceId: objectIdParam('datasource', { min: 1 })
     .optional()
-    .describe(
-      'Datasource id as returned by the datasource list (already percent-encoded). A unique name or caption also works. Omit it to list every datasource.',
-    ),
+    .describe('Datasource id, already percent-encoded. Omit to list every datasource.'),
 };
 
 const title = 'Get Datasources';
