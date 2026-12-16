@@ -1,13 +1,20 @@
 /**
  * MCP clients may skip their confirmation prompt for a tool annotated `destructiveHint: false`,
- * which the spec reserves for additive-only updates. So every tool with `readOnlyHint: false` and
- * `destructiveHint: false` must be listed below with the reason it never removes or replaces
- * existing content or changes who can see it. A tool that does must say `destructiveHint: true`.
+ * which the spec reserves for additive-only updates. So every tool that is not read-only and says
+ * `destructiveHint: false` must be listed below with the reason it never removes, replaces, or
+ * overwrites existing content or settings. A tool that does must say `destructiveHint: true`.
  */
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { DesktopMcpServer } from '../server.desktop.js';
+import { WebMcpServer } from '../server.web.js';
+import { testProductVersion } from '../testShared.js';
+import { Provider } from '../utils/provider.js';
+import { desktopToolFactories, episodeToolFactories } from './desktop/tools.js';
+import { webToolFactories } from './web/tools.js';
 
-import ts from 'typescript';
+// Building every Web tool reads the feature gate, which would otherwise look for features.json.
+vi.mock('../features/init.js', () => ({
+  getFeatureGate: () => ({ isFeatureEnabled: () => Promise.resolve(false) }),
+}));
 
 const NON_DESTRUCTIVE_WRITE_TOOLS: Record<string, string> = {
   // Web
@@ -27,11 +34,6 @@ const NON_DESTRUCTIVE_WRITE_TOOLS: Record<string, string> = {
   'refresh-datasource': 're-reads data from its source',
   'reload-extensions': 'reloads extension pages',
   'reload-workspace-extension': 'syncs the Extensions menu with the Packages folder',
-  // Desktop: cosmetic changes; no data, fields, or sheets are removed
-  'format-dashboard-zones': 'restyles dashboard zones',
-  'format-worksheets': 'restyles worksheet labels and number formats',
-  'rename-sheet': 'changes the sheet name; can be renamed back',
-  'sort-worksheet': 'changes sort order',
   // Desktop: adds new content
   'add-dashboard': 'adds a new sheet',
   'add-storyboard': 'adds a new sheet',
@@ -39,6 +41,8 @@ const NON_DESTRUCTIVE_WRITE_TOOLS: Record<string, string> = {
   'author-calc': 'adds a new calculated field',
   'author-parameter': 'adds a new parameter; rejects an existing caption',
   'author-set': 'adds a new set; rejects an existing caption',
+  // Desktop: renames; no content is removed and the old name can be restored
+  'rename-sheet': 'changes only the sheet name',
   // Desktop: reads, or edits a local cache that apply-* writes back
   'add-field': 'edits the cached XML only',
   'remove-field': 'edits the cached XML only',
@@ -50,123 +54,80 @@ const NON_DESTRUCTIVE_WRITE_TOOLS: Record<string, string> = {
   'resolve-field': 'reads',
 };
 
-const TOOL_CLASSES = new Set(['WebTool', 'DesktopTool']);
-const TOOLS_ROOT = __dirname;
+type Annotated = {
+  name: string;
+  variant: 'web' | 'desktop';
+  readOnly?: boolean;
+  destructive?: boolean;
+};
 
-type Annotated = { name: string; file: string; readOnly?: boolean; destructive?: boolean };
-
-function booleanProp(obj: ts.ObjectLiteralExpression, key: string): boolean | undefined {
-  for (const prop of obj.properties) {
-    if (!ts.isPropertyAssignment(prop) || prop.name.getText() !== key) continue;
-    if (prop.initializer.kind === ts.SyntaxKind.TrueKeyword) return true;
-    if (prop.initializer.kind === ts.SyntaxKind.FalseKeyword) return false;
-  }
-  return undefined;
+// Reads what clients actually receive, so `false as const` or a shared const resolves like a literal.
+async function collectTools(): Promise<Annotated[]> {
+  const webServer = {} as unknown as WebMcpServer;
+  const desktopServer = new DesktopMcpServer();
+  const built = [
+    ...(
+      await Promise.all(webToolFactories.map((factory) => factory(webServer, testProductVersion)))
+    ).map((tool) => ({ tool, variant: 'web' as const })),
+    ...[...desktopToolFactories, ...episodeToolFactories].map((factory) => ({
+      tool: factory(desktopServer),
+      variant: 'desktop' as const,
+    })),
+  ];
+  return Promise.all(
+    built.map(async ({ tool, variant }) => {
+      const annotations = await Provider.from(tool.annotations);
+      return {
+        name: tool.name,
+        variant,
+        readOnly: annotations?.readOnlyHint,
+        destructive: annotations?.destructiveHint,
+      };
+    }),
+  );
 }
 
-function objectProp(obj: ts.ObjectLiteralExpression, key: string): ts.Expression | undefined {
-  for (const prop of obj.properties) {
-    if (ts.isPropertyAssignment(prop) && prop.name.getText() === key) return prop.initializer;
-  }
-  return undefined;
-}
-
-// Follows `name: toolName` / `annotations: SHARED_ANNOTATIONS` to a const in the same file.
-function resolveConst(
-  source: ts.SourceFile,
-  expr: ts.Expression | undefined,
-): ts.Expression | undefined {
-  while (expr && (ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)))
-    expr = expr.expression;
-  if (!expr || !ts.isIdentifier(expr)) return expr;
-  let found: ts.Expression | undefined;
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.name.text === expr.text
-    ) {
-      found = node.initializer;
-    }
-    if (!found) node.forEachChild(visit);
-  };
-  visit(source);
-  return found === undefined ? expr : resolveConst(source, found);
-}
-
-function collectTools(): { tools: Annotated[]; unreadable: string[] } {
-  const tools: Annotated[] = [];
-  const unreadable: string[] = [];
-  const files = readdirSync(TOOLS_ROOT, { recursive: true })
-    .map(String)
-    .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
-
-  for (const rel of files) {
-    const file = join(TOOLS_ROOT, rel);
-    const text = readFileSync(file, 'utf8');
-    if (!/new (Web|Desktop)Tool\b/.test(text)) continue;
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-
-    const visit = (node: ts.Node): void => {
-      if (
-        ts.isNewExpression(node) &&
-        ts.isIdentifier(node.expression) &&
-        TOOL_CLASSES.has(node.expression.text) &&
-        node.arguments?.[0] &&
-        ts.isObjectLiteralExpression(node.arguments[0])
-      ) {
-        const config = node.arguments[0];
-        const name = resolveConst(source, objectProp(config, 'name'));
-        const annotations = resolveConst(source, objectProp(config, 'annotations'));
-        const where = relative(TOOLS_ROOT, file);
-        if (!name || !ts.isStringLiteralLike(name)) {
-          unreadable.push(`${where}: tool name is not a string literal`);
-        } else if (!annotations || !ts.isObjectLiteralExpression(annotations)) {
-          unreadable.push(`${where}: ${name.text} annotations are not an object literal`);
-        } else {
-          tools.push({
-            name: name.text,
-            file: where,
-            readOnly: booleanProp(annotations, 'readOnlyHint'),
-            destructive: booleanProp(annotations, 'destructiveHint'),
-          });
-        }
-      }
-      node.forEachChild(visit);
-    };
-    visit(source);
-  }
-  return { tools, unreadable };
-}
+// The spec defaults readOnlyHint to false, so a missing readOnlyHint is a write tool.
+const isNonDestructiveWrite = (t: Annotated): boolean =>
+  t.readOnly !== true && t.destructive === false;
 
 describe('destructiveHint invariant', () => {
-  const { tools, unreadable } = collectTools();
+  let tools: Annotated[];
 
-  it('finds the Web and Desktop tools', () => {
-    expect(tools.some((t) => t.name === 'move-workbook')).toBe(true);
-    expect(tools.some((t) => t.name === 'set-auto-updates-paused')).toBe(true);
-    expect(unreadable).toEqual([]);
+  beforeAll(async () => {
+    tools = await collectTools();
+  });
+
+  it('builds the Web and Desktop tools', () => {
+    expect(tools.some((t) => t.variant === 'web' && t.name === 'move-workbook')).toBe(true);
+    expect(tools.some((t) => t.variant === 'desktop' && t.name === 'set-auto-updates-paused')).toBe(
+      true,
+    );
   });
 
   it('lists every write tool marked non-destructive', () => {
     const unlisted = tools
-      .filter((t) => t.readOnly === false && t.destructive === false)
+      .filter(isNonDestructiveWrite)
       .filter((t) => !(t.name in NON_DESTRUCTIVE_WRITE_TOOLS))
-      .map((t) => `${t.name} (${t.file})`);
+      .map((t) => `${t.name} (${t.variant})`);
     expect(unlisted).toEqual([]);
   });
 
   it('has no stale entries in the non-destructive list', () => {
-    const nonDestructive = new Set(
-      tools.filter((t) => t.readOnly === false && t.destructive === false).map((t) => t.name),
-    );
+    const nonDestructive = new Set(tools.filter(isNonDestructiveWrite).map((t) => t.name));
     const stale = Object.keys(NON_DESTRUCTIVE_WRITE_TOOLS).filter((n) => !nonDestructive.has(n));
     expect(stale).toEqual([]);
   });
 
-  it('marks the tools from the annotation reports destructive', () => {
-    for (const name of ['move-workbook', 'set-auto-updates-paused']) {
-      expect(tools.find((t) => t.name === name)?.destructive).toBe(true);
+  it('marks the reviewed tools that overwrite existing content destructive', () => {
+    for (const name of [
+      'move-workbook',
+      'set-auto-updates-paused',
+      'sort-worksheet',
+      'format-worksheets',
+      'format-dashboard-zones',
+    ]) {
+      expect(tools.find((t) => t.name === name)?.destructive, name).toBe(true);
     }
   });
 });

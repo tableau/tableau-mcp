@@ -45,7 +45,7 @@ export const getSortWorksheetTool = (
       'Order members of a discrete field. For measure ranking, use refine-worksheet with operation sort_by_field.',
     annotations: {
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true, // clearSort removes the existing sort; reordering changes running totals
       idempotentHint: true,
       openWorldHint: false,
     },
