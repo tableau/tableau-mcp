@@ -5,6 +5,7 @@ import { isSessionFatalError } from '../../../../desktop/externalApi/sessionFata
 import {
   deleteDashboard,
   listWorkbookDashboards,
+  resolveDashboardRef,
 } from '../../../../desktop/metadata/dashboards.js';
 import { classifyWorkbookWorksheets } from '../../../../desktop/metadata/worksheetRenderState.js';
 import { injectTemplate } from '../../../../desktop/templates/injectTemplate.js';
@@ -226,7 +227,11 @@ async function createDashboard({
     xml: candidateXml,
     baselineXml: validationBaselineXml,
     expectedWorkbookXml,
-    focus: { navigate: 'artifact', sheetName: dashboardName },
+    focus: {
+      navigate: 'artifact',
+      sheetId: resolveDashboardRef(candidateXml, dashboardName)?.id,
+      sheetName: dashboardName,
+    },
     executor,
     signal,
   });

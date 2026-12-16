@@ -480,7 +480,6 @@ Whether to URL-encode field values inserted into the URL. Used in `url` mode. Wh
   "actionName": "[Action1]",
   "caption": "Set Period",
   "mode": "parameter",
-  "target": "[Parameters].[Parameter 1]",
   "targetParameter": "[Parameters].[Parameter 1]",
   "hint": "the source sheet must expose the source field; the target parameter must already exist (author it at open time)"
 }
@@ -493,7 +492,6 @@ Whether to URL-encode field values inserted into the URL. Used in `url` mode. Wh
   "actionName": "[Action2]",
   "caption": "Drill Into Sub-Category",
   "mode": "set",
-  "target": "[Sample - Superstore].[Top N Sub-Category Set]",
   "targetSet": "[Sample - Superstore].[Top N Sub-Category Set]",
   "hint": "readback verified the qualified target set; the source sheet must expose marks that can drive the action"
 }
@@ -506,7 +504,6 @@ Whether to URL-encode field values inserted into the URL. Used in `url` mode. Wh
   "actionName": "[Action1]",
   "caption": "Open Product Details",
   "mode": "url",
-  "target": "https://www.google.com/search?q=<[Product Name]>",
   "url": "https://www.google.com/search?q=<[Product Name]>",
   "hint": "readback verified the <link> URL action; the source sheet/dashboard must expose marks that drive the action, and any <[Field]> references must resolve on the source view"
 }

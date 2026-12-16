@@ -1555,6 +1555,8 @@ describe('applyWorksheetTool', () => {
     });
 
     expect(result.isError).toBe(false);
+    invariant(result.content[0].type === 'text');
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ worksheetId: '{SHEET-GUID-1}' });
     expect(worksheetEditBufferModule.clearStickyWorksheetFile).toHaveBeenCalledWith({
       session: '12345',
       worksheetId: '{SHEET-GUID-1}',
@@ -1583,6 +1585,8 @@ describe('applyWorksheetTool', () => {
     });
 
     expect(result.isError).toBe(false);
+    invariant(result.content[0].type === 'text');
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ worksheetId: 'live-sheet-uuid' });
     expect(worksheetEditBufferModule.clearStickyWorksheetFile).toHaveBeenCalledWith({
       session: '12345',
       worksheetId: 'live-sheet-uuid',

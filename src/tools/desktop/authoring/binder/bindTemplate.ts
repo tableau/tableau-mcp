@@ -2864,11 +2864,12 @@ async function performAutoApply({
   const applyStart = Date.now();
   const expectedInstanceId = executor.desktopInstanceId;
   const applyBaselineXml = hostBaselineWorkbookXml ?? workbookXml;
+  const postedWorksheetId = resolveWorksheetRef(appliedWorkbookXml, literalTitle)?.id;
   const applyResult = await loadWorkbookXml({
     xml: appliedWorkbookXml,
     baselineXml: applyBaselineXml,
     expectedWorkbookXml: applyBaselineXml,
-    focus: { navigate: 'artifact', sheetName: literalTitle },
+    focus: { navigate: 'artifact', sheetId: postedWorksheetId, sheetName: literalTitle },
     executor,
     signal,
     skipValidation,
@@ -2934,7 +2935,7 @@ async function performAutoApply({
     (intendedWorksheetXml
       ? (worksheetFragmentSimpleId(intendedWorksheetXml) ?? undefined)
       : undefined) ??
-    resolveWorksheetRef(appliedWorkbookXml, literalTitle)?.id;
+    postedWorksheetId;
   const verificationReport = await verifyAppliedWorksheetFields({
     structural: verification ?? {
       ok: true,

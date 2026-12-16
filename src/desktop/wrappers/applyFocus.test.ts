@@ -137,6 +137,14 @@ describe('dispatchApplyFocus Start Page hide', () => {
     expect(calls).toEqual(['start-page:false', 'read', 'goto:Sheet 2', 'read']);
   });
 
+  it('navigates by id alone when no name is given', async () => {
+    const { executor, calls } = recordingExecutor();
+
+    await dispatch(executor, { navigate: 'artifact', sheetId: 'id-Sheet 2' });
+
+    expect(calls).toEqual(['start-page:false', 'read', 'goto:Sheet 2', 'read']);
+  });
+
   it('falls back to the artifact name when no id is known', async () => {
     const { executor, calls } = recordingExecutor();
 

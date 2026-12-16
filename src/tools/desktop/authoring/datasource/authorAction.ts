@@ -97,8 +97,8 @@ const paramsSchema = {
   activation: activationSchema.default('on-select').describe(''),
   url: z.string().optional().describe('Raw URL; <[Field]> substitutes.'),
   sourceDashboardId: objectIdParam('dashboard').optional(),
-  excludeSourceSheetIds: z.array(z.string()).optional(),
-  excludeTargetSheetIds: z.array(z.string()).optional(),
+  excludeSourceSheetIds: z.array(objectIdParam('sheet')).optional(),
+  excludeTargetSheetIds: z.array(objectIdParam('sheet')).optional(),
   urlTarget: urlTargetSchema.optional().describe(''),
   zoneId: z.string().optional().describe(''),
   urlEncode: z.boolean().optional().describe(''),
@@ -107,7 +107,6 @@ const paramsSchema = {
 type AuthorActionResultBase = {
   actionName: string;
   caption: string;
-  target: string;
   hint: string;
 };
 
@@ -1116,7 +1115,6 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
               actionName,
               caption,
               mode: input.mode,
-              target,
               targetSet: target,
               hint: 'readback verified the qualified target set; the source sheet must expose marks that can drive the action',
             });
@@ -1126,7 +1124,6 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
               actionName,
               caption,
               mode: input.mode,
-              target,
               url: target,
               hint: 'readback verified the <link> URL action; the source sheet/dashboard must expose marks that drive the action, and any <[Field]> references must resolve on the source view',
             });
@@ -1136,7 +1133,6 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
               actionName,
               caption,
               mode: input.mode,
-              target,
               ...sheetScope(target),
               activation,
               clearSelection: input.clearSelection,
@@ -1172,7 +1168,6 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
               actionName,
               caption,
               mode: input.mode,
-              target,
               ...sheetScope(target),
               specificFields: {
                 datasourceName: targetDatasource?.name,
@@ -1188,7 +1183,6 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
             actionName,
             caption,
             mode: input.mode,
-            target,
             targetParameter: target,
             sourceFieldAggregation: effectiveAggregation,
             onClear: encodedClearValue === undefined ? 'keep-current' : 'set-value',

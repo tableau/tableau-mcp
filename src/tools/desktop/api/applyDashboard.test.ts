@@ -70,7 +70,11 @@ describe('applyDashboardTool', () => {
       dashboardXml: mockXml,
     });
     expect(loadSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ dashboardName: DASHBOARD_ID, xml: mockXml }),
+      expect.objectContaining({
+        dashboardName: DASHBOARD_ID,
+        xml: mockXml,
+        focus: { navigate: 'artifact', sheetId: DASHBOARD_ID },
+      }),
     );
 
     expect(result.isError).toBe(false);

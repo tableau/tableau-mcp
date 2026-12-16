@@ -95,7 +95,11 @@ describe('applyStoryboardTool', () => {
     expect(resultObj.message).toContain('Successfully applied storyboard update');
     expect(resultObj.message).toContain('HOST VERIFICATION — unverified');
     expect(loadSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ storyboardName: STORYBOARD_ID, xml: mockXml }),
+      expect.objectContaining({
+        storyboardName: STORYBOARD_ID,
+        xml: mockXml,
+        focus: { navigate: 'artifact', sheetId: STORYBOARD_ID },
+      }),
     );
 
     // The text block is unchanged: it still carries only { message }.

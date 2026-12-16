@@ -62,7 +62,7 @@ export const getApplyDashboardTool = (
             dashboardName: dashboardId,
             xml: dashboardXml,
             expectedSourceHash: sourceHash,
-            focus: { navigate: 'artifact', sheetName: dashboardId },
+            focus: { navigate: 'artifact', sheetId: dashboardId },
             executor,
             signal: extra.signal,
             // apply-dashboard updates an existing dashboard in place via the per-sheet `/document`

@@ -376,7 +376,7 @@ describe('authorActionTool', () => {
     expect(parsed.actionName).toBe('[Action1]');
     expect(parsed.caption).toBe('Set Period');
     expect(parsed.mode).toBe('parameter');
-    expect(parsed.target).toBe('[Parameters].[Parameter 1]');
+    expect(parsed).not.toHaveProperty('target');
     expect(parsed.targetParameter).toBe('[Parameters].[Parameter 1]');
 
     const loaded = appliedDocumentXml(applyWorkbookDocument);
@@ -561,7 +561,7 @@ describe('authorActionTool', () => {
     invariant(result.content[0].type === 'text');
     const parsed = JSON.parse(result.content[0].text);
     expect(parsed.mode).toBe('set');
-    expect(parsed.target).toBe('[federated.1syzfv90anwuu119p4zra1ga299n].[Category Set]');
+    expect(parsed).not.toHaveProperty('target');
     expect(parsed.targetSet).toBe('[federated.1syzfv90anwuu119p4zra1ga299n].[Category Set]');
 
     const loaded = appliedDocumentXml(applyWorkbookDocument);
@@ -948,7 +948,7 @@ describe('authorActionTool', () => {
     invariant(result.content[0].type === 'text');
     const parsed = JSON.parse(result.content[0].text);
     // The echo and emit both report the resolved internal token, not the caption input.
-    expect(parsed.target).toBe('[Parameters].[Parameter 1]');
+    expect(parsed).not.toHaveProperty('target');
     expect(parsed.targetParameter).toBe('[Parameters].[Parameter 1]');
     const loaded = appliedDocumentXml(applyWorkbookDocument);
     expect(loaded).toContain(
@@ -1594,7 +1594,7 @@ describe('authorActionTool', () => {
     expect(parsed.mode).toBe('url');
     expect(parsed.actionName).toBe('[Action1]');
     expect(parsed.url).toBe('https://www.google.com/search?q=<[Product Name]>');
-    expect(parsed.target).toBe('https://www.google.com/search?q=<[Product Name]>');
+    expect(parsed).not.toHaveProperty('target');
 
     const loaded = appliedDocumentXml(applyWorkbookDocument);
     expect(loaded).toContain(expectedAction);

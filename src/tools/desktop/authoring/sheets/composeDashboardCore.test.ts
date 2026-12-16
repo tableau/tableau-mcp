@@ -526,7 +526,7 @@ describe('composeDashboardCore', () => {
       expect.objectContaining({
         baselineXml: PRISTINE,
         expectedWorkbookXml: PRISTINE,
-        focus: { navigate: 'artifact', sheetName: 'Sales Dashboard' },
+        focus: { navigate: 'artifact', sheetId: expect.any(String), sheetName: 'Sales Dashboard' },
       }),
     );
   });
@@ -665,7 +665,7 @@ describe('composeDashboardCore', () => {
       expect.objectContaining({
         baselineXml: WITH_EXISTING,
         expectedWorkbookXml: WITH_EXISTING,
-        focus: { navigate: 'artifact', sheetName: 'Sales Dashboard' },
+        focus: { navigate: 'artifact', sheetId: expect.any(String), sheetName: 'Sales Dashboard' },
       }),
     );
   });
