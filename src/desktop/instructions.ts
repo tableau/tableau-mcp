@@ -66,7 +66,7 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     id: 'data-value-question',
     trigger: 'a data-value question',
     action:
-      'on a populated worksheet, pass its get-sheets id to get-summary-data; answer only from returned rows.',
+      'on a populated worksheet, pass its get-sheets id as worksheetId to get-summary-data; answer only from returned rows.',
     toolSequence: ['get-sheets', 'get-summary-data'],
     stopConditions: ['answer only from returned rows'],
     requiredEvidence: ['get-summary-data returned rows'],
