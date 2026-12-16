@@ -8,6 +8,7 @@ import {
 } from '@modelcontextprotocol/server';
 
 import { getFeatureGate } from '../features/init.js';
+import { log } from '../logging/logger.js';
 import { type Server } from '../server.js';
 import { registerSkillMethodHandlers } from './methods.js';
 import { getSkillRegistry, getSkillRegistryIfReady, type SkillRegistry } from './registry.js';
@@ -39,16 +40,42 @@ export async function registerSkills(server: Server): Promise<void> {
     }
   };
   registerSkillMethodHandlers(mcp, getRegistry);
+  let watchingResourceReadiness = false;
   mcp.registerResource(
     'public-skills',
     new ResourceTemplate('skill://{skill}/{+path}', {
-      list: () => ({
-        resources: (getSkillRegistryIfReady()?.files() ?? []).map(({ uri, mimeType }) => ({
-          uri,
-          name: uri,
-          mimeType,
-        })),
-      }),
+      list: () => {
+        const registry = getSkillRegistryIfReady();
+        if (!registry && !watchingResourceReadiness) {
+          watchingResourceReadiness = true;
+          void getSkillRegistry()
+            .then(
+              async (ready) => {
+                if (ready.files().length === 0) return;
+                // Let the initial empty list response complete before announcing the change.
+                await new Promise<void>((resolve) => setImmediate(resolve));
+                if (mcp.isConnected()) await mcp.server.sendResourceListChanged();
+              },
+              // Repository failures are logged by the loader and reported by skill requests.
+              () => undefined,
+            )
+            .catch((error: unknown) => {
+              log({
+                level: 'debug',
+                logger: 'skills',
+                message: 'Could not notify client that skill resources are ready.',
+                data: error,
+              });
+            });
+        }
+        return {
+          resources: (registry?.files() ?? []).map(({ uri, mimeType }) => ({
+            uri,
+            name: uri,
+            mimeType,
+          })),
+        };
+      },
     }),
     {},
     async (uri): Promise<ReadResourceResult> => {

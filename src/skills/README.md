@@ -8,9 +8,11 @@ it. Restart the process to update skills or retry a failed load.
 Loading skills does not block MCP initialization or ordinary tools. If loading fails, skill requests
 return `Skills repository unavailable.` The client controls how that error is displayed.
 
-Resource enumeration starts loading in the background and omits skill files until they are ready,
-so pending or failed loading does not hide other resources. List resources again after loading to
-see the skill files; skill discovery and reads still wait for loading and report failures explicitly.
+Resource enumeration starts loading in the background and omits skill files until they are ready, so
+pending or failed loading does not hide other resources. Connected sessions that received an
+incomplete resource list are notified when skill files become available. Subsequent enumeration
+includes those files; skill discovery and reads still wait for loading and report failures
+explicitly.
 
 ## Configuration
 
