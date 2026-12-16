@@ -154,7 +154,7 @@ function datasourceError(
 ): ArgsValidationError {
   const available = datasourceCandidates(workbook, fields);
   return new ArgsValidationError(
-    `dataSource "${input}" was not found or is ambiguous. Candidates: ${available.join(', ')}. Show Me was not called.`,
+    `datasourceId "${input}" was not found or is ambiguous. Candidates: ${available.join(', ')}. Show Me was not called.`,
   );
 }
 
@@ -284,7 +284,7 @@ export function resolveShowMeSelection(
       }
       if (fieldDatasource !== undefined && fieldDatasource !== qualifiedDatasource) {
         return new Err(
-          fieldError(input, index, `conflicts with dataSource "${selection.dataSource}"`),
+          fieldError(input, index, `conflicts with datasourceId "${selection.dataSource}"`),
         );
       }
       fieldDatasource = qualifiedDatasource;

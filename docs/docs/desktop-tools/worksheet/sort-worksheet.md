@@ -15,7 +15,7 @@ Applies or clears a sort on a field of a worksheet in the workbook open in %prod
 This tool acts on a worksheet in the workbook open in the running %product_name% instance, not on the Tableau Cloud or Tableau Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. There are no OAuth scopes: each call is authorized by the running %product_name% instance's per-session bearer token over the loopback interface. A workbook must be open in the target session.
 
 - Settles on which %product_name% session to target before anything is sent. Resolved in-process (not an API call).
-- Reads the worksheet inventory of the open workbook so the requested name or id can be matched to one worksheet. Requires a connected %product_name% session with an open workbook; authorized by that session's loopback bearer token. When that match refuses, no further calls are made.
+- Reads the worksheet inventory of the open workbook so the requested id can be matched to one worksheet. Requires a connected %product_name% session with an open workbook; authorized by that session's loopback bearer token. When that match refuses, no further calls are made.
   - `GET /v<x>/workbook/worksheets` — list the worksheets in the open workbook. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
 - Reads the matched worksheet so the requested field can be matched to one already on its shelves.
   - `GET /v<x>/workbook/worksheets/{id}/document` — read that worksheet's document. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/getWorksheetDocument)
@@ -25,14 +25,14 @@ This tool acts on a worksheet in the workbook open in the running %product_name%
 
 ## Required arguments
 
-### `worksheet`
+### `worksheetId`
 
-Name or id of the worksheet to sort. Type: string. The tool matches against the live worksheet inventory after trimming whitespace: an exact id match wins; otherwise an exact, case-sensitive name match. A name that matches more than one worksheet is refused, and the tool asks you to pass an id. A name or id that matches nothing is refused with the worksheets that are available.
+Id of the worksheet to sort. Type: string. The tool matches against the live worksheet inventory after trimming whitespace: an exact id match wins; otherwise an exact, case-sensitive name match. A name that matches more than one worksheet is refused, and the tool asks you to pass an id. A value that matches nothing is refused with the worksheets that are available.
 
 #### Example
 
 ```json
-{ "worksheet": "Sales by Region" }
+{ "worksheetId": "sheet-sales" }
 ```
 
 :::note
@@ -40,7 +40,7 @@ Name or id of the worksheet to sort. Type: string. The tool matches against the 
 
 - A name that matches more than one shelf field is refused with `Field "<field>" is ambiguous on worksheet "<worksheet>"'s shelves. Matching canonical fields: <fields>. Use one of those exact tokens. sort-worksheet did not send a request.`
 - A field that is on the shelf but whose type cannot be verified is refused with `Field "<field>" is on the worksheet shelf, but its field type could not be verified. sort-worksheet did not send a request.`
-- A quantitative or continuous shelf field is refused with `Field "<field>" resolves to a quantitative/continuous shelf field, but sort-worksheet only orders members of a discrete shelf field. To rank a dimension by a measure, use refine-worksheet with operation sort_by_field.` Use [`refine-worksheet`](refine-worksheet.md) for that ranking.
+- A quantitative or continuous shelf field is refused with `Field "<field>" resolves to a quantitative/continuous shelf field, but sort-worksheet only orders members of a discrete shelf field. To rank a dimension by a measure, use refine-worksheet with operation sortByField.` Use [`refine-worksheet`](refine-worksheet.md) for that ranking.
 :::
 
 <hr />
@@ -154,4 +154,4 @@ With no `session` given and no %product_name% instance running, or more than one
 
 - [`apply-worksheet`](apply-worksheet.md) — replace a worksheet with authored content when the change is more than a field sort.
 - [`refine-worksheet`](refine-worksheet.md) — bounded top-N and computed-sort edits on worksheet structure, without the native sort command this tool issues.
-- `get-sheets` — lists worksheet names and ids in the open workbook so you can pass a unique `worksheet`.
+- `get-sheets` — lists worksheet names and ids in the open workbook so you can pass a `worksheetId`.

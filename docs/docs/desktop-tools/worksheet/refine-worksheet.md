@@ -10,12 +10,12 @@ sidebar_position: 5
 
 Applies one bounded, validated refinement to an existing worksheet without hand-editing whole-workbook XML. It reads the worksheet once, computes the smallest change needed, validates and applies it once, then re-reads the worksheet to confirm the change landed. The `operation` argument selects which refinement to make:
 
-- `top_n` — apply a Top/Bottom-N filter to the worksheet.
-- `sort_direction` — flip the direction of the worksheet's existing sort.
-- `sort_by_field` — sort a categorical axis by a measure.
-- `mark_type` — change the worksheet's mark type.
-- `round_bar` — rebuild the worksheet as subtle rounded bars (_available November 2026 and later_).
-- `round_stacked_bar` — rebuild the worksheet as subtle rounded stacked bars.
+- `topN` — apply a Top/Bottom-N filter to the worksheet.
+- `sortDirection` — flip the direction of the worksheet's existing sort.
+- `sortByField` — sort a categorical axis by a measure.
+- `markType` — change the worksheet's mark type.
+- `roundBar` — rebuild the worksheet as subtle rounded bars (_available November 2026 and later_).
+- `roundStackedBar` — rebuild the worksheet as subtle rounded stacked bars.
 
 If the request falls outside what this tool supports, it refuses with a precise reason and hands back to the full authoring path (`get-xml` + `apply-worksheet`); it never retries and never applies twice.
 
@@ -33,7 +33,7 @@ This tool acts on the workbook open in the local %product_name% instance, commun
 - Validates the planned change before anything is sent to %product_name% — validated in-process (not an API call). An error-severity issue is a refusal; nothing is applied.
 - Applies the change once to that worksheet only.
   - `POST /v<x>/workbook/worksheets/{id}/document` (`Content-Type: application/xml`) — replace that worksheet with the refined document. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/applyWorksheetDocument)
-- `round_bar` and `round_stacked_bar` also read the data behind the bars, before and after the apply, to build and check the rounded geometry.
+- `roundBar` and `roundStackedBar` also read the data behind the bars, before and after the apply, to build and check the rounded geometry.
   - `GET /v<x>/workbook/worksheets/{id}/summaryData` — read the worksheet's summary data. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/getWorksheetSummaryData)
   - `GET /v<x>/workbook/worksheets/{id}/logicalTables` — list the worksheet's logical tables. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheetLogicalTables)
   - `GET /v<x>/workbook/worksheets/{id}/logicalTables/{logicalTableId}/data` — read the logical table's underlying data. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/getWorksheetUnderlyingData)
@@ -44,65 +44,65 @@ This tool acts on the workbook open in the local %product_name% instance, commun
 
 ## Required arguments
 
-### `worksheetName`
+### `worksheetId`
 
-The worksheet display name. Must resolve to exactly one worksheet in the open workbook.
+Id of the worksheet to refine, as listed by `get-sheets`. Must resolve to exactly one worksheet in the open workbook; a worksheet name is still matched when no id matches.
 
 #### Example
 
 ```json
-{ "worksheetName": "Sales by Region" }
+{ "worksheetId": "sheet-sales" }
 ```
 
 :::note
-A blank or whitespace-only name is refused with `worksheetName is required.`
+A blank or whitespace-only id is refused with `worksheetId is required.`
 :::
 
 <hr />
 
 ### `operation`
 
-The refinement type — an enum that selects which change is made and which additional argument is required. One of `top_n`, `sort_direction`, `sort_by_field`, `mark_type`, `round_bar`, or `round_stacked_bar`.
+The refinement type — an enum that selects which change is made and which additional argument is required. One of `topN`, `sortDirection`, `sortByField`, `markType`, `roundBar`, or `roundStackedBar`.
 
 #### Example
 
-`"top_n"`
+`"topN"`
 
-#### `top_n`
+#### `topN` operation
 
 Applies a Top/Bottom-N filter to the worksheet. Requires [`topN`](#topn); optionally set its `end` to filter from the bottom. Refuses (for example) when `n` is outside `1`–`50`.
 
-#### `sort_direction`
+#### `sortDirection` operation
 
 Flips the direction of the worksheet's existing sort. Requires [`sortDirection`](#sortdirection). Refuses when there is no existing sort on the worksheet to flip.
 
-#### `sort_by_field`
+#### `sortByField` operation
 
 Sorts a categorical axis by a measure. Requires [`sortByField`](#sortbyfield); optionally set [`targetField`](#targetfield) (the axis) and [`direction`](#direction). When `targetField` is omitted, the axis is auto-detected only if the worksheet has exactly one categorical axis.
 
-#### `mark_type`
+#### `markType` operation
 
 Changes the worksheet's mark type. Requires [`markType`](#marktype).
 
-#### `round_bar`
+#### `roundBar` operation
 
 Rebuilds the worksheet as subtle rounded bars (_available November 2026 and later_). Requires [`preset`](#preset) `subtle`.
 
-#### `round_stacked_bar`
+#### `roundStackedBar` operation
 
 Rebuilds the worksheet as subtle rounded stacked bars. Requires [`preset`](#preset) `subtle`.
 
 :::note
-`markType is required when operation=mark_type.` `topN is required when operation=top_n.`
+`markType is required when operation=markType.` `topN is required when operation=topN.`
 :::
 
 ## Optional arguments
 
-Each operation has a matching argument below (enforced by the tool, not the JSON schema). Arguments that belong to a different operation are ignored, except that `sort_by_field` uses `sortDirection.direction` when [`direction`](#direction) is omitted.
+Each operation has a matching argument below (enforced by the tool, not the JSON schema). Arguments that belong to a different operation are ignored, except that `sortByField` uses `sortDirection.direction` when [`direction`](#direction) is omitted.
 
 ### `topN`
 
-**Applies to the `top_n` operation.** Top/Bottom N — an object describing the filter:
+**Applies to the `topN` operation.** Top/Bottom N — an object describing the filter:
 
 - `n` — number of members to keep. `Range: 1-50`.
 - `end` — `"top"` or `"bottom"`. Optional; defaults to `top`.
@@ -117,7 +117,7 @@ Each operation has a matching argument below (enforced by the tool, not the JSON
 
 ### `sortDirection`
 
-**Applies to the `sort_direction` operation.** An object (numeric `DESC` = largest first):
+**Applies to the `sortDirection` operation.** An object (numeric `DESC` = largest first):
 
 - `direction` — `"ASC"` or `"DESC"`, applied to the worksheet's existing sort.
 
@@ -128,21 +128,21 @@ Each operation has a matching argument below (enforced by the tool, not the JSON
 ```
 
 :::note
-Omitting `sortDirection` when `operation` is `sort_direction` is refused with `sortDirection is required when operation=sort_direction.`
+Omitting `sortDirection` when `operation` is `sortDirection` is refused with `sortDirection is required when operation=sortDirection.`
 :::
 
 <hr />
 
 ### `sortByField`
 
-**Applies to the `sort_by_field` operation.** Measure to sort by.
+**Applies to the `sortByField` operation.** Measure to sort by.
 
 #### Example
 
 `"Sales"`
 
 :::note
-Omitting `sortByField` when `operation` is `sort_by_field` is refused with `sortByField is required when operation=sort_by_field.`
+Omitting `sortByField` when `operation` is `sortByField` is refused with `sortByField is required when operation=sortByField.`
 :::
 
 <hr />
@@ -159,7 +159,7 @@ Omitting `sortByField` when `operation` is `sort_by_field` is refused with `sort
 
 ### `targetField`
 
-Used only when `operation` is `sort_by_field`: the axis to sort. Omit to auto-detect the categorical axis when the worksheet has exactly one.
+Used only when `operation` is `sortByField`: the axis to sort. Omit to auto-detect the categorical axis when the worksheet has exactly one.
 
 #### Example
 
@@ -169,7 +169,7 @@ Used only when `operation` is `sort_by_field`: the axis to sort. Omit to auto-de
 
 ### `direction`
 
-Used only when `operation` is `sort_by_field`: `"asc"` or `"desc"`. Defaults to `asc`; for numeric fields `desc` is largest first.
+Used only when `operation` is `sortByField`: `"asc"` or `"desc"`. Defaults to `asc`; for numeric fields `desc` is largest first.
 
 #### Example
 
@@ -179,10 +179,10 @@ Used only when `operation` is `sort_by_field`: `"asc"` or `"desc"`. Defaults to 
 
 ### `markType`
 
-**Applies to the `mark_type` operation.** The mark type to set. One of `automatic`, `bar`, `line`, `area`, `square`, `circle`, `shape`, `text`, `pie`, `gantt_bar`, or `polygon`.
+**Applies to the `markType` operation.** The mark type to set. One of `automatic`, `bar`, `line`, `area`, `square`, `circle`, `shape`, `text`, `pie`, `ganttBar`, or `polygon`.
 
 :::note
-`markType` is required when `operation` is `mark_type`.
+`markType` is required when `operation` is `markType`.
 :::
 
 #### Example
@@ -193,10 +193,10 @@ Used only when `operation` is `sort_by_field`: `"asc"` or `"desc"`. Defaults to 
 
 ### `preset`
 
-**Applies to `round_bar` and `round_stacked_bar`.** The rounded-bar style. The only value is `subtle`.
+**Applies to `roundBar` and `roundStackedBar`.** The rounded-bar style. The only value is `subtle`.
 
 :::note
-`round_bar` and `round_stacked_bar` require `preset` `subtle`; any other value (or omitting it) is refused and no worksheet change is sent.
+`roundBar` and `roundStackedBar` require `preset` `subtle`; any other value (or omitting it) is refused and no worksheet change is sent.
 :::
 
 #### Example
@@ -207,20 +207,20 @@ Used only when `operation` is `sort_by_field`: `"asc"` or `"desc"`. Defaults to 
 
 - **Refusals are not errors.** When the request is something this tool can't do (for example, no existing sort to flip, no single categorical axis to auto-detect, or the change fails validation), the tool returns `refined: false` with a precise `reason` and applies nothing.
 - **No retry.** The change is applied at most once; if it is not confirmed within the re-read attempts, the tool returns an error with `applied: true` and `retrySafe: false`.
-- **Direction mismatch is reported precisely.** For `sort_by_field`, if the sort is applied but %product_name% uses a different direction than requested, the tool returns an error with a direction-mismatch reason rather than reporting success.
+- **Direction mismatch is reported precisely.** For `sortByField`, if the sort is applied but %product_name% uses a different direction than requested, the tool returns an error with a direction-mismatch reason rather than reporting success.
 
 ## Example results
 
-### Refined (`operation: "top_n"`)
+### Refined (`operation: "topN"`)
 
 ```json
 {
   "refined": true,
   "applied": true,
   "retrySafe": false,
-  "operation": "top_n",
+  "operation": "topN",
   "worksheetName": "Sales by Region",
-  "message": "Applied top_n to worksheet \"Sales by Region\" and confirmed the Top-N filter (function=\"end\") on [Region] on readback.",
+  "message": "Applied topN to worksheet \"Sales by Region\" and confirmed the Top-N filter (function=\"end\") on [Region] on readback.",
   "verification": { "ok": true, "status": "passed" }
 }
 ```
@@ -230,7 +230,7 @@ Used only when `operation` is `sort_by_field`: `"asc"` or `"desc"`. Defaults to 
 ```json
 {
   "refined": false,
-  "operation": "sort_direction",
+  "operation": "sortDirection",
   "worksheetName": "Sales by Region",
   "reason": "no existing sort on the worksheet to flip. ..."
 }

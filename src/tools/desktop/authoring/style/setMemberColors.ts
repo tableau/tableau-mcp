@@ -25,7 +25,7 @@ import {
   XmlModificationError,
 } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { artifactNameParam, sessionParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import { DATA_MAX_ROWS, readAliases, readDataMembers } from './memberColorsData.js';
 import { existingBuckets, spliceMemberColors } from './memberColorsSplice.js';
@@ -33,7 +33,7 @@ import { buildBuckets, resolveColorTarget } from './memberColorsTarget.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  worksheetName: artifactNameParam('worksheet'),
+  worksheetId: objectIdParam('worksheet'),
   colors: z
     .array(
       z.object({
@@ -76,10 +76,10 @@ export const getSetMemberColorsTool = (
       destructiveHint: true,
       idempotentHint: true,
     },
-    callback: async ({ session, worksheetName, colors, field }, extra): Promise<CallToolResult> => {
+    callback: async ({ session, worksheetId, colors, field }, extra): Promise<CallToolResult> => {
       return await tool.logAndExecute<SetMemberColorsResult>({
         extra,
-        args: { session, worksheetName, colors, field },
+        args: { session, worksheetId, colors, field },
         callback: async () => {
           const sessionResult = resolveSession(session);
           if (sessionResult.isErr()) {
@@ -87,7 +87,11 @@ export const getSetMemberColorsTool = (
           }
           const executor = await extra.getExecutor(sessionResult.value);
 
-          const sheet = await getWorksheetXml({ worksheetName, executor, signal: extra.signal });
+          const sheet = await getWorksheetXml({
+            worksheetName: worksheetId,
+            executor,
+            signal: extra.signal,
+          });
           if (sheet.isErr()) {
             const { type, error } = sheet.error;
             if (type === 'get-worksheet-xml-error') {
@@ -121,7 +125,7 @@ export const getSetMemberColorsTool = (
             target.datatype === 'string'
               ? await readDataMembers({
                   executor,
-                  worksheetName,
+                  worksheetId,
                   target,
                   signal: extra.signal,
                 })

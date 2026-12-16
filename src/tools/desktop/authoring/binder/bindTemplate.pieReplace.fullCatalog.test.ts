@@ -102,7 +102,7 @@ describe('bind-template offered sorted-bar replacement on the full template cata
     };
     const call = async (args: Record<string, unknown>): Promise<any> => {
       const callback = await Provider.from(getBindTemplateTool(new DesktopMcpServer()).callback);
-      const result = await callback({ session: '7', auto_apply: true, ...args } as any, extra);
+      const result = await callback({ session: '7', autoApply: true, ...args } as any, extra);
       invariant(result.content[0].type === 'text');
       return JSON.parse(result.content[0].text);
     };
@@ -134,19 +134,18 @@ describe('bind-template offered sorted-bar replacement on the full template cata
         title: 'pie',
         confidence: 0.9,
         bindings: [
-          { slot_id: 'field_base_1', field: '[Superstore].[none:Region:nk]' },
-          { slot_id: 'field_base_2', field: '[Superstore].[sum:Sales:qk]' },
+          { slotId: 'field_base_1', field: '[Superstore].[none:Region:nk]' },
+          { slotId: 'field_base_2', field: '[Superstore].[sum:Sales:qk]' },
         ],
       },
     });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
-    const m = /call bind-template with ask "([^"]+)" and target_worksheet "([^"]+)"/.exec(
-      body.guidance,
-    );
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
+    const m = /call bind-template with ask "([^"]+)" and worksheetId "([^"]+)"/.exec(body.guidance);
     invariant(m, body.guidance);
-    const bar = await h.call({ ask: m[1], target_worksheet: m[2] });
-    expect(bar).toMatchObject({ applied: true, sheet_name: m[2] });
-    const sheet = extractSheetXml(h.live(), m[2]);
+    expect(m[2]).toBe(body.worksheetId);
+    const bar = await h.call({ ask: m[1], worksheetId: m[2] });
+    expect(bar).toMatchObject({ applied: true, sheetName: body.sheetName });
+    const sheet = extractSheetXml(h.live(), body.sheetName);
     expect(sheet).toMatch(/<rows>\[Superstore\]\.\[none:Region:nk\]<\/rows>/);
     expect(sheet).toMatch(/<cols>\[Superstore\]\.\[sum:Sales:qk\]<\/cols>/);
   });
@@ -164,13 +163,13 @@ describe('bind-template offered sorted-bar replacement on the full template cata
         title: 'pie',
         confidence: 0.9,
         bindings: [
-          { slot_id: 'field_base_1', field: '[Superstore].[none:Region:nk]' },
-          { slot_id: 'field_base_2', field: '[Superstore].[sum:Metric:qk]' },
+          { slotId: 'field_base_1', field: '[Superstore].[none:Region:nk]' },
+          { slotId: 'field_base_2', field: '[Superstore].[sum:Metric:qk]' },
         ],
       },
     });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
-    const offer = /call bind-template with ask "([^"]+)" and target_worksheet "([^"]+)"/.exec(
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
+    const offer = /call bind-template with ask "([^"]+)" and worksheetId "([^"]+)"/.exec(
       body.guidance,
     );
     expect(offer, body.guidance).toBeNull();

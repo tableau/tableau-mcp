@@ -70,41 +70,41 @@ export interface BindRecoveryProposalContext {
   arguments: {
     session: string;
     ask: string;
-    target_worksheet?: string;
-    datasource?: string;
-    auto_apply: true;
+    worksheetId?: string;
+    datasourceId?: string;
+    autoApply: true;
   };
   recommended?: {
     measure: string;
-    top_n: number;
+    topN: number;
     reason: string;
-    context_measures: string[];
+    contextMeasures: string[];
     binding: {
       template: string;
-      bindings: Array<{ slot_id: string; field: string }>;
+      bindings: Array<{ slotId: string; field: string }>;
     };
   };
-  proposal_choices: Array<{
+  proposalChoices: Array<{
     template: string;
     slots: Array<{
-      slot_id: string;
+      slotId: string;
       required: boolean;
-      compatible_field_names: string[];
-      compatible_field_options?: Array<{ name: string; label: string }>;
-      conditional_field_options?: Array<{
+      compatibleFieldNames: string[];
+      compatibleFieldOptions?: Array<{ name: string; label: string }>;
+      conditionalFieldOptions?: Array<{
         name: string;
         label?: string;
-        requires_derivation: Array<'cnt' | 'ctd'>;
+        requiresDerivation: Array<'cnt' | 'ctd'>;
       }>;
     }>;
   }>;
-  proposal_requirements: {
+  proposalRequirements: {
     title: string;
     confidence: string;
-    field_selection: string;
+    fieldSelection: string;
   };
   /** Exact explicit filter field set retained from the full workbook schema, when proven. */
-  required_filter_fields?: string[];
+  requiredFilterFields?: string[];
 }
 
 export type BindRecoveryCorrectionChange =
@@ -170,7 +170,7 @@ export interface BindRecoveryRecord {
     detail: string;
     /** Internal datasource name the blocked pie was bound on; a replay must stay on it. */
     datasource: string;
-    /** Raw target_worksheet of the blocked call; a replay must repeat it. */
+    /** Worksheet id the blocked call targeted; a replay must target the same worksheet. */
     targetWorksheet?: string;
     /** Set while the confirmed call that borrowed this grant is in flight; only an untagged grant is honored. */
     reservationId?: number;
@@ -189,7 +189,7 @@ export interface BindRecoveryAttemptInput {
 
 export interface BindRecoveryAdmissionInput {
   proposalSignature?: string;
-  /** True only for the admission a keep_large_pie confirmation was read for. */
+  /** True only for the admission a keepLargePie confirmation was read for. */
   borrowsLargePie?: boolean;
 }
 

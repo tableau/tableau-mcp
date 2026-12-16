@@ -134,7 +134,7 @@ describe('authorCalcTool', () => {
       args: {
         caption: 'Double Sales',
         formula: '[Sales] * 2',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
       },
       initialXml: LEGACY_NAMED_CONNECTION_XML,
       readbackXml: withColumnInDatasource(
@@ -152,6 +152,32 @@ describe('authorCalcTool', () => {
     expect(JSON.parse(result.content[0].text).datasource).not.toBe('excel-direct.0oz123');
   });
 
+  it('resolves a URL-encoded datasource id to its internal name', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    const calcXml =
+      "<column caption='Double Sales' datatype='real' name='[Calculation_1700000000000]' role='measure' type='quantitative'><calculation class='tableau' formula='[Sales] * 2' /></column>";
+    const { result, applyWorkbookDocument } = await getToolResult({
+      args: {
+        caption: 'Double Sales',
+        formula: '[Sales] * 2',
+        datasourceId: encodeURIComponent('Sample - Superstore'),
+      },
+      initialXml: LEGACY_NAMED_CONNECTION_XML,
+      readbackXml: withColumnInDatasource(
+        LEGACY_NAMED_CONNECTION_XML,
+        'Sample - Superstore',
+        calcXml,
+      ),
+    });
+
+    expect(result.isError).toBe(false);
+    invariant(result.content[0].type === 'text');
+    expect(JSON.parse(result.content[0].text).datasource).toBe('Sample - Superstore');
+    expect(
+      datasourceBlock(appliedDocumentXml(applyWorkbookDocument), 'Sample - Superstore'),
+    ).toContain(calcXml);
+  });
+
   it('resolves a unique visible datasource caption to its top-level internal name', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     const calcXml =
@@ -160,7 +186,7 @@ describe('authorCalcTool', () => {
       args: {
         caption: 'Double Quantity',
         formula: '[Quantity] * 2',
-        datasource: 'h6-gross-margin-calc',
+        datasourceId: 'h6-gross-margin-calc',
       },
       initialXml: MODERN_CAPTIONED_DATASOURCE_XML,
       readbackXml: withColumnInDatasource(
@@ -191,7 +217,7 @@ describe('authorCalcTool', () => {
       args: {
         caption: 'Double Primary Sales',
         formula: '[primary_sales] * 2',
-        datasource: 'federated.primary',
+        datasourceId: 'federated.primary',
       },
       initialXml: INTERNAL_NAME_CAPTION_COLLISION_XML,
       readbackXml: withColumnInDatasource(
@@ -219,7 +245,7 @@ describe('authorCalcTool', () => {
       args: {
         caption: 'Double Quantity',
         formula: '[Quantity] * 2',
-        datasource: 'h6-gross-margin-calc',
+        datasourceId: 'h6-gross-margin-calc',
       },
       initialXml: duplicateCaptionXml,
     });
@@ -240,7 +266,7 @@ describe('authorCalcTool', () => {
       args: {
         caption: 'Double Quantity',
         formula: '[Quantity] * 2',
-        datasource: 'federated.csv040059ff380b040059ff380b',
+        datasourceId: 'federated.csv040059ff380b040059ff380b',
       },
       initialXml: MODERN_CAPTIONED_DATASOURCE_XML,
       readbackXml: withColumnInDatasource(
@@ -480,7 +506,7 @@ describe('authorCalcTool', () => {
       args: {
         caption: 'ARR Plus Ten',
         formula: '[ARR] + 10',
-        datasource: 'Published Metadata',
+        datasourceId: 'Published Metadata',
       },
       initialXml: PUBLISHED_BASE_XML,
     });
@@ -664,7 +690,7 @@ type AuthorCalcArgs = {
   formula: string;
   role?: 'measure' | 'dimension';
   datatype?: 'real' | 'integer' | 'string' | 'boolean' | 'date' | 'datetime';
-  datasource?: string;
+  datasourceId?: string;
 };
 
 async function getToolResult({
@@ -715,7 +741,7 @@ async function getToolResult({
       ...args,
       role: args.role ?? 'measure',
       datatype: args.datatype ?? 'real',
-      datasource: args.datasource,
+      datasourceId: args.datasourceId,
     },
     extra,
   );

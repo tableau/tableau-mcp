@@ -120,6 +120,7 @@ import {
   type SummaryDataReadScope,
   type SummaryRowOrder,
 } from '../../api/summaryDataCore.js';
+import { objectIdParam } from '../../params.js';
 import {
   doneNextAction,
   jsonToolResult,
@@ -139,10 +140,6 @@ import {
   prepareCalculationsInWorkbook,
   roleSchema,
 } from '../datasource/authorCalcCore.js';
-// The nested `proposal` mirrors the binder library's public data contract
-// (`BindingProposal` / `PROPOSAL_OUTPUT_SCHEMA`) verbatim so a Call-1 `propose` payload
-// round-trips into a Call-2 `proposal` unchanged. The schema (incl. the watch-class
-// confidence-required + title-max-80 tightening) lives in proposalSchema.ts.
 import { appliedSheetSignature } from './appliedSheetSignature.js';
 import { proposalSchema } from './proposalSchema.js';
 import { IDEMPOTENCY_TEMPLATE_PARAMETER, proposalSignature } from './proposalSignature.js';
@@ -152,15 +149,15 @@ const paramsSchema = {
   ask: z.string(),
   proposal: proposalSchema.optional(),
   minConfidence: z.number().min(0).max(1).optional(),
-  auto_apply: z.boolean().optional().describe('Apply now'),
+  autoApply: z.boolean().optional().describe('Apply now'),
   requireCompleteRequest: z.boolean().optional().describe('Prove full ask or decline, no writes'),
-  skip_validation: z.boolean().optional(),
-  keep_large_pie: z.boolean().optional().describe('User-confirmed big pie'),
+  skipValidation: z.boolean().optional(),
+  keepLargePie: z.boolean().optional().describe('User-confirmed big pie'),
   // Undescribed, this parameter cost 299 repeat binds and 2,562 seconds: with no way to
   // learn that it means "edit THIS sheet", the agent left it out on an edit-in-place ask,
   // bind-template created a second sheet, and the follow-up edits chased the new sheet.
-  target_worksheet: z.string().optional().describe('Sheet id/name; omit to add.'),
-  datasource: z.string().optional().describe('Internal datasource name or unique caption.'),
+  worksheetId: objectIdParam('worksheet').optional().describe('Worksheet id; omit to add.'),
+  datasourceId: objectIdParam('datasource').optional(),
   calcs: z
     .array(
       z.object({
@@ -176,8 +173,8 @@ const paramsSchema = {
 
 /**
  * Result of one bind-template call: the binder outcome plus a plain-text next step.
- * When auto_apply performs (or attempts) a server-side apply, the applied fields are
- * present: `applied` + either `sheet_name`/`phase_ms` (success) or `apply_error`
+ * When autoApply performs (or attempts) a server-side apply, the applied fields are
+ * present: `applied` + either `sheetName`/`phaseMs` (success) or `applyError`
  * (graceful fallback — the bound `args` are still intact).
  */
 type BoundBinderResult = Extract<BinderResult, { status: 'bound' }>;
@@ -200,22 +197,23 @@ type AuthoringPhaseMs = {
 
 type BindTemplateToolResultBase = PublicBinderResult & {
   guidance: string;
-  call_2_contract?: Call2Contract;
-  authored_calcs?: string[];
+  call2Contract?: Call2Contract;
+  authoredCalcs?: string[];
   warnings?: string[];
   advisories?: string[];
   applied?: boolean;
-  sheet_name?: string;
-  phase_ms?: AuthoringPhaseMs;
-  apply_error?: string;
-  retry_safe?: boolean;
-  may_have_applied?: boolean;
+  sheetName?: string;
+  worksheetId?: string;
+  phaseMs?: AuthoringPhaseMs;
+  applyError?: string;
+  retrySafe?: boolean;
+  mayHaveApplied?: boolean;
   verification?: ReadbackVerificationResult;
 };
 
 type AppliedDefault = Pick<
   NonNullable<LlmProposeInput['recommended']>,
-  'measure' | 'top_n' | 'reason' | 'context_measures'
+  'measure' | 'topN' | 'reason' | 'contextMeasures'
 >;
 
 type CompletionCaveat =
@@ -240,7 +238,7 @@ type RequestCoverage = {
 /**
  * Trimmed shape returned ONLY on applied:true fast-path success. It keeps just what a
  * rendered success needs and drops the args echo, the ~170-token apply_instruction,
- * apply_hint, and used_llm — those exist to enable a manual second call that never happens
+ * apply_hint, and usedLlm — those exist to enable a manual second call that never happens
  * once the server-side apply succeeds. The FULL shape is preserved on applied:false /
  * propose / escalate / error, except for legacy apply instructions that name tools outside
  * the served profile. Graceful fallback still keeps the safe bound args.
@@ -248,24 +246,25 @@ type RequestCoverage = {
 type AppliedFastPathResult = {
   status: 'bound';
   applied: true;
-  authored_calcs?: string[];
+  authoredCalcs?: string[];
   warnings?: string[];
   advisories?: string[];
   /** Desktop's own apply warnings; present only when Desktop returned any. */
-  desktop_warnings?: ExecuteCommandWarning[];
-  sheet_name: string;
-  phase_ms: AuthoringPhaseMs;
+  desktopWarnings?: ExecuteCommandWarning[];
+  sheetName: string;
+  worksheetId?: string;
+  phaseMs: AuthoringPhaseMs;
   verification?: ReadbackVerificationResult;
   completionEvidence?: CompletionEvidence;
   requestCoverage?: RequestCoverage;
   guidance: string;
-  applied_default?: AppliedDefault;
-  summary_rows?: { columns: unknown[]; rows: unknown[][] };
-  summary_rows_order?: SummaryRowOrder;
-  summary_rows_scope?: SummaryDataReadScope;
-  summary_rows_error?: string;
+  appliedDefault?: AppliedDefault;
+  summaryRows?: { columns: unknown[]; rows: unknown[][] };
+  summaryRowsOrder?: SummaryRowOrder;
+  summaryRowsScope?: SummaryDataReadScope;
+  summaryRowsError?: string;
   truncated?: true;
-  pie_slice_warning?: PieSliceWarning;
+  pieSliceWarning?: PieSliceWarning;
   /**
    * What the ask asked for vs what this bind built. Present ONLY when something the ask
    * asked for is missing from the sheet — a complete bind still returns the trimmed shape.
@@ -282,8 +281,8 @@ type ReusedSheetResult = {
   status: 'bound';
   applied: false;
   reused: true;
-  authored_calcs?: string[];
-  sheet_name: string;
+  authoredCalcs?: string[];
+  sheetName: string;
   guidance: string;
   receipt: ReturnType<typeof receipt>;
 };
@@ -301,14 +300,14 @@ type BlockedBindTemplateResult = {
     | 'pie_slice_limit'
     | 'request_not_covered';
   applied?: false;
-  may_have_applied?: false;
+  mayHaveApplied?: false;
   writeAttempts?: 0;
   requestCoverage?: { version: 1; kind: 'declined'; askSha256: string };
   guidance: string;
-  call_2_contract?: Call2Contract;
+  call2Contract?: Call2Contract;
   mismatches?: ProposalContractMismatch[];
   blockers?: Blocker[];
-  rejected_proposal?: BindingProposal;
+  rejectedProposal?: BindingProposal;
 };
 
 type BindTemplateToolResult =
@@ -319,7 +318,7 @@ type BindTemplateToolResult =
 type StructuredBindTemplateToolResult = StructuredResult<BindTemplateToolResult>;
 
 type Call2Contract = BindRecoveryProposalContext & {
-  required_filter_values?: ExactFilterValueConstraint[];
+  requiredFilterValues?: ExactFilterValueConstraint[];
 };
 
 type FilterValueReport = { field: string; values?: string[] };
@@ -332,21 +331,21 @@ type ProposalContractMismatch =
         | 'required-slot-missing'
         | 'field-not-compatible';
       template: string;
-      slot_id?: string;
+      slotId?: string;
       field?: string;
       choices: string[];
     }
   | {
       code: 'required_filter_fields_mismatch';
       template: string;
-      required_filter_fields: string[];
-      provided_filter_fields: string[];
-      required_filter_values?: ExactFilterValueConstraint[];
-      provided_filter_values?: FilterValueReport[];
+      requiredFilterFields: string[];
+      providedFilterFields: string[];
+      requiredFilterValues?: ExactFilterValueConstraint[];
+      providedFilterValues?: FilterValueReport[];
     };
 
 const NOT_APPLIED_GUIDANCE =
-  'NOT APPLIED — the worksheet is unchanged. Resubmit this exact bind-template call with auto_apply:true to apply the bind.';
+  'NOT APPLIED — the worksheet is unchanged. Resubmit this exact bind-template call with autoApply:true to apply the bind.';
 const WATERFALL_TEMPLATE = 'part-to-whole-waterfall';
 // A P&L/bridge running total is order-dependent and its intended
 // order is usually a non-displayed sequence field; the hint names it so the agent carries it
@@ -463,12 +462,12 @@ type PieSliceWarning = {
   field: string;
   rows: number;
   max: number;
-  rows_exceed_preview: boolean;
+  rowsExceedPreview: boolean;
 };
 
 type SummaryRowsEnrichment = Pick<
   AppliedFastPathResult,
-  'summary_rows' | 'summary_rows_order' | 'summary_rows_scope' | 'summary_rows_error' | 'truncated'
+  'summaryRows' | 'summaryRowsOrder' | 'summaryRowsScope' | 'summaryRowsError' | 'truncated'
 >;
 
 function capSummaryRows(
@@ -478,7 +477,7 @@ function capSummaryRows(
   readScope: SummaryDataReadScope,
 ): SummaryRowsEnrichment {
   if (rows.length === 0) {
-    return { summary_rows_error: EMPTY_SUMMARY_ROWS_ERROR };
+    return { summaryRowsError: EMPTY_SUMMARY_ROWS_ERROR };
   }
 
   const cappedColumns = [...columns];
@@ -523,7 +522,7 @@ function capSummaryRows(
   ];
   if (omissionReasons.length > 0) {
     return {
-      summary_rows_error: boundedSummaryRowsError(
+      summaryRowsError: boundedSummaryRowsError(
         `summary rows omitted because ${omissionReasons.join('; ')}`,
       ),
       truncated: true,
@@ -531,9 +530,9 @@ function capSummaryRows(
   }
 
   return {
-    summary_rows: { columns: cappedColumns, rows: cappedRows },
-    summary_rows_order: rowOrder,
-    summary_rows_scope: readScope,
+    summaryRows: { columns: cappedColumns, rows: cappedRows },
+    summaryRowsOrder: rowOrder,
+    summaryRowsScope: readScope,
   };
 }
 
@@ -542,7 +541,7 @@ async function pieSliceWarningFor({
   args,
   templateSnapshot,
   schemaSummary,
-  sheetName,
+  worksheetId,
   uncertain,
   unfilledEncodings,
   dryBindOffer,
@@ -555,7 +554,7 @@ async function pieSliceWarningFor({
   args: BoundResult['args'];
   templateSnapshot: TemplateRuntimeSnapshot;
   schemaSummary: SchemaSummary;
-  sheetName: string;
+  worksheetId: string;
 }): Promise<{ flag: PieSliceWarning; guidance: string }> {
   type Slot = TemplateRuntimeSnapshot['descriptor']['slots'][number];
   const resolveSlot = (
@@ -637,13 +636,13 @@ async function pieSliceWarningFor({
   const count = exceedsPreview ? `more than ${SUMMARY_ROWS_MAX_ROWS}` : String(rows);
   const offer = !offerVerified
     ? 'A sorted bar would read better; offer it to the user.'
-    : `A sorted bar of ${measureCaption} by ${sliceCaption} would read better. Offer to build it; only if the user says yes, call bind-template with ask "${offeredAsk}" and target_worksheet "${sheetName}".`;
+    : `A sorted bar of ${measureCaption} by ${sliceCaption} would read better. Offer to build it; only if the user says yes, call bind-template with ask "${offeredAsk}" and worksheetId "${worksheetId}".`;
   return {
     flag: {
       field: sliceField,
       rows,
       max: PIE_SLICE_WORKABLE_MAX,
-      rows_exceed_preview: exceedsPreview,
+      rowsExceedPreview: exceedsPreview,
     },
     guidance: uncertain
       ? `The pie has ${count} slices of ${sliceField}, above the workable maximum of ${PIE_SLICE_WORKABLE_MAX}. Tell the user this. ${offer}`
@@ -705,7 +704,7 @@ async function readAppliedSummaryRows({
       throwIfSessionFatalError(result.error.error);
       return {
         enrichment: {
-          summary_rows_error: boundedSummaryRowsError(result.error.error.getErrorText()),
+          summaryRowsError: boundedSummaryRowsError(result.error.error.getErrorText()),
         },
       };
     }
@@ -722,7 +721,7 @@ async function readAppliedSummaryRows({
     throwIfSessionFatalError(error);
     return {
       enrichment: {
-        summary_rows_error: boundedSummaryRowsError(
+        summaryRowsError: boundedSummaryRowsError(
           deadlineFired ? SUMMARY_ROWS_TIMEOUT_ERROR : getExceptionMessage(error),
         ),
       },
@@ -746,7 +745,7 @@ function blockedResult(
       status: 'blocked',
       reason,
       guidance,
-      ...(call2Contract !== undefined ? { call_2_contract: call2Contract } : {}),
+      ...(call2Contract !== undefined ? { call2Contract } : {}),
     },
     prefillNextAction(nextActionLabel),
   );
@@ -758,7 +757,7 @@ function completeRequestDecline(ask: string): StructuredBindTemplateToolResult {
       status: 'blocked',
       reason: 'request_not_covered',
       applied: false,
-      may_have_applied: false,
+      mayHaveApplied: false,
       writeAttempts: 0,
       requestCoverage: {
         version: 1,
@@ -779,7 +778,7 @@ function bareResubmitFallbackResult(
     'fallback_required',
     'Blocked: bind-template received two consecutive calls without the required proposal. Stop calling bind-template. Use the template artifact fallback: ' +
       TEMPLATE_FALLBACK_SEQUENCE +
-      '. If a user decision is still required, use ask-user and present the retained call_2_contract choices; do not choose a measure.',
+      '. If a user decision is still required, use ask-user and present the retained call2Contract choices; do not choose a measure.',
     'Use template artifact fallback',
     proposalContext,
   );
@@ -807,8 +806,8 @@ function pieSliceLimitResult(detail: string): StructuredBindTemplateToolResult {
   return blockedResult(
     'pie_slice_limit',
     `Not applied: ${detail}. If the user picks the sorted bar, bind it as a new ask. ` +
-      'Only if the user explicitly says they want the pie anyway, resubmit this same ask and the same pie proposal with keep_large_pie:true, keeping the same datasource and target_worksheet. ' +
-      'Never set keep_large_pie without that confirmation.',
+      'Only if the user explicitly says they want the pie anyway, resubmit this same ask and the same pie proposal with keepLargePie:true, keeping the same datasourceId and worksheetId. ' +
+      'Never set keepLargePie without that confirmation.',
     'Offer sorted bar; keep pie only if asked',
   );
 }
@@ -827,14 +826,14 @@ function largePieConfirmable(
   );
 }
 
-type Call2ContractSlot = Call2Contract['proposal_choices'][number]['slots'][number];
+type Call2ContractSlot = Call2Contract['proposalChoices'][number]['slots'][number];
 
 function declaredFieldNames(
   slot: Call2ContractSlot,
   derivation?: BindingProposal['bindings'][number]['derivation'],
 ): string[] {
-  const ordinary = slot.compatible_field_names;
-  const conditional = slot.conditional_field_options?.map((field) => field.name) ?? [];
+  const ordinary = slot.compatibleFieldNames;
+  const conditional = slot.conditionalFieldOptions?.map((field) => field.name) ?? [];
   const prioritized = derivation === 'cnt' || derivation === 'ctd' ? conditional : ordinary;
   const remaining = prioritized === conditional ? ordinary : conditional;
   return [...new Set([...prioritized, ...remaining])];
@@ -845,15 +844,15 @@ function proposalContractMismatches(
   contract: Call2Contract,
 ): ProposalContractMismatch[] {
   const mismatches: ProposalContractMismatch[] = [];
-  if (contract.required_filter_fields !== undefined) {
+  if (contract.requiredFilterFields !== undefined) {
     const filterMismatch = requiredFilterFieldsMismatch(
       proposal,
-      contract.required_filter_fields,
-      contract.required_filter_values,
+      contract.requiredFilterFields,
+      contract.requiredFilterValues,
     );
     if (filterMismatch !== undefined) mismatches.push(filterMismatch);
   }
-  const choice = contract.proposal_choices.find(
+  const choice = contract.proposalChoices.find(
     (candidate) => candidate.template === proposal.template,
   );
   if (!choice) {
@@ -862,30 +861,30 @@ function proposalContractMismatches(
       {
         code: 'template-not-offered',
         template: proposal.template,
-        choices: contract.proposal_choices
+        choices: contract.proposalChoices
           .map((candidate) => candidate.template)
           .slice(0, MAX_PROPOSAL_MISMATCH_CHOICES),
       },
     ];
   }
 
-  const slotById = new Map(choice.slots.map((slot) => [slot.slot_id, slot]));
-  const boundSlotIds = new Set(proposal.bindings.map((binding) => binding.slot_id));
+  const slotById = new Map(choice.slots.map((slot) => [slot.slotId, slot]));
+  const boundSlotIds = new Set(proposal.bindings.map((binding) => binding.slotId));
   const addMismatch = (mismatch: ProposalContractMismatch): boolean => {
     mismatches.push(mismatch);
     return mismatches.length >= MAX_PROPOSAL_MISMATCH_CHOICES;
   };
   for (const binding of proposal.bindings) {
-    const slot = slotById.get(binding.slot_id);
+    const slot = slotById.get(binding.slotId);
     if (!slot) {
       if (
         addMismatch({
           code: 'slot-not-offered',
           template: proposal.template,
-          slot_id: binding.slot_id,
+          slotId: binding.slotId,
           field: binding.field,
           choices: choice.slots
-            .map((candidate) => candidate.slot_id)
+            .map((candidate) => candidate.slotId)
             .slice(0, MAX_PROPOSAL_MISMATCH_CHOICES),
         })
       ) {
@@ -899,7 +898,7 @@ function proposalContractMismatches(
         addMismatch({
           code: 'field-not-compatible',
           template: proposal.template,
-          slot_id: binding.slot_id,
+          slotId: binding.slotId,
           field: binding.field,
           choices: declaredFields.slice(0, MAX_PROPOSAL_MISMATCH_CHOICES),
         })
@@ -909,12 +908,12 @@ function proposalContractMismatches(
     }
   }
   for (const slot of choice.slots) {
-    if (slot.required && !boundSlotIds.has(slot.slot_id)) {
+    if (slot.required && !boundSlotIds.has(slot.slotId)) {
       if (
         addMismatch({
           code: 'required-slot-missing',
           template: proposal.template,
-          slot_id: slot.slot_id,
+          slotId: slot.slotId,
           choices: declaredFieldNames(slot).slice(0, MAX_PROPOSAL_MISMATCH_CHOICES),
         })
       ) {
@@ -968,12 +967,12 @@ function requiredFilterFieldsMismatch(
   return {
     code: 'required_filter_fields_mismatch',
     template: proposal.template,
-    required_filter_fields: requiredFilterFields,
-    provided_filter_fields: providedFilterFields.slice(0, MAX_PROPOSAL_MISMATCH_CHOICES),
+    requiredFilterFields,
+    providedFilterFields: providedFilterFields.slice(0, MAX_PROPOSAL_MISMATCH_CHOICES),
     ...(!valuesMatch
       ? {
-          required_filter_values: requiredFilterValues,
-          provided_filter_values: providedFilterValues,
+          requiredFilterValues,
+          providedFilterValues,
         }
       : {}),
   };
@@ -1024,12 +1023,12 @@ function correctionProposalFingerprint(
     if (
       slotChange?.kind === 'binding-slot' &&
       requireExactChoices &&
-      !slotChange.choices.includes(binding.slot_id)
+      !slotChange.choices.includes(binding.slotId)
     ) {
       valid = false;
     }
     return {
-      slot_id: slotChange ? `__correctable_binding_slot_${index}__` : binding.slot_id,
+      slotId: slotChange ? `__correctable_binding_slot_${index}__` : binding.slotId,
       field: fieldChange ? `__correctable_binding_field_${index}__` : binding.field,
       ...(binding.derivation !== undefined ? { derivation: binding.derivation } : {}),
     };
@@ -1067,10 +1066,10 @@ function correctionProposalFingerprint(
   }
 
   const templateParameters =
-    proposal.template_parameters === undefined
+    proposal.templateParameters === undefined
       ? undefined
       : Object.fromEntries(
-          Object.entries(proposal.template_parameters).sort(([left], [right]) =>
+          Object.entries(proposal.templateParameters).sort(([left], [right]) =>
             left.localeCompare(right),
           ),
         );
@@ -1079,10 +1078,10 @@ function correctionProposalFingerprint(
     title: proposal.title,
     bindings,
     ...(proposal.sort !== undefined ? { sort: proposal.sort } : {}),
-    ...(proposal.top_n !== undefined ? { top_n: proposal.top_n } : {}),
-    ...(proposal.bin_size !== undefined ? { bin_size: proposal.bin_size } : {}),
+    ...(proposal.topN !== undefined ? { topN: proposal.topN } : {}),
+    ...(proposal.binSize !== undefined ? { binSize: proposal.binSize } : {}),
     ...(filters !== undefined ? { filters } : {}),
-    ...(templateParameters !== undefined ? { template_parameters: templateParameters } : {}),
+    ...(templateParameters !== undefined ? { templateParameters } : {}),
     ...(proposal.confidence !== undefined ? { confidence: proposal.confidence } : {}),
   });
   return createHash('sha256').update(canonical).digest('hex');
@@ -1117,7 +1116,7 @@ function contractCorrectionInvariant(
   const allowedChanges: BindRecoveryCorrectionChange[] = [];
   for (const mismatch of mismatches) {
     if (mismatch.code === 'required_filter_fields_mismatch') {
-      allowedChanges.push({ kind: 'filter_set', choices: mismatch.required_filter_fields });
+      allowedChanges.push({ kind: 'filter_set', choices: mismatch.requiredFilterFields });
       continue;
     }
     if (mismatch.code === 'required-slot-missing') return undefined;
@@ -1127,7 +1126,7 @@ function contractCorrectionInvariant(
     }
     const index = proposal.bindings.findIndex(
       (binding) =>
-        binding.slot_id === mismatch.slot_id &&
+        binding.slotId === mismatch.slotId &&
         (mismatch.field === undefined || binding.field === mismatch.field),
     );
     if (index < 0) return undefined;
@@ -1196,8 +1195,8 @@ function correctionInvariantViolationResult({
     {
       status: 'blocked',
       reason: filterSource ? 'proposal_filter_resolution_failed' : 'proposal_contract_mismatch',
-      call_2_contract: contract,
-      rejected_proposal: proposal,
+      call2Contract: contract,
+      rejectedProposal: proposal,
       guidance:
         'Blocked before Desktop work: the correction changed or removed proposal fields outside the exact rejected field choices. The one correction allowance is exhausted. ' +
         (filterSource || hasFilters
@@ -1228,7 +1227,7 @@ function proposalContractMismatchResult({
   const filterValueMismatch = mismatches.some(
     (mismatch) =>
       mismatch.code === 'required_filter_fields_mismatch' &&
-      mismatch.required_filter_values !== undefined,
+      mismatch.requiredFilterValues !== undefined,
   );
   const templateMismatch = mismatches.some((mismatch) => mismatch.code === 'template-not-offered');
   const bindingMismatch = mismatches.some(
@@ -1239,16 +1238,16 @@ function proposalContractMismatchResult({
   const correctionGuidance = correctionAvailable
     ? filterSetMismatch && templateMismatch
       ? filterValueMismatch
-        ? 'One corrected proposal may proceed: use exactly required_filter_fields once each with the exact required_filter_values, and replace proposal.template with one exact template-not-offered value from mismatches[].choices.'
-        : 'One corrected proposal may proceed: use exactly required_filter_fields once each and replace proposal.template with one exact template-not-offered value from mismatches[].choices. Values and context may vary.'
+        ? 'One corrected proposal may proceed: use exactly requiredFilterFields once each with the exact requiredFilterValues, and replace proposal.template with one exact template-not-offered value from mismatches[].choices.'
+        : 'One corrected proposal may proceed: use exactly requiredFilterFields once each and replace proposal.template with one exact template-not-offered value from mismatches[].choices. Values and context may vary.'
       : filterSetMismatch && bindingMismatch
         ? filterValueMismatch
-          ? 'One corrected proposal may proceed: use exactly required_filter_fields once each with the exact required_filter_values, and repair only the invalid bindings to exact listed choices.'
-          : 'One corrected proposal may proceed: use exactly required_filter_fields once each and repair only the invalid bindings to exact listed choices.'
+          ? 'One corrected proposal may proceed: use exactly requiredFilterFields once each with the exact requiredFilterValues, and repair only the invalid bindings to exact listed choices.'
+          : 'One corrected proposal may proceed: use exactly requiredFilterFields once each and repair only the invalid bindings to exact listed choices.'
         : filterSetMismatch
           ? filterValueMismatch
-            ? 'One corrected proposal may proceed: use exactly required_filter_fields once each, in any order, with the exact required_filter_values. Context may vary.'
-            : 'One corrected proposal may proceed: use exactly required_filter_fields once each, in any order. Values and context may vary.'
+            ? 'One corrected proposal may proceed: use exactly requiredFilterFields once each, in any order, with the exact requiredFilterValues. Context may vary.'
+            : 'One corrected proposal may proceed: use exactly requiredFilterFields once each, in any order. Values and context may vary.'
           : templateMismatch
             ? 'One corrected proposal may proceed: replace only proposal.template with one exact template-not-offered value from mismatches[].choices.'
             : 'One changed corrected proposal may proceed.'
@@ -1260,21 +1259,21 @@ function proposalContractMismatchResult({
       status: 'blocked',
       reason: 'proposal_contract_mismatch',
       mismatches,
-      call_2_contract: contract,
-      rejected_proposal: proposal,
+      call2Contract: contract,
+      rejectedProposal: proposal,
       guidance:
-        `Blocked before Desktop work: the proposal violates the retained call_2_contract. ${correctionGuidance} ` +
+        `Blocked before Desktop work: the proposal violates the retained call2Contract. ${correctionGuidance} ` +
         (templateMismatch
           ? correctionAvailable
             ? filterSetMismatch
-              ? 'Reuse call_2_contract.arguments unchanged. Preserve title, bindings, sort, top_n, bin_size, template_parameters, and confidence unchanged.'
-              : 'Reuse call_2_contract.arguments unchanged. Preserve title, bindings, filters, sort, top_n, bin_size, template_parameters, and confidence unchanged.'
+              ? 'Reuse call2Contract.arguments unchanged. Preserve title, bindings, sort, topN, binSize, templateParameters, and confidence unchanged.'
+              : 'Reuse call2Contract.arguments unchanged. Preserve title, bindings, filters, sort, topN, binSize, templateParameters, and confidence unchanged.'
             : 'Do not submit another correction.'
           : filterSetMismatch && bindingMismatch
             ? 'Preserve every other proposal field unchanged.'
             : filterSetMismatch
-              ? 'Preserve template, title, bindings, sort, and top_n unchanged.'
-              : 'Change only the invalid bindings to one exact listed choice; preserve filters, sort, and top_n unchanged. Do not guess a measure.'),
+              ? 'Preserve template, title, bindings, sort, and topN unchanged.'
+              : 'Change only the invalid bindings to one exact listed choice; preserve filters, sort, and topN unchanged. Do not guess a measure.'),
     },
     prefillNextAction(
       correctionAvailable
@@ -1316,8 +1315,8 @@ function proposalFilterResolutionFailedResult({
       status: 'blocked',
       reason: 'proposal_filter_resolution_failed',
       blockers: boundedBlockers(blockers),
-      call_2_contract: contract,
-      rejected_proposal: proposal,
+      call2Contract: contract,
+      rejectedProposal: proposal,
       guidance:
         `Blocked: at least one requested filter did not resolve to one dimension. ${correctionGuidance} ` +
         'Use ask-user with the bounded candidates above. The artifact fallback cannot preserve proposal.filters. Do not guess with raw XML or drop a filter.',
@@ -1359,17 +1358,17 @@ function directProposalFilterMismatchResult(
   proposal: BindingProposal,
   mismatch: Extract<ProposalContractMismatch, { code: 'required_filter_fields_mismatch' }>,
 ): StructuredBindTemplateToolResult {
-  const requiresExactValues = mismatch.required_filter_values !== undefined;
+  const requiresExactValues = mismatch.requiredFilterValues !== undefined;
   return withNextAction(
     {
       status: 'blocked',
       reason: 'proposal_contract_mismatch',
       mismatches: [mismatch],
-      rejected_proposal: proposal,
+      rejectedProposal: proposal,
       guidance:
         'Blocked before binder or Desktop mutation: this initial proposal must use every exact filter field named in the ask once, in any order. Correct proposal.filters and retry this direct call; ' +
         (requiresExactValues
-          ? 'use the exact required_filter_values. Context may vary.'
+          ? 'use the exact requiredFilterValues. Context may vary.'
           : 'values and context may vary.'),
     },
     prefillNextAction('Correct direct proposal filters'),
@@ -1400,14 +1399,15 @@ function isProposalFilterResolutionFailure(
   );
 }
 
-/** keep_large_pie counts only on the exact proposal the server already blocked for its slice count. */
+type ResolvedBindScope = { datasource: string | undefined; worksheetId: string | undefined };
+
+/** keepLargePie counts only on the exact proposal the server already blocked for its slice count. */
 function largePieConfirmedBy(
   record: ReturnType<typeof sessionRouteState.getBindRecovery>,
   currentProposalSignature: string | undefined,
   keepLargePie: boolean | undefined,
-  targetWorksheet: string | undefined,
-  // Resolved internal name; omit before the workbook read, when a caption cannot be compared yet.
-  resolvedDatasource?: string,
+  // Omit before the workbook read, when a name and an id cannot be compared yet.
+  resolved?: ResolvedBindScope,
 ): boolean {
   const grant = record?.largePieConfirmation;
   return (
@@ -1419,8 +1419,8 @@ function largePieConfirmedBy(
     // A tagged grant is borrowed by an in-flight confirmed call; a duplicate must not reuse it.
     grant.reservationId === undefined &&
     grant.proposalSignature === currentProposalSignature &&
-    grant.targetWorksheet === targetWorksheet &&
-    (resolvedDatasource === undefined || grant.datasource === resolvedDatasource)
+    (resolved === undefined ||
+      (grant.datasource === resolved.datasource && grant.targetWorksheet === resolved.worksheetId))
   );
 }
 
@@ -1431,7 +1431,7 @@ function recoveryGateBlock(
   askKey: string,
   targetWorksheet: string | undefined,
   keepLargePie?: boolean,
-  resolvedDatasource?: string,
+  resolved?: ResolvedBindScope,
 ): StructuredBindTemplateToolResult | undefined {
   if (!record) {
     return undefined;
@@ -1442,15 +1442,7 @@ function recoveryGateBlock(
     record.largePieConfirmation !== undefined &&
     record.largePieConfirmation.reservationId === undefined
   ) {
-    if (
-      largePieConfirmedBy(
-        record,
-        currentProposalSignature,
-        keepLargePie,
-        targetWorksheet,
-        resolvedDatasource,
-      )
-    ) {
+    if (largePieConfirmedBy(record, currentProposalSignature, keepLargePie, resolved)) {
       return undefined;
     }
     // Any other follow-up keeps the pie choice open; the artifact path would re-block the pie.
@@ -1502,11 +1494,11 @@ function recoveryGateBlock(
     const proposalContext = updatedRecord?.proposalContext ?? record.proposalContext;
     const recommended = proposalContext?.recommended;
     const choiceGuidance = recommended
-      ? `Use recommended measure ${JSON.stringify(recommended.measure)} with top_n:${recommended.top_n} in Call 2, then STATE this choice in your reply.`
+      ? `Use recommended measure ${JSON.stringify(recommended.measure)} with topN:${recommended.topN} in Call 2, then STATE this choice in your reply.`
       : 'If the measure remains ambiguous, use ask-user and present these choices; do not guess.';
     return blockedResult(
       'awaiting_proposal',
-      'Blocked: bind-template already returned a proposal request for this ask. The same choices from the previous llm_input are repeated in call_2_contract below. Choose an exact compatible field for every required slot, then call bind-template with the listed arguments plus proposal:{template,title,bindings:[{slot_id,field}],confidence}. Do not resubmit the bare ask. ' +
+      'Blocked: bind-template already returned a proposal request for this ask. The same choices from the previous llmInput are repeated in call2Contract below. Choose an exact compatible field for every required slot, then call bind-template with the listed arguments plus proposal:{template,title,bindings:[{slotId,field}],confidence}. Do not resubmit the bare ask. ' +
         choiceGuidance,
       recommended ? 'Use recommended proposal' : 'Pick a proposal or ask user',
       proposalContext,
@@ -1545,7 +1537,7 @@ function recoveryGateBlock(
   ) {
     return blockedResult(
       'unchanged_proposal',
-      'Blocked: this proposal is semantically unchanged from the failed bind attempt. Title/confidence only changes do not count; change a binding, derivation, sort, or top_n based on evidence, otherwise ask-user or use ' +
+      'Blocked: this proposal is semantically unchanged from the failed bind attempt. Title/confidence only changes do not count; change a binding, derivation, sort, or topN based on evidence, otherwise ask-user or use ' +
         TEMPLATE_FALLBACK_SEQUENCE +
         '.',
       'Change proposal or ask user',
@@ -1571,7 +1563,7 @@ function renderBlockers(blockers: Blocker[]): string {
   }
   return blockers
     .map((b) => {
-      const slot = b.slot_id ? ` slot '${b.slot_id}'` : '';
+      const slot = b.slotId ? ` slot '${b.slotId}'` : '';
       const cands =
         b.candidates && b.candidates.length > 0 ? ` (candidates: ${b.candidates.join(', ')})` : '';
       return `[${b.code}]${slot} ${b.detail}${cands}`;
@@ -1600,7 +1592,7 @@ function isWaterfallResult(res: BinderResult): boolean {
     return res.args.template_name === WATERFALL_TEMPLATE;
   }
   if (res.status === 'propose') {
-    return res.llm_input.candidate_templates.some(
+    return res.llmInput.candidateTemplates.some(
       (candidate) => candidate.template === WATERFALL_TEMPLATE,
     );
   }
@@ -1691,7 +1683,7 @@ function encodingColumnRefGuidance(
 
 function appendUnfilledEncodingGuidance(
   receipt: string,
-  sheetName: string,
+  worksheetId: string,
   encodings: EncodingReport,
   ask: string,
   schemaSummary: SchemaSummary,
@@ -1702,7 +1694,7 @@ function appendUnfilledEncodingGuidance(
       (role, index) =>
         `add-field{${
           index === 0
-            ? `worksheetName:'${sheetName}'`
+            ? `worksheetId:'${worksheetId}'`
             : 'worksheetFile:<path returned by previous add-field>'
         },target:'encoding',encodingType:'${role}',columnRef:${encodingColumnRefGuidance(
           ask,
@@ -1711,7 +1703,7 @@ function appendUnfilledEncodingGuidance(
         )}}`,
     )
     .join(', then ');
-  const applyCall = `apply-worksheet{worksheetName:'${sheetName}',worksheetFile:<path returned by previous add-field>}`;
+  const applyCall = `apply-worksheet{worksheetId:'${worksheetId}',worksheetFile:<path returned by previous add-field>}`;
   const filled = encodings.filled.length > 0 ? encodings.filled.join(', ') : 'none';
   return (
     `${receipt} INCOMPLETE — the ask asked for ${missing}, and this bind did NOT fill it: ` +
@@ -1738,7 +1730,7 @@ function appendWaterfallDiscoveryGuidance(
 
 function fieldFitsProposedSlot(
   field: LlmProposeInput['fields'][number],
-  slot: LlmProposeInput['candidate_templates'][number]['slots'][number],
+  slot: LlmProposeInput['candidateTemplates'][number]['slots'][number],
 ): boolean {
   switch (slot.kind) {
     case 'quantitative':
@@ -1754,7 +1746,7 @@ function fieldFitsProposedSlot(
       return (
         field.datatype === 'date' ||
         field.datatype === 'datetime' ||
-        (slot.temporal_from_string === true && field.datatype === 'string')
+        (slot.temporalFromString === true && field.datatype === 'string')
       );
     case 'geo':
       return field.role === 'dimension';
@@ -1785,12 +1777,12 @@ function buildCall2Contract({
     arguments: {
       session,
       ask,
-      ...(targetWorksheet !== undefined ? { target_worksheet: targetWorksheet } : {}),
-      ...(datasource !== undefined ? { datasource } : {}),
-      auto_apply: true,
+      ...(targetWorksheet !== undefined ? { worksheetId: targetWorksheet } : {}),
+      ...(datasource !== undefined ? { datasourceId: datasource } : {}),
+      autoApply: true,
     },
     ...(llmInput.recommended ? { recommended: llmInput.recommended } : {}),
-    proposal_choices: llmInput.candidate_templates.map((candidate) => ({
+    proposalChoices: llmInput.candidateTemplates.map((candidate) => ({
       template: candidate.template,
       slots: candidate.slots.map((slot) => {
         const compatibleFields = llmInput.fields.filter((field) =>
@@ -1806,30 +1798,28 @@ function buildCall2Contract({
                 .map((field) => ({
                   name: field.name,
                   ...(field.label ? { label: field.label } : {}),
-                  requires_derivation: ['cnt', 'ctd'] as Array<'cnt' | 'ctd'>,
+                  requiresDerivation: ['cnt', 'ctd'] as Array<'cnt' | 'ctd'>,
                 }))
             : [];
         return {
-          slot_id: slot.slot_id,
+          slotId: slot.slotId,
           required: slot.required,
-          compatible_field_names: compatibleFields.map((field) => field.name),
-          ...(labeledOptions.length > 0 ? { compatible_field_options: labeledOptions } : {}),
-          ...(conditionalFieldOptions.length > 0
-            ? { conditional_field_options: conditionalFieldOptions }
-            : {}),
+          compatibleFieldNames: compatibleFields.map((field) => field.name),
+          ...(labeledOptions.length > 0 ? { compatibleFieldOptions: labeledOptions } : {}),
+          ...(conditionalFieldOptions.length > 0 ? { conditionalFieldOptions } : {}),
         };
       }),
     })),
-    proposal_requirements: {
+    proposalRequirements: {
       title: 'Choose a worksheet title.',
       confidence: 'Set a confidence from 0 to 1.',
-      field_selection: llmInput.fields.some((field) => field.label)
-        ? 'Use labels to compare table grain. Choose an exact compatible_field_names value, or a conditional_field_options name with its required derivation; do not rename fields.'
-        : 'Choose an exact compatible_field_names value, or a conditional_field_options name with its required derivation; do not rename fields.',
+      fieldSelection: llmInput.fields.some((field) => field.label)
+        ? 'Use labels to compare table grain. Choose an exact compatibleFieldNames value, or a conditionalFieldOptions name with its required derivation; do not rename fields.'
+        : 'Choose an exact compatibleFieldNames value, or a conditionalFieldOptions name with its required derivation; do not rename fields.',
     },
-    ...(requiredFilterFields !== undefined ? { required_filter_fields: requiredFilterFields } : {}),
+    ...(requiredFilterFields !== undefined ? { requiredFilterFields } : {}),
     ...(requiredFilterValues !== undefined && requiredFilterValues.length > 0
-      ? { required_filter_values: requiredFilterValues }
+      ? { requiredFilterValues }
       : {}),
   };
 }
@@ -1837,7 +1827,7 @@ function buildCall2Contract({
 function proposalChoiceGuidance(llmInput: LlmProposeInput): string {
   const recommended = llmInput.recommended;
   return recommended
-    ? `Use recommended measure ${JSON.stringify(recommended.measure)} with top_n:${recommended.top_n} in Call 2; after it succeeds, STATE this choice in your reply.`
+    ? `Use recommended measure ${JSON.stringify(recommended.measure)} with topN:${recommended.topN} in Call 2; after it succeeds, STATE this choice in your reply.`
     : 'No recommendation is available. If a required choice remains ambiguous, call ask-user; do not guess.';
 }
 
@@ -1849,7 +1839,7 @@ function proposalFromRecommendation(
     ...recommended.binding,
     title: makeTitle(ask),
     confidence: 1,
-    top_n: recommended.top_n,
+    topN: recommended.topN,
   };
 }
 
@@ -1858,9 +1848,9 @@ function appliedDefaultFrom(
 ): AppliedDefault {
   return {
     measure: recommended.measure,
-    top_n: recommended.top_n,
+    topN: recommended.topN,
     reason: recommended.reason,
-    context_measures: recommended.context_measures,
+    contextMeasures: recommended.contextMeasures,
   };
 }
 
@@ -1891,9 +1881,9 @@ function buildGuidance(
       break;
     case 'propose':
       guidance =
-        'Call 1 requires a proposal. Choose one call_2_contract proposal choice, bind its exact slot IDs ' +
+        'Call 1 requires a proposal. Choose one call2Contract proposal choice, bind its exact slot IDs ' +
         'to exact compatible field names, and make Call 2 with the same ask/target, proposal, and ' +
-        `top-level auto_apply:true. top_n ranks; filters[].context scopes filters. ${proposalChoiceGuidance(res.llm_input)} ${DERIVATION_OVERRIDE_INSTRUCTION}. ` +
+        `top-level autoApply:true. topN ranks; filters[].context scopes filters. ${proposalChoiceGuidance(res.llmInput)} ${DERIVATION_OVERRIDE_INSTRUCTION}. ` +
         'Do not call other authoring tools between calls.';
       break;
     case 'escalate':
@@ -2568,19 +2558,19 @@ function applyProposalSplices({
  */
 function applyFallback(
   base: BindTemplateToolResultBase,
-  apply_error: string,
+  applyError: string,
   guidance?: string,
   retrySafe = false,
 ): BindTemplateToolResultBase {
-  const calcPrefix = renderAuthoredCalcPrefix(base.authored_calcs, base.status);
+  const calcPrefix = renderAuthoredCalcPrefix(base.authoredCalcs, base.status);
   return {
     ...base,
     guidance:
       guidance ??
-      `${calcPrefix}Server-side auto-apply did not complete (${apply_error}). Before any correction, inspect live worksheet state with get-xml; do not replay an uncertain apply. If correction is needed, use list-available-fields to reacquire RAW column_ref values, then list-templates, build-worksheets-from-templates, and apply-worksheet. Do not pass the returned XML-escaped field_mapping into templatePlan or call bind-template again.`,
+      `${calcPrefix}Server-side auto-apply did not complete (${applyError}). Before any correction, inspect live worksheet state with get-xml; do not replay an uncertain apply. If correction is needed, use list-available-fields to reacquire RAW column_ref values, then list-templates, build-worksheets-from-templates, and apply-worksheet. Do not pass the returned XML-escaped field_mapping into templatePlan or call bind-template again.`,
     applied: false,
-    apply_error,
-    retry_safe: retrySafe,
+    applyError,
+    retrySafe: retrySafe,
   };
 }
 
@@ -2731,7 +2721,7 @@ async function performAutoApply({
   failureDisposition?: AutoApplyFailureDisposition;
   // An applied:true receipt the binder itself could not call finished. The result body
   // cannot carry this: `withNextAction` spreads, so an incomplete receipt still looks
-  // applied:true with a sheet_name to every downstream reader.
+  // applied:true with a sheetName to every downstream reader.
   incomplete?: boolean;
 }> {
   const { args } = res;
@@ -2809,13 +2799,13 @@ async function performAutoApply({
   let appliedWorkbookXml = spliced.xml;
   // Context measures are best-effort garnish on the canonical default: a failure here
   // must never demote a working bind to the fallback path.
-  if (appliedDefault && appliedDefault.context_measures.length > 0) {
+  if (appliedDefault && appliedDefault.contextMeasures.length > 0) {
     try {
       let worksheetXml = extractSheetXml(appliedWorkbookXml, literalTitle);
       if (!worksheetXml) {
         throw new Error(`injected worksheet "${literalTitle}" was not found`);
       }
-      for (const contextMeasure of appliedDefault.context_measures) {
+      for (const contextMeasure of appliedDefault.contextMeasures) {
         const resolution = resolveInSummary(schemaSummary, contextMeasure);
         if (!resolution.field || resolution.field.role !== 'measure') {
           throw new Error(`context measure "${contextMeasure}" no longer resolves uniquely`);
@@ -2831,7 +2821,7 @@ async function performAutoApply({
       appliedWorkbookXml = upsertSheetIntoWorkbook(appliedWorkbookXml, literalTitle, worksheetXml);
     } catch (err) {
       appliedWorkbookXml = spliced.xml;
-      appliedDefault.context_measures = [];
+      appliedDefault.contextMeasures = [];
       base.warnings = [
         ...(base.warnings ?? []),
         `context measures dropped: ${getExceptionMessage(err)}`,
@@ -2929,6 +2919,11 @@ async function performAutoApply({
         }
       : undefined;
   const readbackMs = Date.now() - readbackStart;
+  const appliedWorksheetId =
+    verification?.worksheetId ??
+    (intendedWorksheetXml
+      ? (worksheetFragmentSimpleId(intendedWorksheetXml) ?? undefined)
+      : undefined);
   const verificationReport = await verifyAppliedWorksheetFields({
     structural: verification ?? {
       ok: true,
@@ -2936,11 +2931,7 @@ async function performAutoApply({
       findings: [],
       message: `Applied worksheet "${literalTitle}" could not be extracted for verification.`,
     },
-    worksheetId:
-      verification?.worksheetId ??
-      (intendedWorksheetXml
-        ? (worksheetFragmentSimpleId(intendedWorksheetXml) ?? undefined)
-        : undefined),
+    worksheetId: appliedWorksheetId,
     expectedInstanceId,
     executor,
     signal,
@@ -2992,8 +2983,8 @@ async function performAutoApply({
     const failed = applyFallback(
       {
         ...base,
-        authored_calcs: [
-          ...(base.authored_calcs ?? []),
+        authoredCalcs: [
+          ...(base.authoredCalcs ?? []),
           ...(atomicCalcs ?? []).map((calc) => calc.caption),
         ],
       },
@@ -3002,11 +2993,12 @@ async function performAutoApply({
     return {
       result: {
         ...failed,
-        sheet_name: literalTitle,
-        may_have_applied: true,
-        retry_safe: false,
+        sheetName: literalTitle,
+        ...(appliedWorksheetId !== undefined ? { worksheetId: appliedWorksheetId } : {}),
+        mayHaveApplied: true,
+        retrySafe: false,
         verification: verificationReport,
-        phase_ms: {
+        phaseMs: {
           bind: bindMs,
           inject: injectMs,
           apply: applyMs,
@@ -3021,10 +3013,10 @@ async function performAutoApply({
   }
 
   // Response-shape trim: on success, return ONLY the trimmed fast-path shape —
-  // drop the args echo, apply_instruction, apply_hint, and used_llm from `base`. Those
+  // drop the args echo, apply_instruction, apply_hint, and usedLlm from `base`. Those
   // enable a manual second call that never happens once the apply succeeds.
   const successfulCalcCaptions = [
-    ...(base.authored_calcs ?? []),
+    ...(base.authoredCalcs ?? []),
     ...(atomicCalcs ?? []).map((calc) => calc.caption),
   ];
   const calcPrefix = renderAuthoredCalcPrefix(
@@ -3058,9 +3050,9 @@ async function performAutoApply({
     : { enrichment: {} };
   const summaryRows = summaryRead.enrichment;
   const summaryMs = Date.now() - summaryStart;
-  const emptySummaryReadback = summaryRows.summary_rows_error === EMPTY_SUMMARY_ROWS_ERROR;
-  const summaryReadbackTimedOut = summaryRows.summary_rows_error === SUMMARY_ROWS_TIMEOUT_ERROR;
-  const summaryPreviewUnavailable = summaryRows.summary_rows === undefined;
+  const emptySummaryReadback = summaryRows.summaryRowsError === EMPTY_SUMMARY_ROWS_ERROR;
+  const summaryReadbackTimedOut = summaryRows.summaryRowsError === SUMMARY_ROWS_TIMEOUT_ERROR;
+  const summaryPreviewUnavailable = summaryRows.summaryRows === undefined;
   // A splice warning means requested work was skipped before readback. The core incomplete
   // evidence stays separate from rewriter diagnostics so this truth flag keeps its audited,
   // presence-safe shape.
@@ -3087,7 +3079,7 @@ async function performAutoApply({
           args,
           templateSnapshot,
           schemaSummary,
-          sheetName: literalTitle,
+          worksheetId: appliedWorksheetId ?? literalTitle,
           uncertain: promiseOutcome === 'failed' || postApplyUncertain,
           unfilledEncodings: unfilledEncodings !== undefined,
         })
@@ -3104,11 +3096,11 @@ async function performAutoApply({
     ? `${TERMINAL_GUIDANCE} ${appliedSpliceGuidance}`
     : TERMINAL_GUIDANCE;
   const contextMeasureGuidance =
-    appliedDefault && appliedDefault.context_measures.length > 0
+    appliedDefault && appliedDefault.contextMeasures.length > 0
       ? ', and also quote notable values of the context measures for the top entries'
       : '';
   const defaultGuidance = appliedDefault
-    ? ` Tool default applied (not the user’s stated choice): measure ${JSON.stringify(appliedDefault.measure)}, top ${appliedDefault.top_n}. State this default, offer to change the measure or top_n${contextMeasureGuidance}.`
+    ? ` Tool default applied (not the user’s stated choice): measure ${JSON.stringify(appliedDefault.measure)}, top ${appliedDefault.topN}. State this default, offer to change the measure or topN${contextMeasureGuidance}.`
     : '';
   const heterogeneityCaveat = currencyHeterogeneityCaveat(schemaSummary, intendedWorksheetXml);
   const currencyGuidance = heterogeneityCaveat?.guidance ?? '';
@@ -3118,7 +3110,7 @@ async function performAutoApply({
       : unfilledEncodings
         ? appendUnfilledEncodingGuidance(
             receiptText,
-            literalTitle,
+            appliedWorksheetId ?? literalTitle,
             unfilledEncodings,
             ask,
             schemaSummary,
@@ -3210,17 +3202,18 @@ async function performAutoApply({
   }${pieGuidance}`;
   const applied: AppliedFastPathResult = {
     status: res.status,
-    ...(successfulCalcCaptions.length > 0 ? { authored_calcs: successfulCalcCaptions } : {}),
+    ...(successfulCalcCaptions.length > 0 ? { authoredCalcs: successfulCalcCaptions } : {}),
     ...(base.warnings && base.warnings.length > 0 ? { warnings: base.warnings } : {}),
     ...('advisories' in base && base.advisories && base.advisories.length > 0
       ? { advisories: base.advisories }
       : {}),
-    ...(documentWarnings.length > 0 ? { desktop_warnings: documentWarnings } : {}),
+    ...(documentWarnings.length > 0 ? { desktopWarnings: documentWarnings } : {}),
     guidance: settledGuidance,
-    ...(appliedDefault ? { applied_default: appliedDefault } : {}),
+    ...(appliedDefault ? { appliedDefault: appliedDefault } : {}),
     applied: true,
-    sheet_name: literalTitle,
-    phase_ms: trustedDeterministicApply
+    sheetName: literalTitle,
+    ...(appliedWorksheetId !== undefined ? { worksheetId: appliedWorksheetId } : {}),
+    phaseMs: trustedDeterministicApply
       ? {
           bind: bindMs,
           inject: injectMs,
@@ -3232,7 +3225,7 @@ async function performAutoApply({
       : { bind: bindMs, inject: injectMs, apply: applyMs },
     verification: receiptInput.readback,
     ...summaryRows,
-    ...(pieSliceWarning ? { pie_slice_warning: pieSliceWarning.flag } : {}),
+    ...(pieSliceWarning ? { pieSliceWarning: pieSliceWarning.flag } : {}),
     ...(res.requestCoverage ? { requestCoverage: res.requestCoverage } : {}),
     ...(evidenceEligible
       ? {
@@ -3331,7 +3324,7 @@ function annotateAuthoredCalcs<T extends StructuredBindTemplateToolResult>(
   const calcPrefix = renderAuthoredCalcPrefix(captions, result.status);
   return {
     ...result,
-    authored_calcs: captions,
+    authoredCalcs: captions,
     guidance: result.guidance.startsWith(NOT_APPLIED_GUIDANCE)
       ? `${NOT_APPLIED_GUIDANCE} ${calcPrefix}${result.guidance
           .slice(NOT_APPLIED_GUIDANCE.length)
@@ -3435,8 +3428,8 @@ function reusedSheetResult(
       status: 'bound',
       applied: false,
       reused: true,
-      ...(authoredCalcs.length > 0 ? { authored_calcs: authoredCalcs } : {}),
-      sheet_name: remembered.sheetName,
+      ...(authoredCalcs.length > 0 ? { authoredCalcs: authoredCalcs } : {}),
+      sheetName: remembered.sheetName,
       receipt: reuseReceipt,
       guidance:
         renderAuthoredCalcPrefix(authoredCalcs, 'bound') +
@@ -3444,9 +3437,9 @@ function reusedSheetResult(
         // prose contradict the receipt after a user edits the remembered sheet.
         `The remembered sheet "${remembered.sheetName}" (template ${remembered.template}) ` +
         'is still present by name, so no second copy was created. To rebuild it, call ' +
-        `bind-template again with target_worksheet:"${remembered.sheetName}".`,
+        `bind-template again with worksheetId:"${remembered.sheetName}".`,
     },
-    prefillNextAction('Rebuild sheet with target_worksheet'),
+    prefillNextAction('Rebuild sheet with worksheetId'),
   );
 }
 
@@ -3541,7 +3534,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
     description: 'Bind a chart template to fields.',
     paramsSchema,
     annotations: {
-      // NOT read-only and NOT idempotent: auto_apply:true mutates the live workbook via
+      // NOT read-only and NOT idempotent: autoApply:true mutates the live workbook via
       // loadWorkbookXml, and calcs[] author (mutate) even without auto-apply. The old
       // readOnly/idempotent hints told the host/model that retrying a bind is free — a
       // direct incentive for the blind-retry thrash (a completed apply re-run is a real
@@ -3557,13 +3550,13 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
         ask,
         proposal,
         minConfidence,
-        auto_apply,
+        autoApply,
         requireCompleteRequest,
-        target_worksheet,
-        datasource,
+        worksheetId,
+        datasourceId,
         calcs,
-        skip_validation,
-        keep_large_pie,
+        skipValidation,
+        keepLargePie,
       },
       extra,
     ): Promise<CallToolResult> => {
@@ -3574,13 +3567,13 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
           ask,
           proposal,
           minConfidence,
-          auto_apply,
+          autoApply,
           requireCompleteRequest,
-          target_worksheet,
-          datasource,
+          worksheetId,
+          datasourceId,
           calcs,
-          skip_validation,
-          keep_large_pie,
+          skipValidation,
+          keepLargePie,
         },
         callback: async () => {
           const admission: {
@@ -3603,23 +3596,23 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               const resolvedSession = sessionResult.value;
               if (
                 requireCompleteRequest === true &&
-                (auto_apply !== true ||
+                (autoApply !== true ||
                   proposal !== undefined ||
                   calcs !== undefined ||
-                  skip_validation !== undefined ||
-                  keep_large_pie !== undefined ||
-                  target_worksheet !== undefined ||
-                  datasource !== undefined)
+                  skipValidation !== undefined ||
+                  keepLargePie !== undefined ||
+                  worksheetId !== undefined ||
+                  datasourceId !== undefined)
               ) {
                 return new Ok(completeRequestDecline(ask));
               }
               const trustedDeterministicApply =
                 extra.config.allowSkipValidation === true &&
-                skip_validation === true &&
-                auto_apply === true &&
+                skipValidation === true &&
+                autoApply === true &&
                 proposal !== undefined;
               const idempotencyKey = trustedDeterministicApply
-                ? proposal.template_parameters?.[IDEMPOTENCY_TEMPLATE_PARAMETER]
+                ? proposal.templateParameters?.[IDEMPOTENCY_TEMPLATE_PARAMETER]
                 : undefined;
               const atomicCalcApply =
                 trustedDeterministicApply && calcs !== undefined && calcs.length > 0;
@@ -3636,9 +3629,9 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               const retainedCall2Contract = priorRecovery?.proposalContext as
                 Call2Contract | undefined;
               const retainedDatasource =
-                retainedCall2Contract?.arguments.datasource ??
+                retainedCall2Contract?.arguments.datasourceId ??
                 priorRecovery?.largePieConfirmation?.datasource;
-              const requestedDatasource = datasource ?? retainedDatasource;
+              const requestedDatasource = datasourceId ?? retainedDatasource;
               const isStructuredCorrectionCall =
                 currentProposalSignature !== undefined &&
                 priorRecovery?.attempts.some(
@@ -3684,8 +3677,8 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                   currentProposalSignature,
                   resolvedSession,
                   askKey,
-                  target_worksheet,
-                  keep_large_pie,
+                  worksheetId,
+                  keepLargePie,
                 );
                 if (blocked) {
                   return new IncompleteOperationError(blocked).toErr();
@@ -3694,8 +3687,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                 largePieConfirmed = largePieConfirmedBy(
                   priorRecovery,
                   currentProposalSignature,
-                  keep_large_pie,
-                  target_worksheet,
+                  keepLargePie,
                 );
                 if (requestedDatasource === undefined) {
                   admission.reservationId = sessionRouteState.reserveBindRecoveryAdmission(
@@ -3754,7 +3746,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                 if (!largePieConfirmed) admission.keepReservation = true;
                 throw e;
               }
-              // Phase timing (only reported when auto_apply performs). The bind phase
+              // Phase timing (only reported when autoApply performs). The bind phase
               // subsumes the live workbook read since server-side they are one step.
               const bindStart = Date.now();
 
@@ -3770,14 +3762,19 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                   : resolveUniqueDatasourceName(workbookXml, requestedDatasource);
               if (effectiveDatasource === null) {
                 return new ArgsValidationError(
-                  `datasource "${requestedDatasource}" not found or ambiguous in the workbook; use an internal datasource name or unique caption`,
+                  `datasourceId "${requestedDatasource}" not found or ambiguous in the workbook; pass the datasource id`,
                 ).toErr();
               }
               if (retainedDatasource !== undefined && effectiveDatasource !== retainedDatasource) {
                 return new ArgsValidationError(
-                  `datasource must match the retained bind-template datasource "${retainedDatasource}"`,
+                  `datasourceId must match the retained bind-template datasource "${retainedDatasource}"`,
                 ).toErr();
               }
+              const resolvedTarget =
+                worksheetId === undefined
+                  ? undefined
+                  : (resolveWorksheetRef(workbookXml, worksheetId) ?? undefined);
+              const targetWorksheetId = resolvedTarget?.id ?? resolvedTarget?.name ?? worksheetId;
               if (requestedDatasource !== undefined) {
                 try {
                   // The workbook read can overlap another call; reject its reservation before mutation.
@@ -3791,18 +3788,25 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                     effectiveDatasource !== grantedDatasource
                   ) {
                     return new ArgsValidationError(
-                      `datasource must match the retained bind-template datasource "${grantedDatasource}"`,
+                      `datasourceId must match the retained bind-template datasource "${grantedDatasource}"`,
                     ).toErr();
                   }
-                  if (currentRecovery !== priorRecovery) {
+                  const resolvedScope = {
+                    datasource: effectiveDatasource,
+                    worksheetId: targetWorksheetId,
+                  };
+                  if (
+                    currentRecovery !== priorRecovery ||
+                    currentRecovery?.largePieConfirmation !== undefined
+                  ) {
                     const blocked = recoveryGateBlock(
                       currentRecovery,
                       currentProposalSignature,
                       resolvedSession,
                       askKey,
-                      target_worksheet,
-                      keep_large_pie,
-                      effectiveDatasource,
+                      worksheetId,
+                      keepLargePie,
+                      resolvedScope,
                     );
                     if (blocked) {
                       return new IncompleteOperationError(blocked).toErr();
@@ -3811,9 +3815,8 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                   largePieConfirmed = largePieConfirmedBy(
                     currentRecovery,
                     currentProposalSignature,
-                    keep_large_pie,
-                    target_worksheet,
-                    effectiveDatasource,
+                    keepLargePie,
+                    resolvedScope,
                   );
                   admission.reservationId = sessionRouteState.reserveBindRecoveryAdmission(
                     resolvedSession,
@@ -3932,23 +3935,20 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               // or a dashboard-member sheet would make removeSameNamedWorksheet defer and
               // Desktop dedup the inject into a stray "Name (1)" copy, the exact failure
               // this parameter exists to prevent.
-              let resolvedTarget: { id?: string; name: string } | undefined;
-              let canonicalTargetWorksheet = target_worksheet;
-              if (target_worksheet !== undefined) {
-                resolvedTarget = resolveWorksheetRef(workbookXml, target_worksheet) ?? undefined;
-                canonicalTargetWorksheet = resolvedTarget?.name ?? target_worksheet;
+              const canonicalTargetWorksheet = resolvedTarget?.name ?? worksheetId;
+              if (canonicalTargetWorksheet !== undefined) {
                 const target = classifyWorksheetReplaceTarget(
                   workbookXml,
                   canonicalTargetWorksheet,
                 );
                 if (target === 'not-found') {
                   return new ArgsValidationError(
-                    `target_worksheet "${canonicalTargetWorksheet}" not found in the workbook — check get-sheets, or omit target_worksheet to create a new sheet`,
+                    `worksheetId "${canonicalTargetWorksheet}" not found in the workbook — check get-sheets, or omit worksheetId to create a new sheet`,
                   ).toErr();
                 }
                 if (target === 'in-dashboard') {
                   return new ArgsValidationError(
-                    `target_worksheet "${canonicalTargetWorksheet}" is a dashboard member sheet — replacing it in place could corrupt the dashboard; omit target_worksheet to create a new sheet`,
+                    `worksheetId "${canonicalTargetWorksheet}" is a dashboard member sheet — replacing it in place could corrupt the dashboard; omit worksheetId to create a new sheet`,
                   ).toErr();
                 }
               }
@@ -3978,13 +3978,13 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                 });
                 if (
                   proposal === undefined &&
-                  auto_apply === true &&
+                  autoApply === true &&
                   requireCompleteRequest !== true &&
                   res.status === 'propose' &&
-                  res.llm_input.recommended &&
+                  res.llmInput.recommended &&
                   requiredFilterFields === undefined
                 ) {
-                  const recommended = res.llm_input.recommended;
+                  const recommended = res.llmInput.recommended;
                   res = await bindTemplate({
                     ask,
                     workbookXml,
@@ -3998,7 +3998,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                   }
                 } else if (
                   proposal !== undefined &&
-                  auto_apply === true &&
+                  autoApply === true &&
                   res.status === 'bound' &&
                   appliedDefault === undefined
                 ) {
@@ -4016,7 +4016,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                       ...(minConfidence !== undefined ? { minConfidence } : {}),
                     });
                     const recommended =
-                      dry.status === 'propose' ? dry.llm_input.recommended : undefined;
+                      dry.status === 'propose' ? dry.llmInput.recommended : undefined;
                     if (
                       recommended &&
                       (proposal as BindingProposal).bindings?.some(
@@ -4051,7 +4051,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                 requireCompleteRequest === true &&
                 (res.status !== 'bound' ||
                   res.requestCoverage === undefined ||
-                  res.used_llm ||
+                  res.usedLlm ||
                   (res.warnings?.length ?? 0) > 0 ||
                   res.encodings === undefined ||
                   res.encodings.unfilled.length > 0 ||
@@ -4096,10 +4096,10 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               const call2Contract =
                 res.status === 'propose'
                   ? buildCall2Contract({
-                      llmInput: res.llm_input,
+                      llmInput: res.llmInput,
                       session: resolvedSession,
                       ask,
-                      targetWorksheet: resolvedTarget?.id ?? target_worksheet,
+                      targetWorksheet: resolvedTarget?.id ?? worksheetId,
                       datasource: effectiveDatasource,
                       requiredFilterFields,
                       requiredFilterValues,
@@ -4132,7 +4132,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                       pieDetail,
                       {
                         datasource: pieDatasource,
-                        targetWorksheet: target_worksheet,
+                        targetWorksheet: targetWorksheetId,
                       },
                     );
                   }
@@ -4229,9 +4229,9 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                         {
                           ...publicResult,
                           guidance: buildGuidance(res, schemaSummary, proposal),
-                          call_2_contract: call2Contract,
+                          call2Contract,
                         },
-                        prefillNextAction('Supply proposal from call_2_contract to bind-template'),
+                        prefillNextAction('Supply proposal from call2Contract to bind-template'),
                       )
                     : { ...publicResult, guidance: buildGuidance(res, schemaSummary, proposal) },
                 authoredCalcCaptions,
@@ -4248,7 +4248,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               const selectedTemplate =
                 res.status === 'bound' ? runtimeCatalog.get(res.args.template_name) : undefined;
               const canAutoApply =
-                auto_apply === true &&
+                autoApply === true &&
                 res.status === 'bound' &&
                 selectedTemplate?.descriptor.fast_path_eligible === true;
 
@@ -4284,10 +4284,10 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               // for the SAME chart binds identical args under a new title and today builds a
               // duplicate sheet. Signature is title-free, so the paraphrase collapses onto the
               // sheet already applied. Only when the caller did NOT name a target: an explicit
-              // target_worksheet is an explicit instruction to rewrite that sheet (a reset of
+              // worksheetId is an explicit instruction to rewrite that sheet (a reset of
               // hand edits is legitimate) and always applies.
               const sheetSignature = appliedSheetSignature(res.args);
-              if (target_worksheet === undefined && atomicCalcs.length === 0) {
+              if (worksheetId === undefined && atomicCalcs.length === 0) {
                 const remembered = rememberedSheetStillPresent({
                   session: resolvedSession,
                   signature: sheetSignature,
@@ -4298,7 +4298,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                 }
               }
 
-              if (target_worksheet === undefined && trustedDeterministicApply && idempotencyKey) {
+              if (worksheetId === undefined && trustedDeterministicApply && idempotencyKey) {
                 const existingTitle = existingDeterministicWorksheetTitle(
                   workbookXml,
                   decodeXmlEntities(res.args.title),
@@ -4362,24 +4362,24 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                   return followUp.expandBinderResult(dry, schemaSummary);
                 },
                 reportProgress,
-                // Honor skip_validation only for a server-trusted caller (config gate set by the
+                // Honor skipValidation only for a server-trusted caller (config gate set by the
                 // deterministic spawner). An untrusted LLM turn that passes the flag gets full
                 // validation, not a bypass — the param alone cannot skip the preflight.
-                skipValidation: skip_validation === true && extra.config.allowSkipValidation,
+                skipValidation: skipValidation === true && extra.config.allowSkipValidation,
               });
               const appliedResult = autoApplyResult.result;
               // Only a bind the binder called FINISHED may be replayed as "already built" on
               // the next reworded ask. An incomplete bind still reports applied:true with a
-              // sheet_name, so remembering it would answer a later re-bind with a terminal
+              // sheetName, so remembering it would answer a later re-bind with a terminal
               // "no further tool calls needed" for a chart missing a requested encoding.
               if (
                 !autoApplyResult.incomplete &&
                 'applied' in appliedResult &&
                 appliedResult.applied === true &&
-                typeof appliedResult.sheet_name === 'string'
+                typeof appliedResult.sheetName === 'string'
               ) {
                 sessionRouteState.recordAppliedSheet(resolvedSession, sheetSignature, {
-                  sheetName: appliedResult.sheet_name,
+                  sheetName: appliedResult.sheetName,
                   template: res.args.template_name,
                 });
               }

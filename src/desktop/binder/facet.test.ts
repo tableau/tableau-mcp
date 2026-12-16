@@ -128,9 +128,9 @@ describe('classifyNoLlm — optional small-multiples facet', () => {
     expect(cls).not.toBeNull();
     expect(cls!.template).toBe('trend-line');
     expect(cls!.bindings).toEqual([
-      { slot_id: 'order_date', field: 'Order Date' },
-      { slot_id: 'sales', field: 'Sales' },
-      { slot_id: 'facet_col', field: 'Region' },
+      { slotId: 'order_date', field: 'Order Date' },
+      { slotId: 'sales', field: 'Sales' },
+      { slotId: 'facet_col', field: 'Region' },
     ]);
   });
 
@@ -138,7 +138,7 @@ describe('classifyNoLlm — optional small-multiples facet', () => {
     const m = mapOf(trendLine());
     const cls = classifyNoLlm('line chart of Sales over Order Date per Region', m, SUMMARY);
     expect(cls).not.toBeNull();
-    expect(cls!.bindings).toContainEqual({ slot_id: 'facet_col', field: 'Region' });
+    expect(cls!.bindings).toContainEqual({ slotId: 'facet_col', field: 'Region' });
   });
 
   it("FAIL-CLOSED: a bare 'by <dim>' (no facet cue) does NOT facet — binding is unchanged", () => {
@@ -148,8 +148,8 @@ describe('classifyNoLlm — optional small-multiples facet', () => {
     const cls = classifyNoLlm('line chart of Sales over Order Date by Region', m, SUMMARY);
     expect(cls).not.toBeNull();
     expect(cls!.bindings).toEqual([
-      { slot_id: 'order_date', field: 'Order Date' },
-      { slot_id: 'sales', field: 'Sales' },
+      { slotId: 'order_date', field: 'Order Date' },
+      { slotId: 'sales', field: 'Sales' },
     ]);
   });
 
@@ -161,8 +161,8 @@ describe('classifyNoLlm — optional small-multiples facet', () => {
     expect(cls).not.toBeNull();
     expect(cls!.template).toBe('rank-bar');
     expect(cls!.bindings).toEqual([
-      { slot_id: 'region', field: 'Region' },
-      { slot_id: 'sales', field: 'Sales' },
+      { slotId: 'region', field: 'Region' },
+      { slotId: 'sales', field: 'Sales' },
     ]);
   });
 
@@ -176,9 +176,9 @@ describe('classifyNoLlm — optional small-multiples facet', () => {
     expect(cls).not.toBeNull();
     expect(cls!.template).toBe('rank-bar');
     expect(cls!.bindings).toEqual([
-      { slot_id: 'region', field: 'Region' },
-      { slot_id: 'sales', field: 'Sales' },
-      { slot_id: 'facet_row', field: 'Category' },
+      { slotId: 'region', field: 'Region' },
+      { slotId: 'sales', field: 'Sales' },
+      { slotId: 'facet_row', field: 'Category' },
     ]);
   });
 
@@ -194,17 +194,17 @@ describe('classifyNoLlm — optional small-multiples facet', () => {
     );
     expect(cls).not.toBeNull();
     expect(cls!.template).toBe('trend-line');
-    expect(cls!.bindings).toContainEqual({ slot_id: 'facet_col', field: 'Region' });
+    expect(cls!.bindings).toContainEqual({ slotId: 'facet_col', field: 'Region' });
   });
 
   it('the appended facet binding carries NO derivation (categorical → discrete [none:…] downstream)', () => {
     const m = mapOf(trendLine());
     const cls = classifyNoLlm('trellis line chart of Sales over Order Date by Region', m, SUMMARY);
     expect(cls).not.toBeNull();
-    const facet = cls!.bindings.find((b) => b.slot_id === 'facet_col');
+    const facet = cls!.bindings.find((b) => b.slotId === 'facet_col');
     // A categorical facet takes no aggregation override → the binding has ONLY
     // { slot_id, field } (no `derivation`), which the resolver renders [none:…:nk].
-    expect(facet).toEqual({ slot_id: 'facet_col', field: 'Region' });
+    expect(facet).toEqual({ slotId: 'facet_col', field: 'Region' });
     expect(facet).not.toHaveProperty('derivation');
   });
 });
@@ -242,9 +242,9 @@ describe('classifyNoLlm — optional facet on backward-compatible puppet descrip
     expect(cls).not.toBeNull();
     expect(cls!.template).toBe('trend-line-chart');
     expect(cls!.bindings).toEqual([
-      { slot_id: 'order_date', field: 'Order Date' },
-      { slot_id: 'sales', field: 'Sales' },
-      { slot_id: 'facet_col', field: 'Region' },
+      { slotId: 'order_date', field: 'Order Date' },
+      { slotId: 'sales', field: 'Sales' },
+      { slotId: 'facet_col', field: 'Region' },
     ]);
   });
 
@@ -255,8 +255,8 @@ describe('classifyNoLlm — optional facet on backward-compatible puppet descrip
     expect(cls).not.toBeNull();
     expect(cls!.template).toBe('trend-line-chart');
     expect(cls!.bindings).toEqual([
-      { slot_id: 'order_date', field: 'Order Date' },
-      { slot_id: 'sales', field: 'Sales' },
+      { slotId: 'order_date', field: 'Order Date' },
+      { slotId: 'sales', field: 'Sales' },
     ]);
   });
 });

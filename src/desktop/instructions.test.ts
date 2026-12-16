@@ -68,7 +68,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(rounded?.action).toMatch(/New chart: follow plain-chart to build it/i);
     expect(rounded?.action).toMatch(/then call refine-worksheet on its returned worksheet/i);
     expect(rounded?.action).toMatch(/Existing or just-built compatible bar.*directly/i);
-    expect(rounded?.action).toContain('operation=round_bar');
+    expect(rounded?.action).toContain('operation=roundBar');
     expect(rounded?.action).toContain('preset=subtle');
     expect(rounded?.action).toContain('Polygon');
     expect(rounded?.action).toContain('not a native Bar corner property');
@@ -280,8 +280,8 @@ describe('DESKTOP_ROUTE_TABLE', () => {
   it('allows direct and open-intent modern template choices', () => {
     const plainChart = routes.find((route) => route.id === 'plain-chart');
     expect(plainChart?.action).toContain('bind-template');
-    expect(plainChart?.action).toContain('auto_apply:true');
-    expect(plainChart?.action).toContain('one exact call_2_contract proposal');
+    expect(plainChart?.action).toContain('autoApply:true');
+    expect(plainChart?.action).toContain('one exact call2Contract proposal');
     expect(plainChart?.action).toContain(
       'Terminal only with applied:true plus clean host verification, or a verified fallback apply receipt (passed or warnings)',
     );
@@ -337,7 +337,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
 
     expect(plainChart?.action).toContain('explicitly named existing blank worksheet');
     expect(plainChart?.action).toContain('chart-creation target, not an edit');
-    expect(plainChart?.action).toContain('bind-template with target_worksheet');
+    expect(plainChart?.action).toContain("bind-template with that sheet's worksheetId");
   });
 
   it('keeps populated existing-sheet edits on the manual edit-in-place route', () => {
@@ -369,7 +369,8 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     const dataValueQuestion = routes.find((route) => route.id === 'data-value-question');
 
     expect(dataValueQuestion).toMatchObject({
-      action: 'on a populated worksheet, call get-summary-data; answer only from returned rows.',
+      action:
+        'on a populated worksheet, pass its get-sheets id to get-summary-data; answer only from returned rows.',
       stopConditions: ['answer only from returned rows'],
       requiredEvidence: ['get-summary-data returned rows'],
     });
@@ -386,13 +387,13 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(dashboard).toMatchObject({
       trigger: 'an explicit request to create or rebuild a dashboard',
       action:
-        "Do not create or change workbook content for an analytical question alone. A dashboard preview does not enter this route. For a dashboard, use the normal bind-template proposal protocol with auto_apply:true on every call; finish one applied sheet per analytical view. For an overview, executive, leadership, performance, or summary dashboard, or one with explicit KPIs, also finish one applied kpi-text sheet per KPI metric, at most three KPIs by default, in user order; otherwise use clear measures from the data, or omit KPIs and ask. Name each KPI worksheet and title for its metric; never pass a generic starter name such as Sheet 1 or this-one. Pass only live non-KPI chart names in existingWorksheetNames and ordered live KPI names in kpiWorksheetNames to run-dashboard-batch with layoutType executive-summary. For a plain four-view dashboard without KPIs, pass its live chart names with layoutType auto-grid and gridColumns 2. Omit artifactIds unless using the separate guarded artifact fallback; use rows or columns only when explicitly asked. For an executive first draft, limit a top/best products view to the Top 10 before composition unless the user gives another N: pass top_n:10 to bind-template or topN:10 in the guarded artifact fallback. Keep the computed descending sort authored by the template/refinement; never add a native sort call. run-dashboard-batch is for new dashboards only; never use it for formatting, polish, or refinement of an existing dashboard. Set replaceExisting only after an explicit rebuild/replace request. On a retry-safe name preflight, correct it once and retry with the same layout; never downgrade executive-summary. Never replay a partial or unknown batch; inspect live workbook state first. After a successful run-dashboard-batch for a dashboard with 2+ chart sheets, offer once to make clicking a mark filter the other sheets, unless a sheet on it has rounded bars; never add actions unasked. On a yes, call author-action once: mode filter, caption 'Click to filter (<dashboard name>)', sourceWorksheet '', sourceDashboard and targetSheet the dashboard name, clearSelection show-all, excludeSourceSheets its KPI sheets. On a caption collision or readback miss, do not retry.",
+        "Do not create or change workbook content for an analytical question alone. A dashboard preview does not enter this route. For a dashboard, use the normal bind-template proposal protocol with autoApply:true on every call; finish one applied sheet per analytical view. For an overview, executive, leadership, performance, or summary dashboard, or one with explicit KPIs, also finish one applied kpi-text sheet per KPI metric, at most three KPIs by default, in user order; otherwise use clear measures from the data, or omit KPIs and ask. Name each KPI worksheet and title for its metric; never pass a generic starter name such as Sheet 1 or this-one. Pass only live non-KPI chart ids in existingWorksheetIds and ordered KPI ids in kpiWorksheetIds to run-dashboard-batch with layoutType executive-summary. For a plain four-view dashboard without KPIs, pass its chart ids with layoutType auto-grid and gridColumns 2. Omit artifactIds unless using the separate guarded artifact fallback; use rows or columns only when explicitly asked. For an executive first draft, limit a top/best products view to the Top 10 before composition unless the user gives another N: pass topN:10 in the bind-template proposal or the guarded artifact fallback. Keep the computed descending sort authored by the template/refinement; never add a native sort call. run-dashboard-batch is for new dashboards only; never use it for formatting, polish, or refinement of an existing dashboard. Set replaceExisting only after an explicit rebuild/replace request. On a retry-safe name preflight, correct it once and retry with the same layout; never downgrade executive-summary. Never replay a partial or unknown batch; inspect live workbook state first. After a successful run-dashboard-batch for a dashboard with 2+ chart sheets, offer once to make clicking a mark filter the other sheets, unless a sheet on it has rounded bars; never add actions unasked. On a yes, call author-action once: mode filter, caption 'Click to filter (<dashboard name>)', sourceWorksheetId '', sourceDashboardId and targetSheetId the dashboard id, clearSelection show-all, excludeSourceSheetIds its KPI sheets. On a caption collision or readback miss, do not retry.",
       toolSequence: ['bind-template', 'run-dashboard-batch', 'author-action'],
       forbiddenTools: ['sort-worksheet'],
       stopConditions: [
         'Do not create or change workbook content for an analytical question alone',
         'A dashboard preview does not enter this route',
-        'use the normal bind-template proposal protocol with auto_apply:true on every call',
+        'use the normal bind-template proposal protocol with autoApply:true on every call',
         'finish one applied sheet per analytical view',
         'finish one applied kpi-text sheet per KPI metric',
         'never downgrade executive-summary',
@@ -407,9 +408,9 @@ describe('DESKTOP_ROUTE_TABLE', () => {
         'author-action readback when the click-to-filter offer was accepted',
       ],
     });
-    expect(dashboard?.action).toContain('auto_apply:true');
-    expect(dashboard?.action).toContain('only live non-KPI chart names');
-    expect(dashboard?.action).toContain('ordered live KPI names');
+    expect(dashboard?.action).toContain('autoApply:true');
+    expect(dashboard?.action).toContain('only live non-KPI chart ids');
+    expect(dashboard?.action).toContain('ordered KPI ids');
     expect(dashboard?.action).toContain('KPI worksheet and title');
     expect(dashboard?.action).toContain('never pass a generic starter name');
     expect(dashboard?.action).toContain('separate guarded artifact fallback');
@@ -572,8 +573,8 @@ describe('buildDesktopInstructions', () => {
     expect(instructions).toContain('Apply exact templatePlan sequentially');
     expect(instructions).toContain('never replay uncertain apply');
     expect(instructions).toContain('bind-template');
-    expect(instructions).toContain('auto_apply:true');
-    expect(instructions).toContain('one exact call_2_contract proposal');
+    expect(instructions).toContain('autoApply:true');
+    expect(instructions).toContain('one exact call2Contract proposal');
     expect(instructions).toContain(
       'Terminal only with applied:true plus clean host verification, or a verified fallback apply receipt (passed or warnings)',
     );
@@ -628,7 +629,7 @@ describe('buildDesktopInstructions', () => {
     expect(demo).toContain('bind-template');
     expect(demo).toContain('run-dashboard-batch');
     expect(demo).toContain('compose-only');
-    expect(demo).toContain('live worksheet names');
+    expect(demo).toContain('live worksheet ids');
     expect(demo).not.toContain('build-worksheets-from-templates');
   });
 

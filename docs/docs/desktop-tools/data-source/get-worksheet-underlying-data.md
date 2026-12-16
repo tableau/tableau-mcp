@@ -8,15 +8,15 @@ sidebar_position: 1
 <span className="toolAvailability">Available September 2026 and later.</span>
 {/* /availability */}
 
-Reads row-level underlying data for one of a worksheet's logical tables in the workbook open in the connected %product_name% instance — the table's rows, not the aggregated summary of the view. Choose the worksheet with `worksheet` (name or id) and the table with `logicalTable` (caption or id); a worksheet can expose more than one logical table, and this tool reads one table per call (`list-worksheet-logical-tables` lists them). This is a read-only operation that makes no changes to the workbook.
+Reads row-level underlying data for one of a worksheet's logical tables in the workbook open in the connected %product_name% instance — the table's rows, not the aggregated summary of the view. Choose the worksheet with `worksheetId` and the table with `logicalTableId`; a worksheet can expose more than one logical table, and this tool reads one table per call (`list-worksheet-logical-tables` lists them). This is a read-only operation that makes no changes to the workbook.
 
 ## APIs called
 
 This tool reads from the workbook open in the running %product_name% instance, not the Tableau Cloud or Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. Because this API is local rather than a cloud service, it uses **no OAuth scopes**; each call is authorized instead by the running %product_name% instance's **per-session bearer token over the loopback interface**. A workbook must be open in the resolved %product_name% session.
 
-- Reads the worksheet inventory of the open workbook to resolve the target worksheet by name or id. Authorized by the session's loopback bearer token; requires a workbook to be open in the session.
+- Reads the worksheet inventory of the open workbook to resolve the target worksheet by id. Authorized by the session's loopback bearer token; requires a workbook to be open in the session.
   - `GET /v<x>/workbook/worksheets` — list the worksheets in the open workbook. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
-- Reads the logical tables of the resolved worksheet to resolve the target table by caption or id. Authorized by the session's loopback bearer token.
+- Reads the logical tables of the resolved worksheet to resolve the target table by id. Authorized by the session's loopback bearer token.
   - `GET /v<x>/workbook/worksheets/{id}/logicalTables` — list the worksheet's logical tables. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheetLogicalTables)
 - When `columns` is supplied, reads the worksheet document so bare field names can be qualified against the worksheet's datasource. Authorized by the session's loopback bearer token.
   - `GET /v<x>/workbook/worksheets/{id}/document` — read the worksheet document. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/getWorksheetDocument)
@@ -25,30 +25,30 @@ This tool reads from the workbook open in the running %product_name% instance, n
 
 ## Required arguments
 
-### `worksheet`
+### `worksheetId`
 
-Name or id of the worksheet to read.
+Id of the worksheet to read.
 
 #### Example
 
-`"Sales by Region"`
+`"sheet-sales"`
 
 #### Worksheet resolution
 
-If the value matches no worksheet, the tool returns an error listing the available worksheet names and ids. If the value matches more than one worksheet by name, the tool returns an error listing the matching worksheets so the ambiguity can be resolved (for example, by passing the worksheet's id instead of its name).
+If the value matches no worksheet, the tool returns an error listing the available worksheet names and ids. If the value matches more than one worksheet by name, the tool returns an error listing the matching worksheets; pass the worksheet's id instead.
 
 <hr />
 
-### `logicalTable`
-Caption or id of one logical table from the worksheet's logical tables. A worksheet can expose more than one logical table; pass a single caption or id per call.
+### `logicalTableId`
+Id of one logical table from the worksheet's logical tables. A worksheet can expose more than one logical table; pass a single id per call. A table caption is matched when no id matches.
 
 #### Example
 
-`"Orders"`
+`"lt-orders"`
 
 #### Logical table resolution
 
-If the value matches no logical table, the tool returns an error listing the available table captions and ids. If the value matches more than one table by caption, the tool returns an error listing the matching tables so the ambiguity can be resolved (for example, by passing the table's id instead of its caption).
+If the value matches no logical table, the tool returns an error listing the available table captions and ids. If the value matches more than one table by caption, the tool returns an error listing the matching tables; pass the table's id instead.
 
 ## Optional arguments
 
@@ -101,7 +101,7 @@ When a name cannot be qualified, the tool refuses before reading the data. The m
 
 ## Example result
 
-### Underlying data for a resolved logical table (`worksheet: "Sales by Region"`, `logicalTable: "Orders"`, `maxRows: 50`)
+### Underlying data for a resolved logical table (`worksheetId: "sheet-sales"`, `logicalTableId: "lt-orders"`, `maxRows: 50`)
 
 ```json
 {

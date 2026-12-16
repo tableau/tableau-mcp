@@ -8,7 +8,7 @@ sidebar_position: 1
 <span className="toolAvailability">Available November 2026 and later.</span>
 {/* /availability */}
 
-Prepares a data app package and worksheet file for an open sheet. The fragment uses that sheet's live name and stamps `worksheetId` as `simple-id`. Apply it with [`apply-worksheet`](../worksheet/apply-worksheet.md); pass `worksheetId` as `worksheetName` (the stable id). This replaces that sheet. It does not create or rename a sheet.
+Prepares a data app package and worksheet file for an open sheet. The fragment uses that sheet's live name and stamps `worksheetId` as `simple-id`. Apply it with [`apply-worksheet`](../worksheet/apply-worksheet.md), passing the same `worksheetId`. This replaces that sheet. It does not create or rename a sheet.
 
 ## APIs called
 

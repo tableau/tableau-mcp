@@ -4,12 +4,14 @@ import { z } from 'zod';
 
 import { bareName, summarizeSchema } from '../../../../desktop/binder/schema-summary.js';
 import { validateWorkbookDocumentApply } from '../../../../desktop/guards/workbookDocumentGuard.js';
+import { listDashboardRefs } from '../../../../desktop/metadata/dashboards.js';
+import { listWorksheetRefs } from '../../../../desktop/metadata/sheets.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import { getWorkbookXml } from '../../../../desktop/wrappers/getWorkbookXml.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, XmlModificationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { sessionParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import { applyAndVerify } from './applyAndVerify.js';
 import {
@@ -69,26 +71,23 @@ export type SourceFieldAggregation = z.infer<typeof sourceFieldAggregationSchema
 // internal name so persisted references and undo/redo track the same action.
 const paramsSchema = {
   session: sessionParam(),
-  operation: z
-    .enum(['create', 'edit', 'delete'])
-    .optional()
-    .describe('Default create; edit needs mode.'),
+  operation: z.enum(['create', 'edit', 'delete']).optional().describe('Default create.'),
   actionName: z.string().optional().describe('edit/delete: internal name.'),
   mode: modeSchema
     .optional()
     .describe(
-      'parameter:sourceField+targetParameter;set:targetSet;url;filter/highlight:targetSheet',
+      'parameter:sourceField+targetParameter;set:targetSet;url;filter/highlight:targetSheetId',
     ),
   caption: z.string().optional().describe('Name of the action; must be unique in the workbook.'),
-  sourceWorksheet: z.string().optional().describe(''),
+  sourceWorksheetId: objectIdParam('worksheet').optional(),
   sourceField: z.string().optional().describe('Field whose value sets targetParameter.'),
   targetParameter: z.string().optional().describe('[Parameters].[Name].'),
   targetSet: z.string().optional().describe('Name or caption of the set to change.'),
-  targetSheet: z.string().optional().describe('filter/highlight.'),
+  targetSheetId: objectIdParam('sheet').optional(),
   filterFields: z.array(z.string()).optional().describe(''),
   highlightFields: z.array(z.string()).optional().describe('Captions.'),
-  highlightBy: highlightBySchema.optional().describe('Omit with highlightFields.'),
-  datasource: z.string().optional().describe('Internal name or caption.'),
+  highlightBy: highlightBySchema.optional(),
+  datasourceId: objectIdParam('datasource').optional(),
   setMembership: setMembershipSchema.default('assign').describe(''),
   clearSelection: clearSelectionSchema.optional().describe('filter/set; highlight: show-all only.'),
   sourceFieldAggregation: sourceFieldAggregationSchema.optional().describe('Default attr.'),
@@ -97,9 +96,9 @@ const paramsSchema = {
   singleSelect: z.boolean().optional().describe(''),
   activation: activationSchema.default('on-select').describe(''),
   url: z.string().optional().describe('Raw URL; <[Field]> substitutes.'),
-  sourceDashboard: z.string().optional().describe(''),
-  excludeSourceSheets: z.array(z.string()).optional().describe(''),
-  excludeTargetSheets: z.array(z.string()).optional().describe(''),
+  sourceDashboardId: objectIdParam('dashboard').optional(),
+  excludeSourceSheetIds: z.array(z.string()).optional(),
+  excludeTargetSheetIds: z.array(z.string()).optional(),
   urlTarget: urlTargetSchema.optional().describe(''),
   zoneId: z.string().optional().describe(''),
   urlEncode: z.boolean().optional().describe(''),
@@ -174,7 +173,7 @@ type AuthorActionInputBase = {
   operation: 'create' | 'edit';
   actionName?: string;
   caption: string;
-  sourceWorksheet: string;
+  sourceWorksheetId: string;
   activation: z.infer<typeof activationSchema>;
 };
 
@@ -191,41 +190,41 @@ type AuthorActionDefinition = AuthorActionInputBase &
     | {
         mode: 'set';
         targetSet?: string;
-        datasource?: string;
+        datasourceId?: string;
         setMembership: z.infer<typeof setMembershipSchema>;
         clearSelection: z.infer<typeof clearSelectionSchema>;
         singleSelect?: boolean;
       }
     | {
         mode: 'url';
-        sourceDashboard: string;
+        sourceDashboardId: string;
         url: string;
         urlTarget?: z.infer<typeof urlTargetSchema>;
         zoneId?: string;
         urlEncode?: boolean;
-        excludeSourceSheets: string[];
+        excludeSourceSheetIds: string[];
       }
     | {
         mode: 'highlight';
-        sourceDashboard: string;
-        targetSheet: string;
+        sourceDashboardId: string;
+        targetSheetId: string;
         highlightFields?: string[];
         highlightBy?: z.infer<typeof highlightBySchema>;
-        datasource?: string;
+        datasourceId?: string;
         clearSelection: 'show-all';
-        excludeSourceSheets: string[];
-        excludeTargetSheets: string[];
+        excludeSourceSheetIds: string[];
+        excludeTargetSheetIds: string[];
       }
     | {
         mode: 'filter';
-        sourceDashboard: string;
-        targetSheet: string;
+        sourceDashboardId: string;
+        targetSheetId: string;
         filterFields?: string[];
-        datasource?: string;
+        datasourceId?: string;
         clearSelection: z.infer<typeof clearSelectionSchema>;
         singleSelect?: boolean;
-        excludeSourceSheets: string[];
-        excludeTargetSheets: string[];
+        excludeSourceSheetIds: string[];
+        excludeTargetSheetIds: string[];
       }
   );
 
@@ -268,23 +267,23 @@ export function parseAuthorActionArgs(
     ).toErr();
   }
   // An edit that forgot the field must not silently widen a worksheet+dashboard source to the whole dashboard.
-  if (operation === 'edit' && args.sourceWorksheet === undefined) {
+  if (operation === 'edit' && args.sourceWorksheetId === undefined) {
     return new ArgsValidationError(
-      "edit replaces the full definition: pass sourceWorksheet, or '' for a dashboard-only url, filter, or highlight source",
+      "edit replaces the full definition: pass sourceWorksheetId, or '' for a dashboard-only url, filter, or highlight source",
     ).toErr();
   }
-  const sourceWorksheet = args.sourceWorksheet ?? '';
+  const sourceWorksheetId = args.sourceWorksheetId ?? '';
   const {
     session,
     caption,
     sourceField,
     targetParameter,
     targetSet,
-    targetSheet,
+    targetSheetId,
     filterFields,
     highlightFields,
     highlightBy,
-    datasource,
+    datasourceId,
     setMembership,
     clearSelection: requestedClearSelection,
     sourceFieldAggregation,
@@ -293,9 +292,9 @@ export function parseAuthorActionArgs(
     singleSelect,
     activation,
     url,
-    sourceDashboard,
-    excludeSourceSheets,
-    excludeTargetSheets,
+    sourceDashboardId,
+    excludeSourceSheetIds,
+    excludeTargetSheetIds,
     urlTarget,
     zoneId,
     urlEncode,
@@ -304,14 +303,14 @@ export function parseAuthorActionArgs(
   const clearSelection =
     requestedClearSelection ?? (mode === 'highlight' ? 'show-all' : 'do-nothing');
 
-  const effectiveSourceSheet = sourceWorksheet.trim();
-  const effectiveSourceDashboard = sourceDashboard?.trim() ?? '';
+  const effectiveSourceSheet = sourceWorksheetId.trim();
+  const effectiveSourceDashboard = sourceDashboardId?.trim() ?? '';
   const hasSourceWorksheet = effectiveSourceSheet.length > 0;
   const hasSourceDashboard = effectiveSourceDashboard.length > 0;
-  const effectiveExcludedSourceSheets = (excludeSourceSheets ?? [])
+  const effectiveExcludedSourceSheets = (excludeSourceSheetIds ?? [])
     .map((sheet) => sheet.trim())
     .filter((sheet) => sheet.length > 0);
-  const effectiveExcludedTargetSheets = (excludeTargetSheets ?? [])
+  const effectiveExcludedTargetSheets = (excludeTargetSheetIds ?? [])
     .map((sheet) => sheet.trim())
     .filter((sheet) => sheet.length > 0);
   const hasTargetParameter = (targetParameter?.trim().length ?? 0) > 0;
@@ -328,12 +327,12 @@ export function parseAuthorActionArgs(
     effectiveSourceSheet.length === 0
   ) {
     return new ArgsValidationError(
-      'sourceWorksheet is required in parameter and set mode (mode defaults to parameter)',
+      'sourceWorksheetId is required in parameter and set mode (mode defaults to parameter)',
     ).toErr();
   }
   if (effectiveExcludedTargetSheets.length > 0 && mode !== 'filter' && mode !== 'highlight') {
     return new ArgsValidationError(
-      'excludeTargetSheets is only allowed in filter or highlight mode',
+      'excludeTargetSheetIds is only allowed in filter or highlight mode',
     ).toErr();
   }
   if (mode !== 'highlight' && (highlightFields !== undefined || highlightBy !== undefined)) {
@@ -347,12 +346,12 @@ export function parseAuthorActionArgs(
   if (effectiveExcludedSourceSheets.length > 0) {
     if (mode !== 'url' && mode !== 'filter' && mode !== 'highlight') {
       return new ArgsValidationError(
-        'excludeSourceSheets is only allowed in url, filter, or highlight mode',
+        'excludeSourceSheetIds is only allowed in url, filter, or highlight mode',
       ).toErr();
     }
     if (hasSourceWorksheet || !hasSourceDashboard) {
       return new ArgsValidationError(
-        'excludeSourceSheets is only allowed with a dashboard-only source (set sourceDashboard, omit sourceWorksheet)',
+        'excludeSourceSheetIds is only allowed with a dashboard-only source (set sourceDashboardId, omit sourceWorksheetId)',
       ).toErr();
     }
   }
@@ -362,7 +361,7 @@ export function parseAuthorActionArgs(
     operation,
     actionName,
     caption,
-    sourceWorksheet,
+    sourceWorksheetId,
     activation,
   };
 
@@ -382,15 +381,15 @@ export function parseAuthorActionArgs(
       urlEncode !== undefined
     ) {
       return new ArgsValidationError(
-        'highlight mode only accepts highlight fields and a targetSheet; parameter, set, filter, and URL options are not allowed',
+        'highlight mode only accepts highlight fields and a targetSheetId; parameter, set, filter, and URL options are not allowed',
       ).toErr();
     }
-    if (targetSheet === undefined || targetSheet.trim().length === 0) {
-      return new ArgsValidationError('targetSheet is required in highlight mode').toErr();
+    if (targetSheetId === undefined || targetSheetId.trim().length === 0) {
+      return new ArgsValidationError('targetSheetId is required in highlight mode').toErr();
     }
     if (!hasSourceWorksheet && !hasSourceDashboard) {
       return new ArgsValidationError(
-        'highlight mode requires a source: set sourceWorksheet, sourceDashboard, or both',
+        'highlight mode requires a source: set sourceWorksheetId, sourceDashboardId, or both',
       ).toErr();
     }
     if (clearSelection !== 'show-all') {
@@ -414,14 +413,14 @@ export function parseAuthorActionArgs(
     return new Ok({
       ...base,
       mode,
-      sourceDashboard: effectiveSourceDashboard,
-      targetSheet,
+      sourceDashboardId: effectiveSourceDashboard,
+      targetSheetId,
       highlightFields,
       highlightBy,
-      datasource,
+      datasourceId,
       clearSelection,
-      excludeSourceSheets: effectiveExcludedSourceSheets,
-      excludeTargetSheets: effectiveExcludedTargetSheets,
+      excludeSourceSheetIds: effectiveExcludedSourceSheets,
+      excludeTargetSheetIds: effectiveExcludedTargetSheets,
     });
   }
 
@@ -449,7 +448,7 @@ export function parseAuthorActionArgs(
     }
     if (!hasSourceWorksheet && !hasSourceDashboard) {
       return new ArgsValidationError(
-        'url mode requires a source: set sourceWorksheet, sourceDashboard, or both',
+        'url mode requires a source: set sourceWorksheetId, sourceDashboardId, or both',
       ).toErr();
     }
     if (urlTarget === 'specific-zone') {
@@ -475,12 +474,12 @@ export function parseAuthorActionArgs(
     return new Ok({
       ...base,
       mode,
-      sourceDashboard: sourceDashboard ?? '',
+      sourceDashboardId: sourceDashboardId ?? '',
       url,
       urlTarget,
       zoneId,
       urlEncode,
-      excludeSourceSheets: effectiveExcludedSourceSheets,
+      excludeSourceSheetIds: effectiveExcludedSourceSheets,
     });
   }
 
@@ -494,7 +493,7 @@ export function parseAuthorActionArgs(
       ...base,
       mode,
       targetSet,
-      datasource,
+      datasourceId,
       setMembership,
       clearSelection,
       singleSelect,
@@ -504,31 +503,31 @@ export function parseAuthorActionArgs(
   if (mode === 'filter') {
     if (hasTargetParameter || hasTargetSet) {
       return new ArgsValidationError(
-        'targetParameter/targetSet are not allowed in filter mode; use targetSheet',
+        'targetParameter/targetSet are not allowed in filter mode; use targetSheetId',
       ).toErr();
     }
     if (hasUrl) {
       return new ArgsValidationError('url is not allowed in filter mode').toErr();
     }
-    if (targetSheet === undefined || targetSheet.trim().length === 0) {
-      return new ArgsValidationError('targetSheet is required in filter mode').toErr();
+    if (targetSheetId === undefined || targetSheetId.trim().length === 0) {
+      return new ArgsValidationError('targetSheetId is required in filter mode').toErr();
     }
     if (!hasSourceWorksheet && !hasSourceDashboard) {
       return new ArgsValidationError(
-        'filter mode requires a source: set sourceWorksheet, sourceDashboard, or both',
+        'filter mode requires a source: set sourceWorksheetId, sourceDashboardId, or both',
       ).toErr();
     }
     return new Ok({
       ...base,
       mode,
-      sourceDashboard: sourceDashboard ?? '',
-      targetSheet,
+      sourceDashboardId: sourceDashboardId ?? '',
+      targetSheetId,
       filterFields,
-      datasource,
+      datasourceId,
       clearSelection,
       singleSelect,
-      excludeSourceSheets: effectiveExcludedSourceSheets,
-      excludeTargetSheets: effectiveExcludedTargetSheets,
+      excludeSourceSheetIds: effectiveExcludedSourceSheets,
+      excludeTargetSheetIds: effectiveExcludedTargetSheets,
     });
   }
 
@@ -631,22 +630,31 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
             }
           }
 
-          const { caption, sourceWorksheet, activation } = input;
-          const effectiveSourceSheet = sourceWorksheet.trim();
+          const { caption, activation } = input;
+          const sheetRefs = [...listWorksheetRefs(liveXml), ...listDashboardRefs(liveXml)];
+          const sheetName = (sheetId: string): string => {
+            const trimmed = sheetId.trim();
+            return sheetRefs.find((sheet) => sheet.id === trimmed)?.name ?? trimmed;
+          };
+          const effectiveSourceSheet = sheetName(input.sourceWorksheetId);
           const effectiveSourceDashboard =
             input.mode === 'url' || input.mode === 'filter' || input.mode === 'highlight'
-              ? input.sourceDashboard.trim()
+              ? sheetName(input.sourceDashboardId)
               : '';
           const hasSourceWorksheet = effectiveSourceSheet.length > 0;
           const hasSourceDashboard = effectiveSourceDashboard.length > 0;
           const effectiveTargetSheet =
-            input.mode === 'filter' || input.mode === 'highlight' ? input.targetSheet.trim() : '';
+            input.mode === 'filter' || input.mode === 'highlight'
+              ? sheetName(input.targetSheetId)
+              : '';
           const effectiveExcludedSourceSheets =
             input.mode === 'url' || input.mode === 'filter' || input.mode === 'highlight'
-              ? input.excludeSourceSheets
+              ? input.excludeSourceSheetIds.map(sheetName)
               : [];
           const effectiveExcludedTargetSheets =
-            input.mode === 'filter' || input.mode === 'highlight' ? input.excludeTargetSheets : [];
+            input.mode === 'filter' || input.mode === 'highlight'
+              ? input.excludeTargetSheetIds.map(sheetName)
+              : [];
 
           const actionsBlock = workbookActionsBlock(xmlWithoutSelectedAction);
           if (actionsBlock.isErr()) return actionsBlock.error.toErr();
@@ -734,7 +742,7 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
           if (input.mode === 'parameter' || input.mode === 'set') {
             if (!worksheetNames.has(effectiveSourceSheet)) {
               return new ArgsValidationError(
-                `sourceWorksheet "${effectiveSourceSheet}" was not found. Available worksheets: ${worksheetNames.size > 0 ? [...worksheetNames].join(', ') : 'none'}`,
+                `sourceWorksheetId "${effectiveSourceSheet}" was not found. Available worksheets: ${formatSheetChoices(worksheetNames, sheetRefs)}`,
               ).toErr();
             }
           }
@@ -747,7 +755,7 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
             // miscategorized source up front and steer the caller to the correct slot.
             if (effectiveSourceSheet.length > 0 && dashboardNames.has(effectiveSourceSheet)) {
               return new ArgsValidationError(
-                `'${effectiveSourceSheet}' is a dashboard, not a worksheet. Pass it as sourceDashboard and omit sourceWorksheet (or set sourceWorksheet to a worksheet inside the dashboard) so the action is scoped to the dashboard.`,
+                `'${effectiveSourceSheet}' is a dashboard, not a worksheet. Pass its id as sourceDashboardId and omit sourceWorksheetId (or set sourceWorksheetId to a worksheet inside the dashboard) so the action is scoped to the dashboard.`,
               ).toErr();
             }
             if (
@@ -755,14 +763,14 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
               worksheetNames.has(effectiveSourceDashboard)
             ) {
               return new ArgsValidationError(
-                `'${effectiveSourceDashboard}' is a worksheet, not a dashboard. Pass it as sourceWorksheet instead.`,
+                `'${effectiveSourceDashboard}' is a worksheet, not a dashboard. Pass its id as sourceWorksheetId instead.`,
               ).toErr();
             }
           }
           if (input.mode === 'filter' || input.mode === 'highlight') {
             if (effectiveSourceSheet.length > 0 && !worksheetNames.has(effectiveSourceSheet)) {
               return new ArgsValidationError(
-                `sourceWorksheet "${effectiveSourceSheet}" was not found. Available worksheets: ${worksheetNames.size > 0 ? [...worksheetNames].join(', ') : 'none'}`,
+                `sourceWorksheetId "${effectiveSourceSheet}" was not found. Available worksheets: ${formatSheetChoices(worksheetNames, sheetRefs)}`,
               ).toErr();
             }
             if (
@@ -770,7 +778,7 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
               !dashboardNames.has(effectiveSourceDashboard)
             ) {
               return new ArgsValidationError(
-                `sourceDashboard "${effectiveSourceDashboard}" was not found. Available dashboards: ${dashboardNames.size > 0 ? [...dashboardNames].join(', ') : 'none'}`,
+                `sourceDashboardId "${effectiveSourceDashboard}" was not found. Available dashboards: ${formatSheetChoices(dashboardNames, sheetRefs)}`,
               ).toErr();
             }
 
@@ -781,28 +789,28 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
               const sourceZoneNames = findDashboardZoneNames(liveXml, effectiveSourceDashboard);
               if (sourceZoneNames === undefined) {
                 return new ArgsValidationError(
-                  `sourceDashboard "${effectiveSourceDashboard}" has no zones but sourceWorksheet "${effectiveSourceSheet}" was passed.`,
+                  `dashboard "${effectiveSourceDashboard}" has no zones but sourceWorksheetId "${effectiveSourceSheet}" was passed.`,
                 ).toErr();
               }
               const members = [...sourceZoneNames].filter((name) => worksheetNames.has(name));
               if (!members.includes(effectiveSourceSheet)) {
                 return new ArgsValidationError(
-                  `sourceWorksheet "${effectiveSourceSheet}" is not on dashboard "${effectiveSourceDashboard}". Worksheets on "${effectiveSourceDashboard}": ${members.length > 0 ? members.join(', ') : 'none'}. Pass a worksheet that is on the dashboard, or omit sourceDashboard to scope the action to the worksheet.`,
+                  `worksheet "${effectiveSourceSheet}" is not on dashboard "${effectiveSourceDashboard}". Worksheets on "${effectiveSourceDashboard}": ${formatSheetChoices(members, sheetRefs)}. Pass a worksheet that is on the dashboard, or omit sourceDashboardId to scope the action to the worksheet.`,
                 ).toErr();
               }
             }
 
             const trimmedTarget = effectiveTargetSheet;
             if (!worksheetNames.has(trimmedTarget) && !dashboardNames.has(trimmedTarget)) {
-              const available = [...worksheetNames, ...dashboardNames];
               return new ArgsValidationError(
-                `targetSheet "${trimmedTarget}" was not found. Available sheets: ${available.length > 0 ? available.join(', ') : 'none'}`,
+                `targetSheetId "${trimmedTarget}" was not found. Available sheets: ${formatSheetChoices([...worksheetNames, ...dashboardNames], sheetRefs)}`,
               ).toErr();
             }
 
             const excludedSourceSheetsResult = validateExcludedSheets(
               liveXml,
               worksheetNames,
+              sheetRefs,
               effectiveSourceDashboard,
               effectiveExcludedSourceSheets,
               'Source must be a dashboard when there are excluded source sheets',
@@ -814,6 +822,7 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
             const excludedTargetSheetsResult = validateExcludedSheets(
               liveXml,
               worksheetNames,
+              sheetRefs,
               effectiveTargetSheet,
               effectiveExcludedTargetSheets,
               'Target must be a dashboard when there are excluded target sheets',
@@ -828,7 +837,7 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
             const fieldsResult = resolveHighlightFields(
               liveXml,
               input.highlightFields,
-              input.datasource,
+              input.datasourceId,
             );
             if (fieldsResult.isErr()) return fieldsResult.error.toErr();
             highlightAction = {
@@ -864,7 +873,7 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
             input.mode === 'filter' &&
             (input.filterFields ?? []).some((field) => field.trim().length > 0)
           ) {
-            const datasourceResult = selectTargetDatasource(liveXml, input.datasource);
+            const datasourceResult = selectTargetDatasource(liveXml, input.datasourceId);
             if (datasourceResult.isErr()) {
               return datasourceResult.error.toErr();
             }
@@ -921,7 +930,7 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
           let target: string;
           let actionXml: string;
           if (input.mode === 'set') {
-            const targetResult = resolveTargetSet(liveXml, input.targetSet, input.datasource);
+            const targetResult = resolveTargetSet(liveXml, input.targetSet, input.datasourceId);
             if (targetResult.isErr()) {
               return targetResult.error.toErr();
             }
@@ -929,7 +938,7 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
             actionXml = renderSetAction({
               caption,
               actionName,
-              sourceWorksheet,
+              sourceWorksheet: effectiveSourceSheet,
               targetSet: target,
               setMembership: input.setMembership,
               clearSelection: input.clearSelection,
@@ -964,7 +973,7 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
             actionXml = renderParameterAction({
               caption,
               actionName,
-              sourceWorksheet,
+              sourceWorksheet: effectiveSourceSheet,
               sourceField: input.sourceField ?? '',
               targetParameter: target,
               activation,
@@ -1133,7 +1142,7 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
               !hasSourceDashboard &&
               worksheetNames.has(target) &&
               target !== effectiveSourceSheet
-                ? standaloneSourceWarning(liveXml, effectiveSourceSheet, target)
+                ? standaloneSourceWarning(liveXml, sheetRefs, effectiveSourceSheet, target)
                 : '';
             const hint = `readback verified the tsl-filter action targeting '${target}'; source scoped to ${[
               hasSourceWorksheet ? `worksheet '${effectiveSourceSheet}'` : '',
@@ -1183,7 +1192,12 @@ export const getAuthorActionTool = (server: DesktopMcpServer): DesktopTool<typeo
 };
 
 // Live-verified: a worksheet-only source does not fire when the user clicks that sheet on a dashboard.
-function standaloneSourceWarning(xml: string, sourceSheet: string, targetSheet: string): string {
+function standaloneSourceWarning(
+  xml: string,
+  sheetRefs: SheetRef[],
+  sourceSheet: string,
+  targetSheet: string,
+): string {
   const dashboardsStart = xml.indexOf('<dashboards>');
   if (dashboardsStart === -1) return '';
   const dashboardsEnd = xml.indexOf('</dashboards>', dashboardsStart);
@@ -1202,17 +1216,31 @@ function standaloneSourceWarning(xml: string, sourceSheet: string, targetSheet: 
   const listed =
     shared
       .slice(0, 3)
-      .map((name) => `'${name}'`)
+      .map((name) => {
+        const id = sheetRefs.find((sheet) => sheet.name === name)?.id;
+        return id === undefined ? `'${name}'` : `'${name}' (${id})`;
+      })
       .join(', ') + (shared.length > 3 ? ` and ${shared.length - 3} more` : '');
   const reason = `won't run this action because its source is the standalone sheet '${sourceSheet}'`;
   return shared.length === 1
-    ? `. Clicks on dashboard ${listed} ${reason}. To run it from ${listed}, resend the full action with sourceDashboard ${listed}.`
-    : `. Clicks on dashboards ${listed} ${reason}. To run it from one, resend the full action with that dashboard as sourceDashboard.`;
+    ? `. Clicks on dashboard ${listed} ${reason}. To run it from ${listed}, resend the full action with its id as sourceDashboardId.`
+    : `. Clicks on dashboards ${listed} ${reason}. To run it from one, resend the full action with that dashboard's id as sourceDashboardId.`;
+}
+
+type SheetRef = { id: string; name: string };
+
+function formatSheetChoices(names: Iterable<string>, sheetRefs: SheetRef[]): string {
+  const choices = [...names].map((name) => {
+    const id = sheetRefs.find((sheet) => sheet.name === name)?.id;
+    return id === undefined ? name : `${name} (${id})`;
+  });
+  return choices.length > 0 ? choices.join(', ') : 'none';
 }
 
 function validateExcludedSheets(
   liveXml: string,
   worksheetNames: Set<string>,
+  sheetRefs: SheetRef[],
   dashboardName: string,
   excludedSheets: string[],
   message: string,
@@ -1243,7 +1271,7 @@ function validateExcludedSheets(
         ? `excluded sheets ${invalidExcludedSheets.join(', ')} are`
         : `excluded sheet ${invalidExcludedSheets[0]} is`;
     return new ArgsValidationError(
-      `${invalidSheetList} not on dashboard "${dashboardName}". Worksheets on "${dashboardName}": ${members.join(', ')}. ${message}`,
+      `${invalidSheetList} not on dashboard "${dashboardName}". Worksheets on "${dashboardName}": ${formatSheetChoices(members, sheetRefs)}. ${message}`,
     );
   }
   return undefined;
@@ -1556,7 +1584,7 @@ function resolveTargetSet(
   }
   if (matches.length > 1) {
     return new ArgsValidationError(
-      `Set "${targetSet}" is ambiguous; specify datasource. Matches: ${formatSetCandidates(matches)}`,
+      `Set "${targetSet}" is ambiguous; specify datasourceId. Matches: ${formatSetCandidates(matches)}`,
     ).toErr();
   }
 
@@ -2002,7 +2030,7 @@ function resolveHighlightFields(
     const names = [...new Set(matches.map((field) => field.name))];
     if (names.length !== 1) {
       return new ArgsValidationError(
-        `Highlight field "${raw}" ${names.length === 0 ? 'was not found' : 'is ambiguous; pass datasource'}. Available fields: ${[...new Set(fields.map((field) => field.name))].join(', ') || 'none'}`,
+        `Highlight field "${raw}" ${names.length === 0 ? 'was not found' : 'is ambiguous; pass datasourceId'}. Available fields: ${[...new Set(fields.map((field) => field.name))].join(', ') || 'none'}`,
       ).toErr();
     }
     if (!captions.includes(names[0])) captions.push(names[0]);

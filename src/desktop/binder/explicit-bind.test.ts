@@ -420,7 +420,7 @@ describe('bindExplicitTemplate', () => {
         {
           template: contract.template,
           title: 'Count boundary',
-          bindings: [{ slot_id: 'mixed', field: source.column_ref, derivation }],
+          bindings: [{ slotId: 'mixed', field: source.column_ref, derivation }],
         },
         schema,
       );
@@ -472,7 +472,7 @@ describe('bindExplicitTemplate', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers).toContainEqual(
-      expect.objectContaining({ code: 'aggregation-level-mismatch', slot_id: slotId }),
+      expect.objectContaining({ code: 'aggregation-level-mismatch', slotId: slotId }),
     );
   });
 
@@ -491,7 +491,7 @@ describe('bindExplicitTemplate', () => {
     if (result.ok) return;
     expect(result.blockers).toContainEqual({
       code: 'aggregation-level-mismatch',
-      slot_id: 'field_base_1',
+      slotId: 'field_base_1',
       detail: expect.stringContaining('cannot apply to already aggregated field'),
     });
   });
@@ -526,7 +526,7 @@ describe('bindExplicitTemplate', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers).toContainEqual(
-      expect.objectContaining({ code: 'missing-required-slot', slot_id: 'field_base_1' }),
+      expect.objectContaining({ code: 'missing-required-slot', slotId: 'field_base_1' }),
     );
   });
 
@@ -588,7 +588,7 @@ describe('bindExplicitTemplate', () => {
     expect(result.blockers).toEqual([
       expect.objectContaining({
         code: 'kind-mismatch',
-        slot_id: 'missing_slot',
+        slotId: 'missing_slot',
         detail: expect.stringContaining('unknown or unbound'),
       }),
     ]);
@@ -792,7 +792,7 @@ describe('bindExplicitTemplate', () => {
       expect(result.blockers).toContainEqual(
         expect.objectContaining({
           code: 'derivation-illegal',
-          slot_id: 'field_base_1',
+          slotId: 'field_base_1',
           detail: expect.stringContaining('returns a quantitative value'),
         }),
       );
@@ -941,9 +941,9 @@ describe('bindExplicitTemplate', () => {
     if (!result.ok) {
       expect(result.blockers.filter((blocker) => blocker.code === 'missing-required-slot')).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ slot_id: 'latitude' }),
-          expect.objectContaining({ slot_id: 'detail' }),
-          expect.objectContaining({ slot_id: 'measure' }),
+          expect.objectContaining({ slotId: 'latitude' }),
+          expect.objectContaining({ slotId: 'detail' }),
+          expect.objectContaining({ slotId: 'measure' }),
         ]),
       );
     }

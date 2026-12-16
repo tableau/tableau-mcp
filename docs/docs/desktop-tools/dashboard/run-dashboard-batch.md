@@ -8,7 +8,7 @@ sidebar_position: 9
 <span className="toolAvailability">Available September 2026 and later.</span>
 {/* /availability */}
 
-Applies a queue of prepared worksheets to the workbook open in %product_name% and then composes them into a dashboard, in one pass. The queued worksheets, in the order you list them, and the dashboard composed from those worksheets plus any worksheets already in the workbook that you name, are posted together in a single apply. Optional `kpiWorksheetNames` supplies an ordered KPI strip. If a dashboard of that name already exists, the compose is refused unless you pass `replaceExisting: true`. The whole queue is checked against live state before the first write, and the result carries a per-step receipt.
+Applies a queue of prepared worksheets to the workbook open in %product_name% and then composes them into a dashboard, in one pass. The queued worksheets, in the order you list them, and the dashboard composed from those worksheets plus any worksheets already in the workbook that you list by id, are posted together in a single apply. Optional `kpiWorksheetIds` supplies an ordered KPI strip. If a dashboard of that name already exists, the compose is refused unless you pass `replaceExisting: true`. The whole queue is checked against live state before the first write, and the result carries a per-step receipt.
 
 :::warning[Destructive]
 This tool is not read-only and not idempotent. It writes worksheets and a dashboard into the live %product_name% session. Passing `replaceExisting: true` deletes and rebuilds an existing dashboard that shares the name you pass.
@@ -59,7 +59,7 @@ Identifier of the target %product_name% session, up to 64 characters. When omitt
 
 Identifiers of prepared worksheets to apply before the dashboard is composed, in the order given. Up to 7 identifiers, each 1–255 characters. These are the identifiers returned when worksheets are built from templates; omit the argument to compose a dashboard purely from worksheets that are already in the workbook.
 
-The worksheet each identifier carries is named by the prepared worksheet itself — you do not name them here, and their names are appended after the names you pass in `existingWorksheetNames`.
+The worksheet each identifier carries is named by the prepared worksheet itself — you do not name them here, and they are appended after the worksheets you pass in `existingWorksheetIds`.
 
 #### Preparation is single-use and session-bound
 
@@ -79,30 +79,30 @@ Each prepared worksheet records the state of the workbook it was built against. 
 
 <hr />
 
-### `existingWorksheetNames`
-Names of worksheets already in the open workbook to include on the dashboard, up to 7, each 1–255 characters. They are placed ahead of the worksheets that come from `artifactIds`.
+### `existingWorksheetIds`
+Ids of worksheets already in the open workbook to include on the dashboard, up to 7, each 1–255 characters. They are placed ahead of the worksheets that come from `artifactIds`. A value that matches no worksheet id is matched against worksheet names instead.
 
-Each name must match a worksheet that is present in the workbook and rendered — that is, one that has its own sheet tab. Names that do not resolve are reported before any write, and the message names them.
+Each id must match a worksheet that is present in the workbook and rendered — that is, one that has its own sheet tab. Ids that do not resolve are reported before any write, and the message lists them.
 
 #### Example
 
 ```json
-{ "existingWorksheetNames": ["Sales by Region"] }
+{ "existingWorksheetIds": ["{6A2F0C1E-5B7D-4E3A-9C1F-2D8B4E6A7C90}"] }
 ```
 
 <hr />
 
-### `kpiWorksheetNames`
-Ordered KPI worksheet names to show in a KPI strip, up to 5 names, each 1–255 characters. Optional. Used with the `executive-summary` layout.
+### `kpiWorksheetIds`
+Ordered KPI worksheets to show in a KPI strip, up to 5, each 1–255 characters. Optional. Used with the `executive-summary` layout. Each entry is the id of a worksheet already in the workbook, or one of this call's `artifactIds` for a KPI worksheet applied in the same batch. A value that matches neither is matched against worksheet names instead.
 
 #### Example
 
 ```json
-{ "kpiWorksheetNames": ["Sales KPI", "Profit KPI"] }
+{ "kpiWorksheetIds": ["{0F3C7B2A-1D4E-4A6B-8C9D-3E5F7A9B1C2D}", "artifact-2"] }
 ```
 
 :::note
-kpiWorksheetNames requires layoutType "executive-summary". Duplicate KPI worksheet name(s) are refused, and the message names each repeated name. A KPI name that is not one of the worksheets being placed on the dashboard is looked up among the live worksheets and added; one with no live match is refused, and the message names each missing name.
+kpiWorksheetIds requires layoutType "executive-summary". Duplicate KPI worksheets are refused, and the message names each repeated worksheet. A KPI worksheet that is not one of the worksheets being placed on the dashboard is looked up among the live worksheets and added; one with no live match is refused, and the message names each missing worksheet.
 :::
 
 <hr />
@@ -127,7 +127,7 @@ How the worksheets are arranged on the dashboard. One of `auto-grid`, `rows`, `c
 - `auto-grid` (default) — worksheets flow left-to-right, top-to-bottom across `gridColumns` columns.
 - `rows` — worksheets stack vertically, each spanning the full width.
 - `columns` — worksheets sit side by side, each spanning the full height.
-- `executive-summary` — executive layout; pair with `kpiWorksheetNames` for the ordered KPI strip.
+- `executive-summary` — executive layout; pair with `kpiWorksheetIds` for the ordered KPI strip.
 
 #### Example
 
@@ -169,6 +169,8 @@ Whether to delete and rebuild a dashboard that already has this `dashboardName`.
 
 ## Notes and caveats
 
+- **Ids in the result.** On success, each worksheet step carries the applied worksheet's `worksheetId`, and the dashboard step carries `dashboardId` and, in dashboard order, `worksheetIds`, so later calls can address them by id. Each is omitted when the workbook readback does not carry it.
+
 - **Combined worksheet budget.** The prepared worksheets, the named existing worksheets and any KPI worksheets together must total between 1 and 7. A queue outside that range, or one whose worksheet names collide with each other, fails in preflight with nothing applied.
 - Duplicate worksheet name(s) are refused in preflight, and the message names each repeated name. Nothing is applied.
 - **Preflight is all-or-nothing.** Everything checkable is checked before the first write, so a rejected queue leaves the workbook untouched and is safe to retry.
@@ -191,15 +193,21 @@ Whether to delete and rebuild a dashboard that already has this `dashboardName`.
       "state": "applied",
       "retrySafe": false,
       "title": "Profit Trend",
+      "worksheetId": "{9B1E4D7A-2C3F-4E5A-8B6C-7D0E1F2A3B4C}",
       "verification": { "ok": true, "status": "passed" }
     },
     {
       "index": 1,
       "operation": "dashboard",
       "dashboardName": "Executive Overview",
+      "dashboardId": "{4C8D2E6F-7A1B-4C3D-9E5F-0A2B4C6D8E1F}",
       "state": "applied",
       "retrySafe": false,
       "worksheets": ["Sales by Region", "Profit Trend"],
+      "worksheetIds": [
+        "{6A2F0C1E-5B7D-4E3A-9C1F-2D8B4E6A7C90}",
+        "{9B1E4D7A-2C3F-4E5A-8B6C-7D0E1F2A3B4C}"
+      ],
       "replaced": false,
       "verification": { "status": "passed", "issues": [] }
     }

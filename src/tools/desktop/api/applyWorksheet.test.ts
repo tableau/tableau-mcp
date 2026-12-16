@@ -133,7 +133,7 @@ describe('applyWorksheetTool', () => {
     expect(tool.description).toBe('Apply a worksheet artifact, plan, or cached file.');
     expect(tool.paramsSchema).toMatchObject({
       session: expect.any(Object),
-      worksheetName: expect.any(Object),
+      worksheetId: expect.any(Object),
       worksheetFile: expect.any(Object),
       artifactId: expect.any(Object),
       templatePlan: expect.any(Object),
@@ -285,7 +285,7 @@ describe('applyWorksheetTool', () => {
     });
   });
 
-  it('applies a live-shaped templatePlan with a matching worksheetName and unique datasource caption exactly once', async () => {
+  it('applies a live-shaped templatePlan with a unique datasource caption exactly once, targeting the plan title', async () => {
     await useRealTemplateReads();
     const mockLoadWorksheetXml = vi
       .spyOn(loadWorksheetXmlModule, 'loadWorksheetXml')
@@ -307,7 +307,6 @@ describe('applyWorksheetTool', () => {
     const result = await getDirectTemplateToolResult({
       getExecutor,
       plan: captionTemplatePlan(),
-      worksheetName: 'Sales by Category',
     });
 
     expect(result.isError).toBe(false);
@@ -362,21 +361,19 @@ describe('applyWorksheetTool', () => {
     expect(loadWorksheetXmlModule.loadWorksheetXml).not.toHaveBeenCalled();
   });
 
-  it('rejects a templatePlan worksheetName mismatch before resolving Desktop or building', async () => {
+  it('rejects worksheetId alongside a templatePlan before resolving Desktop or building', async () => {
     const buildArtifact = vi.fn();
     const getExecutor = vi.fn();
 
     const result = await getDirectTemplateToolResult({
       buildArtifact,
       getExecutor,
-      worksheetName: 'Wrong Sheet',
+      worksheetId: '{SHEET-GUID-1}',
     });
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain(
-      'worksheetName "Wrong Sheet" must match templatePlan.title "Artifact Sheet"',
-    );
+    expect(result.content[0].text).toContain('Provide exactly one apply mode');
     expect(getExecutor).not.toHaveBeenCalled();
     expect(buildArtifact).not.toHaveBeenCalled();
     expect(loadWorksheetXmlModule.loadWorksheetXml).not.toHaveBeenCalled();
@@ -399,7 +396,7 @@ describe('applyWorksheetTool', () => {
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toContain(
-      `Datasource "${datasource}" is not a unique live datasource name or caption.`,
+      `Datasource "${datasource}" is not a unique live datasource id or caption.`,
     );
     expect(loadWorksheetXmlModule.loadWorksheetXml).not.toHaveBeenCalled();
   });
@@ -721,25 +718,31 @@ describe('applyWorksheetTool', () => {
     {
       artifactId: 'artifact-1',
       templatePlan: directTemplatePlan(),
-      worksheetName: undefined,
+      worksheetId: undefined,
+      worksheetFile: undefined,
+    },
+    {
+      artifactId: 'artifact-1',
+      templatePlan: undefined,
+      worksheetId: '{SHEET-GUID-1}',
       worksheetFile: undefined,
     },
     {
       artifactId: undefined,
       templatePlan: directTemplatePlan(),
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetFile: '/cache/sheet.xml',
     },
     {
       artifactId: undefined,
       templatePlan: undefined,
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetFile: undefined,
     },
     {
       artifactId: undefined,
       templatePlan: undefined,
-      worksheetName: undefined,
+      worksheetId: undefined,
       worksheetFile: undefined,
     },
   ])('rejects ambiguous or incomplete apply modes before resolving Desktop', async (args) => {
@@ -767,7 +770,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetXml: mockXml,
       mockExecutor,
     });
@@ -823,7 +826,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetFile: mockFilePath,
       mockExecutor,
     });
@@ -852,7 +855,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: '{SHEET-GUID-9}',
+      worksheetId: '{SHEET-GUID-9}',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -866,7 +869,7 @@ describe('applyWorksheetTool', () => {
     );
   });
 
-  it('infers the worksheet name from a cached fragment when worksheetName is omitted', async () => {
+  it('infers the worksheet from a cached fragment when worksheetId is omitted', async () => {
     const mockXml = "<worksheet name='Sales &amp; Profit'><table></table></worksheet>";
     const mockLoadWorksheetXml = vi
       .spyOn(loadWorksheetXmlModule, 'loadWorksheetXml')
@@ -889,13 +892,13 @@ describe('applyWorksheetTool', () => {
     );
   });
 
-  it('rejects an explicit worksheetName that conflicts with the cached fragment before touching Desktop', async () => {
+  it('rejects a worksheetId that does not identify the cached fragment before touching Desktop', async () => {
     const mockXml = "<worksheet name='Real Name'><table></table></worksheet>";
     const mockLoadWorksheetXml = vi.spyOn(loadWorksheetXmlModule, 'loadWorksheetXml');
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Wrong Name',
+      worksheetId: 'Wrong Name',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -908,7 +911,7 @@ describe('applyWorksheetTool', () => {
     expect(mockLoadWorksheetXml).not.toHaveBeenCalled();
   });
 
-  it('fails safely on a whole-workbook document even when worksheetName is omitted', async () => {
+  it('fails safely on a whole-workbook document even when worksheetId is omitted', async () => {
     const mockXml = '<workbook><worksheets><worksheet name="Sheet 1" /></worksheets></workbook>';
     const mockLoadWorksheetXml = vi.spyOn(loadWorksheetXmlModule, 'loadWorksheetXml');
 
@@ -924,7 +927,7 @@ describe('applyWorksheetTool', () => {
     expect(mockLoadWorksheetXml).not.toHaveBeenCalled();
   });
 
-  it('fails safely on a non-worksheet fragment when worksheetName is omitted', async () => {
+  it('fails safely on a non-worksheet fragment when worksheetId is omitted', async () => {
     const mockXml = '<dashboard name="Dash 1"><zones /></dashboard>';
     const mockLoadWorksheetXml = vi.spyOn(loadWorksheetXmlModule, 'loadWorksheetXml');
 
@@ -950,7 +953,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1015,7 +1018,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1067,7 +1070,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1107,7 +1110,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetFile: mockFilePath,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1156,7 +1159,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1178,7 +1181,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1252,7 +1255,7 @@ describe('applyWorksheetTool', () => {
 
       const result = await getToolResult({
         session: '12345',
-        worksheetName: 'L2',
+        worksheetId: 'L2',
         worksheetXml: await colorFixture('apply-L2-ws.xml'),
         mockExecutor: vi.fn().mockResolvedValue(executor),
       });
@@ -1276,7 +1279,7 @@ describe('applyWorksheetTool', () => {
 
       const pending = getToolResult({
         session: '12345',
-        worksheetName: 'L2',
+        worksheetId: 'L2',
         worksheetXml: await colorFixture('apply-L2-ws.xml'),
         mockExecutor: vi.fn().mockResolvedValue(executor),
       });
@@ -1339,12 +1342,12 @@ describe('applyWorksheetTool', () => {
     async function applyColorSheet(
       executor: ReturnType<typeof makeExecutorMock>,
       worksheetXml: string,
-      worksheetName: string,
+      worksheetId: string,
     ): Promise<Record<string, any>> {
       vi.useFakeTimers({ toFake: ['setTimeout'] });
       const pending = getToolResult({
         session: '12345',
-        worksheetName,
+        worksheetId,
         worksheetXml,
         mockExecutor: vi.fn().mockResolvedValue(executor),
       });
@@ -1511,7 +1514,7 @@ describe('applyWorksheetTool', () => {
 
       const result = await getToolResult({
         session: '12345',
-        worksheetName: 'Sheet 1',
+        worksheetId: 'Sheet 1',
         worksheetXml: '<worksheet name="Sheet 1"><table></table></worksheet>',
         mockExecutor: vi.fn().mockResolvedValue(executor),
       });
@@ -1535,7 +1538,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1549,7 +1552,7 @@ describe('applyWorksheetTool', () => {
 
   it('closes the buffer for an id-less fragment by resolving the live id from the applied name', async () => {
     // An id-less cached fragment applies via the name fallback; keying the clear on the
-    // fragment's absent simple-id skipped it, so a later name-only edit resumed the stale buffer.
+    // fragment's absent simple-id skipped it, so a later worksheetId-only edit resumed the stale buffer.
     const mockXml = '<worksheet name="Old Name"><table></table></worksheet>';
     vi.mocked(listWorksheetsModule.listWorksheets).mockResolvedValue(
       Ok({
@@ -1563,7 +1566,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Old Name',
+      worksheetId: 'Old Name',
       worksheetXml: mockXml,
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1582,7 +1585,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetXml: '<worksheet name="Sheet 1"><table></table></worksheet>',
       mockExecutor: vi.fn().mockResolvedValue({}),
     });
@@ -1596,7 +1599,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       mockExecutor,
     });
 
@@ -1613,7 +1616,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetFile: mockFilePath,
       mockExecutor,
     });
@@ -1636,7 +1639,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetFile: mockFilePath,
       mockExecutor,
     });
@@ -1662,7 +1665,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetXml: mockXml,
       mockExecutor,
     });
@@ -1685,7 +1688,7 @@ describe('applyWorksheetTool', () => {
 
     const result = await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetXml: mockXml,
       mockExecutor,
     });
@@ -1706,7 +1709,7 @@ describe('applyWorksheetTool', () => {
 
     await getToolResult({
       session: '12345',
-      worksheetName: 'Sheet 1',
+      worksheetId: 'Sheet 1',
       worksheetXml: mockXml,
       mockExecutor,
       customSignal,
@@ -1856,7 +1859,7 @@ describe('applyWorksheetTool', () => {
     ).toBeUndefined();
   });
 
-  it('applies an artifactId with a matching worksheetName exactly once', async () => {
+  it('applies an artifactId exactly once', async () => {
     const store = artifactStore();
     const mockLoadWorksheetXml = vi
       .spyOn(loadWorksheetXmlModule, 'loadWorksheetXml')
@@ -1868,23 +1871,21 @@ describe('applyWorksheetTool', () => {
         });
       });
 
-    const result = await getArtifactToolResult(store, 'artifact-1', '12345', 'Artifact Sheet');
+    const result = await getArtifactToolResult(store, 'artifact-1', '12345');
 
     expect(result.isError).toBe(false);
     expect(mockLoadWorksheetXml).toHaveBeenCalledOnce();
     expect(store.reserve('artifact-1', '12345')).toEqual({ ok: false, reason: 'consumed' });
   });
 
-  it('rejects an artifactId worksheetName mismatch without applying or consuming it', async () => {
+  it('rejects worksheetId alongside an artifactId without applying or consuming it', async () => {
     const store = artifactStore();
 
-    const result = await getArtifactToolResult(store, 'artifact-1', '12345', 'Wrong Sheet');
+    const result = await getArtifactToolResult(store, 'artifact-1', '12345', '{SHEET-GUID-1}');
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain(
-      'worksheetName "Wrong Sheet" must match artifact title "Artifact Sheet"',
-    );
+    expect(result.content[0].text).toContain('Provide exactly one apply mode');
     expect(loadWorksheetXmlModule.loadWorksheetXml).not.toHaveBeenCalled();
     const stillAvailable = store.reserve('artifact-1', '12345');
     expect(stillAvailable.ok).toBe(true);
@@ -1986,7 +1987,7 @@ describe('applyWorksheetTool', () => {
         session: '99999',
         artifactId: 'artifact-1',
         templatePlan: undefined,
-        worksheetName: undefined,
+        worksheetId: undefined,
         worksheetFile: undefined,
       },
       { ...getMockRequestHandlerExtra(), getExecutor },
@@ -2006,7 +2007,7 @@ describe('applyWorksheetTool', () => {
         session: '12345',
         artifactId: 'artifact-1',
         templatePlan: undefined,
-        worksheetName: undefined,
+        worksheetId: undefined,
         worksheetFile: undefined,
       },
       {
@@ -2079,7 +2080,7 @@ async function getArtifactToolResult(
   store: TemplateArtifactStore,
   artifactId: string,
   session: string,
-  worksheetName?: string,
+  worksheetId?: string,
   customSignal?: AbortSignal,
 ): Promise<CallToolResult> {
   const tool = getApplyWorksheetTool(new DesktopMcpServer(), { store });
@@ -2089,7 +2090,7 @@ async function getArtifactToolResult(
       session,
       artifactId,
       templatePlan: undefined,
-      worksheetName,
+      worksheetId,
       worksheetFile: undefined,
     },
     {
@@ -2171,7 +2172,7 @@ function expectArtifactFailure(
 const directTemplatePlan = (): WorksheetTemplatePlan => ({
   templateName: 'pulse-bar',
   title: 'Artifact Sheet',
-  datasource: 'target.ds',
+  datasourceId: 'target.ds',
   fieldMapping: { field_base_1: '[target.ds].[sum:Revenue:qk]' },
 });
 
@@ -2201,14 +2202,14 @@ async function getDirectTemplateToolResult({
   getExecutor,
   store,
   plan = directTemplatePlan(),
-  worksheetName,
+  worksheetId,
   customSignal,
 }: {
   buildArtifact?: ReturnType<typeof vi.fn>;
   getExecutor: TableauDesktopToolContext['getExecutor'];
   store?: TemplateArtifactStore;
   plan?: WorksheetTemplatePlan;
-  worksheetName?: string;
+  worksheetId?: string;
   customSignal?: AbortSignal;
 }): Promise<CallToolResult> {
   const tool = (getApplyWorksheetTool as any)(new DesktopMcpServer(), {
@@ -2222,7 +2223,7 @@ async function getDirectTemplateToolResult({
       session: '12345',
       artifactId: undefined,
       templatePlan: plan,
-      worksheetName,
+      worksheetId,
       worksheetFile: undefined,
     },
     {
@@ -2233,11 +2234,11 @@ async function getDirectTemplateToolResult({
   );
 }
 
-function captionTemplatePlan(datasource = 'Superstore'): WorksheetTemplatePlan {
+function captionTemplatePlan(datasourceId = 'Superstore'): WorksheetTemplatePlan {
   return {
     templateName: 'magnitude-simple-bar',
     title: 'Sales by Category',
-    datasource,
+    datasourceId,
     fieldMapping: {
       field_base_1: '[federated.actual].[none:Category:nk]',
       field_base_2: '[federated.actual].[sum:Sales:qk]',
@@ -2249,7 +2250,7 @@ function waterfallCountTemplatePlan(): WorksheetTemplatePlan {
   return {
     templateName: 'part-to-whole-waterfall',
     title: 'Count of Sales by Sub-Category',
-    datasource: 'Superstore',
+    datasourceId: 'Superstore',
     fieldMapping: {
       field_base_1_sum: '[Superstore].[sum:Sales:qk]',
       field_base_2: '[Superstore].[none:Sub-Category:nk]',
@@ -2298,7 +2299,7 @@ async function useRealTemplateReads(): Promise<void> {
 
 async function getToolResult({
   session,
-  worksheetName,
+  worksheetId,
   worksheetFile,
   worksheetXml,
   mockExecutor,
@@ -2306,7 +2307,7 @@ async function getToolResult({
   configOverrides,
 }: {
   session: string;
-  worksheetName?: string;
+  worksheetId?: string;
   worksheetFile?: string;
   worksheetXml?: string;
   mockExecutor: TableauDesktopToolContext['getExecutor'];
@@ -2332,7 +2333,7 @@ async function getToolResult({
   extra.config = { ...extra.config, ...configOverrides };
 
   return (await callback(
-    { session, artifactId: undefined, templatePlan: undefined, worksheetName, worksheetFile },
+    { session, artifactId: undefined, templatePlan: undefined, worksheetId, worksheetFile },
     extra,
   )) as CallToolResult;
 }

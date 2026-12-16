@@ -93,8 +93,8 @@ describe('binder/validate — gate 1: slot coverage', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Region' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     const r = validateBinding(m, p, SUMMARY);
@@ -106,13 +106,13 @@ describe('binder/validate — gate 1: slot coverage', () => {
     const p: BindingProposal = {
       template: m.template,
       title: 't',
-      bindings: [{ slot_id: 'field_base_1', field: 'Region' }],
+      bindings: [{ slotId: 'field_base_1', field: 'Region' }],
     };
     const r = validateBinding(m, p, SUMMARY);
     expect(r.ok).toBe(false);
     if (!r.ok)
       expect(
-        r.blockers.some((b) => b.code === 'missing-required-slot' && b.slot_id === 'field_base_2'),
+        r.blockers.some((b) => b.code === 'missing-required-slot' && b.slotId === 'field_base_2'),
       ).toBe(true);
   });
 
@@ -122,9 +122,9 @@ describe('binder/validate — gate 1: slot coverage', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' },
-        { slot_id: 'field_base_2', field: 'Sales', derivation: 'avg' },
-        { slot_id: 'field_base_2', field: 'Profit' },
+        { slotId: 'field_base_1', field: 'Region' },
+        { slotId: 'field_base_2', field: 'Sales', derivation: 'avg' },
+        { slotId: 'field_base_2', field: 'Profit' },
       ],
     };
     const r = validateBinding(m, p, SUMMARY);
@@ -134,7 +134,7 @@ describe('binder/validate — gate 1: slot coverage', () => {
         r.blockers.some(
           (b) =>
             b.code === 'duplicate-slot-binding' &&
-            b.slot_id === 'field_base_2' &&
+            b.slotId === 'field_base_2' &&
             b.detail.includes('more than once'),
         ),
       ).toBe(true);
@@ -146,13 +146,13 @@ describe('binder/validate — gate 1: slot coverage', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'calc_1', field: 'Profit' }, // illegal: calc is not bindable
+        { slotId: 'calc_1', field: 'Profit' }, // illegal: calc is not bindable
       ],
     };
     const r = validateBinding(m, p, SUMMARY);
     expect(r.ok).toBe(false);
     if (!r.ok)
-      expect(r.blockers.some((b) => b.code === 'kind-mismatch' && b.slot_id === 'calc_1')).toBe(
+      expect(r.blockers.some((b) => b.code === 'kind-mismatch' && b.slotId === 'calc_1')).toBe(
         true,
       );
   });
@@ -165,14 +165,14 @@ describe('binder/validate — gate 2: field resolution', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Nonexistent Field' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Nonexistent Field' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     const r = validateBinding(m, p, SUMMARY);
     expect(r.ok).toBe(false);
     if (!r.ok) {
-      const b = r.blockers.find((x) => x.slot_id === 'field_base_1');
+      const b = r.blockers.find((x) => x.slotId === 'field_base_1');
       expect(b?.code).toBe('field-not-found');
       expect(Array.isArray(b?.candidates)).toBe(true);
     }
@@ -204,8 +204,8 @@ describe('binder/validate — gate 2: field resolution', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Region' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     const r = validateBinding(m, p, ambiguous);
@@ -249,8 +249,8 @@ describe('binder/validate — gate 2: field resolution', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Country' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Country' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     const r = validateBinding(m, p, captionExact);
@@ -297,8 +297,8 @@ describe('binder/validate — gate 2: field resolution', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Country' },
-        { slot_id: 'field_base_2', field: 'Goals For' },
+        { slotId: 'field_base_1', field: 'Country' },
+        { slotId: 'field_base_2', field: 'Goals For' },
       ],
     };
     const r = validateBinding(m, p, nearDuplicate);
@@ -358,8 +358,8 @@ describe('binder/validate — gate 2: field resolution', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: '[DS_B].[none:Region:nk]' },
-        { slot_id: 'field_base_2', field: '[DS_B].[sum:Sales:qk]' },
+        { slotId: 'field_base_1', field: '[DS_B].[none:Region:nk]' },
+        { slotId: 'field_base_2', field: '[DS_B].[sum:Sales:qk]' },
       ],
     };
     const r = validateBinding(m, p, twoDs);
@@ -401,14 +401,14 @@ describe('binder/validate — gate 2: field resolution', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: '[DS_A].[none:Region:nk]' },
-        { slot_id: 'field_base_2', field: '[DS_A].[sum:Sale:qk]' },
+        { slotId: 'field_base_1', field: '[DS_A].[none:Region:nk]' },
+        { slotId: 'field_base_2', field: '[DS_A].[sum:Sale:qk]' },
       ],
     };
     const r = validateBinding(m, p, s);
     expect(r.ok).toBe(false);
     if (!r.ok) {
-      const blocker = r.blockers.find((b) => b.slot_id === 'field_base_2');
+      const blocker = r.blockers.find((b) => b.slotId === 'field_base_2');
       expect(blocker?.code).toBe('field-not-found');
       expect(blocker?.candidates).toEqual([]);
     }
@@ -422,15 +422,15 @@ describe('binder/validate — gate 3: kind/role compatibility', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Sales' }, // categorical slot ← measure
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Sales' }, // categorical slot ← measure
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     const r = validateBinding(m, p, SUMMARY);
     expect(r.ok).toBe(false);
     if (!r.ok)
       expect(
-        r.blockers.some((b) => b.code === 'kind-mismatch' && b.slot_id === 'field_base_1'),
+        r.blockers.some((b) => b.code === 'kind-mismatch' && b.slotId === 'field_base_1'),
       ).toBe(true);
   });
 
@@ -440,8 +440,8 @@ describe('binder/validate — gate 3: kind/role compatibility', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Category' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Category' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     expect(validateBinding(m, p, SUMMARY).ok).toBe(true);
@@ -511,9 +511,9 @@ describe('binder/validate — gate 3: kind/role compatibility', () => {
     template: geoDescriptor.template,
     title: 't',
     bindings: [
-      { slot_id: 'country', field: 'Country' },
-      { slot_id: 'state', field: 'Region' },
-      { slot_id: 'profit', field: 'Profit' },
+      { slotId: 'country', field: 'Country' },
+      { slotId: 'state', field: 'Region' },
+      { slotId: 'profit', field: 'Profit' },
     ],
   });
 
@@ -521,7 +521,7 @@ describe('binder/validate — gate 3: kind/role compatibility', () => {
     const r = validateBinding(geoDescriptor, geoProposal(), geoSummary('[City].[Name]'));
     expect(r.ok).toBe(false);
     if (!r.ok) {
-      const blocker = r.blockers.find((b) => b.code === 'kind-mismatch' && b.slot_id === 'state');
+      const blocker = r.blockers.find((b) => b.code === 'kind-mismatch' && b.slotId === 'state');
       expect(blocker).toBeDefined();
       expect(blocker!.detail).toContain('geo concept state');
       expect(blocker!.detail).toContain('[City].[Name]');
@@ -567,7 +567,7 @@ describe('binder/validate — gate 4: derivation legality', () => {
     const p: BindingProposal = {
       template: tempOnMeasure.template,
       title: 't',
-      bindings: [{ slot_id: 'm', field: 'Sales' }],
+      bindings: [{ slotId: 'm', field: 'Sales' }],
     };
     const r = validateBinding(tempOnMeasure, p, SUMMARY);
     expect(r.ok).toBe(false);
@@ -580,8 +580,8 @@ describe('binder/validate — gate 4: derivation legality', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Region' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     expect(validateBinding(m, p, SUMMARY).ok).toBe(true);
@@ -629,7 +629,7 @@ describe('binder/validate — aggregate calc-input compatibility', () => {
       {
         template: manifest.template,
         title: 't',
-        bindings: [{ slot_id: 'input', field: 'Profit Ratio' }],
+        bindings: [{ slotId: 'input', field: 'Profit Ratio' }],
       },
       SUMMARY,
     );
@@ -637,7 +637,7 @@ describe('binder/validate — aggregate calc-input compatibility', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.blockers).toContainEqual(
-        expect.objectContaining({ code: 'aggregation-level-mismatch', slot_id: 'input' }),
+        expect.objectContaining({ code: 'aggregation-level-mismatch', slotId: 'input' }),
       );
     }
   });
@@ -650,7 +650,7 @@ describe('binder/validate — aggregate calc-input compatibility', () => {
         {
           template: manifest.template,
           title: 't',
-          bindings: [{ slot_id: 'input', field: 'Sales', derivation }],
+          bindings: [{ slotId: 'input', field: 'Sales', derivation }],
         },
         SUMMARY,
       );
@@ -658,7 +658,7 @@ describe('binder/validate — aggregate calc-input compatibility', () => {
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.blockers).toContainEqual(
-        expect.objectContaining({ code: 'aggregation-level-mismatch', slot_id: 'input' }),
+        expect.objectContaining({ code: 'aggregation-level-mismatch', slotId: 'input' }),
       );
     },
   );
@@ -686,8 +686,8 @@ describe('binder/validate — aggregate calc-input compatibility', () => {
         template: siblingManifest.template,
         title: 't',
         bindings: [
-          { slot_id: 'input', field: 'Sales' },
-          { slot_id: 'display', field: 'Sales', derivation: 'ctd' },
+          { slotId: 'input', field: 'Sales' },
+          { slotId: 'display', field: 'Sales', derivation: 'ctd' },
         ],
       },
       SUMMARY,
@@ -696,7 +696,7 @@ describe('binder/validate — aggregate calc-input compatibility', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers).toContainEqual(
-      expect.objectContaining({ code: 'aggregation-level-mismatch', slot_id: 'display' }),
+      expect.objectContaining({ code: 'aggregation-level-mismatch', slotId: 'display' }),
     );
   });
 
@@ -724,7 +724,7 @@ describe('binder/validate — aggregate calc-input compatibility', () => {
       {
         template: inputOnlyManifest.template,
         title: 't',
-        bindings: [{ slot_id: 'input', field: 'Sales', derivation: 'cnt' }],
+        bindings: [{ slotId: 'input', field: 'Sales', derivation: 'cnt' }],
       },
       SUMMARY,
     );
@@ -732,15 +732,15 @@ describe('binder/validate — aggregate calc-input compatibility', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers).toContainEqual(
-      expect.objectContaining({ code: 'aggregation-level-mismatch', slot_id: 'input' }),
+      expect.objectContaining({ code: 'aggregation-level-mismatch', slotId: 'input' }),
     );
   });
 
   it('preserves a histogram count override that repeats the authored derivation', () => {
     const histogram = manifests.get('distribution-histogram')!;
     const bindings: BindingProposal['bindings'] = [
-      { slot_id: 'field_base_1_cnt', field: 'Profit' },
-      { slot_id: 'field_base_1_none', field: 'Profit' },
+      { slotId: 'field_base_1_cnt', field: 'Profit' },
+      { slotId: 'field_base_1_none', field: 'Profit' },
     ];
     const baseline = validateBinding(
       histogram,
@@ -757,7 +757,7 @@ describe('binder/validate — aggregate calc-input compatibility', () => {
         template: histogram.template,
         title: 'Profit histogram',
         bindings: bindings.map((binding) =>
-          binding.slot_id === 'field_base_1_cnt'
+          binding.slotId === 'field_base_1_cnt'
             ? { ...binding, derivation: 'cnt' as const }
             : binding,
         ),
@@ -770,7 +770,7 @@ describe('binder/validate — aggregate calc-input compatibility', () => {
         template: histogram.template,
         title: 'Distinct Profit histogram',
         bindings: bindings.map((binding) =>
-          binding.slot_id === 'field_base_1_cnt'
+          binding.slotId === 'field_base_1_cnt'
             ? { ...binding, derivation: 'ctd' as const }
             : binding,
         ),
@@ -792,7 +792,7 @@ describe('binder/validate — aggregate calc-input compatibility', () => {
       expect(changedCount.blockers).toContainEqual(
         expect.objectContaining({
           code: 'aggregation-level-mismatch',
-          slot_id: 'field_base_1_cnt',
+          slotId: 'field_base_1_cnt',
         }),
       );
     }
@@ -814,8 +814,8 @@ describe('binder/validate — cardinality advice', () => {
         template: manifest.template,
         title: 't',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Region' },
-          { slot_id: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_1', field: 'Region' },
+          { slotId: 'field_base_2', field: 'Sales' },
         ],
       },
       schema,
@@ -864,7 +864,7 @@ describe('binder/validate — cardinality advice', () => {
       {
         template: manifest.template,
         title: 't',
-        bindings: [{ slot_id: 'color', field: 'Sales', derivation: 'sum' }],
+        bindings: [{ slotId: 'color', field: 'Sales', derivation: 'sum' }],
       },
       schema,
     );
@@ -912,7 +912,7 @@ describe('binder/validate — cardinality advice', () => {
       {
         template: base.template,
         title: 't',
-        bindings: [{ slot_id: 'color', field: 'Sales', derivation: 'none' }],
+        bindings: [{ slotId: 'color', field: 'Sales', derivation: 'none' }],
       },
       schema,
     );
@@ -954,10 +954,10 @@ describe('binder/validate — gate 4: min/max on a temporal field is legal (gant
     template: m.template,
     title: 'Task rollup',
     bindings: [
-      { slot_id: 'field_base_1', field: 'Task' },
-      { slot_id: 'field_base_2_min', field: 'Start Date' },
-      { slot_id: 'field_base_2_none', field: 'Start Date' },
-      { slot_id: 'field_base_3', field: 'End Date' },
+      { slotId: 'field_base_1', field: 'Task' },
+      { slotId: 'field_base_2_min', field: 'Start Date' },
+      { slotId: 'field_base_2_none', field: 'Start Date' },
+      { slotId: 'field_base_3', field: 'End Date' },
     ],
   });
 
@@ -990,15 +990,15 @@ describe('binder/validate — gate 4: min/max on a temporal field is legal (gant
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region', derivation: 'min' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Region', derivation: 'min' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     const r = validateBinding(m, p, SUMMARY);
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(
-        r.blockers.some((b) => b.code === 'derivation-illegal' && b.slot_id === 'field_base_1'),
+        r.blockers.some((b) => b.code === 'derivation-illegal' && b.slotId === 'field_base_1'),
       ).toBe(true);
     }
   });
@@ -1010,7 +1010,7 @@ describe('binder/validate — gate 4/7: aggregated calc forces usr', () => {
     const p: BindingProposal = {
       template: m.template,
       title: 'KPI',
-      bindings: [{ slot_id: 'field_base_1', field: 'Profit Ratio' }],
+      bindings: [{ slotId: 'field_base_1', field: 'Profit Ratio' }],
     };
     const r = validateBinding(m, p, SUMMARY);
     expect(r.ok).toBe(true);
@@ -1023,7 +1023,7 @@ describe('binder/validate — gate 4/7: aggregated calc forces usr', () => {
     const p: BindingProposal = {
       template: m.template,
       title: 'KPI',
-      bindings: [{ slot_id: 'field_base_1', field: 'Profit Ratio', derivation: 'avg' }],
+      bindings: [{ slotId: 'field_base_1', field: 'Profit Ratio', derivation: 'avg' }],
     };
     const r = validateBinding(m, p, SUMMARY);
     expect(r.ok).toBe(true);
@@ -1036,7 +1036,7 @@ describe('binder/validate — KPI ask coverage', () => {
   const kpiProposal = (fieldName: string): BindingProposal => ({
     template: 'kpi-text',
     title: `${fieldName} KPI`,
-    bindings: [{ slot_id: 'field_base_1', field: fieldName }],
+    bindings: [{ slotId: 'field_base_1', field: fieldName }],
   });
 
   it('rejects kpi-text when the ask names more than one measure', () => {
@@ -1129,7 +1129,7 @@ describe('binder/validate — derivation override', () => {
       {
         template: m.template,
         title: 'Orders KPI',
-        bindings: [{ slot_id: 'field_base_1', field: fieldName, derivation }],
+        bindings: [{ slotId: 'field_base_1', field: fieldName, derivation }],
       },
       SUMMARY,
     );
@@ -1151,7 +1151,7 @@ describe('binder/validate — derivation override', () => {
         {
           template: m.template,
           title: 'Sales KPI',
-          bindings: [{ slot_id: 'field_base_1', field: 'Sales', derivation }],
+          bindings: [{ slotId: 'field_base_1', field: 'Sales', derivation }],
         },
         SUMMARY,
       );
@@ -1174,7 +1174,7 @@ describe('binder/validate — derivation override', () => {
         {
           template: m.template,
           title: 'Profit Ratio KPI',
-          bindings: [{ slot_id: 'field_base_1', field: 'Profit Ratio', derivation }],
+          bindings: [{ slotId: 'field_base_1', field: 'Profit Ratio', derivation }],
         },
         SUMMARY,
       );
@@ -1184,7 +1184,7 @@ describe('binder/validate — derivation override', () => {
       expect(result.blockers).toContainEqual(
         expect.objectContaining({
           code: 'aggregation-level-mismatch',
-          slot_id: 'field_base_1',
+          slotId: 'field_base_1',
         }),
       );
     },
@@ -1199,7 +1199,7 @@ describe('binder/validate — derivation override', () => {
         {
           template: m.template,
           title: 'Orders KPI',
-          bindings: [{ slot_id: 'field_base_1', field: 'Order ID', derivation }],
+          bindings: [{ slotId: 'field_base_1', field: 'Order ID', derivation }],
         },
         SUMMARY,
       );
@@ -1207,7 +1207,7 @@ describe('binder/validate — derivation override', () => {
       expect(r.ok).toBe(false);
       if (!r.ok) {
         expect(r.blockers).toContainEqual(
-          expect.objectContaining({ code: 'kind-mismatch', slot_id: 'field_base_1' }),
+          expect.objectContaining({ code: 'kind-mismatch', slotId: 'field_base_1' }),
         );
       }
     },
@@ -1220,7 +1220,7 @@ describe('binder/validate — derivation override', () => {
       {
         template: m.template,
         title: 'Orders KPI',
-        bindings: [{ slot_id: 'field_base_1', field: 'Order ID' }],
+        bindings: [{ slotId: 'field_base_1', field: 'Order ID' }],
       },
       SUMMARY,
     );
@@ -1228,7 +1228,7 @@ describe('binder/validate — derivation override', () => {
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.blockers).toContainEqual(
-        expect.objectContaining({ code: 'kind-mismatch', slot_id: 'field_base_1' }),
+        expect.objectContaining({ code: 'kind-mismatch', slotId: 'field_base_1' }),
       );
     }
   });
@@ -1248,7 +1248,7 @@ describe('binder/validate — derivation override', () => {
       {
         template: manifest.template,
         title: 'Count guard',
-        bindings: [{ slot_id: 'color', field: fieldName, derivation: 'ctd' }],
+        bindings: [{ slotId: 'color', field: fieldName, derivation: 'ctd' }],
       },
       SUMMARY,
     );
@@ -1256,7 +1256,7 @@ describe('binder/validate — derivation override', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers).toContainEqual(
-      expect.objectContaining({ code: 'derivation-illegal', slot_id: 'color' }),
+      expect.objectContaining({ code: 'derivation-illegal', slotId: 'color' }),
     );
   });
 
@@ -1275,7 +1275,7 @@ describe('binder/validate — derivation override', () => {
           title: 'Mixed slot',
           bindings: [
             {
-              slot_id: 'color',
+              slotId: 'color',
               field: 'Category',
               ...(override !== undefined ? { derivation: override } : {}),
             },
@@ -1306,7 +1306,7 @@ describe('binder/validate — derivation override', () => {
           title: 'Mixed numeric dimension count',
           bindings: [
             {
-              slot_id: 'color',
+              slotId: 'color',
               field: 'Row ID',
               ...(override !== undefined ? { derivation: override } : {}),
             },
@@ -1330,7 +1330,7 @@ describe('binder/validate — derivation override', () => {
     const p: BindingProposal = {
       template: m.template,
       title: 'KPI',
-      bindings: [{ slot_id: 'field_base_1', field: 'Sales', derivation: 'avg' }],
+      bindings: [{ slotId: 'field_base_1', field: 'Sales', derivation: 'avg' }],
     };
     const r = validateBinding(m, p, SUMMARY);
     expect(r.ok).toBe(true);
@@ -1345,15 +1345,15 @@ describe('binder/validate — derivation override', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region', derivation: 'avg' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Region', derivation: 'avg' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     const r = validateBinding(m, p, SUMMARY);
     expect(r.ok).toBe(false);
     if (!r.ok)
       expect(
-        r.blockers.some((b) => b.code === 'derivation-illegal' && b.slot_id === 'field_base_1'),
+        r.blockers.some((b) => b.code === 'derivation-illegal' && b.slotId === 'field_base_1'),
       ).toBe(true);
   });
 
@@ -1397,8 +1397,8 @@ describe('binder/validate — derivation override', () => {
       template: dualAgg.template,
       title: 't',
       bindings: [
-        { slot_id: 'sales_sum', field: 'Sales', derivation: 'max' },
-        { slot_id: 'sales_avg', field: 'Sales' },
+        { slotId: 'sales_sum', field: 'Sales', derivation: 'max' },
+        { slotId: 'sales_avg', field: 'Sales' },
       ],
     };
     const r = validateBinding(dualAgg, p, SUMMARY);
@@ -1449,8 +1449,8 @@ describe('binder/validate — gate 5: base-column consistency + qualified keys',
       template: heatmap.template,
       title: 't',
       bindings: [
-        { slot_id: 'od_year', field: 'Order Date' },
-        { slot_id: 'od_month', field: 'Order Date' },
+        { slotId: 'od_year', field: 'Order Date' },
+        { slotId: 'od_month', field: 'Order Date' },
       ],
     };
     const r = validateBinding(heatmap, p, SUMMARY);
@@ -1466,8 +1466,8 @@ describe('binder/validate — gate 5: base-column consistency + qualified keys',
       template: heatmap.template,
       title: 't',
       bindings: [
-        { slot_id: 'od_year', field: 'Order Date' },
-        { slot_id: 'od_month', field: 'Ship Date' },
+        { slotId: 'od_year', field: 'Order Date' },
+        { slotId: 'od_month', field: 'Ship Date' },
       ],
     };
     const r = validateBinding(heatmap, p, SUMMARY);
@@ -1506,8 +1506,8 @@ describe('binder/validate — cross-datasource binding gate', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' }, // resolves in DS_A
-        { slot_id: 'field_base_2', field: 'Sales' }, // resolves in DS_B
+        { slotId: 'field_base_1', field: 'Region' }, // resolves in DS_A
+        { slotId: 'field_base_2', field: 'Sales' }, // resolves in DS_B
       ],
     };
     const r = validateBinding(m, p, mixed);
@@ -1554,8 +1554,8 @@ describe('binder/validate — cross-datasource binding gate', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Region' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     const r = validateBinding(m, p, twoDs);
@@ -1613,13 +1613,13 @@ describe('binder/validate — gate 6: calc dependency closure', () => {
     const p: BindingProposal = {
       template: calcDep.template,
       title: 't',
-      bindings: [{ slot_id: 'm1', field: 'Sales' }],
+      bindings: [{ slotId: 'm1', field: 'Sales' }],
     };
     const r = validateBinding(calcDep, p, SUMMARY);
     expect(r.ok).toBe(false);
     if (!r.ok)
       expect(
-        r.blockers.some((b) => b.code === 'calc-dependency-unmet' && b.slot_id === 'ratio'),
+        r.blockers.some((b) => b.code === 'calc-dependency-unmet' && b.slotId === 'ratio'),
       ).toBe(true);
   });
 
@@ -1628,8 +1628,8 @@ describe('binder/validate — gate 6: calc dependency closure', () => {
       template: calcDep.template,
       title: 't',
       bindings: [
-        { slot_id: 'm1', field: 'Sales' },
-        { slot_id: 'm2', field: 'Profit' },
+        { slotId: 'm1', field: 'Sales' },
+        { slotId: 'm2', field: 'Profit' },
       ],
     };
     expect(validateBinding(calcDep, p, SUMMARY).ok).toBe(true);
@@ -1704,12 +1704,12 @@ describe('binder/validate — gate 6: first-class calc inputs (H3)', () => {
     const p: BindingProposal = {
       template: calcInputs.template,
       title: 't',
-      bindings: [{ slot_id: 'm1', field: 'Sales' }],
+      bindings: [{ slotId: 'm1', field: 'Sales' }],
     };
     const r = validateBinding(calcInputs, p, SUMMARY);
     expect(r.ok).toBe(false);
     if (!r.ok) {
-      const b = r.blockers.find((x) => x.code === 'calc-dependency-unmet' && x.slot_id === 'ratio');
+      const b = r.blockers.find((x) => x.code === 'calc-dependency-unmet' && x.slotId === 'ratio');
       expect(b).toBeDefined();
       expect(b!.detail).toContain('[M2]');
     }
@@ -1748,7 +1748,7 @@ describe('binder/validate — gate 6: first-class calc inputs (H3)', () => {
     const p: BindingProposal = {
       template: internal.template,
       title: 't',
-      bindings: [{ slot_id: 'm1', field: 'Sales' }],
+      bindings: [{ slotId: 'm1', field: 'Sales' }],
     };
     const r = validateBinding(internal, p, SUMMARY);
     expect(r.ok).toBe(true);
@@ -1759,8 +1759,8 @@ describe('binder/validate — gate 6: first-class calc inputs (H3)', () => {
       template: calcInputs.template,
       title: 't',
       bindings: [
-        { slot_id: 'm1', field: 'Sales' },
-        { slot_id: 'm2', field: 'Profit' },
+        { slotId: 'm1', field: 'Sales' },
+        { slotId: 'm2', field: 'Profit' },
       ],
     };
     expect(validateBinding(calcInputs, p, SUMMARY).ok).toBe(true);
@@ -1778,9 +1778,9 @@ describe('binder/validate — gate 7: temporal suffix', () => {
       template: m.template,
       title: 'Trend',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Sales' },
-        { slot_id: 'field_base_2', field: 'Order Date' }, // type=ordinal in SUMMARY
-        { slot_id: 'field_base_3', field: 'Region' },
+        { slotId: 'field_base_1', field: 'Sales' },
+        { slotId: 'field_base_2', field: 'Order Date' }, // type=ordinal in SUMMARY
+        { slotId: 'field_base_3', field: 'Region' },
       ],
     };
     const r = validateBinding(m, p, SUMMARY);
@@ -1814,7 +1814,7 @@ describe('binder/validate — gate 7: temporal suffix', () => {
     const p: BindingProposal = {
       template: datePart.template,
       title: 't',
-      bindings: [{ slot_id: 'od', field: 'Order Date' }],
+      bindings: [{ slotId: 'od', field: 'Order Date' }],
     };
     const r = validateBinding(datePart, p, SUMMARY);
     expect(r.ok).toBe(true);
@@ -1829,9 +1829,9 @@ describe('binder/validate — gate 7: full scatter emission', () => {
       template: m.template,
       title: 'Scatter',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Sales' },
-        { slot_id: 'field_base_2', field: 'Profit' },
-        { slot_id: 'field_base_3', field: 'Customer Name' },
+        { slotId: 'field_base_1', field: 'Sales' },
+        { slotId: 'field_base_2', field: 'Profit' },
+        { slotId: 'field_base_3', field: 'Customer Name' },
       ],
     };
     const r = validateBinding(m, p, SUMMARY);
@@ -1876,8 +1876,8 @@ describe('binder/validate — XML escaping in the emitted payload', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Region' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     const r = validateBinding(m, p, hostile);
@@ -1921,8 +1921,8 @@ describe('binder/validate — XML escaping in the emitted payload', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Sub-Category' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Sub-Category' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     const r = validateBinding(m, p, clean);
@@ -1955,8 +1955,8 @@ describe('binder/validate — XML escaping in the emitted payload', () => {
       template: m.template,
       title: 't',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' },
-        { slot_id: 'field_base_2', field: "O'Brien Sales" },
+        { slotId: 'field_base_1', field: 'Region' },
+        { slotId: 'field_base_2', field: "O'Brien Sales" },
       ],
     };
     const r = validateBinding(m, p, s);
@@ -2019,7 +2019,7 @@ describe('temporal MIN/MAX kind and legality gates', () => {
       {
         template: m.template,
         title: 't',
-        bindings: [{ slot_id: slotId, field: 'Event Time', derivation }],
+        bindings: [{ slotId, field: 'Event Time', derivation }],
       },
       { datasource: 'Superstore', fields: [source] },
     );
@@ -2050,7 +2050,7 @@ describe('temporal MIN/MAX kind and legality gates', () => {
       {
         template: m.template,
         title: 't',
-        bindings: [{ slot_id: m.slots[0].slot_id, field: 'Event Time', derivation }],
+        bindings: [{ slotId: m.slots[0].slot_id, field: 'Event Time', derivation }],
       },
       { datasource: 'Superstore', fields: [source] },
     );
@@ -2099,7 +2099,7 @@ describe('temporal aggregates do not bypass calculation safety', () => {
           template: m.template,
           title: 't',
           bindings: [
-            { slot_id: value.slot_id, field: 'Event Time', ...(override ? { derivation } : {}) },
+            { slotId: value.slot_id, field: 'Event Time', ...(override ? { derivation } : {}) },
           ],
         },
         { datasource: 'Superstore', fields: [source] },
@@ -2107,7 +2107,7 @@ describe('temporal aggregates do not bypass calculation safety', () => {
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.blockers).toContainEqual(
-        expect.objectContaining({ code: 'aggregation-level-mismatch', slot_id: value.slot_id }),
+        expect.objectContaining({ code: 'aggregation-level-mismatch', slotId: value.slot_id }),
       );
     },
   );
@@ -2135,7 +2135,7 @@ describe('temporal aggregates do not bypass calculation safety', () => {
     };
     const result = validateBinding(
       m,
-      { template: m.template, title: 't', bindings: [{ slot_id: value.slot_id, field: 'Sales' }] },
+      { template: m.template, title: 't', bindings: [{ slotId: value.slot_id, field: 'Sales' }] },
       SUMMARY,
     );
     expect(result.ok).toBe(true);
@@ -2171,7 +2171,7 @@ describe('existing date-compatible calculation encodings stay supported', () => 
         {
           template: m.template,
           title: 't',
-          bindings: [{ slot_id: value.slot_id, field: 'Order Date', derivation: 'min' }],
+          bindings: [{ slotId: value.slot_id, field: 'Order Date', derivation: 'min' }],
         },
         SUMMARY,
       );

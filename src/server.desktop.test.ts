@@ -221,7 +221,7 @@ describe('DESKTOP_INSTRUCTIONS (generated from DESKTOP_ROUTE_TABLE)', () => {
     );
     expect(DESKTOP_INSTRUCTIONS).toContain('build-worksheets-from-templates');
     expect(DESKTOP_INSTRUCTIONS).toContain('bind-template');
-    expect(DESKTOP_INSTRUCTIONS).toContain('auto_apply:true');
+    expect(DESKTOP_INSTRUCTIONS).toContain('autoApply:true');
   });
 
   it('tells agents to narrate with Tableau vocabulary', () => {
@@ -258,7 +258,7 @@ describe('desktop tools/list serialized surface', () => {
     expect(surface.inputSchema.properties.operation.enum).toEqual(['create', 'edit', 'delete']);
     expect(surface.inputSchema.properties.actionName.type).toBe('string');
     expect(surface.inputSchema.required ?? []).not.toContain('caption');
-    expect(surface.inputSchema.required ?? []).not.toContain('sourceWorksheet');
+    expect(surface.inputSchema.required ?? []).not.toContain('sourceWorksheetId');
     expect(surface.annotations.destructiveHint).toBe(true);
   });
   it('serves the selected dynamic authoring profile with pinned instructions', () => {
@@ -272,7 +272,7 @@ describe('desktop tools/list serialized surface', () => {
     // Tool search owns discovery; pin explicit authoring scope, merged filter recovery,
     // dense-scatter repair, executive-dashboard guidance, rounded-bar build/refine proof
     // route, and dashboard corner routing without restoring an aggregate tools/list ceiling.
-    expect(DESKTOP_INSTRUCTIONS).toHaveLength(10_035);
+    expect(DESKTOP_INSTRUCTIONS).toHaveLength(10_027);
   });
 });
 
@@ -371,13 +371,13 @@ describe('desktop tools/list per-tool byte accounting', () => {
     // fix, not prose — the stub describes on these three tools cost 69 failed add-field calls
     // (591s) and 299 repeat binds (2,562s) in shipped v10. Each number below is the CURRENT
     // measured size; the ratchet is unchanged, so trim rather than raise.
-    ['bind-template', 2620], // ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; raised 2026-11-10 for keep_large_pie: the user-confirmed way to keep a pie the slice gate blocked (#1203)
-    ['add-field', 1367], // ratcheted down 2026-08-12: worksheetName/worksheetFile describes trimmed to fund the sticky edit-buffer nudge while staying under budget
-    ['apply-worksheet', 1489], // ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; ratcheted down 2026-08-19: worksheetName inferred from a cached fragment, describe drops the redundant "worksheet"; earlier ratchet 2026-08-12 trimming the worksheetName describe to id-or-name; earlier raise 2026-08-10: direct templatePlan folds an exact single-view build into the existing guarded apply tool; no new tool surface
-    ['refine-worksheet', 1569], // ratcheted down with innermost nested-sort omit copy; do not grow
+    ['bind-template', 2575], // ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; raised 2026-11-10 for keepLargePie: the user-confirmed way to keep a pie the slice gate blocked (#1203)
+    ['add-field', 1300], // ratcheted down 2026-08-12: worksheetId/worksheetFile describes trimmed to fund the sticky edit-buffer nudge while staying under budget
+    ['apply-worksheet', 1464], // ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; ratcheted down 2026-08-19: worksheetName inferred from a cached fragment, describe drops the redundant "worksheet"; earlier ratchet 2026-08-12 trimming the worksheetName describe to id-or-name; earlier raise 2026-08-10: direct templatePlan folds an exact single-view build into the existing guarded apply tool; no new tool surface
+    ['refine-worksheet', 1541], // ratcheted down with innermost nested-sort omit copy; do not grow
     ['build-worksheets-from-templates', 1127], // ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; raised 2026-08-24: explicit Top-N artifact input keeps ranked executive views bounded before composition
-    ['run-dashboard-batch', 1273], // remeasured after accepting an empty KPI list
-    ['author-action', 2674], // raised 2026-11-23: caption, sourceField and targetSet get full-sentence describes (#1285); ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; trimmed while adding identity-based edit/delete; do not grow
+    ['run-dashboard-batch', 1272], // remeasured after accepting an empty KPI list
+    ['author-action', 2669], // raised 2026-11-23: caption, sourceField and targetSet get full-sentence describes (#1285); ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; trimmed while adding identity-based edit/delete; do not grow
   ]);
 
   const measure = async (): Promise<Array<{ name: string; bytes: number }>> => {

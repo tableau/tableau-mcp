@@ -17,6 +17,7 @@ import { getRenameSheetTool } from './renameSheet.js';
 
 vi.mock('../../../desktop/session/sessionResolution.js');
 
+const WORKSHEET_ID = 'sheet-sales';
 const WORKSHEET_NAME = 'Sales by Region';
 
 describe('rename-sheet tool', () => {
@@ -28,7 +29,7 @@ describe('rename-sheet tool', () => {
   it('reports the old and new names after a real rename', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ sheet: WORKSHEET_NAME, name: 'Regional Sales' });
+      const result = await harness.callTool({ sheetId: WORKSHEET_ID, name: 'Regional Sales' });
       expect(result.isError).toBeFalsy();
       expect(messageOf(result)).toBe('Renamed worksheet "Sales by Region" to "Regional Sales".');
     } finally {
@@ -39,7 +40,7 @@ describe('rename-sheet tool', () => {
   it('says nothing was renamed when the name matches the current one', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ sheet: WORKSHEET_NAME, name: WORKSHEET_NAME });
+      const result = await harness.callTool({ sheetId: WORKSHEET_ID, name: WORKSHEET_NAME });
       expect(result.isError).toBeFalsy();
       const message = messageOf(result);
       expect(message).toContain('already named "Sales by Region"');
@@ -52,7 +53,7 @@ describe('rename-sheet tool', () => {
   it('treats a name that differs only by surrounding whitespace as unchanged', async () => {
     const tool = getRenameSheetTool(new DesktopMcpServer());
     const paramsSchema = z.object(await Provider.from(tool.paramsSchema));
-    const args = paramsSchema.parse({ sheet: WORKSHEET_NAME, name: `  ${WORKSHEET_NAME} ` });
+    const args = paramsSchema.parse({ sheetId: WORKSHEET_ID, name: `  ${WORKSHEET_NAME} ` });
     const harness = await startHarness();
     try {
       const result = await harness.callTool(args);
@@ -72,7 +73,7 @@ describe('rename-sheet tool', () => {
   it('returns an error when the sheet does not exist', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ sheet: 'No Such Sheet', name: 'Anything' });
+      const result = await harness.callTool({ sheetId: 'No Such Sheet', name: 'Anything' });
       expect(result.isError).toBe(true);
       expect(harness.server.requests.filter((r) => r.path.endsWith(':rename'))).toHaveLength(0);
     } finally {

@@ -48,8 +48,8 @@ const SHOW_ME_WORKBOOK_XML = `<workbook><datasources>
 
 type ToolArgs = {
   session?: string;
-  worksheet: string;
-  dataSource?: string;
+  worksheetId: string;
+  datasourceId?: string;
   fieldsSelectedInSchemaViewer?: string[];
 };
 
@@ -67,11 +67,11 @@ describe('getShowMeOptionsTool', () => {
     expect(tool.title).toBe('Get Show Me Options');
     expect(tool.paramsSchema).toMatchObject({
       session: expect.any(Object),
-      worksheet: expect.any(Object),
-      dataSource: expect.any(Object),
+      worksheetId: expect.any(Object),
+      datasourceId: expect.any(Object),
       fieldsSelectedInSchemaViewer: expect.any(Object),
     });
-    expect(paramsSchema.worksheet.safeParse('').success).toBe(false);
+    expect(paramsSchema.worksheetId.safeParse('').success).toBe(false);
     expect(tool.annotations).toEqual({
       readOnlyHint: true,
       destructiveHint: false,
@@ -105,7 +105,7 @@ describe('getShowMeOptionsTool', () => {
   ])(
     'resolves a worksheet by $label before discovery',
     async ({ requested, worksheets, expectedId }) => {
-      const { result, executor } = await invoke({ args: { worksheet: requested }, worksheets });
+      const { result, executor } = await invoke({ args: { worksheetId: requested }, worksheets });
 
       expect(result.isError).toBe(false);
       expect(executor.listWorksheets).toHaveBeenCalledOnce();
@@ -128,7 +128,7 @@ describe('getShowMeOptionsTool', () => {
       })),
     } as ShowMeOptionsResult;
 
-    const { result } = await invoke({ args: { worksheet: 'Sales by Region' }, response });
+    const { result } = await invoke({ args: { worksheetId: 'Sales by Region' }, response });
 
     expect(result.isError).toBe(false);
     expect(resultBody(result)).toEqual(response);
@@ -137,24 +137,24 @@ describe('getShowMeOptionsTool', () => {
   it.each([
     {
       label: 'ambient selection',
-      args: { worksheet: 'Sales by Region' },
+      args: { worksheetId: 'Sales by Region' },
       expectedQuery: {},
     },
     {
       label: 'ambient selection with a datasource',
-      args: { worksheet: 'Sales by Region', dataSource: 'federated.sales' },
+      args: { worksheetId: 'Sales by Region', datasourceId: 'federated.sales' },
       expectedQuery: { dataSource: 'federated.sales' },
     },
     {
       label: 'explicit empty selection',
-      args: { worksheet: 'Sales by Region', fieldsSelectedInSchemaViewer: [] },
+      args: { worksheetId: 'Sales by Region', fieldsSelectedInSchemaViewer: [] },
       expectedQuery: { fieldsSelectedInSchemaViewer: [] },
     },
     {
       label: 'ordered explicit fields',
       args: {
-        worksheet: 'Sales by Region',
-        dataSource: 'federated.sales',
+        worksheetId: 'Sales by Region',
+        datasourceId: 'federated.sales',
         fieldsSelectedInSchemaViewer: ['[federated.sales].[Profit]', '[federated.sales].[Sales]'],
       },
       expectedQuery: {
@@ -169,7 +169,7 @@ describe('getShowMeOptionsTool', () => {
       'sheet-sales',
       expectedQuery,
       expect.any(AbortSignal),
-      args.dataSource !== undefined || args.fieldsSelectedInSchemaViewer !== undefined
+      args.datasourceId !== undefined || args.fieldsSelectedInSchemaViewer !== undefined
         ? 'instance-show-me'
         : undefined,
     );
@@ -189,7 +189,7 @@ describe('getShowMeOptionsTool', () => {
   ])(
     'fails unresolved worksheet "$requested" before calling discovery',
     async ({ requested, worksheets, expected }) => {
-      const { result, executor } = await invoke({ args: { worksheet: requested }, worksheets });
+      const { result, executor } = await invoke({ args: { worksheetId: requested }, worksheets });
 
       expect(result.isError).toBe(true);
       expect(resultText(result)).toContain(expected);
@@ -199,7 +199,7 @@ describe('getShowMeOptionsTool', () => {
 
   it('passes the request abort signal to inventory and discovery', async () => {
     const signal = new AbortController().signal;
-    const { executor } = await invoke({ args: { worksheet: 'Sales by Region' }, signal });
+    const { executor } = await invoke({ args: { worksheetId: 'Sales by Region' }, signal });
 
     expect(executor.listWorksheets).toHaveBeenCalledWith(signal);
     expect(executor.getWorksheetShowMeOptions).toHaveBeenCalledWith(
@@ -213,8 +213,8 @@ describe('getShowMeOptionsTool', () => {
   it('normalizes caption selections and rejects an unknown field before discovery', async () => {
     const caption = await invoke({
       args: {
-        worksheet: 'Sales by Region',
-        dataSource: 'Sample - Superstore',
+        worksheetId: 'Sales by Region',
+        datasourceId: 'Sample - Superstore',
         fieldsSelectedInSchemaViewer: ['[Sales]', '[Sample - Superstore].[Profit]'],
       },
     });
@@ -231,7 +231,7 @@ describe('getShowMeOptionsTool', () => {
     );
 
     const unknown = await invoke({
-      args: { worksheet: 'Sales by Region', fieldsSelectedInSchemaViewer: ['Missing'] },
+      args: { worksheetId: 'Sales by Region', fieldsSelectedInSchemaViewer: ['Missing'] },
     });
     expect(unknown.result.isError).toBe(true);
     expect(unknown.executor.getWorksheetShowMeOptions).not.toHaveBeenCalled();
@@ -290,8 +290,8 @@ async function invoke({
     result: await callback(
       {
         session: args.session,
-        worksheet: args.worksheet,
-        dataSource: args.dataSource,
+        worksheetId: args.worksheetId,
+        datasourceId: args.datasourceId,
         fieldsSelectedInSchemaViewer: args.fieldsSelectedInSchemaViewer,
       },
       extra,

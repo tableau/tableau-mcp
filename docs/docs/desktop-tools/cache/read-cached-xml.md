@@ -4,9 +4,9 @@ sidebar_position: 2
 
 # Read Cached Workbook Draft
 
-{/* availability */}
+{/* availability _/}
 <span className="toolAvailability">Available September 2026 and later.</span>
-{/* /availability */}
+{/_ /availability */}
 
 Reads a cached workbook or worksheet XML working copy from the MCP server's local cache directory and returns its contents. This is the read half of the cache read/edit/re-apply loop: another tool first writes a working copy into the cache, and this tool reads it back — optionally slicing out just one element or byte range so a large document never has to be pulled into the conversation whole.
 
@@ -16,9 +16,9 @@ Provide at most one optional selector to narrow the read:
 - `dashboardName` — return only the named `<dashboard>` element from the cached file.
 - `startByte` / `endByte` — return only a byte range of the cached file.
 
-Omit all selectors to read the entire cached file. `worksheet` and `dashboard` are deprecated aliases of `worksheetName` and `dashboardName`, kept working for existing callers.
+Omit all selectors to read the entire cached file.
 
-A selector chooses an element *within* the file; it plays no part in deciding which file is opened. That is decided by `filePath` alone.
+A selector chooses an element _within_ the file; it plays no part in deciding which file is opened. That is decided by `filePath` alone.
 
 
 ## APIs called
@@ -61,18 +61,8 @@ The value is matched against the `name` attribute of the `<worksheet>` elements 
 
 `"Sales by Region"`
 
-<hr />
-
-### `worksheet`
-
-Deprecated alias of `worksheetName`, kept working so existing callers do not break. Prefer `worksheetName`. Passing both is allowed only when they are identical; if they disagree, the read is refused with an error naming both values rather than guessing which one you meant.
-
-#### Example
-
-`"Sales by Region"`
-
 :::note
-Pass exactly one of `worksheet`, `dashboard`, or a `startByte`/`endByte` byte range. More than one is refused before the file is read, with `Multiple selectors provided: <selectors>. Pass exactly one of worksheet, dashboard, or a startByte/endByte byte range so the slice is unambiguous — re-call with a single selector.`
+Pass exactly one of `worksheetName`, `dashboardName`, or a `startByte`/`endByte` byte range. More than one is refused before the file is read, with `Multiple selectors provided: <selectors>. Pass exactly one of worksheetName, dashboardName, or a startByte/endByte byte range so the slice is unambiguous — re-call with a single selector.`
 :::
 
 :::note
@@ -84,16 +74,6 @@ If the file has no matching `<worksheet>`, the read is refused with `No <workshe
 ### `dashboardName`
 
 Name of a single `<dashboard name="...">` element to extract from the cached XML. When set, only that dashboard element is returned instead of the whole file; if no dashboard with that name exists in the cached document, the read is rejected and nothing is returned. It is matched the same way as `worksheetName` — literal text against the decoded `name` attribute — and likewise never affects the file path.
-
-#### Example
-
-`"Executive Summary"`
-
-<hr />
-
-### `dashboard`
-
-Deprecated alias of `dashboardName`, with the same conflict rule: pass one or the other, and supplying both is allowed only when they are identical.
 
 #### Example
 
@@ -129,7 +109,7 @@ End of the byte range to return (exclusive), as a non-negative integer offset in
 
 ## Notes and caveats
 
-- Pass **at most one** selector per call — a worksheet name, a dashboard name, or a `startByte`/`endByte` byte range. Supplying more than one is rejected (the error names each selector received) so the requested slice is never ambiguous, and no file is read in that case. A `*Name` argument and its deprecated alias count as one selector when they agree.
+- Pass **at most one** selector per call — a worksheet name, a dashboard name, or a `startByte`/`endByte` byte range. Supplying more than one is rejected (the error names each selector received) so the requested slice is never ambiguous, and no file is read in that case.
 
 ## Example result
 

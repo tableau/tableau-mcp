@@ -253,7 +253,7 @@ const TOOL_CASES: Record<string, ToolCase> = {
   },
   'delete-sheet': {
     make: getDeleteSheetTool,
-    args: { sheet: 'Dash' },
+    args: { sheetId: 'd1' },
     clean: {
       deleted: true,
       sheet: { id: 'd1', kind: 'dashboard', name: 'Dash' },
@@ -262,7 +262,7 @@ const TOOL_CASES: Record<string, ToolCase> = {
   },
   'rename-sheet': {
     make: getRenameSheetTool,
-    args: { sheet: 'Sales', name: 'Revenue' },
+    args: { sheetId: 'ws1', name: 'Revenue' },
     clean: {
       sheet: { id: 'ws1', kind: 'worksheet', name: 'Revenue' },
       previousName: 'Sales',
@@ -271,7 +271,7 @@ const TOOL_CASES: Record<string, ToolCase> = {
   },
   'sort-worksheet': {
     make: getSortWorksheetTool,
-    args: { worksheet: 'Sales', fieldName: 'Region' },
+    args: { worksheetId: 'ws1', fieldName: 'Region' },
     clean: {
       worksheet: { id: 'ws1', name: 'Sales' },
       fieldName: '[Superstore].[none:Region:nk]',
@@ -281,7 +281,7 @@ const TOOL_CASES: Record<string, ToolCase> = {
   },
   'show-me': {
     make: getShowMeTool,
-    args: { worksheet: 'Sales', showMeType: 'bars' },
+    args: { worksheetId: 'ws1', showMeType: 'bars' },
     clean: {
       showMeRequested: true,
       operationStatus: 'completed',
@@ -313,7 +313,7 @@ const TOOL_CASES: Record<string, ToolCase> = {
   },
   'reload-extensions': {
     make: getReloadExtensionsTool,
-    args: { sheet: 'Sales' },
+    args: { sheetId: 'ws1' },
     clean: {
       sheet: { id: 'ws1', kind: 'worksheet', name: 'Sales' },
       message: 'Requested reload of extensions for worksheet "Sales".',
@@ -349,7 +349,7 @@ const TOOL_CASES: Record<string, ToolCase> = {
   },
   'activate-sheet': {
     make: getActivateSheetTool,
-    args: { sheetName: 'Sales' },
+    args: { sheetId: 'ws1' },
     clean: {
       focus_requested: true,
       sheetName: 'Sales',

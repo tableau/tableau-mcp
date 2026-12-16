@@ -93,7 +93,7 @@ describe('bind-template public complete-request callback', () => {
       {
         session: '7',
         ask: 'bar chart of Sales by Region',
-        auto_apply: true,
+        autoApply: true,
         requireCompleteRequest: true,
       } as any,
       extra,
@@ -112,7 +112,7 @@ describe('bind-template public complete-request callback', () => {
       {
         session: '7',
         ask: 'histogram of Sales',
-        auto_apply: true,
+        autoApply: true,
         requireCompleteRequest: true,
       } as any,
       extra,

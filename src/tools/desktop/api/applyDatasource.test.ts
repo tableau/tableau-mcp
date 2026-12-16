@@ -125,7 +125,7 @@ describe('getApplyDatasourceTool', () => {
     );
     expect(tool.paramsSchema).toMatchObject({
       session: expect.any(Object),
-      datasourceName: expect.any(Object),
+      datasourceId: expect.any(Object),
       datasourceFile: expect.any(Object),
     });
     expect(tool.annotations).toMatchObject({
@@ -139,7 +139,7 @@ describe('getApplyDatasourceTool', () => {
   it.each([
     {
       label: 'exact inventory id',
-      datasourceName: 'shared',
+      datasourceId: 'shared',
       datasources: [
         { id: 'shared', name: 'Resolved by id' },
         { id: 'other', name: 'shared' },
@@ -148,24 +148,24 @@ describe('getApplyDatasourceTool', () => {
     },
     {
       label: 'unique name',
-      datasourceName: 'Profit',
+      datasourceId: 'Profit',
       datasources: [{ id: 'Profit%2FExtract', name: 'Profit' }],
       expectedId: 'Profit%2FExtract',
     },
     {
       label: 'entity-decoded name',
-      datasourceName: 'Sales &amp; Profit',
+      datasourceId: 'Sales &amp; Profit',
       datasources: [{ id: 'Sales%20%26%20Profit', name: 'Sales & Profit' }],
       expectedId: 'Sales%20%26%20Profit',
     },
   ])(
     'resolves $label before applying the cached bytes',
-    async ({ datasourceName, datasources, expectedId }) => {
+    async ({ datasourceId, datasources, expectedId }) => {
       const xml = '\n <datasource name="unchanged"> <connection/> </datasource> \n';
       const file = datasourceFile(`resolution-${expectedId.replaceAll('%', '_')}`, xml);
       writeMatchingSidecar(file);
 
-      const { result, order, executor } = await invoke({ datasourceName, datasources, file });
+      const { result, order, executor } = await invoke({ datasourceId, datasources, file });
 
       expect(result.isError).toBe(false);
       expect(order).toEqual(['list', `apply:${expectedId}`]);
@@ -181,7 +181,7 @@ describe('getApplyDatasourceTool', () => {
 
   it.each([
     {
-      datasourceName: 'Duplicate',
+      datasourceId: 'Duplicate',
       datasources: [
         { id: 'first', name: 'Duplicate' },
         { id: 'second', name: 'Duplicate' },
@@ -189,16 +189,16 @@ describe('getApplyDatasourceTool', () => {
       expected: 'matched multiple datasources',
     },
     {
-      datasourceName: 'Missing',
+      datasourceId: 'Missing',
       datasources: [{ id: 'sales', name: 'Sales' }],
       expected: 'was not found',
     },
   ])(
-    'does not read the supplied file or POST when resolution fails for $datasourceName',
-    async ({ datasourceName, datasources, expected }) => {
+    'does not read the supplied file or POST when resolution fails for $datasourceId',
+    async ({ datasourceId, datasources, expected }) => {
       const readSpy = vi.spyOn(cachePathModule, 'readContainedCacheTextFile');
       const { result, order, executor } = await invoke({
-        datasourceName,
+        datasourceId,
         datasources,
         file: datasourceFile('must-not-read'),
       });
@@ -218,7 +218,7 @@ describe('getApplyDatasourceTool', () => {
       { code: 'datasource-warning', message: 'Desktop normalized one attribute.' },
     ];
 
-    const { result } = await invoke({ datasourceName: 'Sales', file, warnings });
+    const { result } = await invoke({ datasourceId: 'Sales%20Extract', file, warnings });
 
     expect(result.isError).toBe(false);
     const body = successSchema.parse(JSON.parse(resultText(result)));
@@ -233,7 +233,7 @@ describe('getApplyDatasourceTool', () => {
     const file = datasourceFile('clean-receipt');
     writeMatchingSidecar(file);
 
-    const { result } = await invoke({ datasourceName: 'Sales', file });
+    const { result } = await invoke({ datasourceId: 'Sales%20Extract', file });
 
     const body = successSchema.parse(JSON.parse(resultText(result)));
     expect(body.warnings).toEqual([]);
@@ -254,7 +254,7 @@ describe('getApplyDatasourceTool', () => {
     const file = datasourceFile('no-color-map');
     writeMatchingSidecar(file);
 
-    const { result, order, executor } = await invoke({ datasourceName: 'Sales', file });
+    const { result, order, executor } = await invoke({ datasourceId: 'Sales%20Extract', file });
 
     expect(result.isError).toBe(false);
     expect(order).toEqual(['list', 'apply:Sales%20Extract']);
@@ -273,7 +273,7 @@ describe('getApplyDatasourceTool', () => {
       writeMatchingSidecar(file);
 
       const pending = invoke({
-        datasourceName: 'superstore',
+        datasourceId: 'superstore',
         datasources: superstore,
         file,
         readbacks: [colorFixture('rb-L1a-ds.xml')],
@@ -301,7 +301,7 @@ describe('getApplyDatasourceTool', () => {
       writeMatchingSidecar(file);
 
       const { result, order } = await invoke({
-        datasourceName: 'superstore',
+        datasourceId: 'superstore',
         datasources: superstore,
         file,
         readbacks: [colorFixture('rb-L1b-ds.xml')],
@@ -327,7 +327,7 @@ describe('getApplyDatasourceTool', () => {
       writeMatchingSidecar(file);
 
       const { result, executor } = await invoke({
-        datasourceName: 'superstore',
+        datasourceId: 'superstore',
         datasources: superstore,
         file,
         readbacks: [colorFixture('rb-L1a-ds.xml')],
@@ -348,7 +348,7 @@ describe('getApplyDatasourceTool', () => {
       writeMatchingSidecar(file);
 
       const { result } = await invoke({
-        datasourceName: 'superstore',
+        datasourceId: 'superstore',
         datasources: superstore,
         file,
         readbackError: readbackFailed,
@@ -396,7 +396,7 @@ describe('getApplyDatasourceTool', () => {
     ],
   ] as const)('refuses a %s file before any Desktop call', async (_label, makeFile) => {
     const file = makeFile();
-    const { result, order, executor } = await invoke({ datasourceName: 'Sales', file });
+    const { result, order, executor } = await invoke({ datasourceId: 'Sales%20Extract', file });
 
     expect(result.isError).toBe(true);
     expect(order).toEqual([]);
@@ -411,7 +411,7 @@ describe('getApplyDatasourceTool', () => {
       error: new Error('injected descriptor read failure'),
     });
 
-    const { result, order, executor } = await invoke({ datasourceName: 'Sales', file });
+    const { result, order, executor } = await invoke({ datasourceId: 'Sales%20Extract', file });
 
     expect(result.isError).toBe(true);
     expect(resultText(result)).toContain('injected descriptor read failure');
@@ -422,7 +422,7 @@ describe('getApplyDatasourceTool', () => {
   it('allows a missing sidecar and applies the securely read primary file', async () => {
     const file = datasourceFile('missing-sidecar');
 
-    const { result, order } = await invoke({ datasourceName: 'Sales', file });
+    const { result, order } = await invoke({ datasourceId: 'Sales%20Extract', file });
 
     expect(result.isError).toBe(false);
     expect(order).toEqual(['list', 'apply:Sales%20Extract']);
@@ -442,7 +442,7 @@ describe('getApplyDatasourceTool', () => {
     );
     symlinkSync(escapedSidecar, sidecarPath(file));
 
-    const { result, order } = await invoke({ datasourceName: 'Sales', file });
+    const { result, order } = await invoke({ datasourceId: 'Sales%20Extract', file });
 
     expect(result.isError).toBe(false);
     expect(order).toEqual(['list', 'apply:Sales%20Extract']);
@@ -452,7 +452,7 @@ describe('getApplyDatasourceTool', () => {
     const file = datasourceFile('malformed-sidecar');
     writeFileSync(sidecarPath(file), 'not json');
 
-    const { result } = await invoke({ datasourceName: 'Sales', file });
+    const { result } = await invoke({ datasourceId: 'Sales%20Extract', file });
 
     expect(result.isError).toBe(false);
   });
@@ -465,7 +465,7 @@ describe('getApplyDatasourceTool', () => {
       instanceId: 'old-instance',
     });
 
-    const { result, order, executor } = await invoke({ datasourceName: 'Sales', file });
+    const { result, order, executor } = await invoke({ datasourceId: 'Sales%20Extract', file });
 
     expect(result.isError).toBe(true);
     expect(resultText(result)).toContain('different Tableau Desktop session');
@@ -483,7 +483,7 @@ describe('getApplyDatasourceTool', () => {
   ])('maps %s through DesktopCommandExecutionError', async (_label, code, message) => {
     const file = datasourceFile(`error-${code}`);
     const { result } = await invoke({
-      datasourceName: 'Sales',
+      datasourceId: 'Sales%20Extract',
       file,
       applyError: {
         type: 'command-failed',
@@ -503,7 +503,7 @@ describe('getApplyDatasourceTool', () => {
     async (label, xml, message) => {
       const file = datasourceFile(`unchanged-${label}`, xml);
       const { result, executor } = await invoke({
-        datasourceName: 'Sales',
+        datasourceId: 'Sales%20Extract',
         file,
         applyError: {
           type: 'command-failed',
@@ -524,7 +524,7 @@ describe('getApplyDatasourceTool', () => {
   it('passes the request abort signal to inventory and datasource apply calls', async () => {
     const file = datasourceFile('signal');
     const signal = new AbortController().signal;
-    const { executor } = await invoke({ datasourceName: 'Sales', file, signal });
+    const { executor } = await invoke({ datasourceId: 'Sales%20Extract', file, signal });
 
     expect(executor.listWorkbookDatasources).toHaveBeenCalledWith(signal);
     expect(executor.applyDatasourceDocument).toHaveBeenCalledWith(
@@ -535,7 +535,7 @@ describe('getApplyDatasourceTool', () => {
   });
 
   async function invoke({
-    datasourceName,
+    datasourceId,
     file,
     datasources = [{ id: 'Sales%20Extract', name: 'Sales' }],
     warnings = [],
@@ -546,7 +546,7 @@ describe('getApplyDatasourceTool', () => {
     readbackError,
     onRead,
   }: {
-    datasourceName: string;
+    datasourceId: string;
     file: string;
     datasources?: Array<Record<string, unknown>>;
     warnings?: ExecuteCommandWarning[];
@@ -604,7 +604,7 @@ describe('getApplyDatasourceTool', () => {
       ...(signal === undefined ? {} : { signal }),
     };
     const result = await callback(
-      { session: 'requested', datasourceName, datasourceFile: file },
+      { session: 'requested', datasourceId, datasourceFile: file },
       extra,
     );
     return { result, order, executor };

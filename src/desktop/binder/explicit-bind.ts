@@ -54,7 +54,7 @@ export interface ExplicitBindOptions {
 
 export interface ExplicitBindError {
   code: string;
-  slot_id?: string;
+  slotId?: string;
   detail: string;
   candidates?: string[];
   fix: string;
@@ -187,14 +187,14 @@ export function bindExplicitTemplate(
     : buildProposalFromFieldMapping(contract, input, schema, opts.title, opts.derivationOverrides);
   warnings.push(...built.warnings);
 
-  const boundSlotIds = new Set(built.proposal.bindings.map((binding) => binding.slot_id));
+  const boundSlotIds = new Set(built.proposal.bindings.map((binding) => binding.slotId));
   const unusedOverrideSlots = Object.keys(opts.derivationOverrides ?? {}).filter(
     (slotId) => !boundSlotIds.has(slotId),
   );
   if (unusedOverrideSlots.length > 0) {
     const blockers: Blocker[] = unusedOverrideSlots.map((slotId) => ({
       code: 'kind-mismatch',
-      slot_id: slotId,
+      slotId,
       detail: `derivation override names unknown or unbound slot '${slotId}'`,
     }));
     return {
@@ -242,7 +242,7 @@ export function formatExplicitBindErrors(
 ): string {
   const rendered = errors
     .map((e) => {
-      const slot = e.slot_id ? ` (slot '${e.slot_id}')` : '';
+      const slot = e.slotId ? ` (slot '${e.slotId}')` : '';
       const candidates =
         e.candidates && e.candidates.length > 0
           ? `\n      candidates: ${e.candidates.join(', ')}`
@@ -308,7 +308,7 @@ function buildProposalFromOrderedRefs(
     reusableByTemplateField.set(slot.template_field, source);
     fieldBySlot.set(slot.slot_id, source.field);
     bindings.push({
-      slot_id: slot.slot_id,
+      slotId: slot.slot_id,
       field: source.field.column_ref,
       ...(assignedOverrides[slot.slot_id] !== undefined
         ? { derivation: assignedOverrides[slot.slot_id] }
@@ -379,7 +379,7 @@ function buildProposalFromFieldMapping(
 
     fieldBySlot.set(slot.slot_id, resolved.field);
     bindings.push({
-      slot_id: slot.slot_id,
+      slotId: slot.slot_id,
       field: resolved.field.column_ref,
       ...(derivationOverrides[slot.slot_id] !== undefined
         ? { derivation: derivationOverrides[slot.slot_id] }
@@ -680,7 +680,7 @@ function rawDatasourceFor(fieldBySlot: Map<string, SchemaField>, fallback: strin
 function blockerToFixError(b: Blocker): ExplicitBindError {
   return {
     code: String(b.code),
-    slot_id: b.slot_id,
+    slotId: b.slotId,
     detail: b.detail,
     candidates: b.candidates,
     fix: fixForBlocker(b),
@@ -698,7 +698,7 @@ function fixForBlocker(b: Blocker): string {
     case 'kind-mismatch':
       return 'Bind a field whose role/type/datatype matches the manifest slot kind.';
     case 'duplicate-slot-binding':
-      return 'Keep exactly one binding per slot_id; remove the repeated binding and retry.';
+      return 'Keep exactly one binding per slotId; remove the repeated binding and retry.';
     case 'derivation-illegal':
       return 'Drop the illegal derivation override or bind a field whose datatype supports it.';
     case 'aggregation-level-mismatch':

@@ -4,15 +4,15 @@ sidebar_position: 2
 
 # Apply Worksheet
 
-{/* availability */}
+{/* availability _/}
 <span className="toolAvailability">Available September 2026 and later.</span>
-{/* /availability */}
+{/_ /availability */}
 
 Applies a worksheet to the workbook currently open in %product_name%. A call uses exactly one of three modes:
 
 - **Template-plan apply** — pass `templatePlan` with the exact template binding to build and apply in this call (_available September 2026 and later_). The plan is built and applied together, so there is no separate artifact to hold.
 - **Artifact apply** — pass the `artifactId` of a worksheet already built by [`build-worksheets-from-templates`](../template/build-worksheets-from-templates.md). The artifact carries its own worksheet and title, so no name or file is involved.
-- **Cached-file apply** — pass `worksheetFile` (and optionally `worksheetName`, inferred from a cached fragment when omitted). This is the "apply" leg of the manual worksheet edit loop: read structure with `get-xml`, edit the XML, then apply it here.
+- **Cached-file apply** — pass `worksheetFile` (and optionally `worksheetId`; the target is inferred from the cached fragment when omitted). This is the "apply" leg of the manual worksheet edit loop: read structure with `get-xml`, edit the XML, then apply it here.
 
 The three paths are mutually exclusive: combining `artifactId`, `templatePlan`, and a cached-file apply is refused before anything is applied.
 
@@ -28,8 +28,8 @@ This tool acts on the worksheet in the workbook open in the local %product_name%
   - Cached-file apply: the XML is read from the cached file path, after checking that the file was produced by the same %product_name% session. Local filesystem; no %ecapi_name% call.
   - Artifact apply: the worksheet is taken from the artifact this MCP server is holding. No %ecapi_name% call.
   - Template-plan apply: the worksheet is built in-process from `templatePlan` and then applied the same way as an artifact apply.
-- Validates the worksheet XML and confirms its `<worksheet name>` matches the worksheet being targeted — validated in-process (not an %ecapi_name% call). Invalid XML never reaches %product_name%.
-- Cached-file apply: resolves the named worksheet to the worksheet it will replace, then replaces it in place.
+- Validates the worksheet XML and confirms that its top-level `<worksheet>` is the worksheet being targeted — validated in-process (not an %ecapi_name% call). Invalid XML never reaches %product_name%.
+- Cached-file apply: resolves the fragment's worksheet to the worksheet it will replace, then replaces it in place.
   - `GET /v<x>/workbook/worksheets` — list the open workbook's worksheets to resolve the target's id. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
   - `POST /v<x>/workbook/worksheets/{id}/document` (`Content-Type: application/xml`) — replace that worksheet from the posted fragment. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/applyWorksheetDocument)
 - Artifact apply: reads the whole open workbook, confirms it has not changed since the artifact was built, splices the worksheet and its window in, re-validates the spliced document in-process, and re-posts the whole document.
@@ -41,11 +41,11 @@ This tool acts on the worksheet in the workbook open in the local %product_name%
 
 ## Optional arguments
 
-Every argument is optional in the schema, but the three supply paths each have their own requirements: a template-plan apply needs `templatePlan`, an artifact apply needs `artifactId`, and a cached-file apply needs `worksheetFile` (`worksheetName` is optional and can be inferred from the cached fragment). A call that supplies none of those paths, or more than one, is refused.
+Every argument is optional in the schema, but the three supply paths each have their own requirements: a template-plan apply needs `templatePlan`, an artifact apply needs `artifactId`, and a cached-file apply needs `worksheetFile` (`worksheetId` is optional; the target can be inferred from the cached fragment). A call that supplies none of those paths, or more than one, is refused.
 
 ### `artifactId`
 
-Identifier of a prepared worksheet artifact held by this MCP server, as returned by [`build-worksheets-from-templates`](../template/build-worksheets-from-templates.md). Omit it for a direct template plan or a cached-file apply. Supplying it selects the artifact apply. Combined with `templatePlan` or `worksheetFile` the call is refused rather than guessing which content you meant; `worksheetName` may be passed with it and must equal the artifact title. Range: 1-255 characters.
+Identifier of a prepared worksheet artifact held by this MCP server, as returned by [`build-worksheets-from-templates`](../template/build-worksheets-from-templates.md). Omit it for a direct template plan or a cached-file apply. Supplying it selects the artifact apply. Combined with `templatePlan`, `worksheetFile`, or `worksheetId` the call is refused rather than guessing which content you meant. Range: 1-255 characters.
 
 #### Artifact availability
 
@@ -59,11 +59,11 @@ An artifact is single-use and belongs to the %product_name% session it was built
 
 ### `templatePlan`
 
-Exact template binding to build and apply in this call (_available September 2026 and later_). Supplying it selects the template-plan apply. It cannot be combined with `artifactId` or `worksheetFile`; `worksheetName` may be passed with it and must equal `templatePlan.title`. Nested fields:
+Exact template binding to build and apply in this call (_available September 2026 and later_). Supplying it selects the template-plan apply. It cannot be combined with `artifactId`, `worksheetFile`, or `worksheetId`. Nested fields:
 
 - `templateName` — worksheet template id. Range: 1-128 characters.
 - `title` — worksheet name to create. Range: 1-255 characters.
-- `datasource` — live datasource name. Range: 1-255 characters.
+- `datasourceId` — live datasource id. Range: 1-255 characters.
 - `fieldMapping` — object mapping each template slot id to a live field reference.
 - `derivationOverrides` — optional object mapping a template slot id to a count derivation, `cnt` or `ctd`.
 
@@ -74,7 +74,7 @@ Exact template binding to build and apply in this call (_available September 202
   "templatePlan": {
     "templateName": "bar-basic",
     "title": "Sales by Region",
-    "datasource": "Orders",
+    "datasourceId": "Orders",
     "fieldMapping": {
       "cat": "[Orders].[none:Region:nk]",
       "val": "[Orders].[sum:Sales:qk]"
@@ -84,27 +84,27 @@ Exact template binding to build and apply in this call (_available September 202
 ```
 
 :::note
-Template "the template name" is not available. Template "the template name" could not be read. Template "the template name" is not eligible for worksheet template application. Template "the template name" did not produce a complete worksheet artifact. Datasource "the name you passed" is not a unique live datasource name or caption. Datasource "the name you passed" does not match the bound datasource "the datasource the mapping resolved to". fieldMapping must contain 1-32 template slot bindings. An aggregation override for a slot cannot be honored when the binding emits a different aggregation than the one requested. The refusal names the requested aggregation, the slot, and the field reference the binding emits. Already aggregated fields retain their existing calculation. Drop the override to use that calculation, or bind a row-level field for the requested aggregation. No worksheet artifact was produced. topN could not be applied to template "the template name": the refusal includes the reason.
+Template "the template name" is not available. Template "the template name" could not be read. Template "the template name" is not eligible for worksheet template application. Template "the template name" did not produce a complete worksheet artifact. Datasource "the id you passed" is not a unique live datasource id or caption. Datasource "the id you passed" does not match the bound datasource "the datasource the mapping resolved to". fieldMapping must contain 1-32 template slot bindings. An aggregation override for a slot cannot be honored when the binding emits a different aggregation than the one requested. The refusal names the requested aggregation, the slot, and the field reference the binding emits. Already aggregated fields retain their existing calculation. Drop the override to use that calculation, or bind a row-level field for the requested aggregation. No worksheet artifact was produced. topN could not be applied to template "the template name": the refusal includes the reason.
 :::
 
 <hr />
 
-### `worksheetName`
+### `worksheetId`
 
-Existing worksheet id or name to update (_available September 2026 and later_ for matching by id). **Optional for a cached-file apply** — when omitted, the name is inferred from the cached fragment — and **optional for an artifact apply or a template-plan apply**, where it must match the artifact or plan title. When supplied, this must match the `name` attribute on the top-level `<worksheet>` element in the XML you supply. Range: 1-255 characters.
+%ecapi_name% id of the existing worksheet to update, as returned by `get-sheets`. **Cached-file apply only, and optional** — when omitted, the target is inferred from the cached fragment. Passing it with `artifactId` or `templatePlan` is refused. When supplied, it must match the `<simple-id uuid>` of the top-level `<worksheet>` element in the XML you supply; for a fragment without a `<simple-id>`, the worksheet's name is accepted instead and must match that element's `name` attribute. Range: 1-255 characters.
 
-#### Name match gate
+#### Identity gate
 
-Before anything is sent to %product_name%, the caller's `worksheetName` must agree with the `<worksheet name>` in the authored XML (compared after trimming and Unicode normalization). On a mismatch the tool returns an actionable error naming both values instead of applying the wrong worksheet. A cached file holding a whole `<workbook>` document is also rejected here: this tool expects a single `<worksheet name="...">` fragment, and the error tells you how to pull that one element out of the file and splice your edit back into it.
+Before anything is sent to %product_name%, `worksheetId` must identify the `<worksheet>` in the authored XML: it must equal the fragment's `<simple-id uuid>`, or, as a fallback, its `<worksheet name>` (compared after trimming and Unicode normalization). On a mismatch the tool returns an actionable error that names the file's worksheet and asks for its id instead of applying the wrong worksheet. A cached file holding a whole `<workbook>` document is also rejected here: this tool expects a single `<worksheet name="...">` fragment, and the error tells you how to pull that one element out of the file and splice your edit back into it.
 
 #### Example
 
 ```json
-{ "worksheetName": "Sales by Region" }
+{ "worksheetId": "{6A1E3C5B-2D4F-4A6B-8C9D-0E1F2A3B4C5D}" }
 ```
 
 :::note
-Provide exactly one apply mode: artifactId, templatePlan, or worksheetFile (worksheetName optional). worksheetName "the name you passed" must match artifact title "the artifact title". worksheetName "the name you passed" must match templatePlan.title "the plan title".
+Provide exactly one apply mode: artifactId, templatePlan, or worksheetFile (with optional worksheetId).
 :::
 
 <hr />
@@ -124,7 +124,7 @@ The path must be a regular file inside the Desktop cache directory. A path outsi
 #### Example
 
 ```json
-{ "worksheetName": "Sales by Region", "worksheetFile": "/Users/me/.tableau-mcp/cache/worksheet-Sales_by_Region-abc123.xml" }
+{ "worksheetId": "{6A1E3C5B-2D4F-4A6B-8C9D-0E1F2A3B4C5D}", "worksheetFile": "/Users/me/.tableau-mcp/cache/worksheet-Sales_by_Region-abc123.xml" }
 ```
 
 <hr />

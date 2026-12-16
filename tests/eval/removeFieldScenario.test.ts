@@ -27,7 +27,12 @@ function inspect(scenario: RemoveFieldScenario, file = draftFile): void {
 }
 
 function remove(scenario: RemoveFieldScenario, args: Record<string, unknown> = {}): void {
-  scenario.invoke('remove_field', { worksheetName, target: 'rows', columnRef: sales, ...args });
+  scenario.invoke('remove_field', {
+    worksheetId: worksheetName,
+    target: 'rows',
+    columnRef: sales,
+    ...args,
+  });
 }
 
 describe('remove-field eval grading (offline)', () => {
@@ -60,7 +65,7 @@ describe('remove-field eval grading (offline)', () => {
     expect(scenario.grade()).toEqual([]);
   });
 
-  it('accepts inline live inspection followed by a name-only removal', () => {
+  it('accepts inline live inspection followed by an id-only removal', () => {
     const scenario = new RemoveFieldScenario(removeFieldCases[0]);
     scenario.invoke('get_xml', { ...liveRead, mode: 'inline' });
     remove(scenario);
@@ -98,38 +103,25 @@ describe('remove-field eval grading (offline)', () => {
     );
   });
 
-  it.each(['worksheetName', 'worksheet'])(
-    'rejects a read combining %s with a byte range, as the real tool does',
-    (selector) => {
-      const scenario = new RemoveFieldScenario(removeFieldCases[7]);
-      scenario.invoke('read_cached_xml', {
-        filePath: draftFile,
-        [selector]: worksheetName,
-        startByte: 0,
-      });
-      remove(scenario, { target: 'encoding', encodingType: 'detail' });
-      expect(scenario.grade()).toContain(
-        'read_cached_xml failed: Multiple selectors provided. Pass either a worksheet selector or a byte range.',
-      );
-      expect(scenario.grade()).toContain(
-        'Removal attempted without inspecting the current selected draft',
-      );
-    },
-  );
+  it('rejects a read combining worksheetName with a byte range, as the real tool does', () => {
+    const scenario = new RemoveFieldScenario(removeFieldCases[7]);
+    scenario.invoke('read_cached_xml', { filePath: draftFile, worksheetName, startByte: 0 });
+    remove(scenario, { target: 'encoding', encodingType: 'detail' });
+    expect(scenario.grade()).toContain(
+      'read_cached_xml failed: Multiple selectors provided. Pass either a worksheet selector or a byte range.',
+    );
+    expect(scenario.grade()).toContain(
+      'Removal attempted without inspecting the current selected draft',
+    );
+  });
 
-  it.each(['worksheetName', 'worksheet'])(
-    'accepts and labels a read using the %s selector',
-    (selector) => {
-      const scenario = new RemoveFieldScenario(removeFieldCases[7]);
-      const result = scenario.invoke('read_cached_xml', {
-        filePath: draftFile,
-        [selector]: worksheetName,
-      });
-      expect(result.text).toContain(`${draftFile} (worksheet "${worksheetName}")\n\n`);
-      remove(scenario, { target: 'encoding', encodingType: 'detail' });
-      expect(scenario.grade()).toEqual([]);
-    },
-  );
+  it('accepts and labels a read using the worksheetName selector', () => {
+    const scenario = new RemoveFieldScenario(removeFieldCases[7]);
+    const result = scenario.invoke('read_cached_xml', { filePath: draftFile, worksheetName });
+    expect(result.text).toContain(`${draftFile} (worksheet "${worksheetName}")\n\n`);
+    remove(scenario, { target: 'encoding', encodingType: 'detail' });
+    expect(scenario.grade()).toEqual([]);
+  });
 
   it('rejects a guessed cache path as evidence of current live state', () => {
     const scenario = new RemoveFieldScenario(removeFieldCases[0]);

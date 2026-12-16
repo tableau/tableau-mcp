@@ -23,6 +23,8 @@ vi.mock('../../../desktop/cachePath.js', async (importOriginal) => ({
 }));
 vi.mock('fs');
 
+const DASHBOARD_ID = '{3F2A9C1E-5B7D-4E8F-9A0B-1C2D3E4F5A6B}';
+
 describe('applyDashboardTool', () => {
   const resultSchema = z.object({ message: z.string() });
   const structuredSchema = z.object({
@@ -50,7 +52,7 @@ describe('applyDashboardTool', () => {
     expect(tool.description).toContain('freshness check');
     expect(tool.paramsSchema).toMatchObject({
       session: expect.any(Object),
-      dashboardName: expect.any(Object),
+      dashboardId: expect.any(Object),
       dashboardFile: expect.any(Object),
     });
     expect(tool.annotations).toMatchObject({ readOnlyHint: false });
@@ -58,13 +60,18 @@ describe('applyDashboardTool', () => {
 
   it('should successfully apply dashboard XML in inline mode', async () => {
     const mockXml = '<dashboard name="Sales Dashboard"><zones></zones></dashboard>';
-    vi.spyOn(loadDashboardXmlModule, 'loadDashboardXml').mockResolvedValue(
-      Ok({ validationWarnings: [], documentWarnings: [] }),
-    );
+    const loadSpy = vi
+      .spyOn(loadDashboardXmlModule, 'loadDashboardXml')
+      .mockResolvedValue(
+        Ok({ validationWarnings: [], documentWarnings: [], appliedName: 'Sales Dashboard' }),
+      );
 
     const result = await getToolResult({
       dashboardXml: mockXml,
     });
+    expect(loadSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ dashboardName: DASHBOARD_ID, xml: mockXml }),
+    );
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
@@ -232,14 +239,14 @@ describe('applyDashboardTool', () => {
 
 async function getToolResult({
   session = '12345',
-  dashboardName = 'Sales Dashboard',
+  dashboardId = DASHBOARD_ID,
   dashboardFile,
   dashboardXml,
   mockExecutor = vi.fn().mockResolvedValue({}),
   customSignal,
 }: {
   session?: string;
-  dashboardName?: string;
+  dashboardId?: string;
   dashboardFile?: string;
   dashboardXml?: string;
   mockExecutor?: TableauDesktopToolContext['getExecutor'];
@@ -260,5 +267,5 @@ async function getToolResult({
     getExecutor: mockExecutor,
     ...(customSignal && { signal: customSignal }),
   };
-  return await callback({ session, dashboardName, dashboardFile }, extra);
+  return await callback({ session, dashboardId, dashboardFile }, extra);
 }

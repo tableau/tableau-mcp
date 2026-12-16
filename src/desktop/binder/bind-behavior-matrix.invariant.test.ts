@@ -25,7 +25,7 @@ import type { BindingProposal } from './validate.js';
 //
 // bindTemplate is called with the TBM-derived runtime descriptors and NO proposal / NO
 // llmPropose, so every result
-// is the pure Call-1 no-LLM decision: 'bound' (used_llm=false) or 'propose'.
+// is the pure Call-1 no-LLM decision: 'bound' (usedLlm=false) or 'propose'.
 
 const FIXTURE = fs.readFileSync(
   path.join(process.cwd(), 'src', 'desktop', 'binder', 'fixtures', 'superstore-scratch-ref.xml'),
@@ -89,7 +89,7 @@ function withExtractApproxCount(field: string, count: number): string {
   return FIXTURE.slice(0, end) + extract + FIXTURE.slice(end);
 }
 
-// ── KNOWN ONE-SHOTS (bound, used_llm=false, correct template) ─────────────────
+// ── KNOWN ONE-SHOTS (bound, usedLlm=false, correct template) ─────────────────
 const ONE_SHOTS: ReadonlyArray<readonly [ask: string, template: string]> = [
   ['bar chart of Sales by Sub-Category', 'ranking-ordered-bar'],
   ['grouped bar chart of Sales by Category and Region', 'magnitude-paired-bar'],
@@ -178,7 +178,7 @@ const SAFE_PROPOSES: ReadonlyArray<readonly [ask: string, why: string]> = [
 // ── DISCOVER-AND-PIN: eligible templates NOT in the one-shot list. Natural ask built from
 //    the manifest's intent keywords + Superstore fields, RUN once, observed status pinned as
 //    pinned-current-behavior (no behavior change — this pins what IS). ─────────────
-// Pinned BOUND (bound → assert template + used_llm=false):
+// Pinned BOUND (bound → assert template + usedLlm=false):
 const PINNED_BOUND: ReadonlyArray<readonly [ask: string, template: string, note: string]> = [
   [
     'funnel chart of Sales by Segment',
@@ -257,11 +257,11 @@ describe('binder/bind-behavior-matrix — fixture contract', () => {
 });
 
 describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
-  it.each(ONE_SHOTS)('%s → bound %s (used_llm=false)', async (ask, template) => {
+  it.each(ONE_SHOTS)('%s → bound %s (usedLlm=false)', async (ask, template) => {
     const res = await bind(ask);
     expect(res.status).toBe('bound');
     if (res.status === 'bound') {
-      expect(res.used_llm).toBe(false);
+      expect(res.usedLlm).toBe(false);
       expect(res.args.template_name).toBe(template);
       expect(res.args.template_parameters.DATASOURCE).toBe(EXPECTED_DATASOURCE);
     }
@@ -271,7 +271,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     const res = await bind('bubble chart of Sales versus Profit by Product Name sized by Quantity');
     expect(res.status).toBe('bound');
     if (res.status !== 'bound') return;
-    expect(res.used_llm).toBe(false);
+    expect(res.usedLlm).toBe(false);
     expect(res.args.field_mapping).toEqual({
       '{{field_base_1}}': '[Sample - Superstore].[avg:Profit:qk]',
       '{{field_base_2}}': '[Sample - Superstore].[sum:Sales:qk]',
@@ -441,11 +441,11 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     );
     expect(res.status, JSON.stringify(res)).toBe('propose');
     if (res.status !== 'propose') return;
-    expect(res.decline_reason.detail).toContain('"State/Province"');
-    expect(res.decline_reason.detail).toContain('49');
-    expect(res.decline_reason.detail).toContain('sorted bar');
-    expect(res.decline_reason.detail).toContain('ranking-ordered-bar');
-    expect(res.decline_reason.detail).not.toContain('lower-cardinality');
+    expect(res.declineReason.detail).toContain('"State/Province"');
+    expect(res.declineReason.detail).toContain('49');
+    expect(res.declineReason.detail).toContain('sorted bar');
+    expect(res.declineReason.detail).toContain('ranking-ordered-bar');
+    expect(res.declineReason.detail).not.toContain('lower-cardinality');
   });
 
   it('offers ranking-ordered-bar as a Call 2 choice when the pie gate fires', async () => {
@@ -455,9 +455,9 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     );
     expect(res.status, JSON.stringify(res)).toBe('propose');
     if (res.status !== 'propose') return;
-    const bar = res.llm_input.candidate_templates.find((t) => t.template === 'ranking-ordered-bar');
+    const bar = res.llmInput.candidateTemplates.find((t) => t.template === 'ranking-ordered-bar');
     expect(bar).toBeDefined();
-    expect(res.llm_input.fields.map((f) => f.name)).toEqual(
+    expect(res.llmInput.fields.map((f) => f.name)).toEqual(
       expect.arrayContaining(['State/Province', 'Sales']),
     );
     const proposal = {
@@ -465,8 +465,8 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       title: 'Sales by State/Province',
       confidence: 1,
       bindings: [
-        { slot_id: 'field_base_1', field: 'State/Province' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'State/Province' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
     };
     const call2 = await bindTemplate({
@@ -486,14 +486,14 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       workbookXml: withExtractApproxCount('State/Province', 49),
       manifests,
       llmPropose: async (input) => {
-        seen = input.candidate_templates.map((t) => t.template);
+        seen = input.candidateTemplates.map((t) => t.template);
         return {
           template: 'ranking-ordered-bar',
           title: 'Sales by State/Province',
           confidence: 1,
           bindings: [
-            { slot_id: 'field_base_1', field: 'State/Province' },
-            { slot_id: 'field_base_2', field: 'Sales' },
+            { slotId: 'field_base_1', field: 'State/Province' },
+            { slotId: 'field_base_2', field: 'Sales' },
           ],
         };
       },
@@ -501,7 +501,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     expect(seen).toContain('ranking-ordered-bar');
     expect(res.status, JSON.stringify(res)).toBe('bound');
     if (res.status !== 'bound') return;
-    expect(res.used_llm).toBe(true);
+    expect(res.usedLlm).toBe(true);
     expect(res.args.template_name).toBe('ranking-ordered-bar');
     expect(Object.values(res.args.field_mapping)).toEqual(
       expect.arrayContaining([
@@ -511,15 +511,15 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     );
   });
 
-  describe('keep_large_pie (user-confirmed large pie)', () => {
+  describe('keepLargePie (user-confirmed large pie)', () => {
     const ask = 'pie chart of Sales by State/Province';
     const pie = (measure = 'Sales'): BindingProposal => ({
       template: 'part-to-whole-pie-chart',
       title: 'Sales by State/Province',
       confidence: 1,
       bindings: [
-        { slot_id: 'field_base_1', field: 'State/Province' },
-        { slot_id: 'field_base_2', field: measure },
+        { slotId: 'field_base_1', field: 'State/Province' },
+        { slotId: 'field_base_2', field: measure },
       ],
     });
     const call2 = (
@@ -540,16 +540,16 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       expect(res.status, JSON.stringify(res)).toBe('escalate');
       if (res.status !== 'escalate') return;
       expect(res.blockers).toHaveLength(1);
-      expect(res.blockers[0].pie_slice_gate).toBe(true);
+      expect(res.blockers[0].pieSliceGate).toBe(true);
       expect(res.blockers[0].detail).toContain('49');
       expect(res.blockers[0].detail).toContain('ranking-ordered-bar');
     });
 
-    it('binds the same 49-slice pie proposal when the user confirmed keep_large_pie', async () => {
+    it('binds the same 49-slice pie proposal when the user confirmed keepLargePie', async () => {
       const res = await call2(pie(), { keepLargePie: true });
       expect(res.status, JSON.stringify(res)).toBe('bound');
       if (res.status !== 'bound') return;
-      expect(res.used_llm).toBe(true);
+      expect(res.usedLlm).toBe(true);
       expect(res.args.template_name).toBe('part-to-whole-pie-chart');
       expect(Object.values(res.args.field_mapping)).toEqual(
         expect.arrayContaining(['[Sample - Superstore].[none:State/Province:nk]']),
@@ -564,7 +564,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       expect(res.status, JSON.stringify(res)).toBe('escalate');
       if (res.status !== 'escalate') return;
       expect(res.blockers.map((b) => b.detail).join(' ')).toContain('donut');
-      expect(res.blockers.some((b) => b.pie_slice_gate)).toBe(false);
+      expect(res.blockers.some((b) => b.pieSliceGate)).toBe(false);
     });
 
     it('has no effect on a non-pie template', async () => {
@@ -593,12 +593,12 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       const res = await bind(ask, withExtractApproxCount('State/Province', 49));
       expect(res.status, JSON.stringify(res)).toBe('propose');
       if (res.status !== 'propose') return;
-      expect(res.decline_reason.detail).toContain('keep_large_pie:true');
-      expect(res.decline_reason.detail).toContain('explicitly');
-      expect(res.decline_reason.detail).toContain('blocks it once');
-      expect(res.decline_reason.detail).toContain('Never set keep_large_pie');
-      expect(res.decline_reason.detail).not.toContain('Stop calling');
-      expect(res.decline_reason.detail).not.toContain('build-worksheets-from-templates');
+      expect(res.declineReason.detail).toContain('keepLargePie:true');
+      expect(res.declineReason.detail).toContain('explicitly');
+      expect(res.declineReason.detail).toContain('blocks it once');
+      expect(res.declineReason.detail).toContain('Never set keepLargePie');
+      expect(res.declineReason.detail).not.toContain('Stop calling');
+      expect(res.declineReason.detail).not.toContain('build-worksheets-from-templates');
     });
   });
 
@@ -663,7 +663,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     const res = await bind('symbol map of Sales by Country/Region for the admin dashboard');
     expect(res.status, JSON.stringify(res)).toBe('propose');
     if (res.status === 'propose') {
-      expect(res.decline_reason.code).toBe('no_llm_classifier_declined');
+      expect(res.declineReason.code).toBe('no_llm_classifier_declined');
     }
   });
 
@@ -693,7 +693,7 @@ describe('binder/bind-behavior-matrix — DISCOVER-AND-PIN (pinned-current-behav
     const res = await bind(ask);
     expect(res.status, `${ask} pinned bound`).toBe('bound');
     if (res.status === 'bound') {
-      expect(res.used_llm).toBe(false);
+      expect(res.usedLlm).toBe(false);
       expect(res.args.template_name).toBe(template);
       expect(res.args.template_parameters.DATASOURCE).toBe(EXPECTED_DATASOURCE);
     }

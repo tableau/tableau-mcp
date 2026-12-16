@@ -23,7 +23,7 @@
 //   manifestHash  = sha256(stableStringify(sorted manifest entries))  // every manifest's full content
 //   normalizedAsk = ask.trim().replace(/\s+/g," ")             // whitespace-only normalization; CASE PRESERVED
 //   key           = [schemaHash, manifestHash, String(minConfidence), normalizedAsk].join("\u0000")
-//                   plus a trailing "keep_large_pie" part when that flag is set
+//                   plus a trailing "keepLargePie" part when that flag is set
 //
 // The whole bind result is a pure function of (ask, SchemaSummary, manifests,
 // proposal, minConfidence) — `bindTemplate` reads the workbook XML ONLY through
@@ -233,7 +233,7 @@ export function createMemoizedBinder(opts: MemoizedBinderOptions = {}): Memoized
       manifestHash,
       String(minConf),
       normalizedAsk,
-      ...(args.keepLargePie === true ? ['keep_large_pie'] : []),
+      ...(args.keepLargePie === true ? ['keepLargePie'] : []),
     ].join(SEP);
     return { key, schemaHash, manifestHash, normalizedAsk };
   }

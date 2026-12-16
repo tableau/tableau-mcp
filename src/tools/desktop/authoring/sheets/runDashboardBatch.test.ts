@@ -38,7 +38,7 @@ vi.mock('./composeDashboardCore.js', async (importOriginal) => {
 
 const BATCH = {
   dashboardName: 'Executive Overview',
-  existingWorksheetNames: ['Existing'],
+  existingWorksheetIds: ['Existing'],
   title: 'Executive Overview',
   layoutType: 'columns' as const,
 };
@@ -125,7 +125,7 @@ describe('runDashboardBatchTool', () => {
         artifactIds: ['a1', 'a2'],
         dashboardName: BATCH.dashboardName,
         layoutType: 'executive-summary',
-        kpiWorksheetNames: ['New A'],
+        kpiWorksheetIds: ['New A'],
       }).success,
     ).toBe(true);
     expect(schema.safeParse({ session: '12345', ...BATCH }).success).toBe(true);
@@ -136,27 +136,26 @@ describe('runDashboardBatchTool', () => {
       schema.safeParse({ session: '12345', artifactIds: Array(8).fill('a'), ...BATCH }).success,
     ).toBe(false);
     expect(
-      schema.safeParse({ session: '12345', ...BATCH, existingWorksheetNames: Array(7).fill('a') })
+      schema.safeParse({ session: '12345', ...BATCH, existingWorksheetIds: Array(7).fill('a') })
         .success,
     ).toBe(true);
     expect(
-      schema.safeParse({ session: '12345', ...BATCH, existingWorksheetNames: Array(8).fill('a') })
+      schema.safeParse({ session: '12345', ...BATCH, existingWorksheetIds: Array(8).fill('a') })
         .success,
     ).toBe(false);
-    expect(
-      schema.safeParse({ session: '12345', ...BATCH, existingWorksheetNames: [] }).success,
-    ).toBe(true);
-    expect(schema.safeParse({ session: '12345', ...BATCH, kpiWorksheetNames: [] }).success).toBe(
+    expect(schema.safeParse({ session: '12345', ...BATCH, existingWorksheetIds: [] }).success).toBe(
+      true,
+    );
+    expect(schema.safeParse({ session: '12345', ...BATCH, kpiWorksheetIds: [] }).success).toBe(
       true,
     );
     expect(
-      schema.safeParse({ session: '12345', ...BATCH, kpiWorksheetNames: Array(6).fill('a') })
-        .success,
+      schema.safeParse({ session: '12345', ...BATCH, kpiWorksheetIds: Array(6).fill('a') }).success,
     ).toBe(false);
     const tooLong = 'x'.repeat(256);
     expect(schema.safeParse({ ...BATCH, artifactIds: [tooLong] }).success).toBe(false);
     expect(schema.safeParse({ ...BATCH, dashboardName: tooLong }).success).toBe(false);
-    expect(schema.safeParse({ ...BATCH, existingWorksheetNames: [tooLong] }).success).toBe(false);
+    expect(schema.safeParse({ ...BATCH, existingWorksheetIds: [tooLong] }).success).toBe(false);
     expect(schema.safeParse({ ...BATCH, title: tooLong }).success).toBe(false);
 
     const entry = await getDesktopToolListEntry(tool);
@@ -173,10 +172,10 @@ describe('runDashboardBatchTool', () => {
         },
         artifactIds: { type: 'array', items: { type: 'string' } },
         dashboardName: { type: 'string' },
-        existingWorksheetNames: {
+        existingWorksheetIds: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Live non-KPI chart worksheet names in dashboard order.',
+          description: 'Live non-KPI chart worksheet ids in dashboard order.',
         },
         title: { type: 'string' },
         layoutType: {
@@ -184,20 +183,20 @@ describe('runDashboardBatchTool', () => {
           description: 'Dashboard layout; executive-summary uses KPI and chart roles.',
         },
         gridColumns: { type: 'integer' },
-        kpiWorksheetNames: {
+        kpiWorksheetIds: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Live KPI worksheet names in display order from left to right.',
+          description: 'KPI worksheet or artifact ids in display order from left to right.',
         },
         replaceExisting: { type: 'boolean' },
       },
       required: expect.arrayContaining(['dashboardName']),
     });
-    expect(entry.inputSchema.required).not.toContain('existingWorksheetNames');
+    expect(entry.inputSchema.required).not.toContain('existingWorksheetIds');
     expect(entry.inputSchema.required).not.toContain('replaceExisting');
     expect(entry.inputSchema.properties).not.toHaveProperty('tasks');
     expect(entry._meta).toEqual({ 'anthropic/alwaysLoad': true });
-    expect(JSON.stringify(getModelFacingToolEntry(entry)).length).toBe(1_273);
+    expect(JSON.stringify(getModelFacingToolEntry(entry)).length).toBe(1_272);
   });
 
   it('records bounded success telemetry without workbook identifiers', async () => {
@@ -365,7 +364,7 @@ describe('runDashboardBatchTool', () => {
   });
 
   it('rejects missing existing worksheets before writing', async () => {
-    const missing = await callBatch([], { existingWorksheetNames: ['Missing'] });
+    const missing = await callBatch([], { existingWorksheetIds: ['Missing'] });
 
     expect(bodyOf(missing)).toMatchObject({ applied: false, retrySafe: true });
   });
@@ -378,7 +377,7 @@ describe('runDashboardBatchTool', () => {
     const harness = statefulExecutor({ initialXml: unrenderedXml });
 
     const result = await callBatch([], {
-      existingWorksheetNames: ['Empty'],
+      existingWorksheetIds: ['Empty'],
       executor: harness.executor,
     });
 
@@ -405,7 +404,7 @@ describe('runDashboardBatchTool', () => {
       store: artifactStore(['a1'], { titles: { a1: 'Executive Overview' } }),
     });
     const tooMany = await callBatch(['a1'], {
-      existingWorksheetNames: ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7'],
+      existingWorksheetIds: ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7'],
       executor: statefulExecutor({
         initialXml: renderedWorkbook(['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']),
       }).executor,
@@ -420,7 +419,7 @@ describe('runDashboardBatchTool', () => {
     const harness = statefulExecutor();
 
     const result = await callBatch([], {
-      existingWorksheetNames: ['Existing A', 'Existing B'],
+      existingWorksheetIds: ['Existing A', 'Existing B'],
       executor: harness.executor,
     });
 
@@ -438,13 +437,52 @@ describe('runDashboardBatchTool', () => {
     });
   });
 
+  it('resolves worksheet ids, KPI artifact ids, and returns the composed ids', async () => {
+    const idA = '{AAAAAAAA-0000-0000-0000-000000000001}';
+    const idB = '{BBBBBBBB-0000-0000-0000-000000000002}';
+    const idNew = '{CCCCCCCC-0000-0000-0000-000000000003}';
+    const harness = statefulExecutor({
+      initialXml: WORKBOOK_XML.replace(
+        '<worksheet name="Existing A">',
+        `<worksheet name="Existing A"><simple-id uuid="${idA}"/>`,
+      ).replace(
+        '<worksheet name="Existing B">',
+        `<worksheet name="Existing B"><simple-id uuid="${idB}"/>`,
+      ),
+    });
+
+    const result = await callBatch(['a1'], {
+      store: artifactStore(['a1'], {
+        worksheetXmls: {
+          a1: `<worksheet name="New A"><simple-id uuid="${idNew}"/><table><rows>New A</rows></table></worksheet>`,
+        },
+      }),
+      existingWorksheetIds: [idB, idA],
+      layoutType: 'executive-summary',
+      kpiWorksheetIds: ['a1'],
+      executor: harness.executor,
+    });
+
+    expect(result.isError).toBe(false);
+    expect(harness.posts[0]).toContain('h="12000" id="11" name="New A" w="100000" x="0" y="6000"');
+    expect(bodyOf(result).steps).toMatchObject([
+      { operation: 'worksheet', artifactId: 'a1', worksheetId: idNew },
+      {
+        operation: 'dashboard',
+        dashboardId: expect.stringMatching(/^\{[0-9A-F-]{36}\}$/),
+        worksheets: ['Existing B', 'Existing A', 'New A'],
+        worksheetIds: [idB, idA, idNew],
+      },
+    ]);
+  });
+
   it('composes an executive summary with KPI worksheets above analytical views', async () => {
     const harness = statefulExecutor();
 
     const result = await callBatch([], {
-      existingWorksheetNames: ['Existing A', 'Existing B'],
+      existingWorksheetIds: ['Existing A', 'Existing B'],
       layoutType: 'executive-summary',
-      kpiWorksheetNames: ['Existing A'],
+      kpiWorksheetIds: ['Existing A'],
       executor: harness.executor,
     });
 
@@ -458,7 +496,7 @@ describe('runDashboardBatchTool', () => {
     );
   });
 
-  it('resolves live KPI role references without duplicating them in existingWorksheetNames', async () => {
+  it('resolves live KPI role references without duplicating them in existingWorksheetIds', async () => {
     const chartNames = ['Trend', 'Top Products', 'Regional Sales', 'Customer Mix'];
     const kpiNames = ['Total Sales', 'Total Profit', 'Total Quantity'];
     const harness = statefulExecutor({
@@ -474,9 +512,9 @@ describe('runDashboardBatchTool', () => {
     });
 
     const result = await callBatch([], {
-      existingWorksheetNames: chartNames,
+      existingWorksheetIds: chartNames,
       layoutType: 'executive-summary',
-      kpiWorksheetNames: kpiNames,
+      kpiWorksheetIds: kpiNames,
       executor: harness.executor,
     });
 
@@ -511,9 +549,9 @@ describe('runDashboardBatchTool', () => {
     const harness = statefulExecutor();
 
     const result = await callBatch([], {
-      existingWorksheetNames: ['Existing A', 'Existing B'],
+      existingWorksheetIds: ['Existing A', 'Existing B'],
       layoutType: 'executive-summary',
-      kpiWorksheetNames: ['Existing A'],
+      kpiWorksheetIds: ['Existing A'],
       executor: harness.executor,
     });
 
@@ -528,9 +566,9 @@ describe('runDashboardBatchTool', () => {
     const harness = statefulExecutor();
 
     const result = await callBatch(['a1', 'a2'], {
-      existingWorksheetNames: [],
+      existingWorksheetIds: [],
       layoutType: 'executive-summary',
-      kpiWorksheetNames: ['New A'],
+      kpiWorksheetIds: ['New A'],
       executor: harness.executor,
     });
 
@@ -543,16 +581,16 @@ describe('runDashboardBatchTool', () => {
   it('rejects unknown KPI names and conflicting free-form layout controls before writing', async () => {
     const missingHarness = statefulExecutor();
     const missing = await callBatch([], {
-      existingWorksheetNames: ['Existing A', 'Existing B'],
+      existingWorksheetIds: ['Existing A', 'Existing B'],
       layoutType: 'executive-summary',
-      kpiWorksheetNames: ['Missing KPI'],
+      kpiWorksheetIds: ['Missing KPI'],
       executor: missingHarness.executor,
     });
     const conflictHarness = statefulExecutor();
     const conflict = await callBatch([], {
-      existingWorksheetNames: ['Existing A', 'Existing B'],
+      existingWorksheetIds: ['Existing A', 'Existing B'],
       layoutType: 'executive-summary',
-      kpiWorksheetNames: ['Existing A'],
+      kpiWorksheetIds: ['Existing A'],
       gridColumns: 2,
       executor: conflictHarness.executor,
     });
@@ -564,7 +602,7 @@ describe('runDashboardBatchTool', () => {
         expect.objectContaining({
           stage: 'kpiWorksheet',
           error:
-            'Missing live KPI worksheet name(s): "Missing KPI". Create or render each KPI worksheet, or correct kpiWorksheetNames; then retry with the same executive-summary layout.',
+            'Missing live KPI worksheet(s): "Missing KPI". Create or render each KPI worksheet, or correct kpiWorksheetIds; then retry with the same executive-summary layout.',
         }),
       ],
     });
@@ -587,9 +625,9 @@ describe('runDashboardBatchTool', () => {
     const harness = statefulExecutor({ initialXml: renderedWorkbook(names) });
 
     const result = await callBatch([], {
-      existingWorksheetNames: names.slice(0, 5),
+      existingWorksheetIds: names.slice(0, 5),
       layoutType: 'executive-summary',
-      kpiWorksheetNames: names.slice(5),
+      kpiWorksheetIds: names.slice(5),
       executor: harness.executor,
     });
 
@@ -610,28 +648,28 @@ describe('runDashboardBatchTool', () => {
     {
       name: 'a missing KPI list',
       worksheetNames: ['Existing A', 'Existing B'],
-      kpiWorksheetNames: undefined,
+      kpiWorksheetIds: undefined,
       error: 'layoutType "executive-summary" requires at least one KPI worksheet name.',
     },
     {
       name: 'duplicate KPI names',
       worksheetNames: ['Existing A', 'Existing B'],
-      kpiWorksheetNames: ['Existing A', 'Existing A'],
+      kpiWorksheetIds: ['Existing A', 'Existing A'],
       error: 'Duplicate KPI worksheet name(s): "Existing A".',
     },
     {
       name: 'only KPI worksheets',
       worksheetNames: ['Existing A', 'Existing B'],
-      kpiWorksheetNames: ['Existing A', 'Existing B'],
+      kpiWorksheetIds: ['Existing A', 'Existing B'],
       error: 'layoutType "executive-summary" requires at least one non-KPI worksheet.',
     },
-  ])('rejects $name before writing', async ({ worksheetNames, kpiWorksheetNames, error }) => {
+  ])('rejects $name before writing', async ({ worksheetNames, kpiWorksheetIds, error }) => {
     const harness = statefulExecutor();
 
     const result = await callBatch([], {
-      existingWorksheetNames: worksheetNames,
+      existingWorksheetIds: worksheetNames,
       layoutType: 'executive-summary',
-      kpiWorksheetNames,
+      kpiWorksheetIds,
       executor: harness.executor,
     });
 
@@ -648,7 +686,7 @@ describe('runDashboardBatchTool', () => {
     async (layoutType) => {
       const absent = statefulExecutor();
       const empty = statefulExecutor();
-      const options = { existingWorksheetNames: ['Existing A', 'Existing B'], layoutType };
+      const options = { existingWorksheetIds: ['Existing A', 'Existing B'], layoutType };
 
       const composeRequests = (): unknown[] =>
         vi
@@ -659,12 +697,14 @@ describe('runDashboardBatchTool', () => {
       vi.mocked(composeDashboardCore.buildDashboardCandidateXml).mockClear();
       const emptyResult = await callBatch([], {
         ...options,
-        kpiWorksheetNames: [],
+        kpiWorksheetIds: [],
         executor: empty.executor,
       });
 
       expect(emptyResult.isError).toBe(false);
-      expect(bodyOf(emptyResult)).toEqual(bodyOf(absentResult));
+      expect(withoutDashboardId(bodyOf(emptyResult))).toEqual(
+        withoutDashboardId(bodyOf(absentResult)),
+      );
       expect(empty.posts).toHaveLength(1);
       expect(composeRequests()).toEqual(absentRequests);
       expect(absentRequests).toEqual([{ layoutType }]);
@@ -674,12 +714,12 @@ describe('runDashboardBatchTool', () => {
 
   it('logs an empty KPI list like an absent one', async () => {
     const notify = vi.spyOn(Tool.prototype, 'notifyInvocation').mockImplementation(() => {});
-    const loggedArgs = async (kpiWorksheetNames?: string[]): Promise<unknown> => {
+    const loggedArgs = async (kpiWorksheetIds?: string[]): Promise<unknown> => {
       notify.mockClear();
       await callBatch([], {
-        existingWorksheetNames: ['Existing A', 'Existing B'],
+        existingWorksheetIds: ['Existing A', 'Existing B'],
         layoutType: 'rows',
-        kpiWorksheetNames,
+        kpiWorksheetIds,
       });
       return notify.mock.calls[0]?.[0].args;
     };
@@ -705,9 +745,9 @@ describe('runDashboardBatchTool', () => {
     const harness = statefulExecutor();
 
     const result = await callBatch([], {
-      existingWorksheetNames: c.worksheetNames,
+      existingWorksheetIds: c.worksheetNames,
       layoutType: 'executive-summary',
-      kpiWorksheetNames: [],
+      kpiWorksheetIds: [],
       executor: harness.executor,
     });
 
@@ -728,7 +768,7 @@ describe('runDashboardBatchTool', () => {
     });
 
     const resultPromise = callBatch([], {
-      existingWorksheetNames: ['Top Products'],
+      existingWorksheetIds: ['Top Products'],
       executor: harness.executor,
     });
     await vi.runAllTimersAsync();
@@ -763,7 +803,7 @@ describe('runDashboardBatchTool', () => {
 
       const resultPromise = callBatch(['a1'], {
         store: artifactStore(['a1'], { worksheetXmls }),
-        existingWorksheetNames: [],
+        existingWorksheetIds: [],
         executor: harness.executor,
       });
       await vi.runAllTimersAsync();
@@ -787,7 +827,7 @@ describe('runDashboardBatchTool', () => {
 
       const resultPromise = callBatch(['a1'], {
         store: artifactStore(['a1'], { worksheetXmls }),
-        existingWorksheetNames: [],
+        existingWorksheetIds: [],
         executor: harness.executor,
       });
       await vi.runAllTimersAsync();
@@ -819,7 +859,7 @@ describe('runDashboardBatchTool', () => {
     });
     const warningResult = await callBatch(ids, {
       store: artifactStore(ids, { titles, worksheetXmls: warningXmls }),
-      existingWorksheetNames: [],
+      existingWorksheetIds: [],
       executor: warningHarness.executor,
     });
 
@@ -838,7 +878,7 @@ describe('runDashboardBatchTool', () => {
     });
     const failurePromise = callBatch(ids, {
       store: artifactStore(ids, { titles, worksheetXmls: failedXmls }),
-      existingWorksheetNames: [],
+      existingWorksheetIds: [],
       executor: failureHarness.executor,
     });
     await vi.runAllTimersAsync();
@@ -855,8 +895,8 @@ async function callBatch(
     store?: TemplateArtifactStore;
     signal?: AbortSignal;
     executor?: ExternalApiToolExecutor;
-    existingWorksheetNames?: string[];
-    kpiWorksheetNames?: string[];
+    existingWorksheetIds?: string[];
+    kpiWorksheetIds?: string[];
     layoutType?: 'auto-grid' | 'rows' | 'columns' | 'executive-summary';
     gridColumns?: number;
   } = {},
@@ -872,10 +912,10 @@ async function callBatch(
       ...BATCH,
       gridColumns: options.gridColumns,
       layoutType: options.layoutType ?? BATCH.layoutType,
-      kpiWorksheetNames: options.kpiWorksheetNames,
+      kpiWorksheetIds: options.kpiWorksheetIds,
       replaceExisting: false,
-      ...(options.existingWorksheetNames !== undefined
-        ? { existingWorksheetNames: options.existingWorksheetNames }
+      ...(options.existingWorksheetIds !== undefined
+        ? { existingWorksheetIds: options.existingWorksheetIds }
         : {}),
     },
     {
@@ -1025,4 +1065,11 @@ function stripUuids(xml: string): string {
 function bodyOf(result: CallToolResult): Record<string, any> {
   invariant(result.content[0]?.type === 'text');
   return JSON.parse(result.content[0].text) as Record<string, any>;
+}
+
+function withoutDashboardId(body: Record<string, any>): Record<string, any> {
+  return {
+    ...body,
+    steps: body.steps.map(({ dashboardId: _, ...step }: Record<string, any>) => step),
+  };
 }
