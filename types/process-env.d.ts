@@ -95,6 +95,7 @@ export interface ProcessEnvWeb extends ProcessEnvBase {
 }
 
 export interface ProcessEnvDesktop extends ProcessEnvBase {
+  TABLEAU_DESKTOP_MCP_APPS: string | undefined;
   TABLEAU_DESKTOP_SESSION_ID: string | undefined;
   AGENT_TYPES: string | undefined;
   SYSTEM_PROMPT_VERSION: string | undefined;

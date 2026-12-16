@@ -190,7 +190,7 @@ function resolveColumnProjection(
   return Ok(indexes);
 }
 
-function columnName(column: unknown): string {
+export function columnName(column: unknown): string {
   if (typeof column !== 'object' || column === null || !('name' in column)) return '';
   return typeof column.name === 'string' ? column.name : '';
 }

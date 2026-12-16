@@ -12,6 +12,15 @@ describe('DesktopConfig', () => {
     vi.unstubAllEnvs();
   });
 
+  it.each([
+    ['true', true],
+    ['false', false],
+    [undefined, false],
+  ] as const)('sets desktopMcpApps from TABLEAU_DESKTOP_MCP_APPS=%s', (value, enabled) => {
+    vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', value);
+    expect(new Config().desktopMcpApps).toBe(enabled);
+  });
+
   it('should throw error when TRANSPORT is not stdio', () => {
     vi.stubEnv('TRANSPORT', 'http');
 
