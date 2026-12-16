@@ -78,6 +78,7 @@ type RefineWorksheetToolResult =
   | {
       refined: true;
       operation: RefineOperation;
+      worksheetId: string;
       worksheetName: string;
       message: string;
       applied?: true;
@@ -87,6 +88,7 @@ type RefineWorksheetToolResult =
   | {
       refined: false;
       operation: RefineOperation;
+      worksheetId: string;
       worksheetName?: string;
       reason: string;
       applied?: true;
@@ -94,13 +96,15 @@ type RefineWorksheetToolResult =
       verification?: ReadbackVerificationResult;
     };
 
+type RefineTarget = { worksheetId: string; worksheetName?: string };
+
 /** A hand-back-to-the-standard-path refusal — not an error, so isError stays false. */
 function refusal(
   operation: RefineOperation,
-  worksheetName: string | undefined,
+  target: RefineTarget,
   reason: string,
 ): Ok<RefineWorksheetToolResult> {
-  return new Ok({ refined: false, operation, worksheetName, reason });
+  return new Ok({ refined: false, operation, ...target, reason });
 }
 
 /** Compact one-line summary of the error-severity preflight issues (rule id + message). */
@@ -113,7 +117,7 @@ function formatValidationErrors(issues: ValidationIssue[]): string {
 
 function appliedButUnconfirmed(
   operation: RefineOperation,
-  worksheetName: string,
+  target: Required<RefineTarget>,
   reason: string,
   verification: ReadbackVerificationResult | undefined,
   confirmationStatus: 'failed' | 'skipped',
@@ -138,7 +142,7 @@ function appliedButUnconfirmed(
     retrySafe: false as const,
     stage: 'readback',
     operation,
-    worksheetName,
+    ...target,
     reason: readbackDiffers
       ? `${reason} The write landed but the readback differs from what was asked; do not automatically retry.`
       : `${reason} The write may have landed; do not automatically retry.`,
@@ -248,7 +252,7 @@ export const getRefineWorksheetTool = (
           if (isRoundBarOperation && preset !== 'subtle') {
             return refusal(
               operation,
-              undefined,
+              { worksheetId },
               `${operation} requires preset=subtle; no worksheet change was sent.`,
             );
           }
@@ -280,21 +284,26 @@ export const getRefineWorksheetTool = (
           }
           const sourceXml = fetched.value.xml;
           const canonicalWorksheetName = fetched.value.name;
+          const sourceSimpleId = worksheetFragmentSimpleId(sourceXml);
           // Read back by the fragment's stable simple-id, not the display name, so a rename between
           // this fetch and the readback can't miss.
-          const readbackRef = worksheetFragmentSimpleId(sourceXml) ?? canonicalWorksheetName;
+          const readbackRef = sourceSimpleId ?? canonicalWorksheetName;
+          const target = {
+            worksheetId: sourceSimpleId ?? worksheetId,
+            worksheetName: canonicalWorksheetName,
+          };
 
           if (isRoundBarOperation) {
             const plan = planRoundStackedBar(sourceXml, {
               preset: preset as RoundStackedBarPreset,
             });
             if (!plan.ok) {
-              return refusal(operation, canonicalWorksheetName, plan.reason);
+              return refusal(operation, target, plan.reason);
             }
             if (plan.alreadyRounded) {
               return refusal(
                 operation,
-                canonicalWorksheetName,
+                target,
                 'The worksheet already has the deterministic subtle rounded bar structure; no write was sent.',
               );
             }
@@ -315,7 +324,7 @@ export const getRefineWorksheetTool = (
               return new IncompleteOperationError({
                 refined: 'unknown' as const,
                 operation,
-                worksheetName: canonicalWorksheetName,
+                ...target,
                 mutation: 'unknown' as const,
                 retrySafe: false as const,
                 stage: 'wrapper',
@@ -329,17 +338,13 @@ export const getRefineWorksheetTool = (
               if (fatal) return fatal.toErr();
             }
             if (outcome.state === 'failed') {
-              return refusal(
-                operation,
-                canonicalWorksheetName,
-                `${outcome.stage}: ${outcome.message}`,
-              );
+              return refusal(operation, target, `${outcome.stage}: ${outcome.message}`);
             }
             if (outcome.state === 'unknown') {
               return new IncompleteOperationError({
                 refined: 'unknown' as const,
                 operation,
-                worksheetName: canonicalWorksheetName,
+                ...target,
                 mutation: outcome.mutation,
                 retrySafe: false as const,
                 stage: outcome.stage,
@@ -360,6 +365,7 @@ export const getRefineWorksheetTool = (
             return new Ok({
               refined: true,
               operation,
+              worksheetId: outcome.worksheet.id,
               worksheetName: outcome.worksheet.name,
               verification,
               message:
@@ -387,7 +393,7 @@ export const getRefineWorksheetTool = (
               end: topN?.end as TopNEnd | undefined,
             });
             if (!plan.ok) {
-              return refusal(operation, canonicalWorksheetName, plan.reason);
+              return refusal(operation, target, plan.reason);
             }
             patched = plan.xml;
             const col = plan.filterColumn;
@@ -398,7 +404,7 @@ export const getRefineWorksheetTool = (
               direction: sortDirection?.direction as SortDirection,
             });
             if (!plan.ok) {
-              return refusal(operation, canonicalWorksheetName, plan.reason);
+              return refusal(operation, target, plan.reason);
             }
             patched = plan.xml;
             const col = plan.column;
@@ -410,7 +416,7 @@ export const getRefineWorksheetTool = (
               markType: markType as TableauMarkType,
             });
             if (!plan.ok) {
-              return refusal(operation, canonicalWorksheetName, plan.reason);
+              return refusal(operation, target, plan.reason);
             }
             patched = plan.xml;
             const markClass = plan.markClass;
@@ -437,7 +443,7 @@ export const getRefineWorksheetTool = (
               direction: sortByDirection,
             });
             if (!plan.ok) {
-              return refusal(operation, canonicalWorksheetName, plan.reason);
+              return refusal(operation, target, plan.reason);
             }
             patched = plan.xml;
             const col = plan.column;
@@ -463,7 +469,7 @@ export const getRefineWorksheetTool = (
           if (blockingIssues.length > 0) {
             return refusal(
               operation,
-              canonicalWorksheetName,
+              target,
               `preflight validation failed — not applying. ${formatValidationErrors(blockingIssues)}`,
             );
           }
@@ -522,7 +528,7 @@ export const getRefineWorksheetTool = (
               case 'get-worksheet-xml-error':
                 return appliedButUnconfirmed(
                   operation,
-                  canonicalWorksheetName,
+                  target,
                   `The ${nodeLabel} node could not be confirmed because readback failed: ${error.message}`,
                   verification,
                   'skipped',
@@ -530,7 +536,7 @@ export const getRefineWorksheetTool = (
               case 'execute-command-error':
                 return appliedButUnconfirmed(
                   operation,
-                  canonicalWorksheetName,
+                  target,
                   `The ${nodeLabel} node could not be confirmed because readback failed: ${new DesktopCommandExecutionError(error).message}`,
                   verification,
                   'skipped',
@@ -555,7 +561,7 @@ export const getRefineWorksheetTool = (
               applied: true,
               retrySafe: false,
               operation,
-              worksheetName: canonicalWorksheetName,
+              ...target,
               message: `Applied ${operation} to worksheet "${canonicalWorksheetName}" and confirmed the ${nodeLabel} on readback.${verificationCaveat}`,
               verification,
             });
@@ -570,7 +576,7 @@ export const getRefineWorksheetTool = (
           if (mismatchReason) {
             return appliedButUnconfirmed(
               operation,
-              canonicalWorksheetName,
+              target,
               mismatchReason,
               verification,
               'failed',
@@ -580,7 +586,7 @@ export const getRefineWorksheetTool = (
 
           return appliedButUnconfirmed(
             operation,
-            canonicalWorksheetName,
+            target,
             `The ${nodeLabel} node was not confirmed because the readback did not contain it after ` +
               `${READBACK_POLL_MAX_ATTEMPTS} polls (${READBACK_POLL_INTERVAL_MS}ms apart) — ` +
               'the refinement was not durable, or this is an async-settle miss.',

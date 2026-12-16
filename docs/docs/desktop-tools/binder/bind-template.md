@@ -170,10 +170,10 @@ The id of an existing worksheet to replace in place; omit to create a new sheet.
 `"{6F4D7C1A-2B3E-4F50-8A9B-0C1D2E3F4A5B}"`
 
 :::note[Refusals]
-Checked against the open workbook before the bind runs. The name in the message is the sheet's name when the value matches a worksheet, and the value you passed when it does not.
+Checked against the open workbook before the bind runs. `<id>` is the value you passed, and `<name>` is the matched worksheet's name.
 
-- `worksheetId "<name>" not found in the workbook — check get-sheets, or omit worksheetId to create a new sheet`
-- `worksheetId "<name>" is a dashboard member sheet — replacing it in place could corrupt the dashboard; omit worksheetId to create a new sheet`
+- `worksheetId "<id>" not found in the workbook — check get-sheets, or omit worksheetId to create a new sheet`
+- `worksheetId "<id>" (worksheet "<name>") is a dashboard member sheet — replacing it in place could corrupt the dashboard; omit worksheetId to create a new sheet`
 :::
 
 <hr />

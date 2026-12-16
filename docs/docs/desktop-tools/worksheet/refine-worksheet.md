@@ -219,6 +219,7 @@ Used only when `operation` is `sortByField`: `"asc"` or `"desc"`. Defaults to `a
   "applied": true,
   "retrySafe": false,
   "operation": "topN",
+  "worksheetId": "sheet-sales",
   "worksheetName": "Sales by Region",
   "message": "Applied topN to worksheet \"Sales by Region\" and confirmed the Top-N filter (function=\"end\") on [Region] on readback.",
   "verification": { "ok": true, "status": "passed" }
@@ -231,6 +232,7 @@ Used only when `operation` is `sortByField`: `"asc"` or `"desc"`. Defaults to `a
 {
   "refined": false,
   "operation": "sortDirection",
+  "worksheetId": "sheet-sales",
   "worksheetName": "Sales by Region",
   "reason": "no existing sort on the worksheet to flip. ..."
 }

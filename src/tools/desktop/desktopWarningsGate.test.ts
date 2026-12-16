@@ -352,9 +352,14 @@ const TOOL_CASES: Record<string, ToolCase> = {
     args: { sheetId: 'ws1' },
     clean: {
       focusRequested: true,
+      sheetId: 'ws1',
       sheetName: 'Sales',
       message: 'Requested focus on sheet "Sales".',
-      availableSheets: ['Sales', 'Dash', 'Story'],
+      availableSheets: [
+        { id: 'ws1', name: 'Sales' },
+        { id: 'd1', name: 'Dash' },
+        { id: 's1', name: 'Story' },
+      ],
     },
   },
 };

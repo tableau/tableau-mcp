@@ -4,6 +4,7 @@ import {
   AuthorActionArgs,
   buildWorkbookXml,
   getToolResult,
+  sheetId,
   withActions,
 } from './authorActionTestFixtures.js';
 
@@ -15,8 +16,8 @@ const WORKBOOK = buildWorkbookXml({
 const ARGS: AuthorActionArgs = {
   mode: 'highlight',
   caption: 'Highlight Details',
-  sourceWorksheetId: 'Profit',
-  targetSheetId: 'Details',
+  sourceWorksheetId: sheetId('Profit'),
+  targetSheetId: sheetId('Details'),
 };
 const ALL_FIELDS =
   "<action caption='Highlight Details' name='[Action1]'>" +
@@ -57,9 +58,11 @@ describe('author-action highlight mode', () => {
     expect(appliedDocumentXml(applyWorkbookDocument)).toContain(ALL_FIELDS);
     expect(receipt(result)).toMatchObject({
       mode: 'highlight',
-      targetSheet: 'Details',
-      sourceWorksheet: 'Profit',
-      sourceDashboard: '',
+      targetSheetId: sheetId('Details'),
+      targetSheetName: 'Details',
+      sourceWorksheetId: sheetId('Profit'),
+      sourceWorksheetName: 'Profit',
+      sourceDashboardName: '',
       highlightBy: 'all-fields',
       highlightFields: [],
       clearSelection: 'show-all',
@@ -164,13 +167,13 @@ describe('author-action highlight mode', () => {
       "name='field-captions' value='Category\\, A\\\\B &amp; C'",
     ).replace("value='Details'", `value='${targetXml}'`);
     const { result, applyWorkbookDocument } = await getToolResult({
-      args: { ...ARGS, targetSheetId: target, highlightFields: ['Category'] },
+      args: { ...ARGS, targetSheetId: sheetId('Details'), highlightFields: ['Category'] },
       initialXml: workbook,
       readbackXml: withActions(workbook, action),
     });
     expect(result.isError).toBe(false);
     expect(appliedDocumentXml(applyWorkbookDocument)).toContain(action);
-    expect(receipt(result).targetSheet).toBe(target);
+    expect(receipt(result).targetSheetName).toBe(target);
     expect(receipt(result).highlightFields).toEqual(['Category, A\\B & C']);
   });
 
@@ -180,7 +183,7 @@ describe('author-action highlight mode', () => {
   ])('rejects a list-escaped target %j on readback', async (target, escapedTarget) => {
     const workbook = WORKBOOK.replace(/Details/g, target);
     const { result } = await getToolResult({
-      args: { ...ARGS, targetSheetId: target },
+      args: { ...ARGS, targetSheetId: sheetId('Details') },
       initialXml: workbook,
       readbackXml: withActions(
         workbook,
@@ -197,7 +200,7 @@ describe('author-action highlight mode', () => {
       const workbook = WORKBOOK.replace(/Details/g, target);
       const action = ALL_FIELDS.replace("value='Details'", `value='${target}'`);
       const { result, applyWorkbookDocument } = await getToolResult({
-        args: { ...ARGS, caption: 'Another caption', targetSheetId: target },
+        args: { ...ARGS, caption: 'Another caption', targetSheetId: sheetId('Details') },
         initialXml: withActions(workbook, action),
       });
       expect(result.isError).toBe(true);
@@ -257,6 +260,29 @@ describe('author-action highlight mode', () => {
       args: {
         ...ARGS,
         sourceWorksheetId: '',
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Overview'),
+        excludeSourceSheetIds: [sheetId('Profit')],
+        excludeTargetSheetIds: [sheetId('Details')],
+      },
+      initialXml: WORKBOOK,
+      readbackXml: withActions(WORKBOOK, DASHBOARD_ACTION),
+    });
+    expect(result.isError).toBe(false);
+    expect(appliedDocumentXml(applyWorkbookDocument)).toContain(DASHBOARD_ACTION);
+    expect(receipt(result)).toMatchObject({
+      excludeSourceSheetIds: [sheetId('Profit')],
+      excludeSourceSheetNames: ['Profit'],
+      excludeTargetSheetIds: [sheetId('Details')],
+      excludeTargetSheetNames: ['Details'],
+    });
+  });
+
+  it('falls back to sheet names when the ids do not match', async () => {
+    const { result, applyWorkbookDocument } = await getToolResult({
+      args: {
+        ...ARGS,
+        sourceWorksheetId: '',
         sourceDashboardId: 'Overview',
         targetSheetId: 'Overview',
         excludeSourceSheetIds: ['Profit'],
@@ -268,42 +294,18 @@ describe('author-action highlight mode', () => {
     expect(result.isError).toBe(false);
     expect(appliedDocumentXml(applyWorkbookDocument)).toContain(DASHBOARD_ACTION);
     expect(receipt(result)).toMatchObject({
-      excludeSourceSheets: ['Profit'],
-      excludeTargetSheets: ['Details'],
+      targetSheetId: sheetId('Overview'),
+      sourceDashboardId: sheetId('Overview'),
+      excludeSourceSheetIds: [sheetId('Profit')],
+      excludeTargetSheetIds: [sheetId('Details')],
     });
-  });
-
-  it('resolves sheet ids to the sheet names the action stores', async () => {
-    const workbook = WORKBOOK.replace(
-      "<worksheet name='Profit' />",
-      "<worksheet name='Profit'><simple-id uuid='{WS-PROFIT}' /></worksheet>",
-    )
-      .replace(
-        "<worksheet name='Details' />",
-        "<worksheet name='Details'><simple-id uuid='{WS-DETAILS}' /></worksheet>",
-      )
-      .replace('</zones></dashboard>', "</zones><simple-id uuid='{DB-OVERVIEW}' /></dashboard>");
-    const { result, applyWorkbookDocument } = await getToolResult({
-      args: {
-        ...ARGS,
-        sourceWorksheetId: '',
-        sourceDashboardId: '{DB-OVERVIEW}',
-        targetSheetId: '{DB-OVERVIEW}',
-        excludeSourceSheetIds: ['{WS-PROFIT}'],
-        excludeTargetSheetIds: ['{WS-DETAILS}'],
-      },
-      initialXml: workbook,
-      readbackXml: withActions(workbook, DASHBOARD_ACTION),
-    });
-    expect(result.isError).toBe(false);
-    expect(appliedDocumentXml(applyWorkbookDocument)).toContain(DASHBOARD_ACTION);
 
     const missing = await getToolResult({
-      args: { ...ARGS, sourceWorksheetId: '{WS-MISSING}' },
-      initialXml: workbook,
+      args: { ...ARGS, sourceWorksheetId: 'Missing' },
+      initialXml: WORKBOOK,
     });
     expect(JSON.stringify(missing.result)).toContain(
-      'Available worksheets: Profit ({WS-PROFIT}), Details ({WS-DETAILS}), Other',
+      'Available worksheets: Profit (id-profit), Details (id-details), Other (id-other)',
     );
   });
 
@@ -314,7 +316,7 @@ describe('author-action highlight mode', () => {
       result: Awaited<ReturnType<typeof getToolResult>>['result'];
       applied: string;
     }> => {
-      const args = { ...ARGS, sourceWorksheetId, sourceDashboardId: 'Overview' };
+      const args = { ...ARGS, sourceWorksheetId, sourceDashboardId: sheetId('Overview') };
       // The first pass captures the applied document; the second feeds it back as the readback.
       const probe = await getToolResult({ args, initialXml: WORKBOOK });
       const applied = appliedDocumentXml(probe.applyWorkbookDocument);
@@ -336,30 +338,40 @@ describe('author-action highlight mode', () => {
       "worksheet='Profit' dashboard='Overview'",
     );
     const { result } = await getToolResult({
-      args: { ...ARGS, sourceDashboardId: 'Overview' },
+      args: { ...ARGS, sourceDashboardId: sheetId('Overview') },
       initialXml: WORKBOOK,
       readbackXml: withActions(WORKBOOK, action),
     });
     expect(result.isError).toBe(false);
-    expect(receipt(result).targetSheet).toBe('Details');
+    expect(receipt(result).targetSheetName).toBe('Details');
   });
 
   it.each([
     [{ targetSheetId: undefined }, 'targetSheetId is required'],
     [{ sourceWorksheetId: '' }, 'requires a source'],
-    [{ sourceWorksheetId: 'Missing' }, 'was not found'],
-    [{ sourceWorksheetId: '', sourceDashboardId: 'Missing' }, 'was not found'],
-    [{ sourceWorksheetId: 'Overview' }, 'is a dashboard'],
-    [{ sourceDashboardId: 'Profit' }, 'is a worksheet'],
-    [{ targetSheetId: 'Missing' }, 'was not found'],
-    [{ sourceWorksheetId: 'Other', sourceDashboardId: 'Overview' }, 'is not on dashboard'],
-    [{ excludeSourceSheetIds: ['Profit'] }, 'dashboard-only source'],
+    [{ sourceWorksheetId: sheetId('Missing') }, 'was not found'],
+    [{ sourceWorksheetId: '', sourceDashboardId: sheetId('Missing') }, 'was not found'],
+    [{ sourceWorksheetId: sheetId('Overview') }, 'is a dashboard'],
+    [{ sourceDashboardId: sheetId('Profit') }, 'is a worksheet'],
+    [{ targetSheetId: sheetId('Missing') }, 'was not found'],
     [
-      { sourceWorksheetId: '', sourceDashboardId: 'Overview', excludeSourceSheetIds: ['Other'] },
+      { sourceWorksheetId: sheetId('Other'), sourceDashboardId: sheetId('Overview') },
+      'is not on dashboard',
+    ],
+    [{ excludeSourceSheetIds: [sheetId('Profit')] }, 'dashboard-only source'],
+    [
+      {
+        sourceWorksheetId: '',
+        sourceDashboardId: sheetId('Overview'),
+        excludeSourceSheetIds: [sheetId('Other')],
+      },
       'not on dashboard',
     ],
-    [{ excludeTargetSheetIds: ['Profit'] }, 'Target must be a dashboard'],
-    [{ targetSheetId: 'Overview', excludeTargetSheetIds: ['Other'] }, 'not on dashboard'],
+    [{ excludeTargetSheetIds: [sheetId('Profit')] }, 'Target must be a dashboard'],
+    [
+      { targetSheetId: sheetId('Overview'), excludeTargetSheetIds: [sheetId('Other')] },
+      'not on dashboard',
+    ],
     [{ highlightFields: ['Missing'] }, 'Available fields'],
     [{ highlightFields: [] }, 'nonempty field names'],
     [{ highlightFields: [' '] }, 'nonempty field names'],
@@ -417,10 +429,10 @@ describe('author-action highlight mode', () => {
       args: {
         ...ARGS,
         sourceWorksheetId: '',
-        sourceDashboardId: 'Overview',
-        targetSheetId: 'Overview',
-        excludeSourceSheetIds: ['Profit'],
-        excludeTargetSheetIds: ['Details'],
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Overview'),
+        excludeSourceSheetIds: [sheetId('Profit')],
+        excludeTargetSheetIds: [sheetId('Details')],
       },
       initialXml: WORKBOOK,
       readbackXml: withActions(WORKBOOK, action),

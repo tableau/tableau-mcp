@@ -24,15 +24,16 @@ const paramsSchema = {
 
 // `focusRequested`, not `activated`: the goToSheet route settles asynchronously, so the
 // tool knows it asked and does not know Tableau has repainted.
+type AvailableSheet = { id: string; name: string };
+
 type ActivateSheetToolResult = {
   focusRequested: boolean;
+  sheetId: string;
   sheetName: string;
   message: string;
-  availableSheets: string[];
+  availableSheets: AvailableSheet[];
   warnings?: ExecuteCommandWarning[];
 };
-
-type AvailableSheet = { id: string; name: string };
 
 class ActivateSheetNotFoundError extends McpToolError {
   readonly availableSheets: AvailableSheet[];
@@ -117,21 +118,19 @@ export const getActivateSheetTool = (
                 ...(dashboards.value.dashboards ?? []),
                 ...(storyboards.value.storyboards ?? []),
               ];
+              const availableSheets = candidates.map(({ id, name }) => ({ id, name }));
               const match = resolveItemByNameOrId('Sheet', sheetId, candidates);
               if (match.isErr()) {
                 const trimmed = sheetId.trim();
                 if (candidates.some((candidate) => candidate.name === trimmed)) {
                   return match.error.toErr();
                 }
-                return new ActivateSheetNotFoundError(
-                  sheetId,
-                  candidates.map(({ id, name }) => ({ id, name })),
-                ).toErr();
+                return new ActivateSheetNotFoundError(sheetId, availableSheets).toErr();
               }
               return new Ok({
                 id: match.value.id,
                 name: match.value.name,
-                availableSheets: candidates.map((candidate) => candidate.name),
+                availableSheets,
               });
             },
           });
@@ -153,6 +152,7 @@ export const getActivateSheetTool = (
             commandOk(
               {
                 focusRequested: true,
+                sheetId: resolved.value.id,
                 sheetName: resolved.value.name,
                 message: `${subject}.`,
                 availableSheets: resolved.value.availableSheets,

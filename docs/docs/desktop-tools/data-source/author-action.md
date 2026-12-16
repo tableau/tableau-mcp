@@ -136,7 +136,7 @@ A dashboard in `sourceWorksheetId` is refused: pass its id as `sourceDashboardId
 - url mode requires a source: set sourceWorksheetId, sourceDashboardId, or both.
 - sourceWorksheetId is required in parameter and set mode (mode defaults to parameter).
 - sourceWorksheetId " " was not found. Available worksheets: each worksheet's name and id, or none. The quotation is the value you passed.
-- dashboard " " has no zones but sourceWorksheetId " " was passed. The quotations are the dashboard and worksheet names.
+- dashboard " " has no zones but worksheet " " was passed as sourceWorksheetId. The quotations are the dashboard and worksheet names.
 - worksheet " " is not on dashboard " ". Worksheets on that dashboard: each worksheet's name and id, or none. Pass a worksheet that is on the dashboard, or omit sourceDashboardId to scope the action to the worksheet. The quotations are the worksheet and dashboard names.
 :::
 

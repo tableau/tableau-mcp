@@ -134,7 +134,7 @@ How the worksheets are arranged on the dashboard. One of `auto-grid`, `rows`, `c
 `"columns"`
 
 :::note
-layoutType "executive-summary" requires at least one KPI worksheet name. layoutType "executive-summary" requires at least one non-KPI worksheet.
+layoutType "executive-summary" requires at least one kpiWorksheetIds entry. layoutType "executive-summary" requires at least one non-KPI worksheet.
 :::
 
 <hr />

@@ -79,7 +79,12 @@ export type WorksheetFormatRequest = {
 export type FormatWorksheetDocumentResult =
   { ok: true; xml: string } | { ok: false; message: string };
 
-type FormattedWorksheet = { worksheet: string; verified: true; readbackWarning?: string };
+type FormattedWorksheet = {
+  worksheetId: string;
+  worksheetName: string;
+  verified: true;
+  readbackWarning?: string;
+};
 
 const title = 'Format';
 
@@ -161,7 +166,7 @@ export const getFormatWorksheetsTool = (
             alreadyFormatted,
           } of prepared) {
             if (alreadyFormatted) {
-              formatted.push({ worksheet: worksheetName, verified: true });
+              formatted.push({ worksheetId, worksheetName, verified: true });
               continue;
             }
             const applied = await withApplyLock(async () => {
@@ -213,7 +218,8 @@ export const getFormatWorksheetsTool = (
             updatedWorksheetCount += 1;
             const readbackWarning = formatReadbackVerificationWarnings(lastFindings).trim();
             formatted.push({
-              worksheet: worksheetName,
+              worksheetId,
+              worksheetName,
               verified: true,
               ...(readbackWarning ? { readbackWarning } : {}),
             });

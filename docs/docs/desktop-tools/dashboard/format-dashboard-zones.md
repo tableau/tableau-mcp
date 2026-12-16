@@ -125,11 +125,12 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ## Example result
 
-The result names the dashboard the tool resolved, the radius it set, the ids of the zones it set it on, and that the change was read back and matched.
+The result gives the id and name of the dashboard the tool resolved, the radius it set, the ids of the zones it set it on, and that the change was read back and matched.
 
 ```json
 {
-  "dashboard": "Executive Overview",
+  "dashboardId": "dashboard-1",
+  "dashboardName": "Executive Overview",
   "cornerRadius": 14,
   "zoneIds": ["2", "4"],
   "verified": true

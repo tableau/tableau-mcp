@@ -14,12 +14,15 @@ import {
   appliedDocumentXml,
   AuthorActionArgs,
   BASE_XML,
+  dashboardXml,
   DATASOURCE_NAME,
   getToolResult,
+  sheetId,
   withActions,
+  worksheetXml,
 } from './authorActionTestFixtures.js';
 
-const WORKBOOK = BASE_XML.replace('</worksheets>', "<worksheet name='Details' /></worksheets>");
+const WORKBOOK = BASE_XML.replace('</worksheets>', `${worksheetXml('Details')}</worksheets>`);
 const UNRELATED =
   "<action name='[Action3]' caption='Unrelated'><source type='sheet' worksheet='Profit' /><link expression='https://example.com/unrelated' /></action>";
 const SOURCE = "<activation type='on-select' /><source type='sheet' worksheet='Profit' />";
@@ -49,12 +52,12 @@ const CASES: {
   {
     mode: 'filter',
     definition: `<action name='[Action7]' caption='Original'>${SOURCE}<command command='tsc:tsl-filter'><param name='special-fields' value='all' /><param name='target' value='Profit' /></command></action>`,
-    args: { targetSheetId: 'Profit' },
+    args: { targetSheetId: sheetId('Profit') },
   },
   {
     mode: 'highlight',
     definition: `<action name='[Action7]' caption='Original'>${SOURCE.replace('<activation ', "<activation auto-clear='true' ")}<command command='tsc:brush'><param name='special-fields' value='all' /><param name='target' value='Profit' /></command></action>`,
-    args: { targetSheetId: 'Profit', clearSelection: 'show-all' },
+    args: { targetSheetId: sheetId('Profit'), clearSelection: 'show-all' },
   },
 ];
 
@@ -84,7 +87,7 @@ describe('author-action edit/delete', () => {
         operation: 'edit',
         actionName: '[Action7]',
         caption: 'Edited',
-        sourceWorksheetId: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
         sourceField: `[${DATASOURCE_NAME}].[Profit]`,
         targetParameter: '[Parameters].[Parameter 1]',
       });
@@ -112,7 +115,7 @@ describe('author-action edit/delete', () => {
       const args = z.object(shape).parse({
         operation,
         caption: 'Created',
-        sourceWorksheetId: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
         sourceField: `[${DATASOURCE_NAME}].[Profit]`,
         targetParameter: '[Parameters].[Parameter 1]',
       });
@@ -154,7 +157,7 @@ describe('author-action edit/delete', () => {
               actionName: '[Action7]',
               mode,
               caption: 'Edited',
-              sourceWorksheetId: 'Profit',
+              sourceWorksheetId: sheetId('Profit'),
               ...args,
             },
             initialXml: withActions(WORKBOOK, UNRELATED + definition),
@@ -187,7 +190,7 @@ describe('author-action edit/delete', () => {
           actionName: '[Action7]',
           mode,
           caption: 'Edited',
-          sourceWorksheetId: 'Profit',
+          sourceWorksheetId: sheetId('Profit'),
           ...args,
         },
         initialXml: withActions(
@@ -218,7 +221,7 @@ describe('author-action edit/delete', () => {
           actionName: '[Action7]',
           mode,
           caption: 'Edited',
-          sourceWorksheetId: 'Profit',
+          sourceWorksheetId: sheetId('Profit'),
           ...args,
         },
         initialXml: withActions(WORKBOOK, definition.replace(' name=', " enabled='0' name=")),
@@ -235,7 +238,7 @@ describe('author-action edit/delete', () => {
         actionName: '[Action7]',
         mode: 'url',
         caption: 'Edited',
-        sourceWorksheetId: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
         url: 'https://example.com/selected',
       },
       initialXml: withActions(
@@ -266,7 +269,7 @@ describe('author-action edit/delete', () => {
             actionName,
             mode: 'url',
             caption: 'Original',
-            sourceWorksheetId: 'Profit',
+            sourceWorksheetId: sheetId('Profit'),
             url: 'https://example.com/selected',
           },
           initialXml: withActions(WORKBOOK, UNRELATED),
@@ -295,7 +298,7 @@ describe('author-action edit/delete', () => {
           actionName: '[Action7]',
           mode,
           caption: 'Original',
-          sourceWorksheetId: 'Details',
+          sourceWorksheetId: sheetId('Details'),
           activation: 'on-hover',
           ...args,
         },
@@ -326,7 +329,7 @@ describe('author-action edit/delete', () => {
           actionName: '[Action7]',
           mode,
           caption: 'Edited',
-          sourceWorksheetId: 'Profit',
+          sourceWorksheetId: sheetId('Profit'),
           ...args,
         },
         initialXml: withActions(WORKBOOK, UNRELATED + disabled),
@@ -352,7 +355,7 @@ describe('author-action edit/delete', () => {
           actionName: '[Action7]',
           mode,
           caption: 'Edited',
-          sourceWorksheetId: 'Profit',
+          sourceWorksheetId: sheetId('Profit'),
           ...args,
         },
         initialXml: withActions(WORKBOOK, definition.replace(' name=', " enabled='false' name=")),
@@ -370,7 +373,7 @@ describe('author-action edit/delete', () => {
         actionName: '[Action7]',
         mode: 'url',
         caption: 'Edited',
-        sourceWorksheetId: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
         url: 'https://example.com/selected',
       },
       initialXml: withActions(WORKBOOK, definition),
@@ -432,7 +435,7 @@ describe('author-action edit/delete', () => {
             actionName: operation === 'edit' ? selectedName : undefined,
             mode: 'url',
             caption: 'Edited',
-            sourceWorksheetId: 'Profit',
+            sourceWorksheetId: sheetId('Profit'),
             url: 'https://example.com/selected',
             ...args,
           },
@@ -453,7 +456,7 @@ describe('author-action edit/delete', () => {
     it('allows the same URL with different source exclusions', async () => {
       const workbook = WORKBOOK.replace(
         '</workbook>',
-        "<dashboards><dashboard name='D'><zones><zone name='Profit'/><zone name='Details'/></zones></dashboard></dashboards></workbook>",
+        `<dashboards>${dashboardXml({ name: 'D', zones: ['Profit', 'Details'] })}</dashboards></workbook>`,
       );
       const original = CASES[2].definition.replace("worksheet='Profit'", "dashboard='D'");
       const sibling = original
@@ -472,8 +475,8 @@ describe('author-action edit/delete', () => {
           mode: 'url',
           caption: 'Edited',
           sourceWorksheetId: '',
-          sourceDashboardId: 'D',
-          excludeSourceSheetIds: ['Details'],
+          sourceDashboardId: sheetId('D'),
+          excludeSourceSheetIds: [sheetId('Details')],
           url: 'https://example.com/selected',
         },
         initialXml: withActions(workbook, sibling + (operation === 'edit' ? original : '')),
@@ -503,7 +506,7 @@ describe('author-action edit/delete', () => {
           actionName: operation === 'edit' ? '[Action7]' : undefined,
           mode: 'url',
           caption: 'Edited',
-          sourceWorksheetId: 'Profit',
+          sourceWorksheetId: sheetId('Profit'),
           url: 'https://example.com/selected',
         },
         initialXml: withActions(WORKBOOK, sibling + (operation === 'edit' ? original : '')),
@@ -566,7 +569,7 @@ describe('author-action edit/delete', () => {
       args: {
         mode: 'url',
         caption: 'Original',
-        sourceWorksheetId: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
         url: 'https://example.com/selected',
       },
       initialXml: empty,
@@ -589,7 +592,7 @@ describe('author-action edit/delete', () => {
         actionName: '[Action3]',
         mode: 'url',
         caption: 'Unrelated',
-        sourceWorksheetId: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
         url: 'https://example.com/selected',
       },
       initialXml: withActions(
@@ -615,7 +618,7 @@ describe('author-action edit/delete', () => {
         actionName: '[Action7]',
         mode: 'url',
         caption: 'Original',
-        sourceWorksheetId: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
         url: 'https://example.com/selected',
       },
       initialXml: withActions(WORKBOOK, disabled),
@@ -653,7 +656,7 @@ describe('author-action edit/delete', () => {
       args: {
         mode: 'url',
         caption: 'Original',
-        sourceWorksheetId: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
         url: 'https://example.com/selected',
         ...overrides,
       },
@@ -702,7 +705,7 @@ describe('author-action edit/delete', () => {
         actionName: '[Action7]',
         mode: 'url',
         caption: 'Unrelated',
-        sourceWorksheetId: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
         url: 'https://example.com/new',
       },
       initialXml: withActions(WORKBOOK, UNRELATED + CASES[2].definition),
@@ -730,7 +733,7 @@ describe('author-action edit/delete', () => {
                     actionName: '[Action7]',
                     mode,
                     caption: 'Edited',
-                    sourceWorksheetId: 'Profit',
+                    sourceWorksheetId: sheetId('Profit'),
                     ...args,
                   },
             initialXml: withActions(WORKBOOK, UNRELATED + definition),
@@ -766,7 +769,7 @@ describe('author-action edit/delete', () => {
                   actionName: '[Action7]',
                   mode: 'url',
                   caption: 'Edited',
-                  sourceWorksheetId: 'Profit',
+                  sourceWorksheetId: sheetId('Profit'),
                   url: 'https://example.com/selected',
                 },
           initialXml: withActions(WORKBOOK, UNRELATED + definition),
@@ -791,7 +794,7 @@ describe('author-action edit/delete', () => {
       args: {
         mode: 'url',
         caption: 'New',
-        sourceWorksheetId: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
         url: 'https://example.com/new',
       },
       initialXml: withActions(WORKBOOK, UNRELATED + definition),
@@ -837,7 +840,7 @@ describe('author-action edit/delete', () => {
         actionName: '[Action7]',
         mode: 'url',
         caption: 'Edited',
-        sourceWorksheetId: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
         url: 'https://example.com/selected',
       },
       initialXml: withActions(WORKBOOK, CASES[2].definition),
@@ -859,7 +862,7 @@ describe('author-action edit/delete', () => {
           actionName: '[Action7]',
           mode,
           caption: 'Original',
-          sourceWorksheetId: 'Details',
+          sourceWorksheetId: sheetId('Details'),
           activation: 'on-hover',
           ...args,
         },
@@ -902,7 +905,7 @@ describe('author-action edit/delete', () => {
           actionName: '[Action7]',
           mode,
           caption: 'Original',
-          sourceWorksheetId: 'Profit',
+          sourceWorksheetId: sheetId('Profit'),
           ...args,
           ...overrides,
         },

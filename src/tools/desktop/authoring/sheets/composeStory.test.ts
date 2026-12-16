@@ -185,11 +185,12 @@ describe('compose-story tool', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toMatchObject({
-      storyboard: 'Executive Story',
+      storyboardId: 'story-1',
+      storyboardName: 'Executive Story',
       size: { width: 1400, height: 1000 },
       points: [
-        { dashboard: 'Sales Overview', caption: 'Overview' },
-        { dashboard: 'Regional Performance', caption: 'Regions' },
+        { dashboardId: 'dashboard-1', dashboardName: 'Sales Overview', caption: 'Overview' },
+        { dashboardId: 'dashboard-2', dashboardName: 'Regional Performance', caption: 'Regions' },
       ],
       verified: true,
     });

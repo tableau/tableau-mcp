@@ -107,6 +107,7 @@ type ApplyWorksheetResult =
   | {
       artifactId?: string;
       title: string;
+      worksheetId?: string;
       applied: true;
       retrySafe: false;
       verification: ReadbackVerificationResult;
@@ -180,16 +181,16 @@ export const getApplyWorksheetTool = (
                 reservation,
               });
 
+              const appliedArtifactWorksheetId =
+                outcome.state === 'applied'
+                  ? await resolveWorksheetSimpleId({
+                      worksheetRef: reservation.artifact.title,
+                      resolvedSession,
+                      extra,
+                    })
+                  : undefined;
               if (outcome.state !== 'failed') {
-                const artifactBufferId =
-                  existingArtifactBufferId ??
-                  (outcome.state === 'applied'
-                    ? await resolveWorksheetSimpleId({
-                        worksheetRef: reservation.artifact.title,
-                        resolvedSession,
-                        extra,
-                      })
-                    : undefined);
+                const artifactBufferId = existingArtifactBufferId ?? appliedArtifactWorksheetId;
                 if (artifactBufferId) {
                   clearStickyWorksheetFile({
                     session: resolvedSession,
@@ -210,6 +211,9 @@ export const getApplyWorksheetTool = (
                   {
                     artifactId: outcome.receipt.artifactId,
                     title: outcome.receipt.title,
+                    ...(appliedArtifactWorksheetId
+                      ? { worksheetId: appliedArtifactWorksheetId }
+                      : {}),
                     applied: true as const,
                     retrySafe: false as const,
                     verification,
@@ -288,16 +292,17 @@ export const getApplyWorksheetTool = (
               signal: extra.signal,
             });
 
+            const appliedTemplatePlanWorksheetId =
+              outcome.state === 'applied'
+                ? await resolveWorksheetSimpleId({
+                    worksheetRef: built.value.artifact.title,
+                    resolvedSession,
+                    extra,
+                  })
+                : undefined;
             if (outcome.state !== 'failed') {
               const templatePlanBufferId =
-                existingTemplatePlanBufferId ??
-                (outcome.state === 'applied'
-                  ? await resolveWorksheetSimpleId({
-                      worksheetRef: built.value.artifact.title,
-                      resolvedSession,
-                      extra,
-                    })
-                  : undefined);
+                existingTemplatePlanBufferId ?? appliedTemplatePlanWorksheetId;
               if (templatePlanBufferId) {
                 clearStickyWorksheetFile({
                   session: resolvedSession,
@@ -313,6 +318,9 @@ export const getApplyWorksheetTool = (
               withNextAction(
                 {
                   title: outcome.receipt.title,
+                  ...(appliedTemplatePlanWorksheetId
+                    ? { worksheetId: appliedTemplatePlanWorksheetId }
+                    : {}),
                   applied: true as const,
                   retrySafe: false as const,
                   verification,

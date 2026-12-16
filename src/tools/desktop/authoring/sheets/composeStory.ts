@@ -76,6 +76,11 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
           if (dashboards.isErr()) return new DesktopCommandExecutionError(dashboards.error).toErr();
 
           const resolvedPoints: StoryPoint[] = [];
+          const resultPoints: Array<{
+            dashboardId: string;
+            dashboardName: string;
+            caption: string;
+          }> = [];
           const preflightDashboards: Array<{ id: string; name: string; sourceHash: string }> = [];
           const sizes: StorySize[] = [];
           for (const point of points) {
@@ -103,6 +108,11 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
             }
             resolvedPoints.push({
               dashboard: resolved.value.name,
+              caption,
+            });
+            resultPoints.push({
+              dashboardId: resolved.value.id,
+              dashboardName: resolved.value.name,
               caption,
             });
             preflightDashboards.push({
@@ -251,9 +261,10 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
           }
 
           return new Ok({
-            storyboard: resolvedStory.value.name,
+            storyboardId: resolvedStory.value.id,
+            storyboardName: resolvedStory.value.name,
             size,
-            points: resolvedPoints,
+            points: resultPoints,
             verified: true,
           });
         },

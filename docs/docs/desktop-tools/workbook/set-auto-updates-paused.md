@@ -18,7 +18,7 @@ This tool changes automatic query execution on a worksheet or dashboard in the w
 
 ### `sheetId`
 
-Id of the worksheet or dashboard. A unique sheet name also works.
+Id of the worksheet or dashboard.
 
 #### Example
 

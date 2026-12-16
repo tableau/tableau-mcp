@@ -135,7 +135,7 @@ export const getBuildWorksheetsFromTemplatesTool = (
             artifactId,
             templateName,
             title,
-            datasource: built.value.artifact.datasource,
+            datasourceId: encodeURIComponent(built.value.artifact.datasource),
             provenance: built.value.provenance,
             bindings: built.value.bindings,
             ...(topN !== undefined ? { topN } : {}),

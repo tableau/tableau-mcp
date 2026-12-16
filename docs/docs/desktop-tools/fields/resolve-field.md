@@ -97,13 +97,13 @@ guidance rather than a second read.
 
 ### `datasourceId`
 Restricts resolution to a single datasource by id, so a name that appears in
-more than one datasource resolves within only that one. A unique datasource caption also works. String. When omitted,
+more than one datasource resolves within only that one. String. When omitted,
 all datasources in the workbook are searched.
 
 #### Example
 
 ```json
-{ "datasourceId": "Sample - Superstore" }
+{ "datasourceId": "federated.0abc123" }
 ```
 
 <hr />

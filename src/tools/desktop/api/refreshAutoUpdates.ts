@@ -12,7 +12,7 @@ import {
 } from '../../../errors/mcpToolError.desktop.js';
 import { McpToolError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { attachNextAction, prefillNextAction, withNextAction } from '../structuredContent.js';
 import { DesktopTool } from '../tool.js';
 import { commandOk, commandSuccessResult } from './desktopCommandResult.js';
@@ -21,12 +21,7 @@ import { resolveSheetRef } from './resolveSheetRef.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  sheetId: z
-    .string()
-    .min(1)
-    .describe(
-      'Id of the sheet whose pending updates should run now. A unique sheet name also works.',
-    ),
+  sheetId: objectIdParam('sheet', { min: 1 }),
   kind: z
     .enum(['worksheet', 'dashboard', 'storyboard'])
     .describe('Which kind of sheet sheetId is.'),

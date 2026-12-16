@@ -887,8 +887,12 @@ export const getRunDashboardBatchTool = (
               ),
             ];
 
+            const dashboardId = listDashboardRefs(polled.value).find((ref) =>
+              xmlNamesEqual(ref.name, dashboardName),
+            )?.id;
             await hideStartPage({ executor, signal: extra.signal });
             const activation = await activateSheetWithValidatedGoto({
+              sheetId: dashboardId,
               sheetName: dashboardName,
               executor,
               signal: extra.signal,
@@ -901,9 +905,6 @@ export const getRunDashboardBatchTool = (
             const liveWorksheetId = (name: string): string | undefined =>
               liveWorksheetRefs.find((ref) => xmlNamesEqual(ref.name, name))?.id;
             const worksheetIds = worksheetNames.map(liveWorksheetId);
-            const dashboardId = listDashboardRefs(polled.value).find((ref) =>
-              xmlNamesEqual(ref.name, dashboardName),
-            )?.id;
             const successSteps: StepReceipt[] = verification.worksheets.map(
               (
                 { artifactId, title: worksheetTitle, verification: worksheetVerification },

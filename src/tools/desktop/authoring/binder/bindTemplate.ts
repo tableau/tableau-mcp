@@ -50,6 +50,7 @@ import { addFieldToEncoding } from '../../../../desktop/metadata/fields.js';
 import { normalizeArray, parseXML } from '../../../../desktop/metadata/parser.js';
 import {
   extractSheetXml,
+  listWorksheetRefs,
   resolveWorksheetRef,
   upsertSheetIntoWorkbook,
   worksheetFragmentSimpleId,
@@ -274,7 +275,7 @@ type AppliedFastPathResult = {
 
 /**
  * Returned INSTEAD of building a second sheet identical to one this session already built.
- * Presence-by-name is not enough evidence to claim the remembered sheet is still complete,
+ * Presence is not enough evidence to claim the remembered sheet is still complete,
  * so reuse is non-terminal and offers an explicit rebuild.
  */
 type ReusedSheetResult = {
@@ -282,7 +283,8 @@ type ReusedSheetResult = {
   applied: false;
   reused: true;
   authoredCalcs?: string[];
-  sheetName: string;
+  worksheetId?: string;
+  worksheetName: string;
   guidance: string;
   receipt: ReturnType<typeof receipt>;
 };
@@ -542,6 +544,7 @@ async function pieSliceWarningFor({
   templateSnapshot,
   schemaSummary,
   worksheetId,
+  worksheetName,
   uncertain,
   unfilledEncodings,
   dryBindOffer,
@@ -554,7 +557,8 @@ async function pieSliceWarningFor({
   args: BoundResult['args'];
   templateSnapshot: TemplateRuntimeSnapshot;
   schemaSummary: SchemaSummary;
-  worksheetId: string;
+  worksheetId: string | undefined;
+  worksheetName: string;
 }): Promise<{ flag: PieSliceWarning; guidance: string }> {
   type Slot = TemplateRuntimeSnapshot['descriptor']['slots'][number];
   const resolveSlot = (
@@ -636,7 +640,11 @@ async function pieSliceWarningFor({
   const count = exceedsPreview ? `more than ${SUMMARY_ROWS_MAX_ROWS}` : String(rows);
   const offer = !offerVerified
     ? 'A sorted bar would read better; offer it to the user.'
-    : `A sorted bar of ${measureCaption} by ${sliceCaption} would read better. Offer to build it; only if the user says yes, call bind-template with ask "${offeredAsk}" and worksheetId "${worksheetId}".`;
+    : `A sorted bar of ${measureCaption} by ${sliceCaption} would read better. Offer to build it; only if the user says yes, call bind-template with ask "${offeredAsk}" and ${
+        worksheetId !== undefined
+          ? `worksheetId "${worksheetId}"`
+          : `the id get-sheets returns for worksheet "${worksheetName}" as worksheetId`
+      }.`;
   return {
     flag: {
       field: sliceField,
@@ -660,11 +668,11 @@ function boundedSummaryRowsError(reason: string): string {
 async function readAppliedSummaryRows({
   executor,
   signal,
-  worksheetName,
+  worksheetRef,
 }: {
   executor: ExternalApiToolExecutor;
   signal: AbortSignal;
-  worksheetName: string;
+  worksheetRef: string;
 }): Promise<{ enrichment: SummaryRowsEnrichment; rawRowCount?: number }> {
   const timeoutController = new AbortController();
   const onAbort = (): void => timeoutController.abort(signal.reason);
@@ -694,7 +702,7 @@ async function readAppliedSummaryRows({
     const result = await Promise.race([
       fetchWorksheetSummaryData({
         read,
-        worksheet: worksheetName,
+        worksheet: worksheetRef,
         maxRows: SUMMARY_ROWS_MAX_ROWS + 1,
         materializeEmpty: true,
       }),
@@ -1683,19 +1691,21 @@ function encodingColumnRefGuidance(
 
 function appendUnfilledEncodingGuidance(
   receipt: string,
-  worksheetId: string,
+  worksheetId: string | undefined,
   encodings: EncodingReport,
   ask: string,
   schemaSummary: SchemaSummary,
 ): string {
   const missing = encodings.unfilled.join(' and ');
+  const worksheetIdArg =
+    worksheetId !== undefined
+      ? `worksheetId:'${worksheetId}'`
+      : "worksheetId:<this sheet's id from get-sheets>";
   const addFieldCalls = encodings.unfilled
     .map(
       (role, index) =>
         `add-field{${
-          index === 0
-            ? `worksheetId:'${worksheetId}'`
-            : 'worksheetFile:<path returned by previous add-field>'
+          index === 0 ? worksheetIdArg : 'worksheetFile:<path returned by previous add-field>'
         },target:'encoding',encodingType:'${role}',columnRef:${encodingColumnRefGuidance(
           ask,
           role,
@@ -1703,7 +1713,7 @@ function appendUnfilledEncodingGuidance(
         )}}`,
     )
     .join(', then ');
-  const applyCall = `apply-worksheet{worksheetId:'${worksheetId}',worksheetFile:<path returned by previous add-field>}`;
+  const applyCall = `apply-worksheet{${worksheetIdArg},worksheetFile:<path returned by previous add-field>}`;
   const filled = encodings.filled.length > 0 ? encodings.filled.join(', ') : 'none';
   return (
     `${receipt} INCOMPLETE — the ask asked for ${missing}, and this bind did NOT fill it: ` +
@@ -2923,7 +2933,8 @@ async function performAutoApply({
     verification?.worksheetId ??
     (intendedWorksheetXml
       ? (worksheetFragmentSimpleId(intendedWorksheetXml) ?? undefined)
-      : undefined);
+      : undefined) ??
+    resolveWorksheetRef(appliedWorkbookXml, literalTitle)?.id;
   const verificationReport = await verifyAppliedWorksheetFields({
     structural: verification ?? {
       ok: true,
@@ -3045,7 +3056,7 @@ async function performAutoApply({
     ? await readAppliedSummaryRows({
         executor,
         signal,
-        worksheetName: literalTitle,
+        worksheetRef: appliedWorksheetId ?? literalTitle,
       })
     : { enrichment: {} };
   const summaryRows = summaryRead.enrichment;
@@ -3079,7 +3090,8 @@ async function performAutoApply({
           args,
           templateSnapshot,
           schemaSummary,
-          worksheetId: appliedWorksheetId ?? literalTitle,
+          worksheetId: appliedWorksheetId,
+          worksheetName: literalTitle,
           uncertain: promiseOutcome === 'failed' || postApplyUncertain,
           unfilledEncodings: unfilledEncodings !== undefined,
         })
@@ -3110,7 +3122,7 @@ async function performAutoApply({
       : unfilledEncodings
         ? appendUnfilledEncodingGuidance(
             receiptText,
-            appliedWorksheetId ?? literalTitle,
+            appliedWorksheetId,
             unfilledEncodings,
             ask,
             schemaSummary,
@@ -3396,11 +3408,21 @@ function rememberedSheetStillPresent({
     if (remembered === undefined) {
       return undefined;
     }
-    if (classifyWorksheetReplaceTarget(workbookXml, remembered.sheetName) === 'not-found') {
+    const live =
+      remembered.worksheetId !== undefined
+        ? listWorksheetRefs(workbookXml).find((ref) => ref.id === remembered.worksheetId)
+        : classifyWorksheetReplaceTarget(workbookXml, remembered.sheetName) === 'not-found'
+          ? undefined
+          : resolveWorksheetRef(workbookXml, remembered.sheetName);
+    if (live === undefined || live === null) {
       sessionRouteState.forgetAppliedSheet(session, signature);
       return undefined;
     }
-    return remembered;
+    return {
+      ...remembered,
+      sheetName: live.name,
+      ...(live.id !== undefined ? { worksheetId: live.id } : {}),
+    };
   } catch {
     return undefined;
   }
@@ -3416,11 +3438,11 @@ function reusedSheetResult(
       ...(authoredCalcs.length > 0 ? [`authored calcs: ${authoredCalcs.join(', ')}`] : []),
     ],
     didNot: ['apply the chart — the remembered sheet was reused; no second copy was created'],
-    // rememberedSheetStillPresent() only confirms that a worksheet of that NAME is still in
-    // the document (classifyWorksheetReplaceTarget). Whether its fields still match the
-    // ask is never re-derived, so a user edit that emitted no observable event is invisible.
+    // rememberedSheetStillPresent() only confirms that the worksheet is still in the document.
+    // Whether its fields still match the ask is never re-derived, so a user edit that emitted
+    // no observable event is invisible.
     unverified: [
-      `whether "${remembered.sheetName}" still holds those fields — only its presence by name was confirmed`,
+      `whether "${remembered.sheetName}" still holds those fields — only its presence in the workbook was confirmed`,
     ],
   });
   return withNextAction(
@@ -3429,15 +3451,18 @@ function reusedSheetResult(
       applied: false,
       reused: true,
       ...(authoredCalcs.length > 0 ? { authoredCalcs: authoredCalcs } : {}),
-      sheetName: remembered.sheetName,
+      ...(remembered.worksheetId !== undefined ? { worksheetId: remembered.worksheetId } : {}),
+      worksheetName: remembered.sheetName,
       receipt: reuseReceipt,
       guidance:
         renderAuthoredCalcPrefix(authoredCalcs, 'bound') +
-        // Name presence is the only live fact checked here; claiming contents would make this
+        // Presence is the only live fact checked here; claiming contents would make this
         // prose contradict the receipt after a user edits the remembered sheet.
         `The remembered sheet "${remembered.sheetName}" (template ${remembered.template}) ` +
-        'is still present by name, so no second copy was created. To rebuild it, call ' +
-        `bind-template again with worksheetId:"${remembered.worksheetId ?? remembered.sheetName}".`,
+        'is still present, so no second copy was created. To rebuild it, call bind-template ' +
+        (remembered.worksheetId !== undefined
+          ? `again with worksheetId:"${remembered.worksheetId}".`
+          : 'again with the id get-sheets returns for that sheet as worksheetId.'),
     },
     prefillNextAction('Rebuild sheet with worksheetId'),
   );
@@ -3936,19 +3961,17 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               // Desktop dedup the inject into a stray "Name (1)" copy, the exact failure
               // this parameter exists to prevent.
               const canonicalTargetWorksheet = resolvedTarget?.name ?? worksheetId;
-              if (canonicalTargetWorksheet !== undefined) {
-                const target = classifyWorksheetReplaceTarget(
-                  workbookXml,
-                  canonicalTargetWorksheet,
-                );
+              if (worksheetId !== undefined) {
+                const targetName = resolvedTarget?.name ?? worksheetId;
+                const target = classifyWorksheetReplaceTarget(workbookXml, targetName);
                 if (target === 'not-found') {
                   return new ArgsValidationError(
-                    `worksheetId "${canonicalTargetWorksheet}" not found in the workbook — check get-sheets, or omit worksheetId to create a new sheet`,
+                    `worksheetId "${worksheetId}" not found in the workbook — check get-sheets, or omit worksheetId to create a new sheet`,
                   ).toErr();
                 }
                 if (target === 'in-dashboard') {
                   return new ArgsValidationError(
-                    `worksheetId "${canonicalTargetWorksheet}" is a dashboard member sheet — replacing it in place could corrupt the dashboard; omit worksheetId to create a new sheet`,
+                    `worksheetId "${worksheetId}" (worksheet "${targetName}") is a dashboard member sheet — replacing it in place could corrupt the dashboard; omit worksheetId to create a new sheet`,
                   ).toErr();
                 }
               }
@@ -4307,10 +4330,14 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                 );
                 if (existingTitle !== undefined) {
                   if (atomicCalcs.length === 0) {
+                    const existingWorksheetId = resolveWorksheetRef(workbookXml, existingTitle)?.id;
                     return new Ok(
                       reusedSheetResult(
                         {
                           sheetName: existingTitle,
+                          ...(existingWorksheetId !== undefined
+                            ? { worksheetId: existingWorksheetId }
+                            : {}),
                           template: res.args.templateName,
                           ts: new Date().toISOString(),
                         },

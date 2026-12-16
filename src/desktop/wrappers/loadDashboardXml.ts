@@ -313,14 +313,17 @@ export async function loadDashboardXml({
     return Err({ type: 'load-dashboard-xml-error', error: canonicalNameResult.error });
   }
   const canonicalName = canonicalNameResult.value;
+  const fragmentId = dashboardFragmentSimpleId(xml);
   const canonicalFocus: ApplyFocus =
-    focus.navigate === 'artifact' ? { ...focus, sheetName: canonicalName } : focus;
+    focus.navigate === 'artifact'
+      ? { ...focus, sheetId: fragmentId ?? focus.sheetId, sheetName: canonicalName }
+      : focus;
 
   // The lock serializes MCP snapshot/check/apply, not Desktop user edits.
   // A snapshot read failure fails closed; no workbook replacement or creation fallback is safe.
   let verifiedWorksheetNames: string[] | undefined;
   const hasDatasourceBlock = hasDashboardDatasources(xml);
-  const targetRef = dashboardFragmentSimpleId(xml) ?? canonicalName;
+  const targetRef = fragmentId ?? canonicalName;
   const perSheetResult = await withApplyLock(
     async (): Promise<Result<PerSheetApplyOutcome, SnapshotOrApplyError>> => {
       let snapshot: WorkbookDocument | null = null;
@@ -584,8 +587,8 @@ function sheetAbsentMessage(kind: LoadDashboardKind, canonicalName: string): str
   if (kind === 'storyboard') {
     return (
       `No storyboard named "${canonicalName}" is open to update. This updates an existing ` +
-      'storyboard in place and does not create one. FIX: verify the storyboard name and that it ' +
-      'exists in the open workbook.'
+      'storyboard in place and does not create one. FIX: get the storyboard id from get-sheets and ' +
+      'retry with it.'
     );
   }
   return (

@@ -649,13 +649,13 @@ describe('runDashboardBatchTool', () => {
       name: 'a missing KPI list',
       worksheetNames: ['Existing A', 'Existing B'],
       kpiWorksheetIds: undefined,
-      error: 'layoutType "executive-summary" requires at least one KPI worksheet name.',
+      error: 'layoutType "executive-summary" requires at least one kpiWorksheetIds entry.',
     },
     {
       name: 'duplicate KPI names',
       worksheetNames: ['Existing A', 'Existing B'],
       kpiWorksheetIds: ['Existing A', 'Existing A'],
-      error: 'Duplicate KPI worksheet name(s): "Existing A".',
+      error: 'Duplicate kpiWorksheetIds entries for worksheet(s): "Existing A".',
     },
     {
       name: 'only KPI worksheets',
@@ -734,7 +734,7 @@ describe('runDashboardBatchTool', () => {
     {
       name: 'chart worksheets',
       worksheetNames: ['Existing A', 'Existing B'],
-      error: 'layoutType "executive-summary" requires at least one KPI worksheet name.',
+      error: 'layoutType "executive-summary" requires at least one kpiWorksheetIds entry.',
     },
     {
       name: 'no worksheets',

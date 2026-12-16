@@ -34,7 +34,8 @@ export type FormatDashboardZonesDocumentResult =
   { ok: true; xml: string; targetZoneIds: string[] } | { ok: false; message: string };
 
 type ZoneFormatReceipt = {
-  dashboard: string;
+  dashboardId: string;
+  dashboardName: string;
   cornerRadius: number;
   zoneIds: string[];
   verified: true;
@@ -156,7 +157,8 @@ export const getFormatDashboardZonesTool = (
           }
 
           return new Ok({
-            dashboard: resolved.value.name,
+            dashboardId: resolved.value.id,
+            dashboardName: resolved.value.name,
             cornerRadius,
             zoneIds: formatted.targetZoneIds,
             verified: true,

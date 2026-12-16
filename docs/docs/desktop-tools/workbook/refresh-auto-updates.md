@@ -27,7 +27,7 @@ This tool acts on the workbook open in the running %product_name% instance, not 
 ## Required arguments
 
 ### `sheetId`
-Id of the sheet whose pending updates should run now (_available November 2026 and later_). A unique sheet name also works. Type: string.
+Id of the sheet whose pending updates should run now (_available November 2026 and later_). Type: string.
 
 #### Example
 
