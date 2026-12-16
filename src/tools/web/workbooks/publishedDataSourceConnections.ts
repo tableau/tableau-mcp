@@ -2,8 +2,7 @@ import { listZipEntryNames, readZipEntry } from '../../../dataApps/extractZip.js
 import { ArgsValidationError } from '../../../errors/mcpToolError.js';
 import { getExceptionMessage } from '../../../utils/getExceptionMessage.js';
 
-// Generous for workbook XML, which is usually well under 10 MB, while bounding the memory a
-// single publish can take on a shared server.
+// Bounds the memory a single publish can take on a shared server.
 export const MAX_WORKBOOK_XML_BYTES = 64 * 1024 * 1024;
 
 export type PublishedDataSourceScan = {
@@ -34,7 +33,7 @@ export function scanPublishedDataSourceConnections(
 
   const servers = new Set<string>();
   let connectionsWithoutServer = 0;
-  for (const tag of connectionStartTags(xmlBytes.toString('utf8'))) {
+  for (const tag of connectionStartTags(decodeWorkbookXml(xmlBytes))) {
     const attributes = parseAttributes(tag);
     if (attributes.get('class') !== 'sqlproxy') {
       continue;
@@ -97,6 +96,31 @@ function* connectionStartTags(xml: string): Generator<string> {
   }
 }
 
+/** Decodes UTF-8 (with or without a byte order mark) or, when it has a byte order mark, UTF-16. */
+function decodeWorkbookXml(bytes: Buffer): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return bytes.subarray(2).toString('utf16le');
+  }
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return Buffer.from(bytes.subarray(2)).swap16().toString('utf16le');
+  }
+  return bytes.toString('utf8');
+}
+
+/**
+ * Zip errors can quote entry names from the uploaded file, and tool errors reach the model, so
+ * keep that text short and free of control characters.
+ */
+function untrustedText(text: string): string {
+  const cleaned = Array.from(text)
+    .map((character) => {
+      const codePoint = character.codePointAt(0) ?? 0;
+      return codePoint < 32 || codePoint === 127 ? ' ' : character;
+    })
+    .join('');
+  return cleaned.length > 200 ? `${cleaned.slice(0, 200)}...` : cleaned;
+}
+
 function readRootTwb(twbx: Buffer): Buffer {
   try {
     // Tableau Server opens the TWBX's root `.twb` (exact case), so read the same one.
@@ -116,7 +140,7 @@ function readRootTwb(twbx: Buffer): Buffer {
       throw error;
     }
     throw new ArgsValidationError(
-      `Could not read the workbook inside the TWBX file: ${getExceptionMessage(error)}`,
+      `Could not read the workbook inside the TWBX file: ${untrustedText(getExceptionMessage(error))}`,
     );
   }
 }

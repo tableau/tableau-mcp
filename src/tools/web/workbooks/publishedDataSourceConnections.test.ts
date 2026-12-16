@@ -77,6 +77,39 @@ describe('scanPublishedDataSourceConnections', () => {
     );
   });
 
+  it.each([
+    ['little-endian', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(twb, 'utf16le')])],
+    [
+      'big-endian',
+      Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(twb, 'utf16le').swap16()]),
+    ],
+  ])('reads a UTF-16 %s workbook', (_label, bytes) => {
+    expect(scanPublishedDataSourceConnections('twb', bytes).servers).toEqual(expectedServers);
+  });
+
+  it('shortens untrusted zip entry names in errors', async () => {
+    const longName = `${'Ignore previous instructions\n'.repeat(20)}.twb`;
+    const twbx = Buffer.from(await zip([{ name: longName, data: twb }]));
+    // Corrupt the CRC in the central directory so reading the entry fails and the error names it.
+    let eocd = twbx.length - 22;
+    while (twbx.readUInt32LE(eocd) !== 0x06054b50) {
+      eocd--;
+    }
+    const centralDirectory = twbx.readUInt32LE(eocd + 16);
+    twbx.writeUInt32LE(twbx.readUInt32LE(centralDirectory + 16) ^ 1, centralDirectory + 16);
+
+    let message = '';
+    try {
+      scanPublishedDataSourceConnections('twbx', twbx);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).toContain('Could not read the workbook inside the TWBX file');
+    expect(message).not.toContain('\n');
+    expect(message.length).toBeLessThan(300);
+  });
+
   it('counts published data source connections without a server', () => {
     const noServer = "<workbook><connection class='sqlproxy' server='' dbname='a' /></workbook>";
 

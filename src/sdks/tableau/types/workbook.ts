@@ -77,8 +77,7 @@ const optionalLooseBoolean = z
     return normalized === 'true' ? true : normalized === 'false' ? false : undefined;
   });
 
-// Only the publish-workbook overwrite check reads embedPassword, via
-// queryWorkbookConnectionEmbedStates.
+// queryWorkbookConnectionEmbedStates returns embedPassword; queryWorkbookConnections drops it.
 export const workbookConnectionEmbedStateSchema = z.object({
   id: z.string(),
   type: z.string().optional(),

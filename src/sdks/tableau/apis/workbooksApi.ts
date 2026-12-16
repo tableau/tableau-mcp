@@ -83,7 +83,7 @@ const queryWorkbookConnectionsEndpoint = makeEndpoint({
   response: z.object({
     connections: z.object({
       connection: z.optional(
-        z.array(workbookConnectionSchema.merge(workbookConnectionEmbedStateSchema)),
+        z.array(workbookConnectionSchema.extend(workbookConnectionEmbedStateSchema.shape)),
       ),
     }),
   }),

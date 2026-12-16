@@ -78,13 +78,13 @@ const paramsSchema = {
     .boolean()
     .default(false)
     .describe(
-      'Whether to overwrite an existing workbook with the same name in the selected destination. Defaults to false.',
+      'Whether to overwrite an existing workbook with the same name in the selected destination. Defaults to false. If that workbook embeds an identity for its published data sources, see embedPublishedDataSourceCredentials.',
     ),
   embedPublishedDataSourceCredentials: z
     .boolean()
     .optional()
     .describe(
-      'Embeds the publishing user\'s identity in every connection from this workbook to a published data source, like "Embed password" in Tableau Desktop. Anyone who can view the workbook then queries those data sources with the publishing user\'s permissions, even without access of their own, until the workbook is republished without this parameter. Does not embed database passwords. Set it to true only when the user explicitly asks, for example so that On Demand Access viewers of an embedded data app can see its data. When overwriting a workbook that already embeds this identity, the tool refuses the overwrite while this is unset; ask the user, then set true to keep the embedding or false to remove it. Only available when the MCP server operator and a site administrator both enable PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED. Unset means false.',
+      'Embeds the publishing user\'s identity in every connection from this workbook to a published data source, like "Embed password" in Tableau Desktop. Anyone who can view the workbook then queries those data sources with the publishing user\'s permissions, even without access of their own; viewers who can also web edit the workbook or download full data can run their own queries that way. The embedding stays until the workbook is republished with this parameter set to false, or from Tableau Desktop without embedding. Does not embed database passwords. Set it to true only when the user explicitly asks, for example so that On Demand Access viewers of an embedded data app can see its data. When overwriting a workbook that already embeds an identity, the tool refuses the overwrite while this is unset: ask the user, then set true to embed your identity instead (replacing the existing one) or false to remove the embedding. Only available when the MCP server operator and a site administrator both enable PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED. Unset means false.',
     ),
 };
 
@@ -98,8 +98,9 @@ export type PublishWorkbookResult =
       // Absent for Personal Space or a failed permissions read.
       permissions?: GranteeCapability[];
       permissionsNote?: string;
-      // Servers whose published data source connections had the publisher's identity embedded.
-      // Present only when embedPublishedDataSourceCredentials was set.
+      // Servers that the publish asked Tableau to embed the publisher's identity for. Tableau rejects
+      // the publish when a published data source connection matches none of them, so a successful
+      // publish embedded all of them. Present only when embedPublishedDataSourceCredentials was true.
       embeddedCredentialsForServers?: string[];
     }
   | {
@@ -126,6 +127,7 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
         'Provide projectId to choose the target project (use list-projects to discover IDs). Without projectId, publishes to your Personal Space unless personalSpace is false, which requires projectId. ' +
         'TWB workbooks are validated up front and uploaded only when validation succeeds, with any blocking errors returned instead of publishing. TWBX workbooks are uploaded directly and validated by Tableau as part of publishing, since Tableau cannot pre-validate extracts packaged inside a TWBX.',
       'Project publishes also return the workbook permission rules (configured rules, not effective access) in permissions, or permissionsNote if that optional read fails.',
+      "Set embedPublishedDataSourceCredentials only when the user asks to embed their identity for the workbook's published data sources. Overwriting a workbook that has such an embedding is refused until that parameter is set.",
     ].join('\n\n'),
     paramsSchema,
     annotations: {
@@ -268,7 +270,9 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
                   emitEmbedCredentialsAudit(extra, {
                     workbook: { name, projectId, personalSpace: personalSpaceTarget !== undefined },
                     servers: embedCredentialsForServers,
-                    result: 'failed',
+                    // Without a Tableau error response (e.g. a timeout), the publish may still have
+                    // been committed.
+                    result: parseTableauApiError(error) ? 'failed' : 'unknown',
                   });
                 }
                 const mapped =
@@ -279,6 +283,19 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
                   return mapped.toErr();
                 }
                 throw error;
+              }
+
+              if (embedCredentialsForServers.length > 0) {
+                emitEmbedCredentialsAudit(extra, {
+                  workbook: {
+                    id: publishedWorkbook.id,
+                    name: publishedWorkbook.name,
+                    projectId: publishedWorkbook.project?.id,
+                    personalSpace: personalSpaceTarget !== undefined,
+                  },
+                  servers: embedCredentialsForServers,
+                  result: 'completed',
+                });
               }
 
               await deleteStagedUpload(
@@ -298,19 +315,6 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
                 getDefaultViewWebUrl(publishedWorkbook, extra.config.server, extra.getSiteName()) ??
                 publishedWorkbook.webpageUrl ??
                 '';
-
-              if (embedCredentialsForServers.length > 0) {
-                emitEmbedCredentialsAudit(extra, {
-                  workbook: {
-                    id: publishedWorkbook.id,
-                    name: publishedWorkbook.name,
-                    projectId: publishedWorkbook.project?.id,
-                    personalSpace: personalSpaceTarget !== undefined,
-                  },
-                  servers: embedCredentialsForServers,
-                  result: 'completed',
-                });
-              }
 
               return new Ok({
                 status: 'published' as const,
@@ -399,6 +403,11 @@ async function isOptionalApiScopeWithheld(
   extra: TableauWebRequestHandlerExtra,
   scope: string,
 ): Promise<boolean> {
+  // A passthrough token's scopes are not visible here (authInfo.scopes is always empty), so leave
+  // the decision to Tableau, which returns 403 for a missing scope.
+  if (extra.tableauAuthInfo?.type === 'Passthrough') {
+    return false;
+  }
   if (
     (extra.authInfo === undefined && extra.tableauAuthInfo === undefined) ||
     !extra.config.oauth.enforceScopes ||
@@ -410,6 +419,9 @@ async function isOptionalApiScopeWithheld(
   const isGranted = await getScopeGrantChecker(extra.authInfo?.scopes ?? []);
   return !isGranted(scope);
 }
+
+// The largest page Query Workbooks for Site allows.
+const OVERWRITE_CHECK_PAGE_SIZE = 1000;
 
 type EmbeddingCheck = { state: 'yes' } | { state: 'no' } | { state: 'unknown'; reason?: string };
 
@@ -457,31 +469,39 @@ async function checkExistingWorkbookEmbedding({
         const { pagination, workbooks } = await restApi.workbooksMethods.queryWorkbooksForSite({
           siteId: restApi.siteId,
           filter: `name:eq:${name}`,
-          pageSize: 1000,
+          pageSize: OVERWRITE_CHECK_PAGE_SIZE,
         });
-        const destinationOf = (workbook: Workbook): string | undefined =>
-          usePersonalSpace ? workbook.location?.id : workbook.project?.id;
-        const existing = workbooks.find((workbook) => destinationOf(workbook) === destinationId);
+        // Personal Space workbooks have a location but no project; Query Workbooks for Site returns
+        // location on current versions. A workbook with neither cannot be placed.
+        const existing = workbooks.find((workbook) =>
+          usePersonalSpace
+            ? workbook.location?.id === destinationId
+            : workbook.project?.id === destinationId,
+        );
         if (!existing) {
           const incomplete =
             pagination.totalAvailable > workbooks.length ||
-            workbooks.some((workbook) => destinationOf(workbook) === undefined);
+            workbooks.some(
+              (workbook) => workbook.project === undefined && workbook.location === undefined,
+            );
           return incomplete ? { state: 'unknown' } : { state: 'no' };
         }
         const connections = await restApi.workbooksMethods.queryWorkbookConnectionEmbedStates({
           siteId: restApi.siteId,
           workbookId: existing.id,
         });
-        const publishedDataSourceConnections = connections.filter(
-          (connection) => connection.type === 'sqlproxy',
-        );
         if (
-          publishedDataSourceConnections.some((connection) => connection.embedPassword === true)
+          connections.some(
+            (connection) => connection.type === 'sqlproxy' && connection.embedPassword === true,
+          )
         ) {
           return { state: 'yes' };
         }
-        return publishedDataSourceConnections.some(
-          (connection) => connection.embedPassword === undefined,
+        // A connection without a type might be a published data source.
+        return connections.some(
+          (connection) =>
+            connection.type === undefined ||
+            (connection.type === 'sqlproxy' && connection.embedPassword === undefined),
         )
           ? { state: 'unknown' }
           : { state: 'no' };
@@ -508,14 +528,14 @@ function overwriteRefusalMessage(
   embedAllowed: boolean,
 ): string {
   const consequence =
-    'Overwriting without it removes it, and viewers without their own Tableau account (such as On Demand Access users) lose access to the data.';
+    'Overwriting without an embedding removes it, and viewers without their own Tableau account (such as On Demand Access users) lose access to the data.';
   const finding =
     check.state === 'yes'
-      ? `The workbook "${name}" that this publish overwrites embeds the publisher's identity for its published data sources. ${consequence}`
-      : `Could not check whether the workbook "${name}" that this publish overwrites embeds the publisher's identity for its published data sources${check.reason ? `, because ${check.reason}` : ''}. If it does: ${consequence}`;
+      ? `The workbook "${name}" that this publish overwrites embeds an identity, possibly another user's, for its published data sources. ${consequence}`
+      : `Could not check whether the workbook "${name}" that this publish overwrites embeds an identity for its published data sources${check.reason ? `, because ${check.reason}` : ''}. If it does: ${consequence}`;
   const choice = embedAllowed
-    ? 'Ask the user which they want: set embedPublishedDataSourceCredentials to true to keep the embedding, or to false to remove it.'
-    : 'This MCP server cannot keep the embedding on this site, because embedPublishedDataSourceCredentials is not enabled for it. Tell the user; to keep the embedding, they can republish from Tableau Desktop with "Embed password", or ask the MCP server operator and a site administrator to enable PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED. Set embedPublishedDataSourceCredentials to false only if the user agrees to remove the embedding.';
+    ? 'Ask the user which they want: set embedPublishedDataSourceCredentials to true to embed your identity instead (viewers then query with your permissions), or to false to remove the embedding.'
+    : 'This MCP server cannot embed an identity on this site, because embedPublishedDataSourceCredentials is not enabled for it. Tell the user; to keep an embedding, they can republish from Tableau Desktop with "Embed password", or ask the MCP server operator and a site administrator to enable PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED. Set embedPublishedDataSourceCredentials to false only if the user agrees to remove the embedding.';
   return `${finding} ${choice} Do not choose for the user.`;
 }
 
@@ -539,15 +559,15 @@ function embedWarnings(scan: PublishedDataSourceScan): ValidationFinding[] {
 }
 
 /**
- * Embedding widens who can query the workbook's published data sources, so record every attempt
- * on the audit logger, which ignores LOG_LEVEL (see AUDIT_LOGGER).
+ * Embedding widens who can query the workbook's published data sources, so record every publish
+ * request that asks Tableau to embed, on the audit logger, which ignores LOG_LEVEL (see AUDIT_LOGGER).
  */
 function emitEmbedCredentialsAudit(
   extra: TableauWebRequestHandlerExtra,
   details: {
     workbook: { id?: string; name: string; projectId?: string; personalSpace: boolean };
     servers: string[];
-    result: 'completed' | 'failed';
+    result: 'completed' | 'failed' | 'unknown';
   },
 ): void {
   log({
@@ -562,6 +582,7 @@ function emitEmbedCredentialsAudit(
         userLuid: extra.getUserLuid(),
         siteLuid: extra.getSiteLuid(),
         siteName: extra.getSiteName(),
+        clientId: extra.authInfo?.clientId,
       },
       ...details,
     },
