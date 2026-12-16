@@ -3,7 +3,7 @@
 // TWO-CALL PROTOCOL (the MCP server stays model-free):
 //   • Call 1 — `bindTemplate({ ask, ... })`: run classifyNoLlm + role-greedy
 //     binding. If it fully binds AND passes the gate → `{status:"bound"}` with
-//     `used_llm:false`. On a miss → `{status:"propose"}` carrying the compact
+//     `usedLlm:false`. On a miss → `{status:"propose"}` carrying the compact
 //     `LlmProposeInput` and the strict JSON `outputSchema`, so the
 //     CALLING agent produces the BindingProposal itself.
 //   • Call 2 — `bindTemplate({ ask, proposal, ... })`: validate the agent's
@@ -178,7 +178,7 @@ export type BinderResult =
   | {
       status: 'bound';
       args: InjectTemplateArgs;
-      used_llm: boolean;
+      usedLlm: boolean;
       apply_hint: ApplyHint;
       apply_instruction: string;
       /** Advisory avoid_when cautions matching the ask; present only when non-empty. Never blocks. */
@@ -585,7 +585,7 @@ function validateAndBuild(
   return {
     status: 'bound',
     args,
-    used_llm: usedLlm,
+    usedLlm: usedLlm,
     apply_hint: APPLY_HINT,
     apply_instruction: APPLY_INSTRUCTION,
     ...(warnings.length > 0 ? { warnings } : {}),

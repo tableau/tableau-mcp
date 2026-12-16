@@ -213,7 +213,7 @@ const CURRENCY_WORKBOOK_XML = `<?xml version='1.0' encoding='utf-8'?>
 /**
  * The block a client actually receives: the JSON body plus the nextAction envelope. A
  * client that prefers structuredContent drops content[0] outright, so asserting the body is
- * folded in is asserting the agent still learns status, guidance and the sheet_name it just
+ * folded in is asserting the agent still learns status, guidance and the sheetName it just
  * created — not just "what to do next".
  */
 function expectStructuredBlock(result: CallToolResult, nextAction: unknown): void {
@@ -404,7 +404,7 @@ const CAPTIONED_MULTI_DATASOURCE_CALC_READBACK_XML =
 
 const boundResult: BinderResult = {
   status: 'bound',
-  used_llm: false,
+  usedLlm: false,
   apply_hint: 'worksheet-path',
   apply_instruction: 'Create a sheet, substitute the fragment, then apply-worksheet.',
   args: {
@@ -663,10 +663,10 @@ const missingCountryEscalateResult: BinderResult = {
   proposal: missingCountryProposal,
 };
 
-// A Call-2 proposal that validated into a bound result is marked used_llm:true.
+// A Call-2 proposal that validated into a bound result is marked usedLlm:true.
 // The auto-apply gate should preserve that field on non-applied results, but it no
 // longer blocks server-side auto-apply by itself.
-const boundViaProposalResult: BinderResult = { ...boundResult, used_llm: true };
+const boundViaProposalResult: BinderResult = { ...boundResult, usedLlm: true };
 const boundWithSortResult: BinderResult = {
   ...boundViaProposalResult,
   args: {
@@ -1024,7 +1024,7 @@ describe('bindTemplateTool', () => {
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toEqual({
       status: 'bound',
-      used_llm: false,
+      usedLlm: false,
       args: boundResult.args,
       guidance: NOT_APPLIED_GUIDANCE,
     });
@@ -2125,7 +2125,7 @@ describe('bindTemplateTool', () => {
       status: 'blocked',
       reason: 'request_not_covered',
       applied: false,
-      may_have_applied: false,
+      mayHaveApplied: false,
       writeAttempts: 0,
       requestCoverage: {
         version: 1,
@@ -2171,7 +2171,7 @@ describe('bindTemplateTool', () => {
         status: 'blocked',
         reason: 'request_not_covered',
         applied: false,
-        may_have_applied: false,
+        mayHaveApplied: false,
         writeAttempts: 0,
         requestCoverage: { version: 1, kind: 'declined' },
       });
@@ -3715,7 +3715,7 @@ describe('bindTemplateTool bind recovery gate', () => {
     };
     const boundPie = (): BinderResult => ({
       ...boundM7TwoFilterResult,
-      used_llm: true,
+      usedLlm: true,
       args: {
         ...(boundM7TwoFilterResult as any).args,
         filters: undefined,
@@ -4754,7 +4754,7 @@ describe('bindTemplateTool autoApply gate', () => {
     const body = JSON.parse(result.content[0].text);
     expect(body).toEqual({
       status: 'bound',
-      used_llm: false,
+      usedLlm: false,
       args: boundResult.args,
       guidance: NOT_APPLIED_GUIDANCE,
     });
@@ -4792,13 +4792,13 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(body).toMatchObject({
       status: 'bound',
       applied: true,
-      applied_default: {
+      appliedDefault: {
         measure: 'Sales',
         topN: 10,
         reason: 'revenue-like measure; top-N defaults to 10',
         contextMeasures: ['Profit'],
       },
-      summary_rows: {
+      summaryRows: {
         columns: [
           { name: 'Customer Name', dataType: 'string' },
           { name: 'Sales', dataType: 'real' },
@@ -4806,12 +4806,12 @@ describe('bindTemplateTool autoApply gate', () => {
         ],
         rows: [['Acme', 100, -75000]],
       },
-      summary_rows_order: {
+      summaryRowsOrder: {
         status: 'unspecified',
         usableFor: 'value_readback',
         notUsableFor: 'visual_sort_verification',
       },
-      summary_rows_scope: { target: 'worksheet', ignoreSelection: true },
+      summaryRowsScope: { target: 'worksheet', ignoreSelection: true },
     });
     expect(body.guidance).toContain('not the user’s stated choice');
     expect(body.guidance).toContain('Sales');
@@ -4820,7 +4820,7 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(body.guidance).toContain(
       'also quote notable values of the context measures for the top entries',
     );
-    expect(result.structuredContent?.summary_rows_scope).toEqual(body.summary_rows_scope);
+    expect(result.structuredContent?.summaryRowsScope).toEqual(body.summaryRowsScope);
     expect(appliedXml(mocks.applyWorkbookDocument)).toContain(
       '<tooltip column="[Superstore].[sum:Profit:qk]"></tooltip>',
     );
@@ -4882,11 +4882,11 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(body).toMatchObject({
       status: 'bound',
       applied: true,
-      applied_default: {
+      appliedDefault: {
         measure: 'Sales',
         contextMeasures: ['Profit'],
       },
-      summary_rows_scope: { target: 'worksheet', ignoreSelection: true },
+      summaryRowsScope: { target: 'worksheet', ignoreSelection: true },
     });
     expect(appliedXml(mocks.applyWorkbookDocument)).toContain(
       '<tooltip column="[Superstore].[sum:Profit:qk]"></tooltip>',
@@ -5007,11 +5007,11 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.sheet_name).toBe('Sales by Region');
+    expect(body.sheetName).toBe('Sales by Region');
     expect(body.guidance.startsWith(NOT_APPLIED_GUIDANCE)).toBe(false);
-    expect(typeof body.phase_ms.bind).toBe('number');
-    expect(typeof body.phase_ms.inject).toBe('number');
-    expect(typeof body.phase_ms.apply).toBe('number');
+    expect(typeof body.phaseMs.bind).toBe('number');
+    expect(typeof body.phaseMs.inject).toBe('number');
+    expect(typeof body.phaseMs.apply).toBe('number');
     // Response-shape trim: the applied:true fast-path drops the args echo — the
     // manual second call it enabled never happens on success.
     expect(body.args).toBeUndefined();
@@ -5088,9 +5088,9 @@ describe('bindTemplateTool autoApply gate', () => {
         guidance:
           'Applied "Sales by Region" to the live workbook (bind 0ms, inject 0ms, apply 0ms). Post-apply state is uncertain: inspect live worksheet state with get-xml before any correction. Do NOT call bind-template again or replay apply.',
         applied: true,
-        sheet_name: 'Sales by Region',
+        sheetName: 'Sales by Region',
         worksheetId: 'sheet-sales-by-region',
-        phase_ms: { bind: 0, inject: 0, apply: 0 },
+        phaseMs: { bind: 0, inject: 0, apply: 0 },
         verification: {
           ok: true,
           status: 'skipped',
@@ -5105,7 +5105,7 @@ describe('bindTemplateTool autoApply gate', () => {
             },
           ],
         },
-        summary_rows_error: 'activeExecutor.listWorksheets is not a function',
+        summaryRowsError: 'activeExecutor.listWorksheets is not a function',
       }),
     );
     expect(result.structuredContent).toBeUndefined();
@@ -5217,21 +5217,21 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text) as Record<string, unknown>;
     // Keep only what a successful apply needs; drop args + the ~170-token
-    // apply_instruction + apply_hint + used_llm (dead weight on the success fast path).
+    // apply_instruction + apply_hint + usedLlm (dead weight on the success fast path).
     expect(Object.keys(body).sort()).toEqual([
       'applied',
       'guidance',
-      'phase_ms',
-      'sheet_name',
+      'phaseMs',
+      'sheetName',
       'status',
-      'summary_rows_error',
+      'summaryRowsError',
       'verification',
       'worksheetId',
     ]);
     expect(body.status).toBe('bound');
     expect(body.apply_instruction).toBeUndefined();
     expect(body.apply_hint).toBeUndefined();
-    expect(body.used_llm).toBeUndefined();
+    expect(body.usedLlm).toBeUndefined();
     // A real clean readback appends the host receipt; budget that measured path rather than
     // passing because a mock omitted listWorksheets and silently skipped verification.
     expect(typeof body.guidance).toBe('string');
@@ -5274,13 +5274,13 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.sheet_name).toBe('Sales by Region');
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_order).toBeUndefined();
-    expect(body.summary_rows_scope).toBeUndefined();
-    expect(body.summary_rows_error).toContain('20-row preview limit');
+    expect(body.sheetName).toBe('Sales by Region');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsOrder).toBeUndefined();
+    expect(body.summaryRowsScope).toBeUndefined();
+    expect(body.summaryRowsError).toContain('20-row preview limit');
     expect(body.truncated).toBe(true);
-    expect(result.structuredContent?.summary_rows_scope).toBeUndefined();
+    expect(result.structuredContent?.summaryRowsScope).toBeUndefined();
   });
 
   it('omits truncated for exactly 20 source rows', async () => {
@@ -5307,14 +5307,14 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.summary_rows.rows).toEqual(rows);
-    expect(body.summary_rows_order).toEqual({
+    expect(body.summaryRows.rows).toEqual(rows);
+    expect(body.summaryRowsOrder).toEqual({
       status: 'unspecified',
       usableFor: 'value_readback',
       notUsableFor: 'visual_sort_verification',
     });
-    expect(body.summary_rows_scope).toEqual({ target: 'worksheet', ignoreSelection: true });
-    expect(body.summary_rows_error).toBeUndefined();
+    expect(body.summaryRowsScope).toEqual({ target: 'worksheet', ignoreSelection: true });
+    expect(body.summaryRowsError).toBeUndefined();
     expect(body.truncated).toBeUndefined();
     expect(executor.getWorksheetSummaryData).toHaveBeenCalledTimes(1);
     expect(executor.exportWorksheetImage).not.toHaveBeenCalled();
@@ -5341,10 +5341,10 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_order).toBeUndefined();
-    expect(body.summary_rows_scope).toBeUndefined();
-    expect(body.summary_rows_error).toContain('2048-byte preview limit');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsOrder).toBeUndefined();
+    expect(body.summaryRowsScope).toBeUndefined();
+    expect(body.summaryRowsError).toContain('2048-byte preview limit');
     expect(body.truncated).toBe(true);
   });
 
@@ -5369,14 +5369,14 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_order).toBeUndefined();
-    expect(body.summary_rows_scope).toBeUndefined();
-    expect(body.summary_rows_error).toContain('256-character preview limit');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsOrder).toBeUndefined();
+    expect(body.summaryRowsScope).toBeUndefined();
+    expect(body.summaryRowsError).toContain('256-character preview limit');
     expect(body.truncated).toBe(true);
   });
 
-  it('omits a single row that still exceeds the summary_rows byte budget after cell clipping', async () => {
+  it('omits a single row that still exceeds the summaryRows byte budget after cell clipping', async () => {
     const mocks = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
     });
@@ -5398,10 +5398,10 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_order).toBeUndefined();
-    expect(body.summary_rows_scope).toBeUndefined();
-    expect(body.summary_rows_error).toContain('2048-byte preview limit');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsOrder).toBeUndefined();
+    expect(body.summaryRowsScope).toBeUndefined();
+    expect(body.summaryRowsError).toContain('2048-byte preview limit');
     expect(body.truncated).toBe(true);
   });
 
@@ -5422,9 +5422,9 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_scope).toBeUndefined();
-    expect(body.summary_rows_error).toBe('empty readback — verify with get-summary-data');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsScope).toBeUndefined();
+    expect(body.summaryRowsError).toBe('empty readback — verify with get-summary-data');
     expect(body.guidance).toContain('Summary readback returned zero rows');
     expect(body.guidance).toContain('check the sheet');
     expect(body.guidance).not.toContain('no further tool calls');
@@ -5470,14 +5470,14 @@ describe('bindTemplateTool autoApply gate', () => {
       invariant(result.content[0].type === 'text');
       const body = JSON.parse(result.content[0].text);
       expect(body.applied).toBe(true);
-      expect(body.summary_rows).toEqual({
+      expect(body.summaryRows).toEqual({
         columns: [
           { name: 'Region', dataType: 'string' },
           { name: 'Sales', dataType: 'real' },
         ],
         rows: [['West', 1200]],
       });
-      expect(body.summary_rows_error).toBeUndefined();
+      expect(body.summaryRowsError).toBeUndefined();
       expect(body.guidance).toContain('no further tool calls');
       expect(result.structuredContent?.nextAction).toMatchObject({ kind: 'done' });
       expect(executor.exportWorksheetImage).toHaveBeenCalledTimes(1);
@@ -5519,15 +5519,15 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_error).toContain('worksheet image unavailable');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsError).toContain('worksheet image unavailable');
     expect(body.guidance).toContain('no further tool calls');
     expect(result.structuredContent?.nextAction).toMatchObject({ kind: 'done' });
     expect(executor.exportWorksheetImage).toHaveBeenCalledTimes(1);
     expect(executor.getWorksheetSummaryData).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps bind success and reports summary_rows_error when readback fails', async () => {
+  it('keeps bind success and reports summaryRowsError when readback fails', async () => {
     const mocks = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
     });
@@ -5548,9 +5548,9 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.sheet_name).toBe('Sales by Region');
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_error).toContain('summary endpoint unavailable');
+    expect(body.sheetName).toBe('Sales by Region');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsError).toContain('summary endpoint unavailable');
     expect(body.guidance).toContain('no further tool calls');
     expect(result.structuredContent?.nextAction).toMatchObject({ kind: 'done' });
   });
@@ -5574,8 +5574,8 @@ describe('bindTemplateTool autoApply gate', () => {
       invariant(result.content[0].type === 'text');
       const body = JSON.parse(result.content[0].text);
       expect(body.applied).toBe(true);
-      expect(body.summary_rows).toBeUndefined();
-      expect(body.summary_rows_error).toBe('summary rows readback timed out after 2000ms');
+      expect(body.summaryRows).toBeUndefined();
+      expect(body.summaryRowsError).toBe('summary rows readback timed out after 2000ms');
       expect(body.guidance).toContain('Summary readback did not finish');
       expect(body.guidance).toContain('get-summary-data');
       expect(body.guidance).toContain(
@@ -5642,8 +5642,8 @@ describe('bindTemplateTool autoApply gate', () => {
         invariant(result.content[0].type === 'text');
         const body = JSON.parse(result.content[0].text);
         expect(body.applied).toBe(true);
-        expect(body.summary_rows).toBeUndefined();
-        expect(body.summary_rows_error).toBe('summary rows readback timed out after 2000ms');
+        expect(body.summaryRows).toBeUndefined();
+        expect(body.summaryRowsError).toBe('summary rows readback timed out after 2000ms');
         expect(body.guidance).toContain('Summary readback did not finish');
         expect(body.guidance).toContain('get-summary-data');
         expect(body.guidance).toContain(
@@ -5697,8 +5697,8 @@ describe('bindTemplateTool autoApply gate', () => {
       invariant(result.content[0].type === 'text');
       const body = JSON.parse(result.content[0].text);
       expect(body.applied).toBe(true);
-      expect(body.summary_rows).toBeUndefined();
-      expect(body.summary_rows_error).toBe('summary rows readback timed out after 2000ms');
+      expect(body.summaryRows).toBeUndefined();
+      expect(body.summaryRowsError).toBe('summary rows readback timed out after 2000ms');
       expect(body.guidance).toContain('Summary readback did not finish');
       expect(body.guidance).toContain('get-summary-data');
       expect(body.guidance).toContain(
@@ -5736,10 +5736,10 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(Object.keys(body).sort()).toEqual([
       'applied',
       'guidance',
-      'phase_ms',
-      'sheet_name',
+      'phaseMs',
+      'sheetName',
       'status',
-      'summary_rows_error',
+      'summaryRowsError',
       'verification',
       'worksheetId',
     ]);
@@ -5764,7 +5764,7 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.used_llm).toBeUndefined();
+    expect(body.usedLlm).toBeUndefined();
     expect(buildInjectedWorkbookXml).toHaveBeenCalledTimes(1);
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
   });
@@ -5814,12 +5814,12 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(JSON.parse(call2.content[0].text)).toMatchObject({
       status: 'bound',
       applied: true,
-      sheet_name: 'P&L Waterfall',
+      sheetName: 'P&L Waterfall',
     });
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
   });
 
-  it('returns literal sheet_name and guidance after auto-applying an XML-escaped title', async () => {
+  it('returns literal sheetName and guidance after auto-applying an XML-escaped title', async () => {
     const escapedTitleResult: BinderResult = {
       ...boundResult,
       args: {
@@ -5839,7 +5839,7 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
-    expect(body.sheet_name).toBe('P&L Waterfall: Revenue to Net Income');
+    expect(body.sheetName).toBe('P&L Waterfall: Revenue to Net Income');
     expect(body.guidance).toContain('Applied "P&L Waterfall: Revenue to Net Income"');
     expect(body.guidance).not.toContain('P&amp;L');
     expect(body.args).toBeUndefined();
@@ -6678,7 +6678,7 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.status).toBe('bound');
-    expect(body.authored_calcs).toEqual(['Margin']);
+    expect(body.authoredCalcs).toEqual(['Margin']);
     expect(body.guidance.startsWith(NOT_APPLIED_GUIDANCE)).toBe(true);
     expect(body.guidance).toContain('Calcs authored: Margin');
     expect(body.guidance).toContain('autoApply:true');
@@ -6704,7 +6704,7 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.authored_calcs).toEqual(['Margin']);
+    expect(body.authoredCalcs).toEqual(['Margin']);
     expect(body.guidance).toContain('Calcs authored: Margin');
     expect(binderModule.bindTemplate).toHaveBeenCalledWith(
       expect.objectContaining({ workbookXml: CALC_READBACK_XML }),
@@ -6770,15 +6770,15 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.authored_calcs).toEqual(['Margin']);
+    expect(body.authoredCalcs).toEqual(['Margin']);
     expect(body.verification).toMatchObject({
       ok: true,
       status: 'skipped',
       findings: [expect.objectContaining({ reason: 'target-unresolved' })],
     });
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_error).toBeUndefined();
-    expect(body.phase_ms).toEqual({
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsError).toBeUndefined();
+    expect(body.phaseMs).toEqual({
       bind: 0,
       inject: 0,
       apply: 0,
@@ -6837,14 +6837,14 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.authored_calcs).toEqual(['Margin']);
+    expect(body.authoredCalcs).toEqual(['Margin']);
     expect(body.verification).toMatchObject({
       ok: true,
       status: 'skipped',
       findings: [expect.objectContaining({ reason: 'target-unresolved' })],
     });
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_error).toBeUndefined();
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsError).toBeUndefined();
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
   });
 
@@ -6883,8 +6883,8 @@ describe('bindTemplateTool autoApply gate', () => {
       invariant(result.content[0].type === 'text');
       expect(JSON.parse(result.content[0].text)).toMatchObject({
         applied: false,
-        may_have_applied: true,
-        retry_safe: false,
+        mayHaveApplied: true,
+        retrySafe: false,
         verification: {
           status: 'failed',
           message: expect.stringContaining('calculations were absent: Double Quantity'),
@@ -6925,9 +6925,9 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       applied: false,
-      may_have_applied: true,
-      retry_safe: false,
-      sheet_name: 'Sales by Region',
+      mayHaveApplied: true,
+      retrySafe: false,
+      sheetName: 'Sales by Region',
       verification: { status: 'skipped' },
     });
     expect(JSON.parse(result.content[0].text)).not.toHaveProperty('completionEvidence');
@@ -6965,9 +6965,9 @@ describe('bindTemplateTool autoApply gate', () => {
       invariant(result.content[0].type === 'text');
       expect(JSON.parse(result.content[0].text)).toMatchObject({
         applied: false,
-        may_have_applied: true,
-        retry_safe: false,
-        sheet_name: 'Sales by Region',
+        mayHaveApplied: true,
+        retrySafe: false,
+        sheetName: 'Sales by Region',
         verification: { status: 'failed' },
       });
       expect(JSON.parse(result.content[0].text)).not.toHaveProperty('completionEvidence');
@@ -7013,7 +7013,7 @@ describe('bindTemplateTool autoApply gate', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).sheet_name).toBe('Sales by Region (2)');
+    expect(JSON.parse(result.content[0].text).sheetName).toBe('Sales by Region (2)');
     const appliedXml = applyWorkbookDocument.mock.calls[0]?.[0] as string;
     expect(appliedXml).toMatch(/worksheet name=["']Sales by Region["']/);
     expect(appliedXml).toMatch(/worksheet\b[^>]*name=["']Sales by Region \(2\)["']/);
@@ -7061,7 +7061,7 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       applied: false,
       reused: true,
-      sheet_name: 'Sales by Region',
+      sheetName: 'Sales by Region',
     });
     expect(buildInjectedWorkbookXml).not.toHaveBeenCalled();
   });
@@ -7105,7 +7105,7 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       applied: false,
       reused: true,
-      sheet_name: 'Sales by Region',
+      sheetName: 'Sales by Region',
     });
     expect(buildInjectedWorkbookXml).not.toHaveBeenCalled();
   });
@@ -7211,8 +7211,8 @@ describe('bindTemplateTool autoApply gate', () => {
       invariant(result.content[0].type === 'text');
       expect(JSON.parse(result.content[0].text)).toMatchObject({
         applied: true,
-        authored_calcs: ['Margin'],
-        sheet_name: 'Sales by Region',
+        authoredCalcs: ['Margin'],
+        sheetName: 'Sales by Region',
         verification: { ok: true, status: 'passed' },
       });
       expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
@@ -7353,7 +7353,7 @@ describe('bindTemplateTool autoApply gate', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).authored_calcs).toEqual(['Double Quantity']);
+    expect(JSON.parse(result.content[0].text).authoredCalcs).toEqual(['Double Quantity']);
     const calcApply = applyWorkbookDocument.mock.calls[0]?.[0] as string;
     expect(datasourceBlock(calcApply, 'federated.inventory')).toContain(CAPTIONED_CALC_COLUMN_XML);
     expect(datasourceBlock(calcApply, 'federated.orders')).not.toContain(CAPTIONED_CALC_COLUMN_XML);
@@ -7615,7 +7615,7 @@ describe('bindTemplateTool autoApply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.status).toBe('propose');
-    expect(body.authored_calcs).toEqual(['Margin']);
+    expect(body.authoredCalcs).toEqual(['Margin']);
     expect(body.guidance).toContain('Calcs authored: Margin. Bind outcome: propose.');
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
     expect(buildInjectedWorkbookXml).not.toHaveBeenCalled();
@@ -7719,7 +7719,7 @@ describe('bindTemplateTool autoApply graceful fallback', () => {
     vi.mocked(externalDiscovery.discoverInstances).mockReturnValue([]);
   });
 
-  it('inject failure returns the bound args intact with applied:false + apply_error', async () => {
+  it('inject failure returns the bound args intact with applied:false + applyError', async () => {
     const { goToSheet, getExecutor } = setupAutoApplyMocks({
       inject: { ok: false, issues: ['not well-formed'] },
     });
@@ -7735,8 +7735,8 @@ describe('bindTemplateTool autoApply graceful fallback', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(false);
-    expect(body.apply_error).toContain('inject failed');
-    expect(body.apply_error).toContain('not well-formed');
+    expect(body.applyError).toContain('inject failed');
+    expect(body.applyError).toContain('not well-formed');
     // The bind is never lost, but recovery must reacquire raw field refs before rebuilding.
     expect(body.args).toEqual(boundResult.status === 'bound' ? boundResult.args : undefined);
     // Recovery treats the escaped binder args as evidence only: inspect live state and
@@ -7750,7 +7750,7 @@ describe('bindTemplateTool autoApply graceful fallback', () => {
     expect(goToSheet).not.toHaveBeenCalled();
   });
 
-  it('apply failure returns the bound args intact with applied:false + apply_error', async () => {
+  it('apply failure returns the bound args intact with applied:false + applyError', async () => {
     const { getExecutor } = setupAutoApplyMocks({
       dispatch: Err({ type: 'command-timed-out', error: 'Timeout' }),
     });
@@ -7766,7 +7766,7 @@ describe('bindTemplateTool autoApply graceful fallback', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(false);
-    expect(body.apply_error).toContain('apply failed');
+    expect(body.applyError).toContain('apply failed');
     expect(body.args).toEqual(boundResult.status === 'bound' ? boundResult.args : undefined);
   });
 
@@ -7820,8 +7820,8 @@ describe('bindTemplateTool autoApply graceful fallback', () => {
       invariant(result.content[0].type === 'text');
       expect(JSON.parse(result.content[0].text)).toMatchObject({
         applied: false,
-        apply_error: `apply failed: ${description}`,
-        retry_safe: retrySafe,
+        applyError: `apply failed: ${description}`,
+        retrySafe: retrySafe,
       });
     },
   );
@@ -7840,7 +7840,7 @@ describe('bindTemplateTool autoApply graceful fallback', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(false);
-    expect(body.apply_error).toContain('preflight validation failed');
+    expect(body.applyError).toContain('preflight validation failed');
     // Preflight gates the dispatch — the invalid XML is never sent.
     expect(goToSheet).not.toHaveBeenCalled();
   });
@@ -7938,7 +7938,7 @@ describe('bindTemplateTool autoApply graceful fallback', () => {
 
     expect(drifted.isError).toBe(true);
     invariant(drifted.content[0].type === 'text');
-    expect(JSON.parse(drifted.content[0].text).apply_error).toContain(
+    expect(JSON.parse(drifted.content[0].text).applyError).toContain(
       'The workbook changed before the authoring write.',
     );
     expect(admittedRetry.isError).toBe(true);
@@ -8114,7 +8114,7 @@ describe('bindTemplateTool autoApply worksheetId (stray-sheet class)', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.sheet_name).toBe('se-eval-scratch');
+    expect(body.sheetName).toBe('se-eval-scratch');
     expect(vi.mocked(buildInjectedWorkbookXml)).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'se-eval-scratch' }),
     );
@@ -8153,7 +8153,7 @@ describe('bindTemplateTool autoApply worksheetId (stray-sheet class)', () => {
     invariant(result.content[0].type === 'text');
     const resolved = JSON.parse(result.content[0].text);
     expect(resolved.applied).toBe(true);
-    expect(resolved.sheet_name).toBe('se-eval-scratch');
+    expect(resolved.sheetName).toBe('se-eval-scratch');
     expect(vi.mocked(classifyWorksheetReplaceTarget)).toHaveBeenCalledWith(
       liveWorkbookXml,
       'se-eval-scratch',
@@ -8236,7 +8236,7 @@ describe('bindTemplateTool autoApply worksheetId (stray-sheet class)', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.sheet_name).toBe('Sales by Region');
+    expect(body.sheetName).toBe('Sales by Region');
     expect(vi.mocked(classifyWorksheetReplaceTarget)).toHaveBeenCalledWith(XML, 'Sales by Region');
   });
 
@@ -8257,7 +8257,7 @@ describe('bindTemplateTool autoApply worksheetId (stray-sheet class)', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.sheet_name).toBe('Sales by Region (2)');
+    expect(body.sheetName).toBe('Sales by Region (2)');
     expect(vi.mocked(buildInjectedWorkbookXml)).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Sales by Region (2)' }),
     );
@@ -8282,7 +8282,7 @@ describe('bindTemplateTool autoApply worksheetId (stray-sheet class)', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
-    expect(body.sheet_name).toBe('Sales by Region (3)');
+    expect(body.sheetName).toBe('Sales by Region (3)');
     expect(vi.mocked(buildInjectedWorkbookXml)).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Sales by Region (3)' }),
     );
@@ -8302,7 +8302,7 @@ describe('bindTemplateTool autoApply worksheetId (stray-sheet class)', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).sheet_name).toBe('Sales by Region (2)');
+    expect(JSON.parse(result.content[0].text).sheetName).toBe('Sales by Region (2)');
   });
 });
 
@@ -8353,7 +8353,7 @@ describe('bindTemplateTool route-state recording', () => {
     const body = JSON.parse(result.content[0].text);
     expect(body).toEqual({
       status: 'bound',
-      used_llm: false,
+      usedLlm: false,
       args: boundResult.args,
       guidance: NOT_APPLIED_GUIDANCE,
     });
@@ -8473,7 +8473,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     const first = body(firstResult);
 
     expect(first.applied).toBe(true);
-    expect(first.desktop_warnings).toEqual([warning]);
+    expect(first.desktopWarnings).toEqual([warning]);
     expect(first.guidance).toContain('node-dropped: Dropped an unknown <foo> node');
     expect(first.guidance).not.toContain('no further tool calls');
     expect(first.guidance).not.toContain('waterfall');
@@ -8492,7 +8492,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     expect(reworded.reused).toBe(true);
   });
 
-  it('omits desktop_warnings when Desktop returned none', async () => {
+  it('omits desktopWarnings when Desktop returned none', async () => {
     const { getExecutor } = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW },
       structuralReadback: true,
@@ -8508,7 +8508,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     );
 
     expect(first.applied).toBe(true);
-    expect(first).not.toHaveProperty('desktop_warnings');
+    expect(first).not.toHaveProperty('desktopWarnings');
   });
 
   it('a repeated ask reuses the sheet, then its guided target rebuild applies', async () => {
@@ -8527,7 +8527,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       }),
     );
     expect(first.applied).toBe(true);
-    expect(first.sheet_name).toBe('Sales by Region');
+    expect(first.sheetName).toBe('Sales by Region');
 
     // The same ask is deduplicated and guides the caller to rebuild the remembered sheet.
     const secondResult = await getToolResult({
@@ -8540,7 +8540,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
 
     expect(second.reused).toBe(true);
     expect(second.applied).toBe(false);
-    expect(second.sheet_name).toBe('Sales by Region');
+    expect(second.sheetName).toBe('Sales by Region');
     expect(second.guidance).toContain('still present by name');
     expect(second.guidance).toContain('worksheetId');
     expect(second.guidance).not.toContain('no further tool calls needed');
@@ -8638,7 +8638,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     };
     expect(second.reused).toBe(true);
     expect(second.applied).toBe(false);
-    expect(second.authored_calcs).toEqual(['Margin']);
+    expect(second.authoredCalcs).toEqual(['Margin']);
     expect(reuseReceipt.did).toContain('authored calcs: Margin');
     expect(reuseReceipt.didNot).toContain(
       'apply the chart — the remembered sheet was reused; no second copy was created',
@@ -8697,7 +8697,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
 
     expect(second.reused).toBeUndefined();
     expect(second.applied).toBe(true);
-    expect(second.sheet_name).toBe('Profit by Category');
+    expect(second.sheetName).toBe('Profit by Category');
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(2);
   });
 
@@ -8968,7 +8968,7 @@ describe('bind-template — reports what it actually built', () => {
 
     invariant(result.content[0].type === 'text');
     const parsed = JSON.parse(result.content[0].text) as Record<string, unknown>;
-    expect(parsed.desktop_warnings).toEqual([warning]);
+    expect(parsed.desktopWarnings).toEqual([warning]);
     expect(parsed.encodings).toEqual({ filled: ['size'], unfilled: ['color'] });
     const nextAction = (
       result.structuredContent as { nextAction: { kind: string; label: string } } | undefined
@@ -9115,10 +9115,10 @@ describe('bind-template — reports what it actually built', () => {
     expect(Object.keys(body).sort()).toEqual([
       'applied',
       'guidance',
-      'phase_ms',
-      'sheet_name',
+      'phaseMs',
+      'sheetName',
       'status',
-      'summary_rows_error',
+      'summaryRowsError',
       'verification',
       'worksheetId',
     ]);
@@ -9419,7 +9419,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       application: {
         status: 'applied',
         template: 'ranking-ordered-bar',
-        sheetName: applied.sheet_name,
+        sheetName: applied.sheetName,
       },
       caveats: expect.arrayContaining(['unconverted_currency', 'query_render_unverified']),
     });
@@ -9475,7 +9475,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
         application: {
           status: 'applied',
           template: 'ranking-ordered-bar',
-          sheetName: applied.sheet_name,
+          sheetName: applied.sheetName,
         },
       });
       expect((applied.completionEvidence as { caveats: string[] }).caveats).toEqual(
@@ -9574,7 +9574,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     });
     const applied = body(result);
     expect(applied.applied).toBe(true);
-    expect(applied.summary_rows).toBeUndefined();
+    expect(applied.summaryRows).toBeUndefined();
     expect(applied.completionEvidence).toBeUndefined();
     expect(applied.guidance).toContain('Summary readback returned zero rows');
     expect(result.structuredContent?.nextAction).not.toMatchObject({ kind: 'done' });
@@ -9684,7 +9684,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const applied = body(result);
     expect(applied.applied).toBe(true);
     expect(applied.completionEvidence).toBeUndefined();
-    expect(applied.desktop_warnings).toEqual([warning]);
+    expect(applied.desktopWarnings).toEqual([warning]);
     expect(applied.guidance).toContain('node-dropped: Dropped an unknown <foo> node');
     expect(result.structuredContent?.nextAction).not.toMatchObject({ kind: 'done' });
   });
@@ -9836,7 +9836,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
           application: {
             status: 'applied',
             template: 'distribution-histogram',
-            sheetName: applied.sheet_name,
+            sheetName: applied.sheetName,
           },
           caveats: ['query_render_unverified'],
         });
@@ -9896,7 +9896,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
         application: {
           status: 'applied',
           template: 'trend-line-chart',
-          sheetName: applied.sheet_name,
+          sheetName: applied.sheetName,
         },
         caveats: [
           ...(recognizedCurrency ? ['unconverted_currency'] : []),
@@ -10161,7 +10161,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result)).toContain('restart Tableau Desktop');
-    expect(JSON.stringify(result)).not.toContain('retry_safe');
+    expect(JSON.stringify(result)).not.toContain('retrySafe');
     expect(result.structuredContent).toBeUndefined();
     expect(mocks.applyWorkbookDocument).toHaveBeenCalledOnce();
   });
@@ -10185,7 +10185,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result)).toContain('restart Tableau Desktop');
-    expect(JSON.stringify(result)).not.toContain('retry_safe');
+    expect(JSON.stringify(result)).not.toContain('retrySafe');
     expect(result.structuredContent).toBeUndefined();
     expect(mocks.applyWorkbookDocument).toHaveBeenCalledOnce();
   });
@@ -10529,7 +10529,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
 
     it('12 rows: terminal success with evidence, done, and sheet memory', async () => {
       const { body, result, remembered } = await run(12);
-      expect(body.pie_slice_warning).toBeUndefined();
+      expect(body.pieSliceWarning).toBeUndefined();
       expect(body.guidance).not.toContain('slices of');
       expect(body.completionEvidence).toBeDefined();
       expect(result.structuredContent?.completionEvidence).toBeDefined();
@@ -10548,11 +10548,11 @@ describe('bindTemplateTool pie slice count after apply', () => {
           (result.structuredContent?.nextAction as { kind: string } | undefined)?.kind,
         ).not.toBe('done');
         expect(remembered).toBeUndefined();
-        expect(body.pie_slice_warning).toEqual({
+        expect(body.pieSliceWarning).toEqual({
           field: 'Region',
           rows: n,
           max: 12,
-          rows_exceed_preview: n > 20,
+          rowsExceedPreview: n > 20,
         });
         expect(body.guidance).toContain(
           `The pie is already on the sheet and has ${n > 20 ? 'more than 20' : n} slices of Region, above the workable maximum of 12.`,
@@ -10577,7 +10577,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
         },
       },
     } as BinderResult);
-    expect(body.pie_slice_warning.field).toBe('the slice field');
+    expect(body.pieSliceWarning.field).toBe('the slice field');
     expect(body.guidance).toContain('A sorted bar would read better; offer it to the user.');
     expect(body.guidance).not.toContain('call bind-template with ask');
   });
@@ -10594,7 +10594,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
         },
       },
     } as BinderResult);
-    expect(body.pie_slice_warning).toBeUndefined();
+    expect(body.pieSliceWarning).toBeUndefined();
     expect(body.guidance).not.toContain('slices of');
     expect(result.structuredContent?.nextAction).toMatchObject({ kind: 'done' });
   });
@@ -10685,7 +10685,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
       ...boundPieResult,
       args: { ...boundPieResult.args, ...extra },
     } as BinderResult);
-    expect(body.pie_slice_warning).toMatchObject({ field: 'Region', rows: 13 });
+    expect(body.pieSliceWarning).toMatchObject({ field: 'Region', rows: 13 });
     expect(body.guidance).toContain('A sorted bar would read better; offer it to the user.');
     expect(body.guidance).not.toContain('call bind-template with ask');
   });
@@ -10722,7 +10722,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
   it('a skipped filter suppresses "nothing more is needed" and withholds done', async () => {
     const { body, result } = await applyFilteredPie(PIE_WORKBOOK_XML, 'Segment');
     expect(body.warnings).toEqual(['filter splice skipped: no unique field named "Segment"']);
-    expect(body.pie_slice_warning).toMatchObject({ rows: 13 });
+    expect(body.pieSliceWarning).toMatchObject({ rows: 13 });
     expect(body.guidance).toContain('slices of Region');
     expect(body.guidance).not.toContain('nothing more is needed');
     expect(body.completionEvidence).toBeUndefined();
@@ -10791,7 +10791,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.requestCoverage).toBeUndefined();
-    expect(body.applied_default).toMatchObject({ measure: 'Sales', contextMeasures: ['Profit'] });
+    expect(body.appliedDefault).toMatchObject({ measure: 'Sales', contextMeasures: ['Profit'] });
     expect(body.warnings).toBeUndefined();
     expect(body.guidance).toContain('slices of Region');
     expect(body.guidance).not.toContain('nothing more is needed');
@@ -10951,7 +10951,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
 
     function expectPieWarnsAndNotDone({ body, result }: ReturnType<typeof parse>): void {
       expect(body.applied).toBe(true);
-      expect(body.pie_slice_warning).toMatchObject({ rows: 13 });
+      expect(body.pieSliceWarning).toMatchObject({ rows: 13 });
       expect(body.completionEvidence).toBeUndefined();
       expect((result.structuredContent?.nextAction as { kind: string } | undefined)?.kind).not.toBe(
         'done',
@@ -10996,7 +10996,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
         keepLargePie: true,
       });
       expect(body.applied).toBe(true);
-      expect(body.pie_slice_warning).toBeUndefined();
+      expect(body.pieSliceWarning).toBeUndefined();
       expect(body.guidance).not.toContain('slices of');
       expect(body.guidance).not.toContain('sorted bar');
       expect(body.completionEvidence).toMatchObject({ coverage: 'applied_operation' });
@@ -11017,7 +11017,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
         ...boundPieResult,
         args: { ...boundPieResult.args, filters: [{ field: 'Segment', values: ['A'] }] },
       });
-      expect(body.pie_slice_warning).toBeUndefined();
+      expect(body.pieSliceWarning).toBeUndefined();
       expect(body.warnings).toEqual(['filter splice skipped: no unique field named "Segment"']);
       expect(body.completionEvidence).toBeUndefined();
       expect(result.structuredContent?.completionEvidence).toBeUndefined();
@@ -11194,7 +11194,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
 
   it('adds no flag when the summary read errors (known gap: unchecked)', async () => {
     const { body } = await applyPie(Err({ type: 'command-timed-out', error: 'boom' }));
-    expect(body.pie_slice_warning).toBeUndefined();
-    expect(body.summary_rows_error).toBeDefined();
+    expect(body.pieSliceWarning).toBeUndefined();
+    expect(body.summaryRowsError).toBeDefined();
   });
 });

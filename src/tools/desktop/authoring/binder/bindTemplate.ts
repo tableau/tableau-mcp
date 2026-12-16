@@ -174,7 +174,7 @@ const paramsSchema = {
 /**
  * Result of one bind-template call: the binder outcome plus a plain-text next step.
  * When autoApply performs (or attempts) a server-side apply, the applied fields are
- * present: `applied` + either `sheet_name`/`phase_ms` (success) or `apply_error`
+ * present: `applied` + either `sheetName`/`phaseMs` (success) or `applyError`
  * (graceful fallback — the bound `args` are still intact).
  */
 type BoundBinderResult = Extract<BinderResult, { status: 'bound' }>;
@@ -198,16 +198,16 @@ type AuthoringPhaseMs = {
 type BindTemplateToolResultBase = PublicBinderResult & {
   guidance: string;
   call2Contract?: Call2Contract;
-  authored_calcs?: string[];
+  authoredCalcs?: string[];
   warnings?: string[];
   advisories?: string[];
   applied?: boolean;
-  sheet_name?: string;
+  sheetName?: string;
   worksheetId?: string;
-  phase_ms?: AuthoringPhaseMs;
-  apply_error?: string;
-  retry_safe?: boolean;
-  may_have_applied?: boolean;
+  phaseMs?: AuthoringPhaseMs;
+  applyError?: string;
+  retrySafe?: boolean;
+  mayHaveApplied?: boolean;
   verification?: ReadbackVerificationResult;
 };
 
@@ -238,7 +238,7 @@ type RequestCoverage = {
 /**
  * Trimmed shape returned ONLY on applied:true fast-path success. It keeps just what a
  * rendered success needs and drops the args echo, the ~170-token apply_instruction,
- * apply_hint, and used_llm — those exist to enable a manual second call that never happens
+ * apply_hint, and usedLlm — those exist to enable a manual second call that never happens
  * once the server-side apply succeeds. The FULL shape is preserved on applied:false /
  * propose / escalate / error, except for legacy apply instructions that name tools outside
  * the served profile. Graceful fallback still keeps the safe bound args.
@@ -246,25 +246,25 @@ type RequestCoverage = {
 type AppliedFastPathResult = {
   status: 'bound';
   applied: true;
-  authored_calcs?: string[];
+  authoredCalcs?: string[];
   warnings?: string[];
   advisories?: string[];
   /** Desktop's own apply warnings; present only when Desktop returned any. */
-  desktop_warnings?: ExecuteCommandWarning[];
-  sheet_name: string;
+  desktopWarnings?: ExecuteCommandWarning[];
+  sheetName: string;
   worksheetId?: string;
-  phase_ms: AuthoringPhaseMs;
+  phaseMs: AuthoringPhaseMs;
   verification?: ReadbackVerificationResult;
   completionEvidence?: CompletionEvidence;
   requestCoverage?: RequestCoverage;
   guidance: string;
-  applied_default?: AppliedDefault;
-  summary_rows?: { columns: unknown[]; rows: unknown[][] };
-  summary_rows_order?: SummaryRowOrder;
-  summary_rows_scope?: SummaryDataReadScope;
-  summary_rows_error?: string;
+  appliedDefault?: AppliedDefault;
+  summaryRows?: { columns: unknown[]; rows: unknown[][] };
+  summaryRowsOrder?: SummaryRowOrder;
+  summaryRowsScope?: SummaryDataReadScope;
+  summaryRowsError?: string;
   truncated?: true;
-  pie_slice_warning?: PieSliceWarning;
+  pieSliceWarning?: PieSliceWarning;
   /**
    * What the ask asked for vs what this bind built. Present ONLY when something the ask
    * asked for is missing from the sheet — a complete bind still returns the trimmed shape.
@@ -281,8 +281,8 @@ type ReusedSheetResult = {
   status: 'bound';
   applied: false;
   reused: true;
-  authored_calcs?: string[];
-  sheet_name: string;
+  authoredCalcs?: string[];
+  sheetName: string;
   guidance: string;
   receipt: ReturnType<typeof receipt>;
 };
@@ -300,7 +300,7 @@ type BlockedBindTemplateResult = {
     | 'pie_slice_limit'
     | 'request_not_covered';
   applied?: false;
-  may_have_applied?: false;
+  mayHaveApplied?: false;
   writeAttempts?: 0;
   requestCoverage?: { version: 1; kind: 'declined'; askSha256: string };
   guidance: string;
@@ -462,12 +462,12 @@ type PieSliceWarning = {
   field: string;
   rows: number;
   max: number;
-  rows_exceed_preview: boolean;
+  rowsExceedPreview: boolean;
 };
 
 type SummaryRowsEnrichment = Pick<
   AppliedFastPathResult,
-  'summary_rows' | 'summary_rows_order' | 'summary_rows_scope' | 'summary_rows_error' | 'truncated'
+  'summaryRows' | 'summaryRowsOrder' | 'summaryRowsScope' | 'summaryRowsError' | 'truncated'
 >;
 
 function capSummaryRows(
@@ -477,7 +477,7 @@ function capSummaryRows(
   readScope: SummaryDataReadScope,
 ): SummaryRowsEnrichment {
   if (rows.length === 0) {
-    return { summary_rows_error: EMPTY_SUMMARY_ROWS_ERROR };
+    return { summaryRowsError: EMPTY_SUMMARY_ROWS_ERROR };
   }
 
   const cappedColumns = [...columns];
@@ -522,7 +522,7 @@ function capSummaryRows(
   ];
   if (omissionReasons.length > 0) {
     return {
-      summary_rows_error: boundedSummaryRowsError(
+      summaryRowsError: boundedSummaryRowsError(
         `summary rows omitted because ${omissionReasons.join('; ')}`,
       ),
       truncated: true,
@@ -530,9 +530,9 @@ function capSummaryRows(
   }
 
   return {
-    summary_rows: { columns: cappedColumns, rows: cappedRows },
-    summary_rows_order: rowOrder,
-    summary_rows_scope: readScope,
+    summaryRows: { columns: cappedColumns, rows: cappedRows },
+    summaryRowsOrder: rowOrder,
+    summaryRowsScope: readScope,
   };
 }
 
@@ -642,7 +642,7 @@ async function pieSliceWarningFor({
       field: sliceField,
       rows,
       max: PIE_SLICE_WORKABLE_MAX,
-      rows_exceed_preview: exceedsPreview,
+      rowsExceedPreview: exceedsPreview,
     },
     guidance: uncertain
       ? `The pie has ${count} slices of ${sliceField}, above the workable maximum of ${PIE_SLICE_WORKABLE_MAX}. Tell the user this. ${offer}`
@@ -704,7 +704,7 @@ async function readAppliedSummaryRows({
       throwIfSessionFatalError(result.error.error);
       return {
         enrichment: {
-          summary_rows_error: boundedSummaryRowsError(result.error.error.getErrorText()),
+          summaryRowsError: boundedSummaryRowsError(result.error.error.getErrorText()),
         },
       };
     }
@@ -721,7 +721,7 @@ async function readAppliedSummaryRows({
     throwIfSessionFatalError(error);
     return {
       enrichment: {
-        summary_rows_error: boundedSummaryRowsError(
+        summaryRowsError: boundedSummaryRowsError(
           deadlineFired ? SUMMARY_ROWS_TIMEOUT_ERROR : getExceptionMessage(error),
         ),
       },
@@ -757,7 +757,7 @@ function completeRequestDecline(ask: string): StructuredBindTemplateToolResult {
       status: 'blocked',
       reason: 'request_not_covered',
       applied: false,
-      may_have_applied: false,
+      mayHaveApplied: false,
       writeAttempts: 0,
       requestCoverage: {
         version: 1,
@@ -2558,19 +2558,19 @@ function applyProposalSplices({
  */
 function applyFallback(
   base: BindTemplateToolResultBase,
-  apply_error: string,
+  applyError: string,
   guidance?: string,
   retrySafe = false,
 ): BindTemplateToolResultBase {
-  const calcPrefix = renderAuthoredCalcPrefix(base.authored_calcs, base.status);
+  const calcPrefix = renderAuthoredCalcPrefix(base.authoredCalcs, base.status);
   return {
     ...base,
     guidance:
       guidance ??
-      `${calcPrefix}Server-side auto-apply did not complete (${apply_error}). Before any correction, inspect live worksheet state with get-xml; do not replay an uncertain apply. If correction is needed, use list-available-fields to reacquire RAW column_ref values, then list-templates, build-worksheets-from-templates, and apply-worksheet. Do not pass the returned XML-escaped field_mapping into templatePlan or call bind-template again.`,
+      `${calcPrefix}Server-side auto-apply did not complete (${applyError}). Before any correction, inspect live worksheet state with get-xml; do not replay an uncertain apply. If correction is needed, use list-available-fields to reacquire RAW column_ref values, then list-templates, build-worksheets-from-templates, and apply-worksheet. Do not pass the returned XML-escaped field_mapping into templatePlan or call bind-template again.`,
     applied: false,
-    apply_error,
-    retry_safe: retrySafe,
+    applyError,
+    retrySafe: retrySafe,
   };
 }
 
@@ -2721,7 +2721,7 @@ async function performAutoApply({
   failureDisposition?: AutoApplyFailureDisposition;
   // An applied:true receipt the binder itself could not call finished. The result body
   // cannot carry this: `withNextAction` spreads, so an incomplete receipt still looks
-  // applied:true with a sheet_name to every downstream reader.
+  // applied:true with a sheetName to every downstream reader.
   incomplete?: boolean;
 }> {
   const { args } = res;
@@ -2983,8 +2983,8 @@ async function performAutoApply({
     const failed = applyFallback(
       {
         ...base,
-        authored_calcs: [
-          ...(base.authored_calcs ?? []),
+        authoredCalcs: [
+          ...(base.authoredCalcs ?? []),
           ...(atomicCalcs ?? []).map((calc) => calc.caption),
         ],
       },
@@ -2993,12 +2993,12 @@ async function performAutoApply({
     return {
       result: {
         ...failed,
-        sheet_name: literalTitle,
+        sheetName: literalTitle,
         ...(appliedWorksheetId !== undefined ? { worksheetId: appliedWorksheetId } : {}),
-        may_have_applied: true,
-        retry_safe: false,
+        mayHaveApplied: true,
+        retrySafe: false,
         verification: verificationReport,
-        phase_ms: {
+        phaseMs: {
           bind: bindMs,
           inject: injectMs,
           apply: applyMs,
@@ -3013,10 +3013,10 @@ async function performAutoApply({
   }
 
   // Response-shape trim: on success, return ONLY the trimmed fast-path shape —
-  // drop the args echo, apply_instruction, apply_hint, and used_llm from `base`. Those
+  // drop the args echo, apply_instruction, apply_hint, and usedLlm from `base`. Those
   // enable a manual second call that never happens once the apply succeeds.
   const successfulCalcCaptions = [
-    ...(base.authored_calcs ?? []),
+    ...(base.authoredCalcs ?? []),
     ...(atomicCalcs ?? []).map((calc) => calc.caption),
   ];
   const calcPrefix = renderAuthoredCalcPrefix(
@@ -3050,9 +3050,9 @@ async function performAutoApply({
     : { enrichment: {} };
   const summaryRows = summaryRead.enrichment;
   const summaryMs = Date.now() - summaryStart;
-  const emptySummaryReadback = summaryRows.summary_rows_error === EMPTY_SUMMARY_ROWS_ERROR;
-  const summaryReadbackTimedOut = summaryRows.summary_rows_error === SUMMARY_ROWS_TIMEOUT_ERROR;
-  const summaryPreviewUnavailable = summaryRows.summary_rows === undefined;
+  const emptySummaryReadback = summaryRows.summaryRowsError === EMPTY_SUMMARY_ROWS_ERROR;
+  const summaryReadbackTimedOut = summaryRows.summaryRowsError === SUMMARY_ROWS_TIMEOUT_ERROR;
+  const summaryPreviewUnavailable = summaryRows.summaryRows === undefined;
   // A splice warning means requested work was skipped before readback. The core incomplete
   // evidence stays separate from rewriter diagnostics so this truth flag keeps its audited,
   // presence-safe shape.
@@ -3202,18 +3202,18 @@ async function performAutoApply({
   }${pieGuidance}`;
   const applied: AppliedFastPathResult = {
     status: res.status,
-    ...(successfulCalcCaptions.length > 0 ? { authored_calcs: successfulCalcCaptions } : {}),
+    ...(successfulCalcCaptions.length > 0 ? { authoredCalcs: successfulCalcCaptions } : {}),
     ...(base.warnings && base.warnings.length > 0 ? { warnings: base.warnings } : {}),
     ...('advisories' in base && base.advisories && base.advisories.length > 0
       ? { advisories: base.advisories }
       : {}),
-    ...(documentWarnings.length > 0 ? { desktop_warnings: documentWarnings } : {}),
+    ...(documentWarnings.length > 0 ? { desktopWarnings: documentWarnings } : {}),
     guidance: settledGuidance,
-    ...(appliedDefault ? { applied_default: appliedDefault } : {}),
+    ...(appliedDefault ? { appliedDefault: appliedDefault } : {}),
     applied: true,
-    sheet_name: literalTitle,
+    sheetName: literalTitle,
     ...(appliedWorksheetId !== undefined ? { worksheetId: appliedWorksheetId } : {}),
-    phase_ms: trustedDeterministicApply
+    phaseMs: trustedDeterministicApply
       ? {
           bind: bindMs,
           inject: injectMs,
@@ -3225,7 +3225,7 @@ async function performAutoApply({
       : { bind: bindMs, inject: injectMs, apply: applyMs },
     verification: receiptInput.readback,
     ...summaryRows,
-    ...(pieSliceWarning ? { pie_slice_warning: pieSliceWarning.flag } : {}),
+    ...(pieSliceWarning ? { pieSliceWarning: pieSliceWarning.flag } : {}),
     ...(res.requestCoverage ? { requestCoverage: res.requestCoverage } : {}),
     ...(evidenceEligible
       ? {
@@ -3324,7 +3324,7 @@ function annotateAuthoredCalcs<T extends StructuredBindTemplateToolResult>(
   const calcPrefix = renderAuthoredCalcPrefix(captions, result.status);
   return {
     ...result,
-    authored_calcs: captions,
+    authoredCalcs: captions,
     guidance: result.guidance.startsWith(NOT_APPLIED_GUIDANCE)
       ? `${NOT_APPLIED_GUIDANCE} ${calcPrefix}${result.guidance
           .slice(NOT_APPLIED_GUIDANCE.length)
@@ -3428,8 +3428,8 @@ function reusedSheetResult(
       status: 'bound',
       applied: false,
       reused: true,
-      ...(authoredCalcs.length > 0 ? { authored_calcs: authoredCalcs } : {}),
-      sheet_name: remembered.sheetName,
+      ...(authoredCalcs.length > 0 ? { authoredCalcs: authoredCalcs } : {}),
+      sheetName: remembered.sheetName,
       receipt: reuseReceipt,
       guidance:
         renderAuthoredCalcPrefix(authoredCalcs, 'bound') +
@@ -4051,7 +4051,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                 requireCompleteRequest === true &&
                 (res.status !== 'bound' ||
                   res.requestCoverage === undefined ||
-                  res.used_llm ||
+                  res.usedLlm ||
                   (res.warnings?.length ?? 0) > 0 ||
                   res.encodings === undefined ||
                   res.encodings.unfilled.length > 0 ||
@@ -4370,16 +4370,16 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               const appliedResult = autoApplyResult.result;
               // Only a bind the binder called FINISHED may be replayed as "already built" on
               // the next reworded ask. An incomplete bind still reports applied:true with a
-              // sheet_name, so remembering it would answer a later re-bind with a terminal
+              // sheetName, so remembering it would answer a later re-bind with a terminal
               // "no further tool calls needed" for a chart missing a requested encoding.
               if (
                 !autoApplyResult.incomplete &&
                 'applied' in appliedResult &&
                 appliedResult.applied === true &&
-                typeof appliedResult.sheet_name === 'string'
+                typeof appliedResult.sheetName === 'string'
               ) {
                 sessionRouteState.recordAppliedSheet(resolvedSession, sheetSignature, {
-                  sheetName: appliedResult.sheet_name,
+                  sheetName: appliedResult.sheetName,
                   template: res.args.template_name,
                 });
               }
