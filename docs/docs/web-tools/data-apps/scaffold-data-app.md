@@ -211,11 +211,11 @@ These arguments were described on an earlier page and are not accepted by the cu
 
 ### `worksheetId`
 
-Stable External API worksheet id; stamped as `simple-id` for apply.
+Stable External Client API worksheet id; stamped as `simple-id` for apply.
 
 ### `datasourceId`
 
-External API datasource id.
+External Client API datasource id.
 
 ### `session`
 

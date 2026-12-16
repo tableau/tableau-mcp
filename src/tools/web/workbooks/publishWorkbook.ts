@@ -17,7 +17,10 @@ import { SiteRole } from '../../../sdks/tableau/types/user.js';
 import { Workbook } from '../../../sdks/tableau/types/workbook.js';
 import { ValidationIssue } from '../../../sdks/tableau/types/workbookValidation.js';
 import { WebMcpServer } from '../../../server.web.js';
-import { PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE } from '../../../server/oauth/scopes.js';
+import {
+  getScopeGrantChecker,
+  PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE,
+} from '../../../server/oauth/scopes.js';
 import { getExceptionMessage } from '../../../utils/getExceptionMessage.js';
 import { Provider } from '../../../utils/provider.js';
 import { type BucketS3Config } from '../s3Client.js';
@@ -266,11 +269,13 @@ export const getPublishWorkbookTool = (server: WebMcpServer): WebTool<typeof par
           // here. When the caller didn't grant the optional scope, skipping the read is the expected
           // path — not a failure. Log it and return the published workbook so a withheld optional
           // scope never breaks an already-completed publish.
+          // A group scope that covers it counts as granting it, as in the middleware.
+          const isGranted = await getScopeGrantChecker(extra.authInfo?.scopes ?? []);
           const optionalScopeWithheld =
             (extra.authInfo !== undefined || extra.tableauAuthInfo !== undefined) &&
             extra.config.oauth.enforceScopes &&
             extra.config.oauth.advertiseApiScopes &&
-            !extra.authInfo?.scopes.includes(PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE);
+            !isGranted(PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE);
           if (optionalScopeWithheld) {
             log({
               message: `publish-workbook: optional scope ${PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE} not granted; skipping the workbook permissions read and returning the published workbook`,

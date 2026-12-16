@@ -1,0 +1,73 @@
+import { z } from 'zod';
+
+import {
+  datasourceEntrySchema,
+  Localization,
+  localizationSchema,
+} from '../../../sdks/tableau/types/cabu.js';
+
+// tableau-agent-start-conversation has no caller-supplied locale, so every conversation uses this.
+export const DEFAULT_LOCALIZATION: Localization = { locale: 'en-US', language: 'en' };
+
+/**
+ * Everything `tableau-agent-ask` needs to continue a conversation: the CES `conversationId`, the
+ * fields CES requires on every utterance (`scope`, `datasources`, `localization`, `embedded`), and
+ * the latest answer's `chatLuid` as the next question's `parentLuid`. The MCP server keeps no
+ * conversation state, so both tools return these to the caller as one opaque token. One token
+ * rather than several values means a client can't drop or mismatch part of it.
+ */
+const conversationTokenFieldsSchema = z.object({
+  conversationId: z.string().nonempty(),
+  scope: z.string().optional(),
+  datasources: z.array(datasourceEntrySchema).nonempty(),
+  // Left out of the token when they hold the defaults (DEFAULT_LOCALIZATION, false).
+  localization: localizationSchema.optional(),
+  embedded: z.boolean().optional(),
+  // Not sent to CES: lets tableau-agent-ask re-check the workbook behind `vdsDatasourceLuid`.
+  workbookLuid: z.string().optional(),
+  parentLuid: z.string().optional(),
+});
+export type ConversationTokenFields = z.infer<typeof conversationTokenFieldsSchema>;
+export type DecodedConversationToken = ConversationTokenFields & {
+  localization: Localization;
+  embedded: boolean;
+};
+
+/**
+ * Encodes the fields as an opaque base64url JSON token, leaving out empty and default fields to
+ * keep it short. Not encrypted: not a secret.
+ */
+export function encodeConversationToken(fields: ConversationTokenFields): string {
+  const { localization, embedded, ...rest } = fields;
+  const json = JSON.stringify(
+    {
+      ...rest,
+      ...(localization && !isDefaultLocalization(localization) && { localization }),
+      ...(embedded && { embedded }),
+    },
+    (_key, value) => (value === null ? undefined : value),
+  );
+  return Buffer.from(json, 'utf8').toString('base64url');
+}
+
+/** Decodes a token, throwing an error that names the recovery path when it is invalid. */
+export function decodeConversationToken(conversationToken: string): DecodedConversationToken {
+  try {
+    // Node's base64 decoder accepts both alphabets, so tokens issued before base64url still decode.
+    const decoded = Buffer.from(conversationToken, 'base64').toString('utf8');
+    const fields = conversationTokenFieldsSchema.parse(JSON.parse(decoded));
+    return {
+      ...fields,
+      localization: fields.localization ?? DEFAULT_LOCALIZATION,
+      embedded: fields.embedded ?? false,
+    };
+  } catch {
+    throw new Error(
+      'conversationToken is invalid or corrupted. Start a new conversation with tableau-agent-start-conversation and use the conversationToken it returns.',
+    );
+  }
+}
+
+function isDefaultLocalization({ locale, language }: Localization): boolean {
+  return locale === DEFAULT_LOCALIZATION.locale && language === DEFAULT_LOCALIZATION.language;
+}

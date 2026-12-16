@@ -79,6 +79,19 @@ vi.mock('./features/init.js', () => ({
   getFeatureGate: vi.fn(() => mocks.mockFeatureGate),
 }));
 
+// No group ships yet, so the group tests run against a stand-in.
+vi.mock('./server/oauth/groupScopes.js', () => ({
+  GROUP_SCOPES: {
+    'tableau:test_group:all': [
+      'tableau:content:read',
+      'tableau:insight_definitions_metrics:read',
+      'tableau:insight_metrics:read',
+      'tableau:insights:read',
+      'tableau:permissions:read',
+    ],
+  },
+}));
+
 vi.mock('fs/promises', () => ({
   readFile: (...args: any[]) => mocks.mockReadFile(...args),
 }));
@@ -602,6 +615,39 @@ describe('server', () => {
       const registered = registeredNames(server);
       expect(registered).not.toContain('list-datasources');
       expect(registered).not.toContain('query-datasource');
+    });
+
+    describe('with a group scope granted', () => {
+      // list-pulse-metrics-from-metric-ids needs only API scopes inside the group; query-datasource
+      // also needs viz_data_service:read, which is outside it.
+      const grant = [
+        'tableau:mcp:pulse:read',
+        'tableau:mcp:datasource:read',
+        'tableau:test_group:all',
+        'tableau:mcp_site_settings:read',
+      ];
+
+      beforeEach(() => {
+        vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+        vi.stubEnv('INCLUDE_TOOLS', 'list-pulse-metrics-from-metric-ids,query-datasource');
+      });
+
+      it('treats a group scope as granting its member API scopes', async () => {
+        mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+          (featureName: string) => featureName === 'scope-groupings',
+        );
+        const server = getServer();
+        await server.registerTools(bearerAuth, grant);
+        const registered = registeredNames(server);
+        expect(registered).toContain('list-pulse-metrics-from-metric-ids');
+        expect(registered).not.toContain('query-datasource');
+      });
+
+      it('does not treat a group scope as granting its members when scope groupings are off', async () => {
+        const server = getServer();
+        await server.registerTools(bearerAuth, grant);
+        expect(registeredNames(server)).not.toContain('list-pulse-metrics-from-metric-ids');
+      });
     });
 
     it('omits nothing when no explicit scope grant is present (e.g. PAT, stdio, passthrough)', async () => {

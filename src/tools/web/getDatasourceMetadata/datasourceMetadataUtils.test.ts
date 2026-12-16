@@ -10,7 +10,7 @@ const graphWithFields = (
     data: { publishedDatasources: [{ name: 'DS', description, fields }] },
   }) as unknown as GraphQLResponse;
 
-it('preserves display captions, internal names and table scope in both metadata paths', () => {
+it('keeps captions, distinct internal names and table scope without repeating them per field', () => {
   const metadata: MetadataResponse = {
     data: [
       { fieldCaption: 'Month', fieldName: 'Month (HEADCOUNT)', logicalTableId: 'headcount' },
@@ -33,9 +33,10 @@ it('preserves display captions, internal names and table scope in both metadata 
     simplifyReadMetadataResult(metadata, undefined, undefined, ''),
     combineFields(metadata, graph, undefined, undefined, ''),
   ]) {
-    expect(result.fieldGroups).toMatchObject([
+    // toEqual: fields carry no logicalTableId, and fieldName only when it differs from name.
+    expect(result.fieldGroups).toEqual([
       { logicalTableId: 'headcount', fields: [{ name: 'Month', fieldName: 'Month (HEADCOUNT)' }] },
-      { logicalTableId: 'costs', fields: [{ name: 'Month', fieldName: 'Month' }] },
+      { logicalTableId: 'costs', fields: [{ name: 'Month' }] },
     ]);
     expect(result.parameters).toMatchObject([{ name: 'Period', parameterName: 'Parameter 1' }]);
   }

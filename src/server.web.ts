@@ -18,7 +18,6 @@ import { getConfig } from './config.js';
 import { ServiceUnavailableError } from './errors/mcpToolError.js';
 import { isAdminToolsEnabled } from './features/adminTools.js';
 import { getFeatureGate } from './features/init.js';
-import { isMcpWildcardScopeEnabled } from './features/mcpWildcardScope.js';
 import { getTableauServerInfo } from './getTableauServerInfo.js';
 import { log } from './logging/logger.js';
 import { registerPrompts } from './prompts/index.js';
@@ -32,7 +31,7 @@ import { ClientInfo, Server } from './server.js';
 import { ClientCapabilitiesWithUiExtension } from './server/mcpUiCapability.js';
 import { getTableauAuthInfo } from './server/oauth/getTableauAuthInfo.js';
 import { TableauAuthInfo } from './server/oauth/schemas.js';
-import { isScopeGranted } from './server/oauth/scopes.js';
+import { getScopeGrantChecker } from './server/oauth/scopes.js';
 import { getRequestOverridesFromHeader, X_TABLEAU_MCP_CONFIG_HEADER } from './server/requestUtils';
 import { registerSkills } from './skills/index.js';
 import { getClientDisplayName } from './telemetry/clientDisplayName.js';
@@ -546,11 +545,10 @@ export class WebMcpServer extends Server {
     const checkMcpScopes = hasExplicitScopeGrant;
     const checkApiScopes =
       hasExplicitScopeGrant && config.oauth.enforceScopes && config.oauth.advertiseApiScopes;
-    // API scope enforcement also covers permissions needed to check tool availability.
-    const wildcardEnabled = await isMcpWildcardScopeEnabled();
-    const scopes = grantedScopes ?? [];
-    const isMissing = (scope: string): boolean =>
-      !(wildcardEnabled ? isScopeGranted(scope, scopes) : scopes.includes(scope));
+    // API scope enforcement also covers permissions needed to check tool availability. The MCP
+    // wildcard and group scopes count as granting what they cover, as they do at request time.
+    const isGranted = await getScopeGrantChecker(grantedScopes ?? []);
+    const isMissing = (scope: string): boolean => !isGranted(scope);
 
     const toolsToRegister: typeof allTools = [];
     for (const tool of allTools) {
