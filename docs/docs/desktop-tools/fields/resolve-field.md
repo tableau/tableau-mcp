@@ -8,15 +8,15 @@ sidebar_position: 6
 <span className="toolAvailability">Available September 2026 and later.</span>
 {/* /availability */}
 
-Disambiguates a field name to its exact column reference (`column_ref`) — the
+Disambiguates a field name to its exact column reference (`columnRef`) — the
 `Country`-vs-`Country1` class of problem where a human-readable name maps to more
 than one underlying column. It matches the name against the fields in a local
 `%product_name%` workbook snapshot; with `workbookFile` omitted it takes that
 snapshot itself, reading the workbook open in the running `%product_name%`
 instance. It reports one of four outcomes:
 
-- `exact` — the name resolves to a single column; the `column_ref` is returned
-- `rewritten` — the name resolves after a rewrite (for example, `sum of Profit`); the `column_ref` is returned
+- `exact` — the name resolves to a single column; the `columnRef` is returned
+- `rewritten` — the name resolves after a rewrite (for example, `sum of Profit`); the `columnRef` is returned
 - `ambiguous` — the name matches more than one column; the candidates are returned so the caller can choose
 - `not_found` — no column matches the name
 
@@ -54,7 +54,7 @@ snapshot yields no match.
 
 ### `query`
 The field name to resolve — the human-readable name the caller wants mapped to a
-`column_ref`. String.
+`columnRef`. String.
 
 #### Example
 
@@ -146,7 +146,7 @@ mirror of `status`: it is `true` for anything other than `resolved`.
   "resolution": {
     "kind": "exact",
     "query": "Profit",
-    "column_ref": "[Sample - Superstore].[sum:Profit:qk]",
+    "columnRef": "[Sample - Superstore].[sum:Profit:qk]",
     "datasource": "Sample - Superstore"
   },
   "status": "resolved",
@@ -164,21 +164,21 @@ mirror of `status`: it is `true` for anything other than `resolved`.
     "query": "Profit",
     "candidates": [
       {
-        "column_ref": "[DS1].[sum:Profit:qk]",
+        "columnRef": "[DS1].[sum:Profit:qk]",
         "datasource": "DS1",
-        "column_name": "[Profit]",
+        "columnName": "[Profit]",
         "role": "measure",
-        "is_aggregated": false
+        "isAggregated": false
       },
       {
-        "column_ref": "[DS2].[sum:Profit:qk]",
+        "columnRef": "[DS2].[sum:Profit:qk]",
         "datasource": "DS2",
-        "column_name": "[Profit]",
+        "columnName": "[Profit]",
         "role": "measure",
-        "is_aggregated": false
+        "isAggregated": false
       }
     ],
-    "reason": "\"Profit\" matches 2 fields. Disambiguate by passing the datasource id or picking a column_ref."
+    "reason": "\"Profit\" matches 2 fields. Disambiguate by passing the datasource id or picking a columnRef."
   },
   "status": "ambiguous",
   "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml",

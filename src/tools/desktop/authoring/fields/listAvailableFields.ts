@@ -134,7 +134,7 @@ export const getListAvailableFieldsTool = (
     description: [
       'List datasource fields available for authoring from a live or cached workbook.',
       'Does not report worksheet placements.',
-      'Full gives column_ref; slim gives insight candidates plus authoritative logical table IDs.',
+      'Full gives columnRef; slim gives insight candidates plus authoritative logical table IDs.',
     ].join(' '),
     paramsSchema,
     annotations: {

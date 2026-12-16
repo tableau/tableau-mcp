@@ -262,8 +262,8 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     expect(res.status).toBe('bound');
     if (res.status === 'bound') {
       expect(res.usedLlm).toBe(false);
-      expect(res.args.template_name).toBe(template);
-      expect(res.args.template_parameters.DATASOURCE).toBe(EXPECTED_DATASOURCE);
+      expect(res.args.templateName).toBe(template);
+      expect(res.args.templateParameters.DATASOURCE).toBe(EXPECTED_DATASOURCE);
     }
   });
 
@@ -272,7 +272,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     expect(res.status).toBe('bound');
     if (res.status !== 'bound') return;
     expect(res.usedLlm).toBe(false);
-    expect(res.args.field_mapping).toEqual({
+    expect(res.args.fieldMapping).toEqual({
       '{{field_base_1}}': '[Sample - Superstore].[avg:Profit:qk]',
       '{{field_base_2}}': '[Sample - Superstore].[sum:Sales:qk]',
       '{{field_base_3}}': '[Sample - Superstore].[sum:Quantity:qk]',
@@ -373,7 +373,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
   ] as const)('maps the must-demo contract for %s', async (ask, expectedMapping) => {
     const res = await bind(ask);
     expect(res.status, JSON.stringify(res)).toBe('bound');
-    if (res.status === 'bound') expect(res.args.field_mapping).toEqual(expectedMapping);
+    if (res.status === 'bound') expect(res.args.fieldMapping).toEqual(expectedMapping);
   });
 
   it('binds a pie chart to the workbook datasource after it is renamed', async () => {
@@ -385,8 +385,8 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
 
     expect(res.status, JSON.stringify(res)).toBe('bound');
     if (res.status !== 'bound') return;
-    expect(res.args.template_parameters.DATASOURCE).toBe(datasource);
-    expect(res.args.field_mapping).toEqual({
+    expect(res.args.templateParameters.DATASOURCE).toBe(datasource);
+    expect(res.args.fieldMapping).toEqual({
       '{{field_base_1}}': `[${datasource}].[none:Region:nk]`,
       '{{field_base_2}}': `[${datasource}].[sum:Sales:qk]`,
     });
@@ -397,8 +397,8 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     const res = await bind('bullet chart of Sales vs Target by Region', BULLET_WORKBOOK);
     expect(res.status, JSON.stringify(res)).toBe('bound');
     if (res.status !== 'bound') return;
-    expect(res.args.template_name).toBe('quota-attainment-bullet');
-    expect(res.args.field_mapping).toEqual({
+    expect(res.args.templateName).toBe('quota-attainment-bullet');
+    expect(res.args.fieldMapping).toEqual({
       '{{field_base_1}}': '[Bullet Data].[none:Region:nk]',
       '{{field_base_2}}': '[Bullet Data].[sum:Sales:qk]',
       '{{field_base_3}}': '[Bullet Data].[sum:Target:qk]',
@@ -409,8 +409,8 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     const res = await bind('waterfall of amount by line_item', WATERFALL_WORKBOOK);
     expect(res.status, JSON.stringify(res)).toBe('bound');
     if (res.status !== 'bound') return;
-    expect(res.args.template_name).toBe('part-to-whole-waterfall');
-    expect(res.args.field_mapping).toEqual({
+    expect(res.args.templateName).toBe('part-to-whole-waterfall');
+    expect(res.args.fieldMapping).toEqual({
       '{{field_base_1}}@sum': '[PL].[sum:amount:qk]',
       '{{field_base_2}}': '[PL].[none:line_item:nk]',
       '{{field_base_1}}@none': '[PL].[none:amount:qk]',
@@ -476,7 +476,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       proposal,
     });
     expect(call2.status, JSON.stringify(call2)).toBe('bound');
-    if (call2.status === 'bound') expect(call2.args.template_name).toBe('ranking-ordered-bar');
+    if (call2.status === 'bound') expect(call2.args.templateName).toBe('ranking-ordered-bar');
   });
 
   it('shows the injected llmPropose path the ranking-ordered-bar when the pie gate fires', async () => {
@@ -502,8 +502,8 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     expect(res.status, JSON.stringify(res)).toBe('bound');
     if (res.status !== 'bound') return;
     expect(res.usedLlm).toBe(true);
-    expect(res.args.template_name).toBe('ranking-ordered-bar');
-    expect(Object.values(res.args.field_mapping)).toEqual(
+    expect(res.args.templateName).toBe('ranking-ordered-bar');
+    expect(Object.values(res.args.fieldMapping)).toEqual(
       expect.arrayContaining([
         '[Sample - Superstore].[none:State/Province:nk]',
         '[Sample - Superstore].[sum:Sales:qk]',
@@ -550,8 +550,8 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       expect(res.status, JSON.stringify(res)).toBe('bound');
       if (res.status !== 'bound') return;
       expect(res.usedLlm).toBe(true);
-      expect(res.args.template_name).toBe('part-to-whole-pie-chart');
-      expect(Object.values(res.args.field_mapping)).toEqual(
+      expect(res.args.templateName).toBe('part-to-whole-pie-chart');
+      expect(Object.values(res.args.fieldMapping)).toEqual(
         expect.arrayContaining(['[Sample - Superstore].[none:State/Province:nk]']),
       );
     });
@@ -605,7 +605,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
   it('still binds a low-cardinality pie when the extract count is small', async () => {
     const res = await bind('pie chart of Sales by Category', withExtractApproxCount('Category', 3));
     expect(res.status, JSON.stringify(res)).toBe('bound');
-    if (res.status === 'bound') expect(res.args.template_name).toBe('part-to-whole-pie-chart');
+    if (res.status === 'bound') expect(res.args.templateName).toBe('part-to-whole-pie-chart');
   });
 
   it('warns on a bar bound to a high-count extract dimension', async () => {
@@ -643,7 +643,7 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
   it('does not fabricate missing pie cardinality metadata', async () => {
     const res = await bind('pie chart of Sales by Product Name');
     expect(res.status, JSON.stringify(res)).toBe('bound');
-    if (res.status === 'bound') expect(res.args.template_name).toBe('part-to-whole-pie-chart');
+    if (res.status === 'bound') expect(res.args.templateName).toBe('part-to-whole-pie-chart');
   });
 
   it.each(['Country/Region', 'State/Province', 'City'])(
@@ -652,8 +652,8 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
       const res = await bind(`symbol map of Sales by ${geoField}`);
       expect(res.status, JSON.stringify(res)).toBe('bound');
       if (res.status !== 'bound') return;
-      expect(res.args.template_name).toBe('spatial-symbol-map');
-      expect(res.args.field_mapping['{{field_base_2}}']).toBe(
+      expect(res.args.templateName).toBe('spatial-symbol-map');
+      expect(res.args.fieldMapping['{{field_base_2}}']).toBe(
         `[Sample - Superstore].[none:${geoField}:nk]`,
       );
     },
@@ -674,8 +674,8 @@ describe('binder/bind-behavior-matrix — KNOWN one-shots', () => {
     const res = await bind(`symbol map of Sales by ${askGeo}`);
     expect(res.status, JSON.stringify(res)).toBe('bound');
     if (res.status !== 'bound') return;
-    expect(res.args.template_name).toBe('spatial-symbol-map');
-    expect(res.args.field_mapping['{{field_base_2}}']).toBe(
+    expect(res.args.templateName).toBe('spatial-symbol-map');
+    expect(res.args.fieldMapping['{{field_base_2}}']).toBe(
       `[Sample - Superstore].[none:${targetField}:nk]`,
     );
   });
@@ -694,8 +694,8 @@ describe('binder/bind-behavior-matrix — DISCOVER-AND-PIN (pinned-current-behav
     expect(res.status, `${ask} pinned bound`).toBe('bound');
     if (res.status === 'bound') {
       expect(res.usedLlm).toBe(false);
-      expect(res.args.template_name).toBe(template);
-      expect(res.args.template_parameters.DATASOURCE).toBe(EXPECTED_DATASOURCE);
+      expect(res.args.templateName).toBe(template);
+      expect(res.args.templateParameters.DATASOURCE).toBe(EXPECTED_DATASOURCE);
     }
   });
 

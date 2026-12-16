@@ -351,7 +351,7 @@ const TOOL_CASES: Record<string, ToolCase> = {
     make: getActivateSheetTool,
     args: { sheetId: 'ws1' },
     clean: {
-      focus_requested: true,
+      focusRequested: true,
       sheetName: 'Sales',
       message: 'Requested focus on sheet "Sales".',
       availableSheets: ['Sales', 'Dash', 'Story'],

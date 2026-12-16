@@ -22,10 +22,10 @@ const paramsSchema = {
   sheetId: objectIdParam('sheet', { min: 1 }),
 };
 
-// `focus_requested`, not `activated`: the goToSheet route settles asynchronously, so the
+// `focusRequested`, not `activated`: the goToSheet route settles asynchronously, so the
 // tool knows it asked and does not know Tableau has repainted.
 type ActivateSheetToolResult = {
-  focus_requested: boolean;
+  focusRequested: boolean;
   sheetName: string;
   message: string;
   availableSheets: string[];
@@ -152,7 +152,7 @@ export const getActivateSheetTool = (
           return new Ok(
             commandOk(
               {
-                focus_requested: true,
+                focusRequested: true,
                 sheetName: resolved.value.name,
                 message: `${subject}.`,
                 availableSheets: resolved.value.availableSheets,

@@ -133,11 +133,11 @@ export function buildLlmInput(
 
 /** The validated, injector-ready args for the worksheet-path apply. */
 export interface InjectTemplateArgs {
-  template_name: string;
+  templateName: string;
   title: string;
-  sheet_type: 'worksheet';
-  template_parameters: { DATASOURCE: string } & Record<string, string>;
-  field_mapping: Record<string, string>;
+  sheetType: 'worksheet';
+  templateParameters: { DATASOURCE: string } & Record<string, string>;
+  fieldMapping: Record<string, string>;
   sort?: { by: string; direction: 'asc' | 'desc' };
   top_n?: number;
   /** Histogram-only positive bin width; undefined preserves the authored default. */
@@ -164,15 +164,15 @@ export type DeclineReason = {
  * create a sheet and apply the substituted template worksheet FRAGMENT — smaller,
  * faster, and free of the whole-workbook round-trip risk (the workbook path had an
  * entity-corruption bug). `args` (InjectTemplateArgs) still carries everything the
- * apply needs — `{template_name, title, field_mapping,
- * template_parameters:{DATASOURCE}}` — so `apply_hint` names the apply route
+ * apply needs — `{templateName, title, fieldMapping,
+ * templateParameters:{DATASOURCE}}` — so `apply_hint` names the apply route
  * and `apply_instruction` is the one-line how-to. No apply is implemented
  * here; the binder only produces the validated args + the routing hint.
  */
 export type ApplyHint = 'worksheet-path';
 export const APPLY_HINT: ApplyHint = 'worksheet-path';
 export const APPLY_INSTRUCTION =
-  'Worksheet-path (tier-1 default): create a sheet with add-worksheet, substitute the template worksheet fragment using template_parameters + field_mapping, then apply-worksheet (no whole-workbook round-trip). NOTE: title, template_parameters.DATASOURCE, and every field_mapping value are already XML-escaped for verbatim substitution into (single- or double-quoted) XML attributes — substitute them as-is; do NOT escape them again.';
+  'Worksheet-path (tier-1 default): create a sheet with add-worksheet, substitute the template worksheet fragment using templateParameters + fieldMapping, then apply-worksheet (no whole-workbook round-trip). NOTE: title, templateParameters.DATASOURCE, and every fieldMapping value are already XML-escaped for verbatim substitution into (single- or double-quoted) XML attributes — substitute them as-is; do NOT escape them again.';
 
 export type BinderResult =
   | {
@@ -509,7 +509,7 @@ function validateAndBuild(
             {
               code: 'ambiguous-field',
               detail: `filter field "${filter.field}" matches ${r.candidates?.length ?? 0} fields; use one datasource-qualified field`,
-              candidates: (r.candidates ?? []).slice(0, 5).map((candidate) => candidate.column_ref),
+              candidates: (r.candidates ?? []).slice(0, 5).map((candidate) => candidate.columnRef),
             },
           ],
           proposal,
@@ -525,7 +525,7 @@ function validateAndBuild(
               detail:
                 foundOnlyInOtherDatasource(summary, boundSummary, filter.field, 'filters') ??
                 `no filter field named "${filter.field}" in datasource(s)`,
-              candidates: (r.candidates ?? []).slice(0, 5).map((candidate) => candidate.column_ref),
+              candidates: (r.candidates ?? []).slice(0, 5).map((candidate) => candidate.columnRef),
             },
           ],
           proposal,
@@ -539,7 +539,7 @@ function validateAndBuild(
             {
               code: 'kind-mismatch',
               detail: `filter field "${filter.field}" is a measure, not a dimension; interactive filters require dimensions`,
-              candidates: [r.field.column_ref],
+              candidates: [r.field.columnRef],
             },
           ],
           proposal,
@@ -563,18 +563,18 @@ function validateAndBuild(
   }
 
   const args: InjectTemplateArgs = {
-    template_name: m.template,
+    templateName: m.template,
     // SECURITY: the title is proposal/caller-controlled and substituted
     // verbatim into an XML attribute — escape it here, at the single point it enters the
-    // returned payload. datasource + field_mapping arrive PRE-escaped from validateBinding
+    // returned payload. datasource + fieldMapping arrive PRE-escaped from validateBinding
     // (escaped exactly once at their production), so they are NOT re-escaped here.
     title: escapeXml(proposal.title),
-    sheet_type: 'worksheet',
-    template_parameters: {
+    sheetType: 'worksheet',
+    templateParameters: {
       ...sanitizeTemplateParameters(proposal.templateParameters),
       DATASOURCE: v.datasource,
     },
-    field_mapping: v.field_mapping,
+    fieldMapping: v.fieldMapping,
     ...(sort ? { sort } : {}),
     ...(proposal.topN !== undefined ? { top_n: proposal.topN } : {}),
     ...(proposal.binSize !== undefined ? { bin_size: proposal.binSize } : {}),

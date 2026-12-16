@@ -423,7 +423,7 @@ describe('memo/createMemoizedBinder — stale manifest hash misses', () => {
     expect(missed.cache.hit).toBe(false);
     // ranking-ordered-bar is now ineligible ⇒ the deterministic result is no longer that bound.
     if (missed.status === 'bound') {
-      expect(missed.args.template_name).not.toBe('ranking-ordered-bar');
+      expect(missed.args.templateName).not.toBe('ranking-ordered-bar');
     }
   });
 
@@ -443,7 +443,7 @@ describe('memo/createMemoizedBinder — stale manifest hash misses', () => {
     expect(afterMutation.cache.hit).toBe(false);
     expect(afterMutation.cache.key).not.toBe(first.cache.key);
     if (afterMutation.status === 'bound') {
-      expect(afterMutation.args.template_name).not.toBe('ranking-ordered-bar');
+      expect(afterMutation.args.templateName).not.toBe('ranking-ordered-bar');
     }
   });
 });
@@ -538,7 +538,7 @@ describe('memo/createMemoizedBinder — property: memo never changes results', (
     expect(calcRes.status).toBe('bound');
     if (calcRes.status === 'bound') {
       // The REQUIRED calc forced the optional m2 slot to bind ⇒ both inputs mapped.
-      expect(Object.keys(calcRes.args.field_mapping).sort()).toEqual(['M1', 'M2']);
+      expect(Object.keys(calcRes.args.fieldMapping).sort()).toEqual(['M1', 'M2']);
     }
     const qkRes = await bindTemplate({
       ask: 'qualkey of Sales',
@@ -547,7 +547,7 @@ describe('memo/createMemoizedBinder — property: memo never changes results', (
     });
     expect(qkRes.status).toBe('bound');
     if (qkRes.status === 'bound') {
-      expect(qkRes.args.field_mapping['Sales@sum']).toBe('[Superstore].[sum:Sales:qk]');
+      expect(qkRes.args.fieldMapping['Sales@sum']).toBe('[Superstore].[sum:Sales:qk]');
     }
   });
 });

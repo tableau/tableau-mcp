@@ -35,7 +35,7 @@ function field(p: {
     ...(p.approxCount !== undefined ? { approxCount: p.approxCount } : {}),
     datasource: ds,
     isAggregated: p.isAggregated ?? false,
-    column_ref: `[${ds}].[none:${bare}:nk]`,
+    columnRef: `[${ds}].[none:${bare}:nk]`,
   };
 }
 
@@ -255,7 +255,7 @@ describe('binder/validate — gate 2: field resolution', () => {
     };
     const r = validateBinding(m, p, captionExact);
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.field_mapping['{{field_base_1}}']).toBe('[DS].[none:Country Code:nk]');
+    if (r.ok) expect(r.fieldMapping['{{field_base_1}}']).toBe('[DS].[none:Country Code:nk]');
   });
 
   it('no-fire: unsuffixed near-duplicate beats the numeric-suffixed twin with a note', () => {
@@ -304,8 +304,8 @@ describe('binder/validate — gate 2: field resolution', () => {
     const r = validateBinding(m, p, nearDuplicate);
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.field_mapping['{{field_base_1}}']).toBe('[DS].[none:Country:nk]');
-      expect(r.field_mapping['{{field_base_2}}']).toBe('[DS].[sum:Goals For:qk]');
+      expect(r.fieldMapping['{{field_base_1}}']).toBe('[DS].[none:Country:nk]');
+      expect(r.fieldMapping['{{field_base_2}}']).toBe('[DS].[sum:Goals For:qk]');
       expect(r.warnings).toEqual([
         'dataset has near-duplicate columns Country/Country1 - used Country; consider cleaning the source',
         'dataset has near-duplicate columns Goals For/Goals For1 - used Goals For; consider cleaning the source',
@@ -313,7 +313,7 @@ describe('binder/validate — gate 2: field resolution', () => {
     }
   });
 
-  it('no-fire: exact column_ref binds duplicate names from the intended datasource', () => {
+  it('no-fire: exact columnRef binds duplicate names from the intended datasource', () => {
     const twoDs: SchemaSummary = {
       datasource: 'DS_A',
       fields: [
@@ -332,7 +332,7 @@ describe('binder/validate — gate 2: field resolution', () => {
             datatype: 'real',
             datasource: 'DS_A',
           }),
-          column_ref: '[DS_A].[sum:Sales:qk]',
+          columnRef: '[DS_A].[sum:Sales:qk]',
         },
         field({
           columnName: '[Region]',
@@ -349,7 +349,7 @@ describe('binder/validate — gate 2: field resolution', () => {
             datatype: 'real',
             datasource: 'DS_B',
           }),
-          column_ref: '[DS_B].[sum:Sales:qk]',
+          columnRef: '[DS_B].[sum:Sales:qk]',
         },
       ],
     };
@@ -366,14 +366,14 @@ describe('binder/validate — gate 2: field resolution', () => {
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.datasource).toBe('DS_B');
-      expect(r.field_mapping).toEqual({
+      expect(r.fieldMapping).toEqual({
         '{{field_base_1}}': '[DS_B].[none:Region:nk]',
         '{{field_base_2}}': '[DS_B].[sum:Sales:qk]',
       });
     }
   });
 
-  it('fire: column_ref-shaped miss fails closed without fuzzy candidates', () => {
+  it('fire: columnRef-shaped miss fails closed without fuzzy candidates', () => {
     const s: SchemaSummary = {
       datasource: 'DS_A',
       fields: [
@@ -392,7 +392,7 @@ describe('binder/validate — gate 2: field resolution', () => {
             datatype: 'real',
             datasource: 'DS_A',
           }),
-          column_ref: '[DS_A].[sum:Sales:qk]',
+          columnRef: '[DS_A].[sum:Sales:qk]',
         },
       ],
     };
@@ -781,8 +781,8 @@ describe('binder/validate — aggregate calc-input compatibility', () => {
     expect(baseline.ok).toBe(true);
     expect(sameCount.ok).toBe(true);
     if (baseline.ok && sameCount.ok) {
-      expect(sameCount.field_mapping).toEqual(baseline.field_mapping);
-      expect(sameCount.field_mapping).toEqual({
+      expect(sameCount.fieldMapping).toEqual(baseline.fieldMapping);
+      expect(sameCount.fieldMapping).toEqual({
         '{{field_base_1}}@cnt': '[Superstore].[cnt:Profit:qk]',
         '{{field_base_1}}@none': '[Superstore].[none:Profit:qk]',
       });
@@ -1015,7 +1015,7 @@ describe('binder/validate — gate 4/7: aggregated calc forces usr', () => {
     const r = validateBinding(m, p, SUMMARY);
     expect(r.ok).toBe(true);
     if (r.ok)
-      expect(r.field_mapping['{{field_base_1}}']).toBe('[Superstore].[usr:Calculation_9999:qk]');
+      expect(r.fieldMapping['{{field_base_1}}']).toBe('[Superstore].[usr:Calculation_9999:qk]');
   });
 
   it('an override on an aggregated calc is ignored — usr is still forced', () => {
@@ -1028,7 +1028,7 @@ describe('binder/validate — gate 4/7: aggregated calc forces usr', () => {
     const r = validateBinding(m, p, SUMMARY);
     expect(r.ok).toBe(true);
     if (r.ok)
-      expect(r.field_mapping['{{field_base_1}}']).toBe('[Superstore].[usr:Calculation_9999:qk]');
+      expect(r.fieldMapping['{{field_base_1}}']).toBe('[Superstore].[usr:Calculation_9999:qk]');
   });
 });
 
@@ -1136,7 +1136,7 @@ describe('binder/validate — derivation override', () => {
 
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.field_mapping['{{field_base_1}}']).toBe(
+      expect(r.fieldMapping['{{field_base_1}}']).toBe(
         `[Superstore].[${derivation}:${fieldName}:qk]`,
       );
     }
@@ -1158,7 +1158,7 @@ describe('binder/validate — derivation override', () => {
 
       expect(result.ok).toBe(true);
       if (result.ok) {
-        expect(result.field_mapping['{{field_base_1}}']).toBe(
+        expect(result.fieldMapping['{{field_base_1}}']).toBe(
           `[Superstore].[${derivation}:Sales:qk]`,
         );
       }
@@ -1286,7 +1286,7 @@ describe('binder/validate — derivation override', () => {
 
       expect(result.ok).toBe(true);
       if (!result.ok) return;
-      expect(result.field_mapping['{{field_base_1}}']).toBe(
+      expect(result.fieldMapping['{{field_base_1}}']).toBe(
         `[Superstore].[${expectedDerivation}:Category:${expectedDerivation === 'none' ? 'nk' : 'qk'}]`,
       );
     },
@@ -1317,13 +1317,13 @@ describe('binder/validate — derivation override', () => {
 
       expect(result.ok).toBe(true);
       if (!result.ok) return;
-      expect(result.field_mapping['{{field_base_1}}']).toBe(
+      expect(result.fieldMapping['{{field_base_1}}']).toBe(
         `[Superstore].[${override ?? authoredDerivation}:Row ID:qk]`,
       );
     },
   );
 
-  it('legal override on a numeric measure emits the override in the field_mapping value', () => {
+  it('legal override on a numeric measure emits the override in the fieldMapping value', () => {
     // kpi-text 'value' slot's template default is sum; overriding to avg must
     // emit avg (the template default is not the user's intent).
     const m = manifests.get('kpi-text')!;
@@ -1334,7 +1334,7 @@ describe('binder/validate — derivation override', () => {
     };
     const r = validateBinding(m, p, SUMMARY);
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.field_mapping['{{field_base_1}}']).toBe('[Superstore].[avg:Sales:qk]');
+    if (r.ok) expect(r.fieldMapping['{{field_base_1}}']).toBe('[Superstore].[avg:Sales:qk]');
   });
 
   it('illegal override (avg on a string dimension) escalates derivation-illegal', () => {
@@ -1404,8 +1404,8 @@ describe('binder/validate — derivation override', () => {
     const r = validateBinding(dualAgg, p, SUMMARY);
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.field_mapping['Sales@sum']).toBe('[Superstore].[max:Sales:qk]');
-      expect(r.field_mapping['Sales@avg']).toBe('[Superstore].[avg:Sales:qk]');
+      expect(r.fieldMapping['Sales@sum']).toBe('[Superstore].[max:Sales:qk]');
+      expect(r.fieldMapping['Sales@avg']).toBe('[Superstore].[avg:Sales:qk]');
     }
   });
 });
@@ -1456,8 +1456,8 @@ describe('binder/validate — gate 5: base-column consistency + qualified keys',
     const r = validateBinding(heatmap, p, SUMMARY);
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.field_mapping['Order Date@yr']).toBe('[Superstore].[yr:Order Date:ok]');
-      expect(r.field_mapping['Order Date@mn']).toBe('[Superstore].[mn:Order Date:ok]');
+      expect(r.fieldMapping['Order Date@yr']).toBe('[Superstore].[yr:Order Date:ok]');
+      expect(r.fieldMapping['Order Date@mn']).toBe('[Superstore].[mn:Order Date:ok]');
     }
   });
 
@@ -1787,7 +1787,7 @@ describe('binder/validate — gate 7: temporal suffix', () => {
     expect(r.ok).toBe(true);
     // Canonical Month-Trunc short-form is 'tmn' (the real one Tableau writes);
     // the binder emits it verbatim (H3.2 tmn/tmo reconciliation).
-    if (r.ok) expect(r.field_mapping['{{field_base_2}}']).toBe('[Superstore].[tmn:Order Date:qk]');
+    if (r.ok) expect(r.fieldMapping['{{field_base_2}}']).toBe('[Superstore].[tmn:Order Date:qk]');
   });
 
   it('date-part slot keeps the discrete suffix from the field type (ordinal -> :ok)', () => {
@@ -1818,12 +1818,12 @@ describe('binder/validate — gate 7: temporal suffix', () => {
     };
     const r = validateBinding(datePart, p, SUMMARY);
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.field_mapping['Order Date']).toBe('[Superstore].[yr:Order Date:ok]');
+    if (r.ok) expect(r.fieldMapping['Order Date']).toBe('[Superstore].[yr:Order Date:ok]');
   });
 });
 
 describe('binder/validate — gate 7: full scatter emission', () => {
-  it('emits the exact three-slot scatter field_mapping', () => {
+  it('emits the exact three-slot scatter fieldMapping', () => {
     const m = manifests.get('correlation-scatter-plot-chart')!;
     const p: BindingProposal = {
       template: m.template,
@@ -1838,7 +1838,7 @@ describe('binder/validate — gate 7: full scatter emission', () => {
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.datasource).toBe('Superstore');
-      expect(r.field_mapping).toEqual({
+      expect(r.fieldMapping).toEqual({
         '{{field_base_1}}': '[Superstore].[sum:Sales:qk]',
         '{{field_base_2}}': '[Superstore].[sum:Profit:qk]',
         '{{field_base_3}}': '[Superstore].[none:Customer Name:nk]',
@@ -1851,7 +1851,7 @@ describe('binder/validate — XML escaping in the emitted payload', () => {
   const HOSTILE_DS = "Evil'/><datasource name='pwn";
   const ESCAPED_DS = 'Evil&apos;/&gt;&lt;datasource name=&apos;pwn';
 
-  it('(a) escapes a hostile datasource name in datasource AND every field_mapping value', () => {
+  it('(a) escapes a hostile datasource name in datasource AND every fieldMapping value', () => {
     const hostile: SchemaSummary = {
       datasource: HOSTILE_DS,
       fields: [
@@ -1884,7 +1884,7 @@ describe('binder/validate — XML escaping in the emitted payload', () => {
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.datasource).toBe(ESCAPED_DS);
-      const values = Object.values(r.field_mapping);
+      const values = Object.values(r.fieldMapping);
       expect(values.length).toBeGreaterThan(0);
       for (const v of values) {
         expect(v).toContain(ESCAPED_DS);
@@ -1929,7 +1929,7 @@ describe('binder/validate — XML escaping in the emitted payload', () => {
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.datasource).toBe('Superstore');
-      const values = Object.values(r.field_mapping);
+      const values = Object.values(r.fieldMapping);
       // Byte-identical: the pre-fix expectation (brackets + hyphen intact, no entities).
       expect(values).toContain('[Superstore].[none:Sub-Category:nk]');
       expect(values).toContain('[Superstore].[sum:Sales:qk]');
@@ -1962,7 +1962,7 @@ describe('binder/validate — XML escaping in the emitted payload', () => {
     const r = validateBinding(m, p, s);
     expect(r.ok).toBe(true);
     if (r.ok) {
-      const values = Object.values(r.field_mapping);
+      const values = Object.values(r.fieldMapping);
       expect(values).toContain('[Superstore].[sum:O&apos;Brien Sales:qk]');
       // Only the apostrophe changed; the clean Region value is untouched.
       expect(values).toContain('[Superstore].[none:Region:nk]');
@@ -2025,7 +2025,7 @@ describe('temporal MIN/MAX kind and legality gates', () => {
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(Object.values(result.field_mapping)).toContain(
+    expect(Object.values(result.fieldMapping)).toContain(
       `[Superstore].[${derivation}:Event Time:qk]`,
     );
   });

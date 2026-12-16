@@ -72,8 +72,8 @@ function nearestColumnRefs(columnRef: string, workbookXml: string | undefined): 
   const needle = normalize(columnRef);
   return fields
     .map((field) => ({
-      ref: field.column_ref,
-      distance: levenshtein.get(needle, normalize(field.columnName ?? field.column_ref)),
+      ref: field.columnRef,
+      distance: levenshtein.get(needle, normalize(field.columnName ?? field.columnRef)),
     }))
     .sort((a, b) => a.distance - b.distance || a.ref.localeCompare(b.ref))
     .slice(0, MAX_COLUMN_SUGGESTIONS)

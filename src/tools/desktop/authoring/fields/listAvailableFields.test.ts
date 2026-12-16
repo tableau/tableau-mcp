@@ -43,7 +43,7 @@ const mockFields = [
     datatype: 'real',
     caption: undefined,
     isAggregated: false,
-    column_ref: '[Sample - Superstore].[sum:Profit:qk]',
+    columnRef: '[Sample - Superstore].[sum:Profit:qk]',
   },
   {
     datasource: 'Sample - Superstore',
@@ -56,7 +56,7 @@ const mockFields = [
     datatype: 'string',
     caption: undefined,
     isAggregated: false,
-    column_ref: '[Sample - Superstore].[none:Category:nk]',
+    columnRef: '[Sample - Superstore].[none:Category:nk]',
   },
 ];
 
@@ -71,7 +71,7 @@ const mockLiveFields = [
     datatype: 'real',
     caption: 'Sales',
     isAggregated: false,
-    column_ref: '[Fresh DS].[sum:Sales:qk]',
+    columnRef: '[Fresh DS].[sum:Sales:qk]',
   },
 ];
 
@@ -174,7 +174,7 @@ describe('listAvailableFieldsTool', () => {
     const body = resultSchema.parse(JSON.parse(defaultResult.content[0].text));
     expect(body.message).toContain('DIMENSIONS');
     expect(body.message).toContain('MEASURES');
-    expect(body.fields[0].column_ref).toBe('[Sample - Superstore].[sum:Profit:qk]');
+    expect(body.fields[0].columnRef).toBe('[Sample - Superstore].[sum:Profit:qk]');
   });
 
   it('groups the message by datasource when fields span multiple datasources', async () => {
@@ -379,7 +379,7 @@ describe('listAvailableFieldsTool', () => {
     });
     expect(JSON.stringify(body)).not.toContain('contentUrl');
     expect(JSON.stringify(body)).not.toContain('columnInstanceName');
-    expect(JSON.stringify(body)).not.toContain('column_ref');
+    expect(JSON.stringify(body)).not.toContain('columnRef');
   });
 
   it('verbosity=slim marks already-aggregated calculation measures', async () => {
@@ -392,7 +392,7 @@ describe('listAvailableFieldsTool', () => {
         caption: 'Profit Ratio',
         isAggregated: true,
         formula: 'SUM([Profit]) / SUM([Sales])',
-        column_ref: '[Sample - Superstore].[usr:Calculation_123:qk]',
+        columnRef: '[Sample - Superstore].[usr:Calculation_123:qk]',
       },
     ];
     vi.mocked(existsSync).mockReturnValue(true);

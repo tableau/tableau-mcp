@@ -43,7 +43,7 @@ const WORKBOOK_FILE = '/cache/workbook.xml';
 const exactResolution = {
   kind: 'exact' as const,
   query: 'Profit',
-  column_ref: '[Sample - Superstore].[sum:Profit:qk]',
+  columnRef: '[Sample - Superstore].[sum:Profit:qk]',
   datasource: 'Sample - Superstore',
 };
 
@@ -52,18 +52,18 @@ const ambiguousResolution = {
   query: 'Profit',
   candidates: [
     {
-      column_ref: '[DS1].[sum:Profit:qk]',
+      columnRef: '[DS1].[sum:Profit:qk]',
       datasource: 'DS1',
-      column_name: '[Profit]',
+      columnName: '[Profit]',
       role: 'measure',
-      is_aggregated: false,
+      isAggregated: false,
     },
     {
-      column_ref: '[DS2].[sum:Profit:qk]',
+      columnRef: '[DS2].[sum:Profit:qk]',
       datasource: 'DS2',
-      column_name: '[Profit]',
+      columnName: '[Profit]',
       role: 'measure',
-      is_aggregated: false,
+      isAggregated: false,
     },
   ],
   reason: 'Multiple matches',
@@ -206,7 +206,7 @@ describe('resolve-field refresh-on-not_found (W-23447478)', () => {
   const liveExact = {
     kind: 'exact' as const,
     query: 'Sales',
-    column_ref: '[Fresh DS].[sum:Sales:qk]',
+    columnRef: '[Fresh DS].[sum:Sales:qk]',
     datasource: 'Fresh DS',
   };
 
@@ -245,7 +245,7 @@ describe('resolve-field refresh-on-not_found (W-23447478)', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.resolution.kind).toBe('exact');
-    expect(body.resolution.column_ref).toContain('Sales');
+    expect(body.resolution.columnRef).toContain('Sales');
     expect(body.status).toBe('resolved');
     // Cache + sidecar rewritten with the refreshed XML / current session.
     expect(writeFileSync).toHaveBeenCalledWith(WORKBOOK_FILE, LIVE_XML, 'utf-8');
@@ -455,7 +455,7 @@ describe('resolve-field workbookFile is optional (self-fetches the current workb
   const liveExact = {
     kind: 'exact' as const,
     query: 'Sales',
-    column_ref: '[Fresh DS].[sum:Sales:qk]',
+    columnRef: '[Fresh DS].[sum:Sales:qk]',
     datasource: 'Fresh DS',
   };
 
@@ -499,7 +499,7 @@ describe('resolve-field workbookFile is optional (self-fetches the current workb
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.status).toBe('resolved');
-    expect(body.resolution.column_ref).toBe('[Fresh DS].[sum:Sales:qk]');
+    expect(body.resolution.columnRef).toBe('[Fresh DS].[sum:Sales:qk]');
     expect(metadataModule.resolveField).toHaveBeenCalledWith(LIVE_XML, 'Sales', {
       datasource: undefined,
     });

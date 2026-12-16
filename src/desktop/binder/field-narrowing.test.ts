@@ -38,7 +38,7 @@ function field(
     ...(semanticRole ? { semanticRole } : {}),
     datasource: 'DS',
     isAggregated: false,
-    column_ref: `[DS].[${name}]`,
+    columnRef: `[DS].[${name}]`,
   };
 }
 

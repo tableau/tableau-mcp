@@ -171,7 +171,7 @@ function fieldError(
 }
 
 function fieldCandidates(fields: AvailableField[]): string[] {
-  return fields.map((field) => `${field.caption ?? field.columnName} (${field.column_ref})`);
+  return fields.map((field) => `${field.caption ?? field.columnName} (${field.columnRef})`);
 }
 
 function normalizeFieldName(value: string): string {
@@ -202,7 +202,7 @@ function canonicalField(
   return fields.find(
     (field) =>
       field.datasource === datasource &&
-      (field.column_ref === input || baseColumnRef(field) === input),
+      (field.columnRef === input || baseColumnRef(field) === input),
   );
 }
 

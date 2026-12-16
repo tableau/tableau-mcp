@@ -876,12 +876,12 @@ describe('add-field columnRef contract', () => {
   it('rejects a bare field name before touching the XML, and names the real refs', async () => {
     vi.mocked(metadataModule.listAvailableFields).mockReturnValue([
       {
-        column_ref: '[Sample - Superstore].[sum:Sales:qk]',
+        columnRef: '[Sample - Superstore].[sum:Sales:qk]',
         columnName: '[Sales]',
         datasource: 'Sample - Superstore',
       },
       {
-        column_ref: '[Sample - Superstore].[sum:Profit:qk]',
+        columnRef: '[Sample - Superstore].[sum:Profit:qk]',
         columnName: '[Profit]',
         datasource: 'Sample - Superstore',
       },
