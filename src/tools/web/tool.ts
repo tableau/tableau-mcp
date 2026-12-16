@@ -1,4 +1,4 @@
-import { CallToolResult, RequestId } from '@modelcontextprotocol/server';
+import { CallToolResult, RequestId, StandardSchemaWithJSON } from '@modelcontextprotocol/server';
 
 import { recordToolCall } from '../../activityLog/init.js';
 import { getActivityLogObject, getToolCallTelemetryParameters } from '../../activityLog/objects.js';
@@ -98,6 +98,11 @@ export type WebToolParams<Args extends undefined | ToolParamsSchema = undefined>
    */
   minRequiredRole: SiteRole;
   registrationConditions?: ReadonlyArray<RegistrationCondition>;
+  /**
+   * A smaller equivalent of the input schema for tools/list. Only a standalone stdio server
+   * advertises it; calls still validate with {@link paramsSchema}.
+   */
+  compactInputSchema?: (schema: StandardSchemaWithJSON) => StandardSchemaWithJSON;
 } & (
     | {
         app?: AppDetails;
@@ -165,6 +170,7 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
   requiredConditionApiScopes: ReadonlyArray<TableauApiScope>;
   minRequiredRole: SiteRole;
   registrationConditions: ReadonlyArray<RegistrationCondition>;
+  compactInputSchema?: (schema: StandardSchemaWithJSON) => StandardSchemaWithJSON;
   app?: AppDetails;
   meta?: ToolMeta;
 
@@ -178,6 +184,7 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
     disabled,
     minRequiredRole,
     registrationConditions,
+    compactInputSchema,
     app,
     meta,
   }: WebToolParams<Args>) {
@@ -188,6 +195,7 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
     this.requiredConditionApiScopes = Array.from(getConditionApiScopesForTool(name as WebToolName));
     this.minRequiredRole = minRequiredRole;
     this.registrationConditions = registrationConditions ?? [];
+    this.compactInputSchema = compactInputSchema;
     this.app = app;
     this.meta = meta;
   }

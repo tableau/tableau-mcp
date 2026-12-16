@@ -56,7 +56,11 @@ function expandReferences(
   return { ...referenced, ...properties };
 }
 
-async function listTools(transport: 'stdio' | 'http', shared = false): Promise<Tool[]> {
+async function withClient<T>(
+  transport: 'stdio' | 'http',
+  shared: boolean,
+  use: (client: Client) => Promise<T>,
+): Promise<T> {
   vi.stubEnv('TRANSPORT', transport);
   const mcpServer = shared
     ? new McpServer(
@@ -71,11 +75,15 @@ async function listTools(transport: 'stdio' | 'http', shared = false): Promise<T
   try {
     await server.mcpServer.connect(serverTransport);
     await client.connect(clientTransport);
-    return (await client.listTools()).tools;
+    return await use(client);
   } finally {
     await client.close();
     await server.mcpServer.close();
   }
+}
+
+async function listTools(transport: 'stdio' | 'http', shared = false): Promise<Tool[]> {
+  return withClient(transport, shared, async (client) => (await client.listTools()).tools);
 }
 
 describe('query-datasource input schema in tools/list', () => {
@@ -93,9 +101,9 @@ describe('query-datasource input schema in tools/list', () => {
     ['2026.3.0', true],
   ])(
     'shares query definitions only in standalone Web stdio on %s',
-    async (value, internalNames) => {
+    async (productVersion, acceptsInternalFieldNames) => {
       vi.mocked(getTableauServerInfo).mockResolvedValue({
-        productVersion: { value, build: 'test' },
+        productVersion: { value: productVersion, build: 'test' },
         restApiVersion: '3.30',
       });
 
@@ -133,7 +141,7 @@ describe('query-datasource input schema in tools/list', () => {
       expect(queryTool(combined)).toEqual(queryTool(http));
       expect(queryTool(standalone).description).toBe(queryTool(http).description);
       expect(Object.hasOwn(compact.properties ?? {}, 'interpretFieldCaptionsAsFieldNames')).toBe(
-        internalNames,
+        acceptsInternalFieldNames,
       );
       expect(expandReferences(compact, definitions)).toEqual(inline);
 
@@ -149,4 +157,33 @@ describe('query-datasource input schema in tools/list', () => {
       );
     },
   );
+
+  it('validates query-datasource calls in standalone stdio with the same parser as HTTP', async () => {
+    vi.mocked(getTableauServerInfo).mockResolvedValue({
+      productVersion: { value: '2026.3.0', build: 'test' },
+      restApiVersion: '3.30',
+    });
+    const callWithInvalidQuery = (client: Client): ReturnType<Client['callTool']> =>
+      client.callTool({
+        name: 'query-datasource',
+        arguments: {
+          datasourceLuid: '71db762b-6201-466b-93da-57cc0b8a8f9b',
+          query: '{"fields": [{"fieldCaption": "Sales"}]}',
+        },
+      });
+
+    const standalone = await withClient('stdio', false, callWithInvalidQuery);
+    const http = await withClient('http', false, callWithInvalidQuery);
+
+    expect(standalone).toEqual({
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: 'Input validation error: Invalid arguments for tool query-datasource: query: Invalid input: expected object, received string',
+        },
+      ],
+    });
+    expect(standalone).toEqual(http);
+  });
 });

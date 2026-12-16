@@ -37,7 +37,6 @@ import { registerSkills } from './skills/index.js';
 import { getClientDisplayName } from './telemetry/clientDisplayName.js';
 import { getRequestFields, toStandardSchema } from './tools/toolContext.js';
 import { getCurrentUserSiteRole } from './tools/web/adminGate.js';
-import { compactQueryDatasourceSchema } from './tools/web/queryDatasource/compactQueryDatasourceSchema.js';
 import {
   checkRegistrationConditions,
   getIndeterminateConditionWarning,
@@ -688,11 +687,8 @@ export class WebMcpServer extends Server {
   ): Promise<void> => {
     const schema = toStandardSchema(await Provider.from(tool.paramsSchema));
     const inputSchema =
-      schema &&
-      tool.name === 'query-datasource' &&
-      this.ownsMcpServer &&
-      getConfig().transport === 'stdio'
-        ? compactQueryDatasourceSchema(schema)
+      schema && tool.compactInputSchema && this.ownsMcpServer && getConfig().transport === 'stdio'
+        ? tool.compactInputSchema(schema)
         : schema;
     this.mcpServer.registerTool(
       tool.name,
