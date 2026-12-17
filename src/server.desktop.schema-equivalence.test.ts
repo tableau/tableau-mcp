@@ -73,9 +73,9 @@ describe('getDesktopToolListEntry SDK schema equivalence', () => {
       for (const tool of tools) {
         const sdkTool = sdkTools.find((candidate) => candidate.name === tool.name);
         expect(sdkTool).toBeDefined();
-        expect(await getDesktopToolListEntry(tool as DesktopTool<any>)).toEqual(
-          normalizeSdkTool(sdkTool!),
-        );
+        expect(
+          getModelFacingToolEntry(await getDesktopToolListEntry(tool as DesktopTool<any>)),
+        ).toEqual(normalizeSdkTool(sdkTool!));
       }
     } finally {
       await client.close();
@@ -116,18 +116,29 @@ describe('desktop tools/list alwaysLoad pins', () => {
     expect([...pinnedNames].filter((name) => !listedNames.has(name))).toEqual([]);
   });
 
-  it('pins exactly the always-load tools on the desktop-owned tools/list', async () => {
-    const tools = await listToolsOverClient();
-
-    for (const name of pinnedNames) {
-      expect(tools.find((tool) => tool.name === name)?._meta).toEqual(ALWAYS_LOAD);
+  function expectPresentations(tools: Tool[]): void {
+    for (const tool of tools) {
+      expect(tool._meta).toEqual({
+        ...(pinnedNames.has(tool.name) ? ALWAYS_LOAD : {}),
+        iconKey: expect.any(String),
+        utterance: { defaultKind: expect.any(String), bodyTypes: [expect.any(String)] },
+      });
     }
     const unpinned = tools.find((tool) => tool.name === 'get-sheets');
     expect(unpinned).toBeDefined();
-    expect(unpinned).not.toHaveProperty('_meta');
-    expect(tools.filter((tool) => '_meta' in tool).map((tool) => tool.name)).toEqual(
-      tools.map((tool) => tool.name).filter((name) => pinnedNames.has(name)),
-    );
+    expect(unpinned?._meta?.['anthropic/alwaysLoad']).toBeUndefined();
+    expect(
+      tools
+        .filter((tool) => tool._meta?.['anthropic/alwaysLoad'])
+        .map((tool) => tool.name)
+        .sort(),
+    ).toEqual([...pinnedNames].sort());
+  }
+
+  it('pins exactly the always-load tools on the desktop-owned tools/list', async () => {
+    const tools = await listToolsOverClient();
+
+    expectPresentations(tools);
   });
 
   it('pins the same tools on a shared McpServer (combined variant)', async () => {
@@ -143,18 +154,7 @@ describe('desktop tools/list alwaysLoad pins', () => {
     );
     const tools = await listToolsOverClient(sharedServer);
 
-    for (const name of pinnedNames) {
-      expect(tools.find((tool) => tool.name === name)?._meta).toEqual(ALWAYS_LOAD);
-    }
-    const unpinned = tools.find((tool) => tool.name === 'get-sheets');
-    expect(unpinned).toBeDefined();
-    expect(unpinned!._meta).toBeUndefined();
-    expect(
-      tools
-        .filter((tool) => tool._meta !== undefined)
-        .map((tool) => tool.name)
-        .sort(),
-    ).toEqual([...pinnedNames].sort());
+    expectPresentations(tools);
   });
 
   it('keeps the model-facing pinned tools/list slice under 6,000 chars', async () => {

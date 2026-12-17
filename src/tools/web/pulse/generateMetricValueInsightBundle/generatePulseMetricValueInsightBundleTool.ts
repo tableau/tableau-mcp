@@ -10,7 +10,8 @@ import {
 } from '../../../../sdks/tableau/types/pulse.js';
 import { SiteRole } from '../../../../sdks/tableau/types/user.js';
 import { WebMcpServer } from '../../../../server.web.js';
-import { WebTool } from '../../tool.js';
+import { withUtterance } from '../../../utterance.js';
+import { defaultSuccessResult, WebTool } from '../../tool.js';
 import { validateBundleRequest } from '../validatePulsePayload.js';
 import { slimBundle } from './slimBundle.js';
 
@@ -204,6 +205,11 @@ Generate an insight bundle for the current aggregated value for Pulse Metric usi
 
           return result;
         },
+        getSuccessResult: (insightBundle) =>
+          withUtterance(defaultSuccessResult(insightBundle), insightBundle, {
+            kind: 'delivery',
+            body: { type: 'artifact', artifactType: 'insight-bundle', payload: insightBundle },
+          }),
         constrainSuccessResult: (insightBundle) => {
           return {
             type: 'success',

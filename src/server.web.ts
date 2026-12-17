@@ -36,7 +36,9 @@ import { getRequestOverridesFromHeader, X_TABLEAU_MCP_CONFIG_HEADER } from './se
 import { registerSkills } from './skills/index.js';
 import { getClientDisplayName } from './telemetry/clientDisplayName.js';
 import { getRequestFields, toStandardSchema } from './tools/toolContext.js';
+import { withToolIcon } from './tools/utterance.js';
 import { getCurrentUserSiteRole } from './tools/web/adminGate.js';
+import { webPresentation } from './tools/web/presentation.js';
 import {
   checkRegistrationConditions,
   getIndeterminateConditionWarning,
@@ -384,6 +386,7 @@ export class WebMcpServer extends Server {
       LOAD_WEB_TOOLS_TOOL_NAME,
       {
         title: 'Load Web Tools',
+        _meta: webPresentation[LOAD_WEB_TOOLS_TOOL_NAME],
         description: buildLoadWebToolsDescription(),
         inputSchema: z.object(loadWebToolsParamsSchema),
         annotations: {
@@ -409,7 +412,10 @@ export class WebMcpServer extends Server {
           getTableauAuthInfo(ctx.http?.authInfo),
           ctx.http?.authInfo?.scopes,
         );
-        return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+        return withToolIcon(
+          { content: [{ type: 'text', text: JSON.stringify(result) }] },
+          webPresentation[LOAD_WEB_TOOLS_TOOL_NAME],
+        );
       },
     );
   };
@@ -473,7 +479,10 @@ export class WebMcpServer extends Server {
         mcpAppToolsRenderable: mcpAppsEnabled && !isKnownIncompatibleClient,
       };
 
-      return tableauToolCallback(args, tableauRequestHandlerExtra);
+      return withToolIcon(
+        await tableauToolCallback(args, tableauRequestHandlerExtra),
+        webPresentation[tool.name],
+      );
     };
 
     if (mcpAppsEnabled && tool.app && !isKnownIncompatibleClient) {
@@ -692,7 +701,7 @@ export class WebMcpServer extends Server {
         description: await Provider.from(tool.description),
         inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
         annotations: await Provider.from(tool.annotations),
-        _meta: await Provider.from(tool.meta),
+        _meta: { ...(await Provider.from(tool.meta)), ...webPresentation[tool.name] },
       },
       toolCallback,
     );
@@ -718,6 +727,7 @@ export class WebMcpServer extends Server {
         inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
         annotations: await Provider.from(tool.annotations),
         _meta: {
+          ...webPresentation[tool.name],
           ui: {
             resourceUri,
           },

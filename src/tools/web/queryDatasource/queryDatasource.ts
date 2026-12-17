@@ -26,13 +26,14 @@ import { WebMcpServer } from '../../../server.web.js';
 import { getExceptionMessage } from '../../../utils/getExceptionMessage.js';
 import { getResultForTableauVersion } from '../../../utils/isTableauVersionAtLeast.js';
 import { Provider } from '../../../utils/provider.js';
+import { queryDataUtterance, withUtterance } from '../../utterance.js';
 import { buildTruncationInfo, MAX_INT32, TruncationReason } from '../_lib/truncation.js';
 import {
   getEmbeddedDatasourceVersionHint,
   getVizqlDataServiceDisabledError,
 } from '../getVizqlDataServiceDisabledError.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
-import { ToolRules, WebTool } from '../tool.js';
+import { defaultSuccessResult, ToolRules, WebTool } from '../tool.js';
 import { getDatasourceCredentials } from './datasourceCredentials.js';
 import { queryDatasourceToolDescription20253 } from './descriptions/queryDescription.2025.3.js';
 import { queryDatasourceToolDescription20261 } from './descriptions/queryDescription.2026.1.js';
@@ -329,6 +330,12 @@ export const getQueryDatasourceTool = (
             },
           });
         },
+        getSuccessResult: (queryOutput) =>
+          withUtterance(
+            defaultSuccessResult(queryOutput),
+            queryOutput,
+            queryDataUtterance(queryOutput.data),
+          ),
         constrainSuccessResult: (queryOutput) => {
           return {
             type: 'success',

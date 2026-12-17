@@ -6,7 +6,9 @@ import { WorksheetUnderlyingDataQuery } from '../../../desktop/externalApi/types
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { ArgsValidationError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
+import { tableUtterance, withUtterance } from '../../utterance.js';
 import { sessionParam } from '../params.js';
+import { jsonToolResult } from '../structuredContent.js';
 import { DesktopTool } from '../tool.js';
 import { qualifyColumnFields } from './qualifyColumnField.js';
 
@@ -135,6 +137,8 @@ export const getWorksheetUnderlyingDataTool = (
             },
           });
         },
+        getSuccessResult: (result) =>
+          withUtterance(jsonToolResult(result, { isError: false }), result, tableUtterance(result)),
       });
     },
   });

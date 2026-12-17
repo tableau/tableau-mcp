@@ -196,7 +196,11 @@ describe('runDashboardBatchTool', () => {
     expect(entry.inputSchema.required).not.toContain('existingWorksheetNames');
     expect(entry.inputSchema.required).not.toContain('replaceExisting');
     expect(entry.inputSchema.properties).not.toHaveProperty('tasks');
-    expect(entry._meta).toEqual({ 'anthropic/alwaysLoad': true });
+    expect(entry._meta).toEqual({
+      'anthropic/alwaysLoad': true,
+      iconKey: 'dashboard',
+      utterance: { defaultKind: 'result', bodyTypes: ['text'] },
+    });
     expect(JSON.stringify(getModelFacingToolEntry(entry)).length).toBe(1_273);
   });
 
