@@ -28,7 +28,13 @@ export function registerSkillMethodHandlers(
       const registry = await getRegistry();
       try {
         // resultType stays 'complete' per the skills spec, even for a partial page
-        return { resultType: 'complete', ...registry.list(parsed.data?.cursor) };
+        return {
+          resultType: 'complete',
+          // Public snapshot; do not introduce a separate client-side cache lifetime.
+          ttlMs: 0,
+          cacheScope: 'public',
+          ...registry.list(parsed.data?.cursor),
+        };
       } catch (error) {
         if (error instanceof InvalidSkillsCursorError) {
           throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Invalid cursor');
@@ -55,7 +61,7 @@ export function registerSkillMethodHandlers(
       if (!skill) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Skill ${uri} not found`);
       }
-      return { resultType: 'complete', skill };
+      return { resultType: 'complete', ttlMs: 0, cacheScope: 'public', skill };
     },
   );
 }

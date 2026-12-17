@@ -4,6 +4,7 @@ import {
   ProtocolError,
   ProtocolErrorCode,
   type ReadResourceResult,
+  ResourceNotFoundError,
   ResourceTemplate,
 } from '@modelcontextprotocol/server';
 
@@ -26,7 +27,8 @@ function isTextMimeType(mimeType: string): boolean {
 
 /** Register lazy skill handlers without putting GitHub on the connection setup path. */
 export async function registerSkills(server: Server): Promise<void> {
-  if (!(await getFeatureGate().isFeatureEnabled('skills-over-mcp'))) return;
+  const enabled = await getFeatureGate().isFeatureEnabled('skills-over-mcp');
+  if (!enabled) return;
   const mcp = server.mcpServer;
   if (registeredServer.has(mcp)) return;
   registeredServer.add(mcp);
@@ -81,7 +83,7 @@ export async function registerSkills(server: Server): Promise<void> {
     async (uri): Promise<ReadResourceResult> => {
       const file = (await getRegistry()).getFile(uri.href);
       if (!file) {
-        throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Resource ${uri} not found`);
+        throw new ResourceNotFoundError(uri.href);
       }
       const bytes = file.read();
       const text =

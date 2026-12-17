@@ -1,16 +1,10 @@
-import { createHash } from 'node:crypto';
-
+import { skillEntry } from '@modelcontextprotocol/server/ext/skills';
 import { lookup } from 'mime-types';
 
 import { log } from '../logging/logger.js';
-import { formatZodError } from '../utils/formatZodError.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
 import { fetchSkillFiles, type SkillsSnapshot } from './repository.js';
-import {
-  type SkillEntry as SkillData,
-  SkillFrontmatterSchema,
-  type SkillResource,
-} from './types.js';
+import { type SkillEntry as SkillData, SkillEntrySchema } from './types.js';
 
 /** Representation of a single skill file */
 export type SkillFile = {
@@ -42,44 +36,6 @@ function mimeTypeFor(filePath: string): string {
   return lookup(filePath) || 'application/octet-stream';
 }
 
-/**
- * Every skill.md starts with a frontmatter that is denoted by surrounding '---' symbols. The
- * frontmatter contains the skill's name and description. We parse and return the information
- * in the frontmatter to be key value pairs based on the colon
- */
-function parseFrontmatter(content: string): Record<string, unknown> {
-  // Match a block of text beginning and ending with `---`, capturing its inner body
-  // into match[1]. ^\uFEFF?  allows an optional UTF-8 byte-order mark
-  const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(content);
-  if (!match) {
-    return {};
-  }
-
-  // For the information contained inside the frontmatter block, split the values
-  // into key value pairs and return the final list of frontmatter information
-  const frontmatter: Record<string, unknown> = {};
-  for (const line of match[1].split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      continue;
-    }
-    const colon = trimmed.indexOf(':');
-    if (colon === -1) {
-      continue;
-    }
-    const key = trimmed.slice(0, colon).trim();
-    if (!key) {
-      continue;
-    }
-    frontmatter[key] = trimmed.slice(colon + 1).trim();
-  }
-  return frontmatter;
-}
-
-function sha256(bytes: Buffer): string {
-  return `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-}
-
 function byUriAsc(a: { uri: string }, b: { uri: string }): number {
   return a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0;
 }
@@ -101,7 +57,7 @@ function makeRegistry(sortedEntries: SkillData[], fileEntries: SkillFile[]): Ski
 }
 
 /** Build a registry from one snapshot; malformed skills are skipped with a warning. */
-export function buildSkillRegistry(snapshot: SkillsSnapshot): SkillRegistry {
+export async function buildSkillRegistry(snapshot: SkillsSnapshot): Promise<SkillRegistry> {
   const skillData: SkillData[] = [];
   const files: SkillFile[] = [];
   for (const { directoryName: name, files: sourceFiles } of snapshot) {
@@ -137,36 +93,26 @@ export function buildSkillRegistry(snapshot: SkillsSnapshot): SkillRegistry {
       });
       continue;
     }
-    const frontmatter = SkillFrontmatterSchema.safeParse(
-      parseFrontmatter(manifest.toString('utf-8')),
-    );
-    if (!frontmatter.success) {
+    let entry: SkillData;
+    try {
+      entry = SkillEntrySchema.parse(await skillEntry(name, Object.fromEntries(skillFiles)));
+    } catch (error) {
       log({
         level: 'warning',
-        message: `Skill "${name}" ${SKILL_MANIFEST} has invalid frontmatter; skipping. ${formatZodError(frontmatter.error)}`,
+        message: `Skill "${name}" has an invalid ${SKILL_MANIFEST}; skipping.`,
         logger: LOGGER,
+        data: error,
       });
       continue;
     }
-    const skillResources: SkillResource[] = [];
-    const sortedFiles = [...skillFiles.entries()];
-    sortedFiles.sort(([firstPath], [secondPath]) => {
-      if (firstPath < secondPath) return -1;
-      if (firstPath > secondPath) return 1;
-      return 0;
-    });
-    for (const [path, bytes] of sortedFiles) {
-      const uri = `skill://${name}/${path.split('/').map(encodeURIComponent).join('/')}`;
-      skillResources.push({ uri, digest: sha256(bytes), size: bytes.byteLength });
+    // Use the SDK's advertised URI spelling for lookup and reads as well as discovery.
+    for (const { uri } of entry.resources) {
+      const path = new URL(uri).pathname.slice(1).split('/').map(decodeURIComponent).join('/');
+      const bytes = skillFiles.get(path)!;
       // Return a copy so a caller cannot mutate the bytes behind a published digest.
       files.push({ uri, mimeType: mimeTypeFor(path), read: () => Buffer.from(bytes) });
     }
-    // Add information from a single skill into the list of skillData.
-    skillData.push({
-      uri: `skill://${name}/${SKILL_MANIFEST}`,
-      frontmatter: frontmatter.data,
-      resources: skillResources,
-    });
+    skillData.push(entry);
   }
   skillData.sort(byUriAsc);
   files.sort(byUriAsc);
@@ -184,8 +130,8 @@ let readyRegistry: SkillRegistry | undefined;
 /** Share one initialization, including failures, across all client sessions in this process. */
 export function getSkillRegistry(): Promise<SkillRegistry> {
   cached ??= fetchSkillFiles()
-    .then((snapshot) => {
-      readyRegistry = buildSkillRegistry(snapshot);
+    .then(async (snapshot) => {
+      readyRegistry = await buildSkillRegistry(snapshot);
       return readyRegistry;
     })
     .catch((error: unknown) => {
