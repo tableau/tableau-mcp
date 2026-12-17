@@ -27,6 +27,8 @@ import { resolveShelfField } from '../../api/resolveShelfField.js';
 import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 
+const MEASURE_VALUES = '[Multiple Values]';
+
 const displayUnitsSchema = z.enum(['none', 'thousands', 'millions', 'billions']);
 const currencySymbolSchema = z.enum(['$', '€', '£', '¥']);
 export const numberFormatSchema = z
@@ -369,7 +371,7 @@ export function formatWorksheetDocument(
   }
 
   for (const format of request.numberFormats ?? []) {
-    const resolved = resolveShelfField(xml, format.field);
+    const resolved = resolveFormatField(xml, format.field);
     if (!resolved.ok) {
       if (resolved.reason === 'ambiguous') {
         return {
@@ -433,8 +435,10 @@ export function readFormatOptions(worksheetXml: string): FormatOptions {
 
   const panesStart = worksheetXml.search(/<panes\b/);
   const tableScope = panesStart === -1 ? worksheetXml : worksheetXml.slice(0, panesStart);
-  const measures = listFields(worksheetXml)
-    .map(({ column }) => column)
+  const measures = [
+    ...listFields(worksheetXml).map(({ column }) => column),
+    ...measureValuesMembers(worksheetXml),
+  ]
     .filter((column, index, columns) => columns.indexOf(column) === index)
     .filter(
       (column) =>
@@ -470,9 +474,43 @@ function continuousColorColumn(worksheetXml: string): string | undefined {
   const column = [...worksheetXml.matchAll(/<color\b[^>]*>/g)]
     .map(([tag]) => readXmlAttribute(tag, 'column'))
     .find((value) => value !== undefined);
-  return column !== undefined && parseCanonicalColumnRef(column)?.pivot === 'qk'
+  return column !== undefined &&
+    (parseCanonicalColumnRef(column)?.pivot === 'qk' || isMeasureValues(column))
     ? column
     : undefined;
+}
+
+function isMeasureValues(column: string): boolean {
+  return column.endsWith(`.${MEASURE_VALUES}`);
+}
+
+function measureValuesMembers(xml: string): string[] {
+  const filter =
+    /<filter\b[^>]*\bcolumn=(['"])[^'"]*\[:Measure Names\]\1[^>]*>([\s\S]*?)<\/filter>/.exec(
+      xml,
+    )?.[2];
+  return [...(filter ?? '').matchAll(/<groupfilter\b[^>]*>/g)]
+    .map(([tag]) => readXmlAttribute(tag, 'member')?.replace(/^"|"$/g, ''))
+    .filter(
+      (member): member is string =>
+        member !== undefined && parseCanonicalColumnRef(member)?.pivot === 'qk',
+    );
+}
+
+function resolveFormatField(xml: string, field: string): ReturnType<typeof resolveShelfField> {
+  const resolved = resolveShelfField(xml, field);
+  if (resolved.ok || resolved.reason === 'ambiguous') return resolved;
+  const wanted = field.trim();
+  const members = measureValuesMembers(xml);
+  const matches = members.filter(
+    (member) =>
+      member === wanted ||
+      parseCanonicalColumnRef(member)?.localFieldName.toLowerCase() ===
+        wanted.replace(/^\[|\]$/g, '').toLowerCase(),
+  );
+  if (matches.length === 1) return { ok: true, column: matches[0], type: undefined };
+  if (matches.length > 1) return { ok: false, reason: 'ambiguous', candidates: matches };
+  return { ...resolved, onShelf: [...resolved.onShelf, ...members] };
 }
 
 function readContinuousColorsControl(
@@ -497,7 +535,9 @@ function readContinuousColorsControl(
     id: `continuousColors:${column}`,
     kind: 'continuousColors',
     group: 'colors',
-    label: parseCanonicalColumnRef(column)?.localFieldName ?? column,
+    label: isMeasureValues(column)
+      ? 'Measure Values'
+      : (parseCanonicalColumnRef(column)?.localFieldName ?? column),
     property: 'colorPalette',
     field: column,
     value: {
@@ -724,12 +764,21 @@ function styleFormatKeys(xml: string, scope: string): string[] {
 }
 
 function numberFormatElements(xml: string, column: string): Array<'cell' | 'label'> {
+  const datasource = parseCanonicalColumnRef(column)?.datasource;
+  const columns =
+    datasource !== undefined && measureValuesMembers(xml).includes(column)
+      ? [column, `[${datasource}].${MEASURE_VALUES}`]
+      : [column];
   const markValue = [...xml.matchAll(/<encodings\b[^>]*>[\s\S]*?<\/encodings>/g)].some(
     ([encodings]) =>
-      new RegExp(`\\bcolumn=(['"])${escapeRegExp(escapeAttribute(column))}\\1`).test(encodings),
+      columns.some((candidate) =>
+        new RegExp(`\\bcolumn=(['"])${escapeRegExp(escapeAttribute(candidate))}\\1`).test(
+          encodings,
+        ),
+      ),
   );
   const shelf = [...xml.matchAll(/<(rows|cols)\b[^>]*>([\s\S]*?)<\/\1>/g)].some((match) =>
-    decodeXmlEntities(match[2]).includes(column),
+    columns.some((candidate) => decodeXmlEntities(match[2]).includes(candidate)),
   );
   return [...(markValue ? (['cell'] as const) : []), ...(shelf ? (['label'] as const) : [])];
 }

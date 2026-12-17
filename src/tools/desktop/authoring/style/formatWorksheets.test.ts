@@ -47,8 +47,54 @@ const CUSTOM_RAMP_XML = CONTINUOUS_XML.replace(
   '<style/>',
   `<style><style-rule element='mark'><encoding attr='color' field='${SALES}' type='custom-interpolated'><color-palette custom='true' name='' type='ordered-diverging'><color>#FFFFFF</color><color>#08519c</color></color-palette></encoding></style-rule></style>`,
 );
+const PROFIT = '[Sample - Superstore].[sum:Profit:qk]';
+const MEASURE_VALUES = '[Sample - Superstore].[Multiple Values]';
+const MEASURE_VALUES_XML = `<worksheet name='Sales Crosstab'>
+  <table>
+    <view>
+      <datasources><datasource caption='Sample - Superstore' name='Sample - Superstore'/></datasources>
+      <filter class='categorical' column='[Sample - Superstore].[:Measure Names]'>
+        <groupfilter function='union' user:op='manual'>
+          <groupfilter function='member' level='[:Measure Names]' member='&quot;${SALES}&quot;' />
+          <groupfilter function='member' level='[:Measure Names]' member='&quot;${PROFIT}&quot;' />
+        </groupfilter>
+      </filter>
+      <aggregation value='true'/>
+    </view>
+    <style/>
+    <panes><pane><mark class='Square'/><encodings><text column='${MEASURE_VALUES}'/><color column='${MEASURE_VALUES}'/></encodings></pane></panes>
+    <rows>[Sample - Superstore].[none:Category:nk]</rows>
+    <cols>[Sample - Superstore].[:Measure Names]</cols>
+  </table>
+</worksheet>`;
 
 describe('formatWorksheetDocument', () => {
+  it('writes a palette and per-measure cell formats onto Measure Values', () => {
+    const result = formatWorksheetDocument(MEASURE_VALUES_XML, {
+      colorPalette: { palette: 'orangeBlue' },
+      numberFormats: [{ field: 'Profit', kind: 'number', decimals: 0, displayUnits: 'thousands' }],
+    });
+
+    invariant(result.ok);
+    expect(result.xml).toContain(
+      `<encoding attr='color' field='${MEASURE_VALUES}' type='custom-interpolated'>`,
+    );
+    expect(result.xml).toContain(
+      `<style-rule element='cell'><format attr='text-format' field='${PROFIT}'`,
+    );
+    expect(result.xml).not.toContain("<style-rule element='label'>");
+  });
+
+  it('lists Measure Values members when a requested field is not in the view', () => {
+    const result = formatWorksheetDocument(MEASURE_VALUES_XML, {
+      numberFormats: [{ field: 'Quantity', kind: 'number' }],
+    });
+
+    invariant(!result.ok);
+    expect(result.message).toContain('Sales');
+    expect(result.message).toContain('Profit');
+  });
+
   it('writes a listed palette onto the continuous color field', () => {
     const result = formatWorksheetDocument(CONTINUOUS_XML, {
       colorPalette: { palette: 'green' },
@@ -355,6 +401,18 @@ describe('readFormatOptions', () => {
       "<encodings><color column='[Sample - Superstore].[none:Category:nk]'/><text",
     );
     expect(readFormatOptions(discrete).continuousColors).toBeUndefined();
+  });
+
+  it('offers a Measure Values palette and a number format for each measure in it', () => {
+    const options = readFormatOptions(MEASURE_VALUES_XML);
+
+    expect(options.continuousColors).toMatchObject({
+      id: `continuousColors:${MEASURE_VALUES}`,
+      label: 'Measure Values',
+      field: MEASURE_VALUES,
+      value: { palette: null, reversed: false },
+    });
+    expect(options.numberFormats.map(({ field }) => field)).toEqual([SALES, PROFIT]);
   });
 
   it('omits the labels control when the worksheet has no pane', () => {
