@@ -203,7 +203,7 @@ describe('classifyNoLlm — optional small-multiples facet', () => {
     expect(cls).not.toBeNull();
     const facet = cls!.bindings.find((b) => b.slotId === 'facet_col');
     // A categorical facet takes no aggregation override → the binding has ONLY
-    // { slot_id, field } (no `derivation`), which the resolver renders [none:…:nk].
+    // { slotId, field } (no `derivation`), which the resolver renders [none:…:nk].
     expect(facet).toEqual({ slotId: 'facet_col', field: 'Region' });
     expect(facet).not.toHaveProperty('derivation');
   });
