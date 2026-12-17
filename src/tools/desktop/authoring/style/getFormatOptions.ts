@@ -12,10 +12,13 @@ import { DesktopMcpServer } from '../../../../server.desktop.js';
 import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import {
+  type ChoiceFormatControl,
+  type ColorFormatControl,
   type ContinuousColorsControl,
   type FormatControlBase,
-  type NumberFormatControl,
+  type RangeFormatControl,
   readFormatOptions,
+  type SliderFormatControl,
   type ToggleFormatControl,
 } from './formatWorksheets.js';
 import { readDataMembers } from './memberColorsData.js';
@@ -29,18 +32,21 @@ const paramsSchema = {
 
 const MEMBER_LIMIT = 24;
 
-export type MemberColorsControl = FormatControlBase & {
-  kind: 'memberColors';
-  group: 'colors';
-  property: 'colors';
-  field: string;
+export type QualitativeColorsControl = FormatControlBase & {
+  kind: 'qualitativeColors';
   /** `color` is lowercase `#rrggbb`, or null for the palette default. */
-  members: Array<{ member: string; color: string | null }>;
+  items: Array<{ key: string; label: string; color: string | null }>;
   truncated: boolean;
 };
 
 export type FormatControl =
-  ToggleFormatControl | NumberFormatControl | MemberColorsControl | ContinuousColorsControl;
+  | ToggleFormatControl
+  | ChoiceFormatControl
+  | SliderFormatControl
+  | RangeFormatControl
+  | ColorFormatControl
+  | QualitativeColorsControl
+  | ContinuousColorsControl;
 
 export type WorksheetFormatControls = {
   worksheetId: string;
@@ -132,22 +138,21 @@ async function readMemberColorsControl({
   worksheetXml: string;
   datasourceReads: DatasourceReads;
   signal: AbortSignal;
-}): Promise<MemberColorsControl | undefined> {
+}): Promise<QualitativeColorsControl | undefined> {
   const colorRef = [...worksheetXml.matchAll(/<color\s(?:[^>'"]|'[^']*'|"[^"]*")*>/g)]
     .map(([tag]) => attrOf(tag, 'column'))
     .find((column) => column !== undefined);
   if (colorRef === undefined) return undefined;
 
-  const disabled = (disabledReason: string): MemberColorsControl => {
+  const disabled = (disabledReason: string): QualitativeColorsControl => {
     const { instance } = splitColumnRef(colorRef);
     return {
       id: `memberColors:${instance}`,
-      kind: 'memberColors',
-      group: 'colors',
+      kind: 'qualitativeColors',
       label: parseCanonicalColumnRef(colorRef)?.localFieldName ?? instance,
-      property: 'colors',
-      field: instance,
-      members: [],
+      group: { id: 'colors', label: 'Colors' },
+      target: { property: 'memberColors', field: instance },
+      items: [],
       truncated: false,
       disabledReason,
     };
@@ -185,14 +190,13 @@ async function readMemberColorsControl({
   const members = [...new Set([...(data?.values ?? []), ...current.keys()])];
   return {
     id: `memberColors:${target.instance}`,
-    kind: 'memberColors',
-    group: 'colors',
+    kind: 'qualitativeColors',
     label: target.label,
-    property: 'colors',
-    field: target.instance,
-    members: members
+    group: { id: 'colors', label: 'Colors' },
+    target: { property: 'memberColors', field: target.instance },
+    items: members
       .slice(0, MEMBER_LIMIT)
-      .map((member) => ({ member, color: current.get(member) ?? null })),
+      .map((member) => ({ key: member, label: member, color: current.get(member) ?? null })),
     truncated: members.length > MEMBER_LIMIT || data?.complete === false,
   };
 }

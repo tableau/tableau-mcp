@@ -669,33 +669,61 @@ export type FormattedWorksheet = {
 
 export type NumberFormatSetting = Omit<NumberFormat, 'field'>;
 
+export type NumberFormatPart = 'kind' | 'decimals' | 'displayUnits' | 'currencySymbol';
+
+export type FormatControlTarget = {
+  property: 'showLabels' | 'numberFormat' | 'memberColors' | 'colorPalette';
+  field?: string;
+  part?: NumberFormatPart;
+};
+
 export type FormatControlBase = {
   id: string;
   label: string;
+  group: { id: string; label: string };
+  note?: string;
   disabledReason?: string;
+  target: FormatControlTarget;
 };
 
 export type ToggleFormatControl = FormatControlBase & {
   kind: 'toggle';
-  group: 'labels';
-  property: 'showLabels';
   value: boolean;
+  onLabel: string;
+  offLabel: string;
 };
 
-export type NumberFormatControl = FormatControlBase & {
-  kind: 'numberFormat';
-  group: 'numberFormats';
-  property: 'numberFormats';
-  field: string;
-  value: NumberFormatSetting | null;
-  customFormat: boolean;
+export type ChoiceFormatControl = FormatControlBase & {
+  kind: 'choice';
+  value: string | null;
+  options: Array<{ value: string; label: string }>;
+};
+
+export type SliderFormatControl = FormatControlBase & {
+  kind: 'slider';
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  unit?: string;
+};
+
+export type RangeFormatControl = FormatControlBase & {
+  kind: 'range';
+  value: [number, number];
+  min: number;
+  max: number;
+  step: number;
+  unit?: string;
+};
+
+export type ColorFormatControl = FormatControlBase & {
+  kind: 'color';
+  value: string | null;
 };
 
 export type ContinuousColorsControl = FormatControlBase & {
   kind: 'continuousColors';
-  group: 'colors';
-  property: 'colorPalette';
-  field: string;
   /** `palette` is null when the current colors match no listed palette. */
   value: { palette: ColorPaletteId | null; reversed: boolean };
   palettes: Array<{ id: ColorPaletteId; label: string; colors: string[] }>;
@@ -704,8 +732,25 @@ export type ContinuousColorsControl = FormatControlBase & {
 export type FormatOptions = {
   showLabels?: ToggleFormatControl;
   continuousColors?: ContinuousColorsControl;
-  numberFormats: NumberFormatControl[];
+  numberFormats: ChoiceFormatControl[];
 };
+
+const NUMBER_FORMAT_KIND_OPTIONS = [
+  { value: 'number', label: 'Number' },
+  { value: 'currency', label: 'Currency' },
+  { value: 'percentage', label: 'Percentage' },
+];
+const DECIMALS_OPTIONS = ['0', '1', '2'].map((value) => ({ value, label: value }));
+const DISPLAY_UNITS_OPTIONS = [
+  { value: 'none', label: 'None' },
+  { value: 'thousands', label: 'Thousands (K)' },
+  { value: 'millions', label: 'Millions (M)' },
+  { value: 'billions', label: 'Billions (B)' },
+];
+const CURRENCY_SYMBOL_OPTIONS = currencySymbolSchema.options.map((value) => ({
+  value,
+  label: value,
+}));
 
 const title = 'Format';
 
@@ -930,15 +975,17 @@ export function readFormatOptions(worksheetXml: string): FormatOptions {
       : {
           id: 'showLabels',
           kind: 'toggle',
-          group: 'labels',
           label: 'Show mark labels',
-          property: 'showLabels',
+          group: { id: 'labels', label: 'Labels' },
+          target: { property: 'showLabels' },
           value:
             readStyleFormat(
               worksheetXml.slice(pane.start, pane.end),
               'mark',
               'mark-labels-show',
             ) === 'true',
+          onLabel: 'Show',
+          offLabel: 'Hide',
         };
 
   const panesStart = worksheetXml.search(/<panes\b/);
@@ -954,21 +1001,15 @@ export function readFormatOptions(worksheetXml: string): FormatOptions {
         numberFormatElements(worksheetXml, column).length > 0,
     );
 
-  const numberFormats = measures.map((column): NumberFormatControl => {
+  const numberFormats = measures.flatMap((column) => {
     const raw =
       readStyleFormat(tableScope, 'label', 'text-format', column) ??
       readStyleFormat(tableScope, 'cell', 'text-format', column);
-    const value = raw === undefined ? undefined : parseNumberFormat(raw);
-    return {
-      id: `numberFormat:${column}`,
-      kind: 'numberFormat',
-      group: 'numberFormats',
-      label: parseCanonicalColumnRef(column)?.localFieldName ?? column,
-      property: 'numberFormats',
-      field: column,
-      value: value ?? null,
-      customFormat: raw !== undefined && value === undefined,
-    };
+    return numberFormatControls(
+      column,
+      raw,
+      raw === undefined ? undefined : parseNumberFormat(raw),
+    );
   });
   const continuousColors = readContinuousColorsControl(worksheetXml, tableScope);
   return {
@@ -976,6 +1017,65 @@ export function readFormatOptions(worksheetXml: string): FormatOptions {
     ...(continuousColors === undefined ? {} : { continuousColors }),
     numberFormats,
   };
+}
+
+function numberFormatControls(
+  column: string,
+  raw: string | undefined,
+  setting: NumberFormatSetting | undefined,
+): ChoiceFormatControl[] {
+  const group = {
+    id: `numberFormat:${column}`,
+    label: parseCanonicalColumnRef(column)?.localFieldName ?? column,
+  };
+  const control = (
+    part: NumberFormatPart,
+    label: string,
+    value: string | null,
+    options: ChoiceFormatControl['options'],
+  ): ChoiceFormatControl => ({
+    id: `numberFormat:${column}:${part}`,
+    kind: 'choice',
+    label,
+    group,
+    target: { property: 'numberFormat', field: column, part },
+    value,
+    options,
+  });
+  return [
+    {
+      ...control('kind', 'Format', setting?.kind ?? null, NUMBER_FORMAT_KIND_OPTIONS),
+      ...(raw !== undefined && setting === undefined
+        ? { note: 'Custom format. Changing it replaces the custom format.' }
+        : {}),
+    },
+    control(
+      'decimals',
+      'Decimal places',
+      setting === undefined ? null : String(setting.decimals ?? 0),
+      DECIMALS_OPTIONS,
+    ),
+    ...(setting?.kind === 'percentage'
+      ? []
+      : [
+          control(
+            'displayUnits',
+            'Display units',
+            setting?.displayUnits ?? null,
+            DISPLAY_UNITS_OPTIONS,
+          ),
+        ]),
+    ...(setting?.kind === 'currency'
+      ? [
+          control(
+            'currencySymbol',
+            'Currency symbol',
+            setting.currencySymbol ?? null,
+            CURRENCY_SYMBOL_OPTIONS,
+          ),
+        ]
+      : []),
+  ];
 }
 
 function continuousColorColumn(worksheetXml: string): string | undefined {
@@ -1041,12 +1141,11 @@ function readContinuousColorsControl(
   return {
     id: `continuousColors:${column}`,
     kind: 'continuousColors',
-    group: 'colors',
     label: isMeasureValues(column)
       ? 'Measure Values'
       : (parseCanonicalColumnRef(column)?.localFieldName ?? column),
-    property: 'colorPalette',
-    field: column,
+    group: { id: 'colors', label: 'Colors' },
+    target: { property: 'colorPalette', field: column },
     value: {
       palette: builtIn,
       reversed: builtIn !== null && readXmlAttribute(tag, 'reverse') === 'true',
