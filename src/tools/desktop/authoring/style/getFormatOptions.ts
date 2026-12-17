@@ -96,11 +96,12 @@ export const getGetFormatOptionsTool = (
             }
             const document = await executor.getWorksheetDocument(worksheet.id, extra.signal);
             if (document.isErr()) return new DesktopCommandExecutionError(document.error).toErr();
-            const { showLabels, continuousColors, numberFormats } = readFormatOptions(
+            const { showLabels, continuousColors, markColor, numberFormats } = readFormatOptions(
               document.value.xml,
             );
             const colors =
               continuousColors ??
+              markColor ??
               (await readMemberColorsControl({
                 executor,
                 worksheetId: worksheet.id,

@@ -612,6 +612,9 @@ export const COLOR_PALETTES = {
   },
 } as const;
 
+const PANE_PATTERN = /<pane\b[^>]*>[\s\S]*?<\/pane>/g;
+const FORMATTING_ATTRS = new Set(['mark-labels-show', 'text-format', 'mark-color']);
+
 const RAMP_RANGE_ATTRIBUTES = ['min', 'max', 'center', 'num-steps', 'symmetric'];
 
 export type ColorPaletteId = keyof typeof COLOR_PALETTES;
@@ -634,13 +637,21 @@ export const worksheetFormatSchema = z
   });
 
 export const worksheetFormatChangeSchema = z
-  .object({ ...worksheetFormatFields, colorPalette: colorPaletteSchema.optional() })
+  .object({
+    ...worksheetFormatFields,
+    colorPalette: colorPaletteSchema.optional(),
+    markColor: z
+      .string()
+      .regex(/^#[0-9a-f]{6}$/i, 'must be #rrggbb')
+      .optional(),
+  })
   .refine(
     (value) =>
       value.showLabels !== undefined ||
       value.numberFormats !== undefined ||
-      value.colorPalette !== undefined,
-    { message: 'Each worksheet needs showLabels, numberFormats, or colorPalette.' },
+      value.colorPalette !== undefined ||
+      value.markColor !== undefined,
+    { message: 'Each worksheet needs showLabels, numberFormats, colorPalette, or markColor.' },
   );
 
 const paramsSchema = {
@@ -655,6 +666,7 @@ export type WorksheetFormatRequest = {
   showLabels?: boolean;
   numberFormats?: NumberFormat[];
   colorPalette?: ColorPalette;
+  markColor?: string;
 };
 
 export type FormatWorksheetDocumentResult =
@@ -672,7 +684,7 @@ export type NumberFormatSetting = Omit<NumberFormat, 'field'>;
 export type NumberFormatPart = 'kind' | 'decimals' | 'displayUnits' | 'currencySymbol';
 
 export type FormatControlTarget = {
-  property: 'showLabels' | 'numberFormat' | 'memberColors' | 'colorPalette';
+  property: 'showLabels' | 'numberFormat' | 'memberColors' | 'colorPalette' | 'markColor';
   field?: string;
   part?: NumberFormatPart;
 };
@@ -732,6 +744,7 @@ export type ContinuousColorsControl = FormatControlBase & {
 export type FormatOptions = {
   showLabels?: ToggleFormatControl;
   continuousColors?: ContinuousColorsControl;
+  markColor?: ColorFormatControl;
   numberFormats: ChoiceFormatControl[];
 };
 
@@ -827,6 +840,7 @@ export async function applyWorksheetFormats({
               showLabels: request.showLabels,
               numberFormats: request.numberFormats,
       colorPalette: request.colorPalette,
+      markColor: request.markColor,
             });
             if (!edited.ok) return new ArgsValidationError(edited.message).toErr();
             prepared.push({
@@ -964,6 +978,21 @@ export function formatWorksheetDocument(
     }
     xml = upsertTableStyleEntry(xml, 'mark', colorEncodingEntry(xml, column, request.colorPalette));
   }
+
+  if (request.markColor !== undefined) {
+    if (colorEncodingColumn(xml) !== undefined) {
+      return {
+        ok: false,
+        message: 'The worksheet has a field on Color, so a single mark color does not apply.',
+      };
+    }
+    const entry = formatEntry({ attr: 'mark-color', value: request.markColor.toLowerCase() });
+    const panes = [...xml.matchAll(PANE_PATTERN)];
+    if (panes.length === 0) {
+      return { ok: false, message: 'The worksheet has no pane to format.' };
+    }
+    xml = xml.replace(PANE_PATTERN, (paneXml) => upsertStyleEntry(paneXml, 'mark', entry));
+  }
   return { ok: true, xml };
 }
 
@@ -1012,9 +1041,11 @@ export function readFormatOptions(worksheetXml: string): FormatOptions {
     );
   });
   const continuousColors = readContinuousColorsControl(worksheetXml, tableScope);
+  const markColor = readMarkColorControl(worksheetXml);
   return {
     ...(showLabels === undefined ? {} : { showLabels }),
     ...(continuousColors === undefined ? {} : { continuousColors }),
+    ...(markColor === undefined ? {} : { markColor }),
     numberFormats,
   };
 }
@@ -1078,10 +1109,31 @@ function numberFormatControls(
   ];
 }
 
-function continuousColorColumn(worksheetXml: string): string | undefined {
-  const column = [...worksheetXml.matchAll(/<color\b[^>]*>/g)]
+function readMarkColorControl(worksheetXml: string): ColorFormatControl | undefined {
+  if (colorEncodingColumn(worksheetXml) !== undefined) return undefined;
+  const panes = [...worksheetXml.matchAll(PANE_PATTERN)];
+  if (panes.length === 0) return undefined;
+  const current = panes
+    .map(([pane]) => readStyleFormat(pane, 'mark', 'mark-color'))
+    .find((value) => value !== undefined);
+  return {
+    id: 'markColor',
+    kind: 'color',
+    label: 'Mark color',
+    group: { id: 'colors', label: 'Colors' },
+    target: { property: 'markColor' },
+    value: current?.toLowerCase() ?? null,
+  };
+}
+
+function colorEncodingColumn(worksheetXml: string): string | undefined {
+  return [...worksheetXml.matchAll(/<color\b[^>]*>/g)]
     .map(([tag]) => readXmlAttribute(tag, 'column'))
     .find((value) => value !== undefined);
+}
+
+function continuousColorColumn(worksheetXml: string): string | undefined {
+  const column = colorEncodingColumn(worksheetXml);
   return column !== undefined &&
     (parseCanonicalColumnRef(column)?.pivot === 'qk' || isMeasureValues(column))
     ? column
@@ -1346,7 +1398,7 @@ function formattingKeys(xml: string): string[] {
   const panesStart = xml.search(/<panes\b/);
   const tableScope = panesStart === -1 ? xml : xml.slice(0, panesStart);
   const keys = styleFormatKeys(tableScope, 'table');
-  const panes = [...xml.matchAll(/<pane\b[^>]*>[\s\S]*?<\/pane>/g)];
+  const panes = [...xml.matchAll(PANE_PATTERN)];
   panes.forEach((pane, index) => {
     const openTag = /<pane\b[^>]*>/.exec(pane[0])?.[0] ?? '';
     const identity = readXmlAttribute(openTag, 'id') ?? readXmlAttribute(openTag, 'name') ?? '';
@@ -1361,7 +1413,7 @@ function styleFormatKeys(xml: string, scope: string): string[] {
     const element = readXmlAttribute(ruleTag, 'element') ?? '';
     const formats = [...rule.matchAll(/<format\b[^>]*\/?\s*>/g)].flatMap(([tag]) => {
       const attr = readXmlAttribute(tag, 'attr');
-      if (attr !== 'mark-labels-show' && attr !== 'text-format') return [];
+      if (!FORMATTING_ATTRS.has(attr ?? '')) return [];
       return [
         `${scope}\0${element}\0${attr}\0${readXmlAttribute(tag, 'field') ?? ''}\0${readXmlAttribute(tag, 'value') ?? ''}`,
       ];
