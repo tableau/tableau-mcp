@@ -219,6 +219,13 @@ export const PUBLISH_WORKBOOK_API_SCOPES: ReadonlyArray<TableauApiScope> = [
 export const PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE: TableauApiScope = 'tableau:permissions:read';
 
 /**
+ * Optional scope publish-workbook uses before an overwrite to check whether the existing workbook
+ * embeds credentials for published data sources. Without it, such an overwrite asks the caller to
+ * set embedPublishedDataSourceCredentials explicitly.
+ */
+export const PUBLISH_WORKBOOK_OVERWRITE_CHECK_API_SCOPE: TableauApiScope = 'tableau:content:read';
+
+/**
  * Reading the per-site MCP security layer requires this Tableau API scope. It is mandatory when
  * MCP site settings are enabled and API scopes are enforced and advertised
  * (see isSiteSettingsScopeRequired).
@@ -405,7 +412,10 @@ const toolScopeMap: Record<
   'publish-workbook': {
     mcp: ['tableau:mcp:workbook:create'],
     api: new Set(PUBLISH_WORKBOOK_API_SCOPES),
-    optionalApiScopes: new Set([PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE]),
+    optionalApiScopes: new Set([
+      PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE,
+      PUBLISH_WORKBOOK_OVERWRITE_CHECK_API_SCOPE,
+    ]),
   },
   'request-datasource-upload': {
     mcp: ['tableau:mcp:datasource:create'],
