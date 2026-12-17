@@ -125,20 +125,21 @@ describe('get-format-options tool', () => {
       }),
     });
 
-    expect(controls(result).find(({ kind }) => kind === 'qualitativeColors')).toEqual({
-      id: 'memberColors:[none:Category:nk]',
-      kind: 'qualitativeColors',
-      label: 'Category',
-      group: { id: 'colors', label: 'Colors' },
-      target: { property: 'memberColors', field: '[none:Category:nk]' },
-      items: [
-        { key: 'Furniture', label: 'Furniture', color: '#ff0000' },
-        { key: 'Office Supplies', label: 'Office Supplies', color: null },
-        { key: 'Technology', label: 'Technology', color: null },
-        { key: 'Retired', label: 'Retired', color: '#00ff00' },
-      ],
-      truncated: false,
-    });
+    expect(controls(result).filter(({ target }) => target.property === 'memberColors')).toEqual(
+      [
+        ['Furniture', '#ff0000'],
+        ['Office Supplies', null],
+        ['Technology', null],
+        ['Retired', '#00ff00'],
+      ].map(([member, value]) => ({
+        id: `memberColors:[none:Category:nk]:${member}`,
+        kind: 'color',
+        label: member,
+        group: { id: 'memberColors:[none:Category:nk]', label: 'Category' },
+        target: { property: 'memberColors', field: '[none:Category:nk]', member },
+        value,
+      })),
+    );
   });
 
   it('orders controls labels, colors, then number formats', async () => {
@@ -150,19 +151,23 @@ describe('get-format-options tool', () => {
 
     expect(controls(result).map(({ group }) => group.id)).toEqual([
       'labels',
-      'colors',
+      ...CATEGORY_MEMBERS.map(() => 'memberColors:[none:Category:nk]'),
       'numberFormat:[superstore].[sum:Sales:qk]',
       'numberFormat:[superstore].[sum:Sales:qk]',
     ]);
   });
 
-  it('caps the members at 24 and flags the rest as truncated', async () => {
+  it('caps the members at 24 and notes that only some are shown', async () => {
     const members = Array.from({ length: 30 }, (_, index) => `Member ${index}`);
     const { result } = await callTool(['ws-1'], { sheetXml: worksheetXml(), members });
 
-    const colors = controls(result).find(({ kind }) => kind === 'qualitativeColors');
-    expect(colors?.items).toHaveLength(24);
-    expect(colors?.truncated).toBe(true);
+    const colors = memberColorControls(result);
+    expect(colors).toHaveLength(24);
+    expect(colors[0].group).toEqual({
+      id: 'memberColors:[none:Category:nk]',
+      label: 'Category',
+      note: 'Only some members are shown.',
+    });
   });
 
   it('offers a continuous color control instead of member colors for a measure on Color', async () => {
@@ -195,16 +200,17 @@ describe('get-format-options tool', () => {
       }),
     });
 
-    expect(controls(result).find(({ kind }) => kind === 'qualitativeColors')).toEqual({
-      id: 'memberColors:[io:Sub-Category Set:nk]',
-      kind: 'qualitativeColors',
-      label: 'Sub-Category Set',
-      group: { id: 'colors', label: 'Colors' },
-      target: { property: 'memberColors', field: '[io:Sub-Category Set:nk]' },
-      items: [],
-      truncated: false,
-      disabledReason: '"Sub-Category Set" is a set; colors can be set only on fields.',
-    });
+    expect(memberColorControls(result)).toEqual([
+      {
+        id: 'memberColors:[io:Sub-Category Set:nk]',
+        kind: 'color',
+        label: 'Sub-Category Set',
+        group: { id: 'memberColors:[io:Sub-Category Set:nk]', label: 'Sub-Category Set' },
+        target: { property: 'memberColors', field: '[io:Sub-Category Set:nk]' },
+        value: null,
+        disabledReason: '"Sub-Category Set" is a set; colors can be set only on fields.',
+      },
+    ]);
     expect(executor.getDatasourceDocument).not.toHaveBeenCalled();
   });
 
@@ -216,10 +222,12 @@ describe('get-format-options tool', () => {
       },
     });
 
-    expect(controls(result).find(({ kind }) => kind === 'qualitativeColors')).toMatchObject({
-      items: [],
-      disabledReason: 'Datasource "superstore" is not in the workbook.',
-    });
+    expect(memberColorControls(result)).toEqual([
+      expect.objectContaining({
+        value: null,
+        disabledReason: 'Datasource "superstore" is not in the workbook.',
+      }),
+    ]);
   });
 
   it('returns a disabled colors control and keeps the other controls when the datasource read fails', async () => {
@@ -237,19 +245,23 @@ describe('get-format-options tool', () => {
 
     const sheetControls = controls(result);
     expect(sheetControls.map(({ group }) => group.id)).toContain('labels');
-    expect(sheetControls.find(({ kind }) => kind === 'qualitativeColors')).toMatchObject({
-      items: [],
-      disabledReason: expect.stringContaining('Read failed.'),
-    });
+    expect(memberColorControls(result)).toEqual([
+      expect.objectContaining({
+        value: null,
+        disabledReason: expect.stringContaining('Read failed.'),
+      }),
+    ]);
   });
 
-  it('flags the members as truncated when the data read hits the row limit', async () => {
+  it('notes that only some members are shown when the data read hits the row limit', async () => {
     const members = Array.from({ length: DATA_MAX_ROWS }, (_, index) => `Member ${index % 3}`);
     const { result } = await callTool(['ws-1'], { sheetXml: worksheetXml(), members });
 
-    const colors = controls(result).find(({ kind }) => kind === 'qualitativeColors');
-    expect(colors?.items).toHaveLength(3);
-    expect(colors?.truncated).toBe(true);
+    const colors = memberColorControls(result);
+    expect(colors).toHaveLength(3);
+    expect(colors.map(({ group }) => group.note)).toEqual(
+      Array(3).fill('Only some members are shown.'),
+    );
   });
 
   it('reads each datasource once across sheets', async () => {
@@ -329,4 +341,8 @@ function body(result: CallToolResult): Record<string, any> {
 
 function controls(result: CallToolResult): Array<Record<string, any>> {
   return body(result).worksheets[0].controls;
+}
+
+function memberColorControls(result: CallToolResult): Array<Record<string, any>> {
+  return controls(result).filter(({ target }) => target.property === 'memberColors');
 }
