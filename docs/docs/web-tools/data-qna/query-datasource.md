@@ -13,7 +13,7 @@ your data. The tool is read-only: it runs the query you supply and returns the r
 
 ## Tool discovery
 
-The standalone Web server over stdio describes shared query rules once in `inputSchema.$defs`.
+The standalone Web server, over stdio or HTTP, describes shared query rules once in `inputSchema.$defs`.
 Clients that read the schema can follow local `$ref` pointers within the same tool definition.
 The same query arguments and validation apply.
 

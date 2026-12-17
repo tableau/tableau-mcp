@@ -53,6 +53,18 @@ describe('compactQueryDatasourceSchema', () => {
     expect(JSON.stringify(compact).length).toBeLessThan(JSON.stringify(inline).length / 2);
   });
 
+  it('builds the named query definitions once and reuses them', () => {
+    const first = compactQueryDatasourceSchema(paramsSchema)['~standard'].jsonSchema.input({
+      target: 'draft-2020-12',
+    });
+    const second = compactQueryDatasourceSchema(paramsSchema)['~standard'].jsonSchema.input({
+      target: 'draft-2020-12',
+    });
+
+    expect(second).toEqual(first);
+    expect(second.$defs).toBe(first.$defs);
+  });
+
   it('keeps the original validator and output schema', () => {
     const standard = paramsSchema['~standard'];
     const compact = compactQueryDatasourceSchema(paramsSchema)['~standard'];

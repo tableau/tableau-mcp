@@ -2,18 +2,20 @@ export const queryDatasourceToolDescription20263 = `# Query Tableau Data Source 
 
 Executes VizQL queries against a Tableau data source (identified by \`datasourceLuid\`) to answer business questions, retrieving aggregated and filtered data with proper sorting and grouping.
 
-## Query rules (follow these to avoid tool errors)
+## Query rules
 - Pass "query" as a JSON object, never as a string.
-- Calculated fields: every "fields" entry with "calculation" needs "fieldCaption" set to a NEW name that is not already a field in the datasource. "fieldAlias" is only a display label and does not replace "fieldCaption".
-- Null checks in formulas: use ISNULL([X]) or NOT ISNULL([X]). SQL "IS NULL" / "IS NOT NULL" is a syntax error.
-- Mixing an aggregate with a {FIXED ...} expression: wrap the LOD in an aggregate, e.g. SUM([Sales]) / MIN({FIXED [Region] : SUM([Sales])}).
-- RANK, RUNNING_SUM, WINDOW_* and other table calculation functions inside "calculation" need "tableCalculation" with "tableCalcType": "CUSTOM".
-- One filter per field (YEAR and MONTH of the same date count as one field; use one QUANTITATIVE_DATE range). For a second condition on a field, filter an ad hoc calculation instead, e.g. {"field": {"calculation": "NOT ISNULL([Customer ID])"}, "filterType": "SET", "values": [true]}.
-- Aggregate thresholds: to keep dimension members whose aggregate passes a threshold, don't put the aggregate on the filter's field. Use a CONDITION filter with comparison and value INSIDE "condition":
+- Every "fields" entry with "calculation" needs "fieldCaption" set to a NEW name, not an existing field. "fieldAlias" is only a display label.
+- Null checks: ISNULL([X]) or NOT ISNULL([X]). SQL "IS NULL" / "IS NOT NULL" is a syntax error.
+- Aggregate plus {FIXED ...}: wrap the LOD in an aggregate, e.g. SUM([Sales]) / MIN({FIXED [Region] : SUM([Sales])}).
+- Table calculation functions (RANK, RUNNING_SUM, WINDOW_*) in "calculation" need "tableCalculation" with "tableCalcType": "CUSTOM".
+- One filter per field. Drop nulls with a SET filter, "values": [null], "exclude": true, except on a field with a CONDITION or TOP filter (below). Merge two CONDITIONs into one calculation.
+- YEAR and MONTH of one date are one field; use one QUANTITATIVE_DATE range (YYYY-MM-DD). On a datetime field filter {"calculation": "DATE([X])"}; a raw maxDate is midnight and drops that day.
+- Aggregate thresholds (e.g. customers with 10+ orders): don't put the aggregate on the filter's field. Use a CONDITION filter with comparison and value INSIDE "condition":
   {"field": {"fieldCaption": "Customer ID"}, "filterType": "CONDITION", "condition": {"fieldCaption": "Order ID", "function": "COUNTD", "comparison": ">=", "value": 10}}
-- SET filters need at least one value. To exclude nulls use "values": [null], "exclude": true; otherwise omit the filter.
-- sortDirection and sortPriority go on a field, not on "query". Parameters go inside "query", not at the top level.
-- binSize works only on measure fields. For other numeric fields, bin with a calculation such as FLOOR([X] / 5) * 5.
+  CONDITION and TOP keep a passing null member; drop it with {"field": {"calculation": "NOT ISNULL([Customer ID])"}, "filterType": "SET", "values": [true], "context": true}.
+- SET filters need at least one value; omit an empty one.
+- sortDirection and sortPriority go on a field, not on "query". Parameters go inside "query"; "limit" stays outside it.
+- binSize works only on measure fields. Otherwise bin with a calculation such as FLOOR([X] / 5) * 5.
 
 The \`datasourceLuid\` may be a published or an embedded (workbook) data source — including embedded LUIDs from \`get-workbook\`'s \`upstreamDatasources\` (\`datasourceType: 'embedded'\`); prefer the embedded copy when both exist, as it carries the workbook's local field semantics and calculations. Embedded querying must be enabled on the site — when a LUID comes from \`get-workbook\`, its \`queryability.isQueryable\` flag tells you up front whether you can query it (\`false\` → skip, and \`queryability.reason\` explains why); otherwise, querying a data source that isn't enabled returns a clear "not enabled" error. When querying an embedded data source, also pass \`workbookLuid\`: the LUID of the workbook it belongs to (the workbook LUID you passed to \`get-workbook\`). The server configuration may restrict access to embedded data sources based on their workbook.
 
@@ -35,7 +37,7 @@ The \`datasourceLuid\` may be a published or an embedded (workbook) data source 
   \`\`\`
 - **Narrow early** with SET, QUANTITATIVE, or DATE filters, and use a TOP filter for "top N" asks so the database limits the rows
 - **Use table calculations** for a rank, running total, or share of total next to each row, and **bins** to group continuous values into ranges (e.g. price ranges)
-- **Group and sort for the question** - Pick the date function that fits (YEAR, QUARTER, MONTH, WEEK, DAY, or TRUNC_* variants)
+- **Group and sort for the question** - Use sortDirection and sortPriority, and pick the date function that fits (YEAR, QUARTER, MONTH, WEEK, DAY, or TRUNC_* variants)
 
 ### Field Types
 
@@ -96,7 +98,7 @@ Filter by specific values:
 \`\`\`json
 { "field": { "fieldCaption": "Region" }, "filterType": "SET", "values": ["North", "South", "East"], "exclude": false }
 \`\`\`
-Values must match the field's data type.
+Values must match the field's data type. Include \`null\` to match null values.
 
 ### MATCH Filters
 Filter strings using patterns:
@@ -117,7 +119,7 @@ Get top/bottom N records by a measure:
 \`\`\`
 
 ### CONDITION Filters
-Keep dimension values whose aggregate meets a condition (see Query rules for an example). Provide exactly one of \`condition\` or \`calculation\`. \`comparison\` is one of =, <>, <, <=, >, >=. For logic a single comparison can't express, use a boolean \`calculation\`:
+See Query rules for an example. Provide exactly one of \`condition\` or \`calculation\`. \`comparison\` is one of =, <>, <, <=, >, >=. For logic a single comparison can't express, use a boolean \`calculation\`:
 \`\`\`json
 { "field": { "fieldCaption": "Customer Name" }, "filterType": "CONDITION", "calculation": "SUM([Sales]) > 1000 AND SUM([Profit]) < 0" }
 \`\`\`

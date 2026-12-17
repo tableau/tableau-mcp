@@ -687,7 +687,7 @@ export class WebMcpServer extends Server {
   ): Promise<void> => {
     const schema = toStandardSchema(await Provider.from(tool.paramsSchema));
     const inputSchema =
-      schema && tool.compactInputSchema && this.ownsMcpServer && getConfig().transport === 'stdio'
+      schema && tool.compactInputSchema && this.ownsMcpServer
         ? tool.compactInputSchema(schema)
         : schema;
     this.mcpServer.registerTool(

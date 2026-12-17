@@ -1089,7 +1089,7 @@ describe('server', () => {
 
   it.each([
     ['standalone stdio', 'stdio', false, 'compact'],
-    ['HTTP', 'http', false, 'plain'],
+    ['HTTP', 'http', false, 'compact'],
     ['shared stdio', 'stdio', true, 'plain'],
   ])(
     '%s advertises the %s query-datasource input schema',

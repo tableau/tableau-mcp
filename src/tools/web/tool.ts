@@ -99,8 +99,8 @@ export type WebToolParams<Args extends undefined | ToolParamsSchema = undefined>
   minRequiredRole: SiteRole;
   registrationConditions?: ReadonlyArray<RegistrationCondition>;
   /**
-   * A smaller equivalent of the input schema for tools/list. Only a standalone stdio server
-   * advertises it; calls still validate with {@link paramsSchema}.
+   * A smaller equivalent of the input schema for tools/list. Only a standalone server (stdio or
+   * HTTP) advertises it; calls still validate with {@link paramsSchema}.
    */
   compactInputSchema?: (schema: StandardSchemaWithJSON) => StandardSchemaWithJSON;
 } & (

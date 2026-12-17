@@ -65,30 +65,33 @@ const EMBEDDED_DATASOURCE = [
   'also pass `workbookLuid`',
 ];
 
-const QUERY_RULES_HEADING = '## Query rules (follow these to avoid tool errors)';
+const QUERY_RULES_HEADING = '## Query rules';
 
 // One distinctive phrase per 2026.3 query rule. Each rule targets a tool error models made.
 const QUERY_RULES = [
   QUERY_RULES_HEADING,
   'Pass "query" as a JSON object, never as a string.',
-  'every "fields" entry with "calculation" needs "fieldCaption" set to a NEW name',
+  'Every "fields" entry with "calculation" needs "fieldCaption" set to a NEW name',
   'SQL "IS NULL" / "IS NOT NULL" is a syntax error.',
   'SUM([Sales]) / MIN({FIXED [Region] : SUM([Sales])})',
   'need "tableCalculation" with "tableCalcType": "CUSTOM".',
-  '{"field": {"calculation": "NOT ISNULL([Customer ID])"}, "filterType": "SET", "values": [true]}',
+  'Merge two CONDITIONs into one calculation.',
+  'Drop nulls with a SET filter, "values": [null], "exclude": true, except on a field with a CONDITION or TOP filter',
+  'use one QUANTITATIVE_DATE range (YYYY-MM-DD).',
+  // A date-only maxDate on a datetime field is midnight, so the raw filter drops the last day.
+  'On a datetime field filter {"calculation": "DATE([X])"}; a raw maxDate is midnight and drops that day.',
+  // A CONDITION or TOP filter keeps the null member when it passes the test.
+  'CONDITION and TOP keep a passing null member; drop it with {"field": {"calculation": "NOT ISNULL([Customer ID])"}, "filterType": "SET", "values": [true], "context": true}',
   'Use a CONDITION filter with comparison and value INSIDE "condition"',
-  'To exclude nulls use "values": [null], "exclude": true',
+  'SET filters need at least one value; omit an empty one.',
   'sortDirection and sortPriority go on a field, not on "query".',
+  'Parameters go inside "query"; "limit" stays outside it.',
   'binSize works only on measure fields.',
 ];
 
 // 2026.1 text that 2026.3 drops or shortens to make room for its query rules, each because the
 // rules or another example in the description already state it.
 const TRIMMED_BY_QUERY_RULES: Array<[string, string]> = [
-  [
-    '- **Group and sort for the question** - Use sortDirection and sortPriority, and pick the date function',
-    '- **Group and sort for the question** - Pick the date function',
-  ],
   [
     'Group continuous data into discrete ranges:\n```json\n{ "fieldCaption": "Sales", "binSize": 1000, "fieldAlias": "Sales Range" }\n```\n',
     'Group continuous data into discrete ranges. See Bins below.\n',
@@ -98,12 +101,8 @@ const TRIMMED_BY_QUERY_RULES: Array<[string, string]> = [
     'See Table Calculations below.\n',
   ],
   [
-    "Values must match the field's data type. Include `null` to match null values.",
-    "Values must match the field's data type.",
-  ],
-  [
     'Keep dimension values whose aggregate meets a condition, e.g. customers with more than $1,000 in sales. Provide exactly one of `condition` or `calculation`:\n```json\n{\n  "field": { "fieldCaption": "Customer Name" },\n  "filterType": "CONDITION",\n  "condition": { "fieldCaption": "Sales", "function": "SUM", "comparison": ">", "value": 1000 }\n}\n```\n`comparison`',
-    'Keep dimension values whose aggregate meets a condition (see Query rules for an example). Provide exactly one of `condition` or `calculation`. `comparison`',
+    'See Query rules for an example. Provide exactly one of `condition` or `calculation`. `comparison`',
   ],
   [
     '- **CUSTOM** - Use with a `calculation` written with table calculation functions such as RANK, RUNNING_SUM, WINDOW_AVG, or LOOKUP, or to query',
@@ -214,7 +213,7 @@ describe('query-datasource descriptions', () => {
     ['2025.3', queryDatasourceToolDescription20253, 14_493],
     ['2026.1', queryDatasourceToolDescription20261, 14_712],
     // Raised from 15_530 for the query rules block, net of the duplicates it replaced.
-    ['2026.3', queryDatasourceToolDescription20263, 16_355],
+    ['2026.3', queryDatasourceToolDescription20263, 16_377],
     ['default', queryDatasourceToolDescription, 8_089],
   ])('%s is pinned to its measured size', (_name, text, length) => {
     expect(text).toHaveLength(length);

@@ -100,7 +100,7 @@ describe('query-datasource input schema in tools/list', () => {
     ['2025.2.0', false],
     ['2026.3.0', true],
   ])(
-    'shares query definitions only in standalone Web stdio on %s',
+    'shares query definitions in standalone Web servers on %s',
     async (productVersion, acceptsInternalFieldNames) => {
       vi.mocked(getTableauServerInfo).mockResolvedValue({
         productVersion: { value: productVersion, build: 'test' },
@@ -113,7 +113,7 @@ describe('query-datasource input schema in tools/list', () => {
       const queryTool = (tools: Tool[]): Tool =>
         tools.find((tool) => tool.name === 'query-datasource')!;
       const compact = queryTool(standalone).inputSchema;
-      const inline = queryTool(http).inputSchema;
+      const inline = queryTool(combined).inputSchema;
       const compactJson = JSON.stringify(compact);
       const definitions = compact.$defs as Record<string, unknown>;
 
@@ -138,8 +138,8 @@ describe('query-datasource input schema in tools/list', () => {
         expect(compactJson).toContain(`"#/$defs/${name}"`);
       }
       expect(inline).not.toHaveProperty('$defs');
-      expect(queryTool(combined)).toEqual(queryTool(http));
-      expect(queryTool(standalone).description).toBe(queryTool(http).description);
+      expect(queryTool(http)).toEqual(queryTool(standalone));
+      expect(queryTool(standalone).description).toBe(queryTool(combined).description);
       expect(Object.hasOwn(compact.properties ?? {}, 'interpretFieldCaptionsAsFieldNames')).toBe(
         acceptsInternalFieldNames,
       );
@@ -153,12 +153,12 @@ describe('query-datasource input schema in tools/list', () => {
 
       expect(standalone.find((tool) => tool.name === 'list-datasources')).toBeDefined();
       expect(standalone.find((tool) => tool.name === 'list-datasources')).toEqual(
-        http.find((tool) => tool.name === 'list-datasources'),
+        combined.find((tool) => tool.name === 'list-datasources'),
       );
     },
   );
 
-  it('validates query-datasource calls in standalone stdio with the same parser as HTTP', async () => {
+  it('validates query-datasource calls with the same parser whether the schema is compact or inline', async () => {
     vi.mocked(getTableauServerInfo).mockResolvedValue({
       productVersion: { value: '2026.3.0', build: 'test' },
       restApiVersion: '3.30',
@@ -174,6 +174,7 @@ describe('query-datasource input schema in tools/list', () => {
 
     const standalone = await withClient('stdio', false, callWithInvalidQuery);
     const http = await withClient('http', false, callWithInvalidQuery);
+    const combined = await withClient('stdio', true, callWithInvalidQuery);
 
     expect(standalone).toEqual({
       isError: true,
@@ -184,6 +185,7 @@ describe('query-datasource input schema in tools/list', () => {
         },
       ],
     });
-    expect(standalone).toEqual(http);
+    expect(http).toEqual(standalone);
+    expect(combined).toEqual(standalone);
   });
 });

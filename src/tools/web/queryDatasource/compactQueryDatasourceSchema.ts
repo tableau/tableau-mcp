@@ -14,7 +14,7 @@ import {
 
 // Inlined, the query schema repeats these shared rules many times and dominates tools/list.
 // The names live here, not on the SDK schemas, so shared VDS validators keep their inline schema.
-function getNamedQueryInputSchema(): z.core.JSONSchema.BaseSchema {
+function buildNamedQueryInputSchema(): z.core.JSONSchema.BaseSchema {
   const metadata = z
     .registry<{ id: string }>()
     .add(functionSchema, { id: 'FieldFunction' })
@@ -28,6 +28,14 @@ function getNamedQueryInputSchema(): z.core.JSONSchema.BaseSchema {
     metadata.add(calculation, { id: calculation.shape.tableCalcType.value });
   }
   return z.toJSONSchema(querySchema, { target: 'draft-2020-12', io: 'input', metadata });
+}
+
+// The query schema is static, and HTTP builds a server per request or session, so convert it once.
+let namedQueryInputSchema: z.core.JSONSchema.BaseSchema | undefined;
+
+function getNamedQueryInputSchema(): z.core.JSONSchema.BaseSchema {
+  namedQueryInputSchema ??= buildNamedQueryInputSchema();
+  return namedQueryInputSchema;
 }
 
 /**
