@@ -79,7 +79,10 @@ export const getGetFormatOptionsTool = (
           const sheets: SheetFormatControls[] = [];
           for (const name of worksheets) {
             const item = resolveItemByNameOrId('Worksheet', name, listed.value.worksheets ?? []);
-            if (item.isErr()) return item.error.toErr();
+            if (item.isErr()) {
+              sheets.push({ sheet: name, controls: [] });
+              continue;
+            }
             const document = await executor.getWorksheetDocument(item.value.id, extra.signal);
             if (document.isErr()) return new DesktopCommandExecutionError(document.error).toErr();
             const { showLabels, numberFormats } = readFormatOptions(document.value.xml);
