@@ -206,11 +206,17 @@ describe('get-format-options tool', () => {
     expect(executor.getDatasourceDocument).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses an unknown worksheet without reading any document', async () => {
-    const { result, executor } = await callTool(['Missing']);
+  it('returns no controls for an unknown worksheet and still reads the others', async () => {
+    const { result, executor } = await callTool(['Missing', 'Sales by Category']);
 
-    expect(result.isError).toBe(true);
-    expect(executor.getWorksheetDocument).not.toHaveBeenCalled();
+    const { sheets } = body(result);
+    expect(sheets.map((entry: { sheet: string }) => entry.sheet)).toEqual([
+      'Missing',
+      'Sales by Category',
+    ]);
+    expect(sheets[0].controls).toEqual([]);
+    expect(sheets[1].controls.length).toBeGreaterThan(0);
+    expect(executor.getWorksheetDocument).toHaveBeenCalledTimes(1);
   });
 });
 
