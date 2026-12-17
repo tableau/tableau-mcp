@@ -131,7 +131,6 @@ export function runApplyPreamble({
 
 type NoReadbackApplyKind = 'dashboard' | 'storyboard' | 'workbook' | 'datasource';
 
-/** Messages of the dashboard size repairs among preflight warnings. */
 export function dashboardSizeNormalizations(warnings: readonly unknown[] = []): string[] {
   return warnings.flatMap((warning) =>
     typeof warning === 'object' &&

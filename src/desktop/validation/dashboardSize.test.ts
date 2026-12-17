@@ -38,7 +38,6 @@ function workbook(...dashboards: string[]): string {
   );
 }
 
-// The attributes of the n-th <size> that is a direct child of a <dashboard>.
 function dashboardSizeAttributes(xml: string, index = 0): Record<string, string> {
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
   const sizes = Array.from(doc.getElementsByTagName('dashboard')).flatMap((element) =>
@@ -270,7 +269,7 @@ describe('normalizeDashboardSizes', () => {
         ruleId: DASHBOARD_SIZE_NORMALIZED_RULE_ID,
         severity: 'warning',
         message:
-          'Dashboard "D" had an invalid size that Desktop rejects with error 6A063CF5 ' +
+          'Dashboard "D" had an invalid size that Desktop asserts on (error 6A063CF5) when its size panel refreshes ' +
           '(sizing-mode="vscroll" needs minheight == maxheight > 0 and no width bounds (the width follows the window)). ' +
           'Changed <size minwidth="1400" maxwidth="1400" minheight="2400" sizing-mode="vscroll"/> to ' +
           '<size minheight="2400" maxheight="2400" sizing-mode="vscroll"/> before the apply.',
@@ -465,7 +464,7 @@ describe('normalizeDashboardSizes', () => {
     });
     expect(issues).toHaveLength(1);
     expect(issues[0]?.message).toBe(
-      'Dashboard "D" had an invalid size that Desktop rejects with error 6A063CF5 ' +
+      'Dashboard "D" had an invalid size that Desktop asserts on (error 6A063CF5) when its size panel refreshes ' +
         `(a fit-width size needs minheight == maxheight > 0 and 0 < minwidth < maxwidth).${note} ` +
         'Changed <size minwidth="1400" maxwidth="1000" minheight="800" maxheight="800"/> to ' +
         '<size minwidth="1000" maxwidth="1400" minheight="800" maxheight="800"/> before the apply.',

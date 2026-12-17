@@ -1,12 +1,20 @@
 /**
- * Mirror of Desktop's dashboard size rules (monolith `DashboardSizeOptions.cpp` `GetSizeMode` and
- * `CheckSizeValidity`). Desktop accepts any `<size>` on apply but raises LogicAssert 6A063CF5
- * whenever the size panel of a dashboard with an invalid size refreshes, so apply paths repair
- * the dashboard's own `<size>` before it reaches Desktop.
+ * Desktop accepts any dashboard `<size>` on apply but errors whenever the size panel of a dashboard
+ * with an invalid size refreshes, so apply paths repair each dashboard's own `<size>` first.
  *
- * Known limits: device-layout sizes are left alone (Desktop checks one only while that layout is
- * active), and workbooks Desktop opens from disk or per-sheet fragments without a `<size>` never
- * pass through here, so an invalid size already in Desktop stays until something rewrites it.
+ * Desktop reads the mode from `sizing-mode` and the bounds:
+ * - explicit `automatic`, `fixed` and `vscroll` are taken as written;
+ * - otherwise, all-zero bounds read as automatic and equal positive min/max as fixed (unspecified
+ *   only), then minimums-only as minimum, maximums-only as maximum, equal heights with unequal
+ *   widths as fit width, equal widths with unequal heights as fit height, equal heights with no
+ *   width as vertical scroll, and anything else as range.
+ *
+ * Each mode then requires: automatic, no bounds; fixed, min == max > 0 on both axes; minimum or
+ * maximum, both of its bounds > 0 and none of the other; range, all four > 0 with min <= max; fit
+ * width, minheight == maxheight > 0 and 0 < minwidth < maxwidth (fit height mirrors it); vertical
+ * scroll, minheight == maxheight > 0 and no width.
+ *
+ * Device-layout sizes are not checked: Desktop checks one only while that layout is active.
  */
 import { Document, DOMParser, Element, XMLSerializer } from '@xmldom/xmldom';
 
@@ -16,15 +24,11 @@ import type { ValidationIssue } from './types.js';
 
 export const DASHBOARD_SIZE_NORMALIZED_RULE_ID = 'dashboard-size-normalized';
 
-/** Whether a preflight warning only reports a size repair this server already made. */
 export function isDashboardSizeNormalization(issue: Pick<ValidationIssue, 'ruleId'>): boolean {
   return issue.ruleId === DASHBOARD_SIZE_NORMALIZED_RULE_ID;
 }
 
-/**
- * The `sizing-mode` attribute. `unspecified` covers an absent, empty or unknown value too, because
- * Desktop's `EnumXMLEncoding` decodes all of those to Unspecified and infers the mode from bounds.
- */
+/** `unspecified` also covers an absent, empty or unknown value, which Desktop reads the same way. */
 export type DashboardSizingMode = 'automatic' | 'fixed' | 'range' | 'vscroll' | 'unspecified';
 
 /** The mode Desktop's size panel reads from the attribute and bounds. */
@@ -86,7 +90,7 @@ function isFitHeight({ minWidth, maxWidth, minHeight, maxHeight }: DashboardSize
   return minWidth > 0 && minWidth === maxWidth && minHeight > 0 && minHeight < maxHeight;
 }
 
-// `GetSizeMode` infers fit width/height from unequal bounds; only `CheckSizeValidity` needs min < max.
+// A size reads as fit width/height when the bounds differ, but is valid only when min < max.
 function readsAsFitWidth({
   minWidth,
   maxWidth,
@@ -143,7 +147,7 @@ function inferredBoundsMode(bounds: DashboardSizeBounds): DashboardSizePanelMode
   return 'range';
 }
 
-/** `GetSizeMode`: explicit automatic, fixed and vscroll win regardless of bounds. */
+/** Explicit automatic, fixed and vscroll win regardless of bounds; other values infer the mode from the bounds. */
 export function dashboardSizePanelMode(size: DashboardSize): DashboardSizePanelMode {
   switch (size.sizingMode) {
     case 'automatic':
@@ -161,7 +165,7 @@ export function dashboardSizePanelMode(size: DashboardSize): DashboardSizePanelM
   }
 }
 
-/** `CheckSizeValidity` applied to the mode `GetSizeMode` reads. */
+/** Whether the bounds satisfy the mode Desktop reads them as. */
 export function isDashboardSizeValid(size: DashboardSize): boolean {
   const { minWidth, maxWidth, minHeight, maxHeight } = size;
   switch (dashboardSizePanelMode(size)) {
@@ -191,7 +195,6 @@ export function isDashboardSizeValid(size: DashboardSize): boolean {
   }
 }
 
-/** What Desktop requires for the mode, for agent-facing messages. */
 export function dashboardSizeRequirement(size: DashboardSize): string {
   switch (dashboardSizePanelMode(size)) {
     case 'automatic':
@@ -272,8 +275,8 @@ function repairRange(size: DashboardSize): DashboardSize {
 }
 
 /**
- * The nearest valid size that keeps the author's intent, or undefined when the size is already
- * valid. Every repair is checked against the mirror before it is returned.
+ * The nearest valid size that keeps the author's intent, or undefined when it is already valid or
+ * cannot be repaired.
  */
 export function repairDashboardSize(size: DashboardSize): DashboardSize | undefined {
   if (isDashboardSizeValid(size)) return undefined;
@@ -300,7 +303,6 @@ export function repairDashboardSize(size: DashboardSize): DashboardSize | undefi
   return isDashboardSizeValid(repaired) ? repaired : undefined;
 }
 
-/** `<size …/>` with only the attributes Desktop reads, for before/after messages. */
 export function describeDashboardSize(size: DashboardSize): string {
   const attributes = BOUND_KEYS.filter((key) => size[key] > 0).map(
     (key) => `${BOUND_ATTRIBUTES[key]}="${size[key]}"`,
@@ -309,7 +311,6 @@ export function describeDashboardSize(size: DashboardSize): string {
   return `<size${attributes.map((attribute) => ` ${attribute}`).join('')}/>`;
 }
 
-/** Names a `sizing-mode` value Desktop silently reads as unspecified; empty when there is none. */
 export function unknownSizingModeNote(size: Element): string {
   if (!size.hasAttribute('sizing-mode')) return '';
   const rawMode = size.getAttribute('sizing-mode') ?? '';
@@ -328,7 +329,6 @@ export function xpathLiteral(value: string): string {
     .join(", '\"', ")})`;
 }
 
-/** The xpath of a dashboard's own `<size>`, for issue locations. */
 export function dashboardSizeXpath(dashboard: Element): string {
   return `//dashboard[@name=${xpathLiteral(dashboard.getAttribute('name') ?? '')}]/size`;
 }
@@ -353,10 +353,7 @@ function childElements(element: Element, tag: string): Element[] {
   );
 }
 
-/**
- * Each dashboard's and storyboard's own `<size>`. Device layouts carry their own `<size>` inside
- * `<devicelayout>`, which Desktop does not validate this way, so they are never returned.
- */
+/** Each dashboard's and storyboard's own `<size>`, excluding device-layout sizes. */
 export function dashboardSizeElements(
   doc: Document,
 ): Array<{ dashboard: Element; size: Element; label: string }> {
@@ -379,7 +376,6 @@ function parse(xml: string): Document {
 
 export interface NormalizeDashboardSizesResult {
   xml: string;
-  /** One warning per repaired `<size>`; empty when nothing changed. */
   issues: ValidationIssue[];
 }
 
@@ -389,7 +385,6 @@ export interface NormalizeDashboardSizesResult {
  * when something changed. Idempotent.
  */
 export function normalizeDashboardSizes(xml: string): NormalizeDashboardSizesResult {
-  // Cheap exit: most documents carry only valid sizes, so skip the parse when none could exist.
   if (!xml.includes('<dashboard')) return { xml, issues: [] };
   let doc: Document;
   try {
@@ -409,7 +404,7 @@ export function normalizeDashboardSizes(xml: string): NormalizeDashboardSizesRes
       ruleId: DASHBOARD_SIZE_NORMALIZED_RULE_ID,
       severity: 'warning',
       message:
-        `${label} had an invalid size that Desktop rejects with error 6A063CF5 (${dashboardSizeRequirement(before)}).${note} ` +
+        `${label} had an invalid size that Desktop asserts on (error 6A063CF5) when its size panel refreshes (${dashboardSizeRequirement(before)}).${note} ` +
         `Changed ${describeDashboardSize(before)} to ${describeDashboardSize(after)} before the apply.`,
       xpath: dashboardSizeXpath(dashboard),
       suggestion: `Write ${describeDashboardSize(after)} in later edits so the size is applied as sent.`,

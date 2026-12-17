@@ -1,5 +1,5 @@
 import { blockingValidationIssues, runValidation } from '../registry.js';
-import { DASHBOARD_SIZE_VALID_RULE_ID, dashboardSizeValidRule } from './dashboardSizeValid.js';
+import { dashboardSizeValidRule } from './dashboardSizeValid.js';
 
 function dashboard(sizeXml: string, extra = ''): string {
   return `<dashboard name='Overview'>${sizeXml}<zones/>${extra}</dashboard>`;
@@ -13,7 +13,7 @@ describe('dashboardSizeValidRule', () => {
 
     expect(issues).toEqual([
       {
-        ruleId: DASHBOARD_SIZE_VALID_RULE_ID,
+        ruleId: 'dashboard-size-valid',
         severity: 'warning',
         message:
           'Dashboard "Overview" has an invalid size <size minwidth="1400" maxwidth="1400" minheight="2400" sizing-mode="vscroll"/>: ' +
@@ -91,11 +91,9 @@ describe('dashboardSizeValidRule', () => {
 
       const { issues } = runValidation(wrapped, context);
 
-      expect(issues.map(({ ruleId }) => ruleId)).toContain(DASHBOARD_SIZE_VALID_RULE_ID);
+      expect(issues.map(({ ruleId }) => ruleId)).toContain('dashboard-size-valid');
       expect(
-        blockingValidationIssues(issues).filter(
-          ({ ruleId }) => ruleId === DASHBOARD_SIZE_VALID_RULE_ID,
-        ),
+        blockingValidationIssues(issues).filter(({ ruleId }) => ruleId === 'dashboard-size-valid'),
       ).toEqual([]);
     },
   );

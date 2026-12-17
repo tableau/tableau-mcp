@@ -1029,7 +1029,7 @@ describe('loadDashboardXml (External Client API transport)', () => {
         ruleId: 'dashboard-size-normalized',
         severity: 'warning',
         message: expect.stringContaining(
-          `Dashboard "${dashboardName}" had an invalid size that Desktop rejects with error 6A063CF5`,
+          `Dashboard "${dashboardName}" had an invalid size that Desktop asserts on (error 6A063CF5) when its size panel refreshes`,
         ),
       }),
     ]);

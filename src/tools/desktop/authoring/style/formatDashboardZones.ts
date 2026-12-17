@@ -39,7 +39,6 @@ type ZoneFormatReceipt = {
   cornerRadius: number;
   zoneIds: string[];
   verified: true;
-  /** Invalid dashboard sizes repaired before the apply; omitted when none were. */
   normalizations?: string[];
 };
 

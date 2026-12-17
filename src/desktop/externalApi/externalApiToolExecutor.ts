@@ -738,7 +738,6 @@ export class ExternalApiToolExecutor {
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
   ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
-    // Backstop for callers that skip the wrappers; normalizeDashboardSizes logs each repair.
     xml = normalizeDashboardSizes(xml).xml;
     return this.applyDocument(
       (http) => http.postXmlEnvelope(EXTERNAL_API_ROUTES.workbookDocument, xml, signal),
@@ -777,7 +776,6 @@ export class ExternalApiToolExecutor {
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
   ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
-    // Backstop for callers that skip the wrappers; normalizeDashboardSizes logs each repair.
     xml = normalizeDashboardSizes(xml).xml;
     const validation = runAlwaysBlockingValidation(xml, 'dashboard');
     if (!validation.valid) {
@@ -805,7 +803,6 @@ export class ExternalApiToolExecutor {
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
   ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
-    // Backstop for callers that skip the wrappers; normalizeDashboardSizes logs each repair.
     xml = normalizeDashboardSizes(xml).xml;
     return this.applyDocument(
       (http) => http.postXmlEnvelope(storyboardDocumentRoute(storyboardId), xml, signal),

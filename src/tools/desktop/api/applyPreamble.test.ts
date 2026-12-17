@@ -219,7 +219,7 @@ describe('dashboard size normalizations on apply results', () => {
     ruleId: 'dashboard-size-normalized',
     severity: 'warning' as const,
     message:
-      'Dashboard "D" had an invalid size that Desktop rejects with error 6A063CF5 (…). Changed <size minwidth="1000" minheight="800" sizing-mode="vscroll"/> to <size minheight="800" maxheight="800" sizing-mode="vscroll"/> before the apply.',
+      'Dashboard "D" had an invalid size that Desktop asserts on (error 6A063CF5) when its size panel refreshes (…). Changed <size minwidth="1000" minheight="800" sizing-mode="vscroll"/> to <size minheight="800" maxheight="800" sizing-mode="vscroll"/> before the apply.',
   };
   const other = { ruleId: 'other-rule', severity: 'warning' as const, message: 'Unrelated.' };
 
