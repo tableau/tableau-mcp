@@ -3,6 +3,7 @@ import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import type { ExecuteCommandWarning } from '../../../../desktop/externalApi/executorTypes.js';
+import { datasourceIdFromName } from '../../../../desktop/metadata/field-resolver.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import {
   extractColorMaps,
@@ -55,7 +56,7 @@ const paramsSchema = {
 type SetMemberColorsResult = {
   message: string;
   field: string;
-  datasource: string;
+  datasourceId: string;
   colors: Array<{ member: string; color: string }>;
   warnings?: ExecuteCommandWarning[];
 };
@@ -248,7 +249,7 @@ export const getSetMemberColorsTool = (
               `${pairs.map(({ member, color }) => `${member} -> ${color}`).join('; ')}.` +
               `${formatColorMapCheck(verification)}${memberNote}${stale}${formatDesktopWarnings(applied.warnings)}`,
             field: target.label,
-            datasource: target.datasource,
+            datasourceId: datasourceIdFromName(target.datasource),
             colors: pairs,
             ...(applied.warnings.length > 0 ? { warnings: [...applied.warnings] } : {}),
           });

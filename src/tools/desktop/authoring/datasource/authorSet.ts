@@ -3,6 +3,7 @@ import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import { validateWorkbookDocumentApply } from '../../../../desktop/guards/workbookDocumentGuard.js';
+import { datasourceIdFromName } from '../../../../desktop/metadata/field-resolver.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import { getWorkbookXml } from '../../../../desktop/wrappers/getWorkbookXml.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
@@ -39,7 +40,7 @@ const paramsSchema = {
 type AuthorSetResult = {
   setName: string;
   caption: string;
-  datasource: string;
+  datasourceId: string;
   hint: string;
 };
 
@@ -218,7 +219,7 @@ export const getAuthorSetTool = (server: DesktopMcpServer): DesktopTool<typeof p
           return new Ok({
             setName,
             caption,
-            datasource: target.name,
+            datasourceId: datasourceIdFromName(target.name),
             hint: 'reference it by caption in a build-worksheets-from-templates fieldMapping, or as a filter/color field',
           });
         },

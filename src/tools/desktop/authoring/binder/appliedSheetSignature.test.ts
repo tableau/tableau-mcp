@@ -31,7 +31,7 @@ describe('appliedSheetSignature', () => {
       ...base,
       sort: { by: 'Month', direction: 'asc' },
     };
-    const topN: InjectTemplateArgs = { ...base, top_n: 10 };
+    const topN: InjectTemplateArgs = { ...base, topN: 10 };
     expect(appliedSheetSignature(sorted)).not.toBe(appliedSheetSignature(base));
     expect(appliedSheetSignature(topN)).not.toBe(appliedSheetSignature(base));
     expect(appliedSheetSignature(sorted)).not.toBe(appliedSheetSignature(topN));
@@ -55,6 +55,6 @@ describe('appliedSheetSignature', () => {
   });
 
   it('treats an absent optional arg and an explicitly undefined one as the same sheet', () => {
-    expect(appliedSheetSignature({ ...base, top_n: undefined })).toBe(appliedSheetSignature(base));
+    expect(appliedSheetSignature({ ...base, topN: undefined })).toBe(appliedSheetSignature(base));
   });
 });

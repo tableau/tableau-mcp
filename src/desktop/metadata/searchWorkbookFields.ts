@@ -1,5 +1,5 @@
 import { listAvailableFields } from './field-builder.js';
-import { parseCanonicalColumnRef } from './field-resolver.js';
+import { datasourceIdFromName, parseCanonicalColumnRef } from './field-resolver.js';
 import { normalizeArray, parseXML } from './parser.js';
 import { parseShelfValue } from './shelfTree.js';
 import type { ParsedWorksheet } from './types.js';
@@ -65,7 +65,7 @@ export function searchWorkbookFields(
 
       const fieldLocalName = localName(field.columnName);
       return {
-        datasourceId: field.datasource,
+        datasourceId: datasourceIdFromName(field.datasource),
         caption: field.caption ?? fieldLocalName,
         localName: fieldLocalName,
         columnRef: field.columnRef,

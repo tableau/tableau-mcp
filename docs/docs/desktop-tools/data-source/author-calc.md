@@ -146,7 +146,7 @@ If the workbook has more than one datasource (excluding the built-in `Parameters
 {
   "calcName": "[Calculation_1700000000000]",
   "caption": "Profit Margin",
-  "datasource": "Superstore",
+  "datasourceId": "Superstore",
   "hint": "reference it by caption in a build-worksheets-from-templates fieldMapping (name the caption plus a chart shape)"
 }
 ```

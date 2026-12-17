@@ -117,7 +117,7 @@ describe('authorCalcTool', () => {
     expect(JSON.parse(result.content[0].text)).toEqual({
       calcName: '[Calculation_1700000000000]',
       caption: 'Profit & "Growth"',
-      datasource: 'Superstore',
+      datasourceId: 'Superstore',
       hint: 'reference it by caption in a build-worksheets-from-templates fieldMapping (name the caption plus a chart shape)',
     });
 
@@ -146,10 +146,10 @@ describe('authorCalcTool', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).datasource).toBe('Sample - Superstore');
+    expect(JSON.parse(result.content[0].text).datasourceId).toBe('Sample%20-%20Superstore');
     const appliedXml = appliedDocumentXml(applyWorkbookDocument);
     expect(datasourceBlock(appliedXml, 'Sample - Superstore')).toContain(calcXml);
-    expect(JSON.parse(result.content[0].text).datasource).not.toBe('excel-direct.0oz123');
+    expect(JSON.parse(result.content[0].text).datasourceId).not.toBe('excel-direct.0oz123');
   });
 
   it('resolves a URL-encoded datasource id to its internal name', async () => {
@@ -172,7 +172,7 @@ describe('authorCalcTool', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).datasource).toBe('Sample - Superstore');
+    expect(JSON.parse(result.content[0].text).datasourceId).toBe('Sample%20-%20Superstore');
     expect(
       datasourceBlock(appliedDocumentXml(applyWorkbookDocument), 'Sample - Superstore'),
     ).toContain(calcXml);
@@ -198,13 +198,13 @@ describe('authorCalcTool', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).datasource).toBe(
+    expect(JSON.parse(result.content[0].text).datasourceId).toBe(
       'federated.csv040059ff380b040059ff380b',
     );
     const appliedXml = appliedDocumentXml(applyWorkbookDocument);
     expect(datasourceBlock(appliedXml, 'federated.csv040059ff380b040059ff380b')).toContain(calcXml);
     expect(datasourceBlock(appliedXml, 'federated.orders')).not.toContain(calcXml);
-    expect(JSON.parse(result.content[0].text).datasource).not.toBe(
+    expect(JSON.parse(result.content[0].text).datasourceId).not.toBe(
       'textscan.csv040059ff380b040059ff380b',
     );
   });
@@ -229,11 +229,11 @@ describe('authorCalcTool', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).datasource).toBe('federated.primary');
+    expect(JSON.parse(result.content[0].text).datasourceId).toBe('federated.primary');
     const appliedXml = appliedDocumentXml(applyWorkbookDocument);
     expect(datasourceBlock(appliedXml, 'federated.primary')).toContain(calcXml);
     expect(datasourceBlock(appliedXml, 'federated.secondary')).not.toContain(calcXml);
-    expect(JSON.parse(result.content[0].text).datasource).not.toBe('textscan.primary');
+    expect(JSON.parse(result.content[0].text).datasourceId).not.toBe('textscan.primary');
   });
 
   it('rejects an ambiguous datasource caption before apply and lists internal choices', async () => {

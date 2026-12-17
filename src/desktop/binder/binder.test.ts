@@ -1306,7 +1306,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
 
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.bin_size).toBe(250);
+    expect(result.args.binSize).toBe(250);
   });
 
   it('rejects histogram proposals with distinct bin/count fields or invalid bin sizes', async () => {
@@ -1495,7 +1495,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
       },
     });
     expect(sized.status).toBe('bound');
-    if (sized.status === 'bound') expect(sized.args.bin_size).toBe(250);
+    if (sized.status === 'bound') expect(sized.args.binSize).toBe(250);
   });
 
   it('binds a waterfall proposal with derivation-qualified runtime keys', async () => {
@@ -1615,7 +1615,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
     if (lowConfidence.status === 'escalate') expect(lowConfidence.reason).toBe('low-confidence');
   });
 
-  it('threads sort and top_n through a validated raw proposal', async () => {
+  it('threads sort and topN through a validated raw proposal', async () => {
     const result = await bindTemplate({
       ask: 'top 10 regions by Sales',
       workbookXml: WORKBOOK_XML,
@@ -1630,7 +1630,7 @@ describe('binder/bindTemplate — two-call protocol', () => {
     expect(result.status).toBe('bound');
     if (result.status !== 'bound') return;
     expect(result.args.sort).toEqual({ by: 'Sales', direction: 'desc' });
-    expect(result.args.top_n).toBe(10);
+    expect(result.args.topN).toBe(10);
   });
 
   it.each([

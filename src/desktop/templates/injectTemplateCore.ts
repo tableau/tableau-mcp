@@ -230,7 +230,7 @@ function spliceHistogramBinSize(templateXml: string, binSize: number | undefined
   const matches = [...templateXml.matchAll(binCalculation)];
   if (matches.length !== 1) {
     throw new Error(
-      `Histogram bin_size requires exactly one authored bin calculation; found ${matches.length}`,
+      `Histogram binSize requires exactly one authored bin calculation; found ${matches.length}`,
     );
   }
   return templateXml.replace(binCalculation, (tag) =>

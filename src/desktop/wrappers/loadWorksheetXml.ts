@@ -51,7 +51,7 @@ import { pollReadback } from './pollReadback.js';
 export type LoadWorksheetXmlError =
   | { type: 'invalid-xml' }
   | { type: 'validation-failed'; issues: Array<ValidationIssue> }
-  // The caller's worksheet_name disagrees with the `<worksheet name>` in the authored XML, or the
+  // The caller's worksheet ref disagrees with the `<worksheet name>` in the authored XML, or the
   // payload carries no top-level `<worksheet>` fragment to gate on (e.g. a whole `<workbook>`
   // document). Caught BEFORE apply so the agent gets an actionable message instead of a misleading
   // empty-name mismatch.

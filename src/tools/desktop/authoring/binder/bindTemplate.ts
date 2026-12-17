@@ -43,6 +43,7 @@ import {
 import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
 import { TEMPLATE_FALLBACK_SEQUENCE } from '../../../../desktop/instructions.js';
 import {
+  datasourceIdFromName,
   parseCanonicalColumnRef,
   resolveUniqueDatasourceName,
 } from '../../../../desktop/metadata/field-resolver.js';
@@ -104,6 +105,7 @@ import {
   verifyPostApplyWorksheetReadback,
 } from '../../../../desktop/wrappers/loadWorksheetXml.js';
 import { pollReadback } from '../../../../desktop/wrappers/pollReadback.js';
+import { decodedId } from '../../../../desktop/wrappers/readColorMapsBack.js';
 import { decodeXmlEntities } from '../../../../desktop/xmlElement.js';
 import {
   DesktopCommandExecutionError,
@@ -579,8 +581,8 @@ async function pieSliceWarningFor({
   };
   const sliceCaption = captionFor((s) => s.kind === 'categorical' && s.role.includes('color'));
   const measureCaption = captionFor((s) => s.kind === 'quantitative');
-  // The offered bar ask re-binds from words alone, so it would silently drop filters and top_n.
-  const offerWouldDropSemantics = (args.filters?.length ?? 0) > 0 || args.top_n !== undefined;
+  // The offered bar ask re-binds from words alone, so it would silently drop filters and topN.
+  const offerWouldDropSemantics = (args.filters?.length ?? 0) > 0 || args.topN !== undefined;
   const offeredAsk =
     sliceCaption !== undefined && measureCaption !== undefined
       ? `sorted bar chart of ${measureCaption} by ${sliceCaption}`
@@ -615,10 +617,10 @@ async function pieSliceWarningFor({
     try {
       const dry = await dryBindOffer(offeredAsk);
       const want = pieRefKeys();
-      // attachAskModifiers parses caption words ("Top 5 Sales") into top_n/filters; the pie had none.
+      // attachAskModifiers parses caption words ("Top 5 Sales") into topN/filters; the pie had none.
       const addsModifiers =
         dry?.status === 'bound' &&
-        (dry.args.top_n !== undefined || (dry.args.filters?.length ?? 0) > 0);
+        (dry.args.topN !== undefined || (dry.args.filters?.length ?? 0) > 0);
       if (
         dry?.status === 'bound' &&
         !addsModifiers &&
@@ -1788,7 +1790,7 @@ function buildCall2Contract({
       session,
       ask,
       ...(targetWorksheet !== undefined ? { worksheetId: targetWorksheet } : {}),
-      ...(datasource !== undefined ? { datasourceId: datasource } : {}),
+      ...(datasource !== undefined ? { datasourceId: datasourceIdFromName(datasource) } : {}),
       autoApply: true,
     },
     ...(llmInput.recommended ? { recommended: llmInput.recommended } : {}),
@@ -2463,7 +2465,7 @@ function applyProposalSplices({
 }):
   | { ok: true; xml: string; warnings: string[]; appliedFilterCount: number }
   | { ok: false; reason: string } {
-  if (!args.sort && args.top_n === undefined && (!args.filters || args.filters.length === 0)) {
+  if (!args.sort && args.topN === undefined && (!args.filters || args.filters.length === 0)) {
     return { ok: true, xml, warnings: [], appliedFilterCount: 0 };
   }
   const boundDatasource = args.templateParameters['DATASOURCE'];
@@ -2518,12 +2520,12 @@ function applyProposalSplices({
       }
     }
   }
-  if (args.top_n !== undefined) {
-    const filtered = planTopN(out, { n: args.top_n });
-    if (!filtered.ok) return { ok: false, reason: `top_n splice failed: ${filtered.reason}` };
+  if (args.topN !== undefined) {
+    const filtered = planTopN(out, { n: args.topN });
+    if (!filtered.ok) return { ok: false, reason: `topN splice failed: ${filtered.reason}` };
     out = filtered.xml;
   }
-  // Declarative interactive filters. CRITICAL ORDERING: this runs AFTER the top_n splice
+  // Declarative interactive filters. CRITICAL ORDERING: this runs AFTER the topN splice
   // so planTopN sees the clean single-dimension sheet and never trips its >1-dimension refusal
   // (a filter-only CI would otherwise look like a second rankable dimension). A context:true
   // filter is Tableau OoO step 3 (before the top-N dimension filter at step 4), so a "top N
@@ -2775,9 +2777,9 @@ async function performAutoApply({
       ),
       templateSlots: templateSnapshot.descriptor.slots,
       applyNonce,
-      optionalFieldPrunes: args.optional_field_prunes,
-      dateparseAxis: args.dateparse_axis,
-      histogramBinSize: args.bin_size,
+      optionalFieldPrunes: args.optionalFieldPrunes,
+      dateparseAxis: args.dateparseAxis,
+      histogramBinSize: args.binSize,
     });
   } catch (err) {
     return {
@@ -3103,7 +3105,7 @@ async function performAutoApply({
   const needsFollowUp = coreNeedsFollowUp || emptySummaryReadback || summaryReadbackTimedOut;
   const appliedSpliceGuidance = [
     ...(spliced.appliedFilterCount > 0 ? [FILTER_APPLIED_GUIDANCE] : []),
-    ...(args.top_n !== undefined ? [TOP_N_APPLIED_GUIDANCE] : []),
+    ...(args.topN !== undefined ? [TOP_N_APPLIED_GUIDANCE] : []),
   ].join(' ');
   const terminalGuidance = appliedSpliceGuidance
     ? `${TERMINAL_GUIDANCE} ${appliedSpliceGuidance}`
@@ -3149,7 +3151,7 @@ async function performAutoApply({
     !summaryReadbackTimedOut &&
     !appliedDefault &&
     successfulCalcCaptions.length === 0 &&
-    args.top_n === undefined &&
+    args.topN === undefined &&
     args.sort === undefined &&
     (args.filters?.length ?? 0) === 0 &&
     spliced.appliedFilterCount === 0 &&
@@ -3654,9 +3656,11 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               }
               const retainedCall2Contract = priorRecovery?.proposalContext as
                 Call2Contract | undefined;
+              const retainedDatasourceId = retainedCall2Contract?.arguments.datasourceId;
               const retainedDatasource =
-                retainedCall2Contract?.arguments.datasourceId ??
-                priorRecovery?.largePieConfirmation?.datasource;
+                retainedDatasourceId !== undefined
+                  ? decodedId(retainedDatasourceId)
+                  : priorRecovery?.largePieConfirmation?.datasource;
               const requestedDatasource = datasourceId ?? retainedDatasource;
               const isStructuredCorrectionCall =
                 currentProposalSignature !== undefined &&

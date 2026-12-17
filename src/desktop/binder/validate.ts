@@ -157,9 +157,9 @@ export type ValidateResult =
       advisories?: string[];
       /** temporal_axis_from_string: the apply-side DATEPARSE splice spec, when a temporal
        * slot accepted a date-like string source (undefined for every normal bind). */
-      dateparse_axis?: DateparseAxisSpec;
+      dateparseAxis?: DateparseAxisSpec;
       /** Manifest-approved optional template refs to remove when their slots are unbound. */
-      optional_field_prunes?: OptionalFieldPruneSpec[];
+      optionalFieldPrunes?: OptionalFieldPruneSpec[];
     }
   | { ok: false; blockers: Blocker[] };
 
@@ -1289,9 +1289,9 @@ export function validateBinding(
     ok: true as const,
     datasource: escapedDatasource,
     fieldMapping,
-    ...(optionalFieldPrunes.length > 0 ? { optional_field_prunes: optionalFieldPrunes } : {}),
+    ...(optionalFieldPrunes.length > 0 ? { optionalFieldPrunes } : {}),
   };
-  const withAxis = dateparseAxis ? { ...base, dateparse_axis: dateparseAxis } : base;
+  const withAxis = dateparseAxis ? { ...base, dateparseAxis } : base;
   return {
     ...withAxis,
     ...(warnings.length > 0 ? { warnings } : {}),

@@ -160,7 +160,7 @@ describe('bind-template offered sorted-bar replacement on the full template cata
     expect(sheet).toMatch(/<cols>\[Superstore\]\.\[sum:Sales:qk\]<\/cols>/);
   });
 
-  it('a pie on a measure captioned "Top 5 Sales" gets the plain offer, never a call that adds top_n', async () => {
+  it('a pie on a measure captioned "Top 5 Sales" gets the plain offer, never a call that adds topN', async () => {
     const h = makeHarness(
       wb(ds('Superstore', `${dim}${meas('Metric', 'Top 5 Sales')}`)),
       ['Superstore'],
