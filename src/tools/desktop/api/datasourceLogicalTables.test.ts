@@ -86,7 +86,22 @@ describe('datasource logical table tools', () => {
         });
 
         expect(result.isError).toBe(false);
-        expect(parseResult(result)).toMatchObject({
+        const body = parseResult(result);
+        expect(result.structuredContent).toEqual({
+          ...body,
+          utterance: {
+            kind: 'result',
+            body: {
+              type: 'table',
+              columns: ['Region', 'Sales', 'Profit'],
+              rows: [
+                ['West', '1200', '240'],
+                ['East', '900', '120'],
+              ],
+            },
+          },
+        });
+        expect(body).toMatchObject({
           rows: [
             ['West', 1200, 240],
             ['East', 900, 120],
@@ -191,7 +206,7 @@ function requestPaths(server: MockExternalApiServer): Array<string> {
   return server.requests.map((request) => request.path);
 }
 
-function parseResult(result: CallToolResult): unknown {
+function parseResult(result: CallToolResult): Record<string, unknown> {
   invariant(result.content[0].type === 'text');
   return JSON.parse(result.content[0].text);
 }

@@ -6,7 +6,9 @@ import { DatasourceLogicalTableDataQuery } from '../../../desktop/externalApi/ty
 import { qualifyDatasourceColumn } from '../../../desktop/wrappers/qualifyDatasourceColumn.js';
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
+import { tableUtterance, withUtterance } from '../../utterance.js';
 import { artifactNameParam, sessionParam } from '../params.js';
+import { jsonToolResult } from '../structuredContent.js';
 import { DesktopTool } from '../tool.js';
 import { isDatasourceQualified } from './qualifyColumnField.js';
 import { resolveDatasourceRef } from './resolveDatasourceRef.js';
@@ -108,6 +110,8 @@ export const getDatasourceUnderlyingDataTool = (
             },
           });
         },
+        getSuccessResult: (result) =>
+          withUtterance(jsonToolResult(result, { isError: false }), result, tableUtterance(result)),
       });
     },
   });

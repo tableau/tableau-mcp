@@ -87,9 +87,11 @@ describe('DesktopMcpServer', () => {
           description: await Provider.from(tool.description),
           inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
           annotations: await Provider.from(tool.annotations),
-          ...(ALWAYS_LOAD_TOOL_NAMES.has(tool.name) && {
-            _meta: { 'anthropic/alwaysLoad': true },
-          }),
+          _meta: {
+            ...(ALWAYS_LOAD_TOOL_NAMES.has(tool.name) && { 'anthropic/alwaysLoad': true }),
+            iconKey: expect.any(String),
+            utterance: { defaultKind: expect.any(String), bodyTypes: [expect.any(String)] },
+          },
         },
         expect.any(Function),
       );
@@ -865,6 +867,7 @@ describe('API-version tool gate', () => {
         {},
         { mcpReq: { signal: new AbortController().signal, id: 1, notify: vi.fn() } },
       );
+      expect(result._meta?.iconKey).toBe('worksheet');
       return { result, toolBody };
     }
 
