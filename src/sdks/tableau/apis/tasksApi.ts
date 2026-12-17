@@ -9,6 +9,8 @@ import {
 } from '../types/extractRefreshTask.js';
 import { flowRunTaskSchema } from '../types/flowRunTask.js';
 import { runFlowJobResponseSchema } from '../types/job.js';
+import { LinkedTask, linkedTaskSchema, LinkedTaskStep } from '../types/linkedTask.js';
+import { looseBooleanFalsy } from '../types/looseBoolean.js';
 
 const taskEntrySchema = z.object({
   extractRefresh: extractRefreshTaskSchema,
@@ -170,9 +172,161 @@ const runFlowTaskEndpoint = makeEndpoint({
   response: runFlowJobResponseSchema,
 });
 
+const rawLinkedTaskStepSchema = z
+  .object({
+    id: z.string().optional(),
+    stepNumber: z.coerce.number().int().positive().optional(),
+    stopDownstreamTasksOnFailure: looseBooleanFalsy.optional(),
+    task: z
+      .object({
+        flowRun: flowRunTaskSchema.optional(),
+      })
+      .optional(),
+    flowRun: flowRunTaskSchema.optional(),
+  })
+  .passthrough();
+
+type RawLinkedTaskStep = z.infer<typeof rawLinkedTaskStepSchema>;
+
+const rawLinkedTaskStepsContainerSchema = z
+  .object({
+    linkedTaskStep: z.union([z.array(rawLinkedTaskStepSchema), rawLinkedTaskStepSchema]).optional(),
+    linkedTaskSteps: z
+      .union([z.array(rawLinkedTaskStepSchema), rawLinkedTaskStepSchema])
+      .optional(),
+    step: z.union([z.array(rawLinkedTaskStepSchema), rawLinkedTaskStepSchema]).optional(),
+  })
+  .passthrough();
+
+const rawLinkedTaskSchema = z
+  .object({
+    id: z.string(),
+    state: z.string().optional(),
+    status: z.string().optional(),
+    numSteps: z.coerce.number().int().nonnegative().optional(),
+    schedule: extractRefreshTaskSchema.shape.schedule,
+    linkedTaskSteps: z
+      .union([
+        z.array(rawLinkedTaskStepSchema),
+        rawLinkedTaskStepsContainerSchema,
+        rawLinkedTaskStepSchema,
+      ])
+      .optional(),
+  })
+  .passthrough();
+
+function toArray<T>(value: T | T[] | undefined): T[] {
+  if (value === undefined) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function normalizeRawLinkedTask(raw: z.infer<typeof rawLinkedTaskSchema>): LinkedTask {
+  let rawSteps: RawLinkedTaskStep[] = [];
+  if (raw.linkedTaskSteps !== undefined) {
+    if (Array.isArray(raw.linkedTaskSteps)) {
+      rawSteps = raw.linkedTaskSteps;
+    } else {
+      const container = rawLinkedTaskStepsContainerSchema.safeParse(raw.linkedTaskSteps);
+      const nested = container.success
+        ? [
+            ...toArray(container.data.linkedTaskStep),
+            ...toArray(container.data.linkedTaskSteps),
+            ...toArray(container.data.step),
+          ]
+        : [];
+      if (nested.length > 0) {
+        rawSteps = nested;
+      } else {
+        const single = rawLinkedTaskStepSchema.safeParse(raw.linkedTaskSteps);
+        if (
+          single.success &&
+          (single.data.task || single.data.flowRun || single.data.stepNumber !== undefined)
+        ) {
+          rawSteps = [single.data];
+        }
+      }
+    }
+  }
+
+  const steps: LinkedTaskStep[] = rawSteps
+    .map((step) => {
+      const flowRunTask = step.task?.flowRun ?? step.flowRun;
+      return {
+        ...(step.id !== undefined && { id: step.id }),
+        ...(step.stepNumber !== undefined && { stepNumber: step.stepNumber }),
+        ...(step.stopDownstreamTasksOnFailure !== undefined && {
+          stopDownstreamTasksOnFailure: step.stopDownstreamTasksOnFailure,
+        }),
+        ...(flowRunTask !== undefined && { flowRunTask }),
+        ...(flowRunTask?.flow !== undefined && { flow: flowRunTask.flow }),
+      };
+    })
+    .sort(
+      (a, b) =>
+        (a.stepNumber ?? Number.MAX_SAFE_INTEGER) - (b.stepNumber ?? Number.MAX_SAFE_INTEGER),
+    );
+
+  const taskState = raw.state ?? raw.status;
+  return linkedTaskSchema.parse({
+    id: raw.id,
+    ...(taskState !== undefined && { state: taskState }),
+    ...(raw.numSteps !== undefined && { numSteps: raw.numSteps }),
+    ...(raw.schedule !== undefined && { schedule: raw.schedule }),
+    steps,
+  });
+}
+
+const getLinkedTasksBodySchema = z.object({
+  linkedTasks: z
+    .union([
+      z.array(rawLinkedTaskSchema),
+      rawLinkedTaskSchema.transform((task) => [task]),
+      z
+        .object({
+          linkedTask: z.union([z.array(rawLinkedTaskSchema), rawLinkedTaskSchema]).optional(),
+          linkedTasks: z.union([z.array(rawLinkedTaskSchema), rawLinkedTaskSchema]).optional(),
+        })
+        .transform((container) => [
+          ...toArray(container.linkedTask),
+          ...toArray(container.linkedTasks),
+        ]),
+      z.object({}).transform(() => [] as Array<z.infer<typeof rawLinkedTaskSchema>>),
+    ])
+    .optional()
+    .default([]),
+});
+
+export type GetLinkedTasksBody = { linkedTasks: LinkedTask[] };
+
+/** Parse and normalize Tableau's Get Linked Tasks response across XML-to-JSON envelope shapes. */
+export function parseGetLinkedTasksResponse(raw: unknown): GetLinkedTasksBody {
+  const parsed = getLinkedTasksBodySchema.parse(raw);
+  return {
+    linkedTasks: parsed.linkedTasks.map(normalizeRawLinkedTask),
+  };
+}
+
+/**
+ * Get Linked Tasks
+ * GET /api/api-version/sites/site-id/tasks/linked
+ * Returns the list of scheduled Prep linked tasks for the site (REST API 3.15+, Data Management).
+ * Tableau Cloud scope: tableau:linked_tasks:read (added in API 3.27).
+ * @see https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_flow.htm#get_linked_tasks
+ */
+const getLinkedTasksEndpoint = makeEndpoint({
+  method: 'get',
+  path: '/sites/:siteId/tasks/linked',
+  alias: 'getLinkedTasks',
+  description:
+    'Returns the list of scheduled Prep linked tasks for the site, including schedule metadata and ordered flow steps.',
+  parameters: [pathParam('siteId', 'segment')],
+  response: getLinkedTasksBodySchema,
+});
+
 const tasksApi = makeApi([
   listExtractRefreshTasksEndpoint,
   getFlowRunTasksEndpoint,
+  getLinkedTasksEndpoint,
   deleteExtractRefreshTaskEndpoint,
   updateCloudExtractRefreshTaskEndpoint,
   getFlowRunTaskEndpoint,
