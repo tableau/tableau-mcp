@@ -11,11 +11,12 @@ import { Provider } from '../../../../utils/provider.js';
 import { getMockRequestHandlerExtra } from '../../toolContext.mock.js';
 import {
   applyWorksheetFormats,
+  type ChoiceFormatControl,
   COLOR_PALETTES,
   type ContinuousColorsControl,
   formatWorksheetDocument,
   getFormatWorksheetsTool,
-  type NumberFormatControl,
+  type NumberFormatSetting,
   readFormatOptions,
   type ToggleFormatControl,
 } from './formatWorksheets.js';
@@ -352,7 +353,7 @@ describe('readFormatOptions', () => {
   it('reports labels off and an unformatted measure on a plain worksheet', () => {
     expect(readFormatOptions(WORKSHEET_XML)).toEqual({
       showLabels: labelsControl(false),
-      numberFormats: [salesControl(null)],
+      numberFormats: salesControls(),
     });
   });
 
@@ -370,7 +371,7 @@ describe('readFormatOptions', () => {
 
     expect(readFormatOptions(formatted.xml)).toEqual({
       showLabels: labelsControl(true),
-      numberFormats: [salesControl(setting)],
+      numberFormats: salesControls(setting),
     });
   });
 
@@ -380,11 +381,16 @@ describe('readFormatOptions', () => {
       "<style><style-rule element='label'><format attr='text-format' field='[Sample - Superstore].[sum:Sales:qk]' value='*0.000e+00' /></style-rule></style>",
     );
 
-    expect(readFormatOptions(custom).numberFormats).toEqual([salesControl(null, true)]);
+    const [kind, ...rest] = readFormatOptions(custom).numberFormats;
+    expect(kind).toEqual({
+      ...salesControls()[0],
+      note: 'Custom format. Changing it replaces the custom format.',
+    });
+    expect(rest).toEqual(salesControls().slice(1));
   });
 
   it('lists only measures, not dimensions on a shelf', () => {
-    const fields = readFormatOptions(WORKSHEET_XML).numberFormats.map((f) => f.field);
+    const fields = readFormatOptions(WORKSHEET_XML).numberFormats.map((f) => f.target.field);
     expect(fields).not.toContain('[Sample - Superstore].[none:Category:nk]');
   });
 
@@ -437,10 +443,13 @@ describe('readFormatOptions', () => {
     expect(options.continuousColors).toMatchObject({
       id: `continuousColors:${MEASURE_VALUES}`,
       label: 'Measure Values',
-      field: MEASURE_VALUES,
+      target: { property: 'colorPalette', field: MEASURE_VALUES },
       value: { palette: null, reversed: false },
     });
-    expect(options.numberFormats.map(({ field }) => field)).toEqual([SALES, PROFIT]);
+    expect([...new Set(options.numberFormats.map(({ target }) => target.field))]).toEqual([
+      SALES,
+      PROFIT,
+    ]);
   });
 
   it('omits the labels control when the worksheet has no pane', () => {
@@ -453,10 +462,9 @@ function continuousControl(value: ContinuousColorsControl['value']): ContinuousC
   return {
     id: `continuousColors:${SALES}`,
     kind: 'continuousColors',
-    group: 'colors',
     label: 'Sales',
-    property: 'colorPalette',
-    field: SALES,
+    group: { id: 'colors', label: 'Colors' },
+    target: { property: 'colorPalette', field: SALES },
     value,
     palettes: Object.entries(COLOR_PALETTES).map(([id, palette]) => ({
       id: id as keyof typeof COLOR_PALETTES,
@@ -470,27 +478,63 @@ function labelsControl(value: boolean): ToggleFormatControl {
   return {
     id: 'showLabels',
     kind: 'toggle',
-    group: 'labels',
     label: 'Show mark labels',
-    property: 'showLabels',
+    group: { id: 'labels', label: 'Labels' },
+    target: { property: 'showLabels' },
     value,
+    onLabel: 'Show',
+    offLabel: 'Hide',
   };
 }
 
-function salesControl(
-  value: NumberFormatControl['value'],
-  customFormat = false,
-): NumberFormatControl {
-  return {
-    id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]',
-    kind: 'numberFormat',
-    group: 'numberFormats',
-    label: 'Sales',
-    property: 'numberFormats',
-    field: '[Sample - Superstore].[sum:Sales:qk]',
+function salesControls(setting?: NumberFormatSetting): ChoiceFormatControl[] {
+  const field = '[Sample - Superstore].[sum:Sales:qk]';
+  const control = (
+    part: 'kind' | 'decimals' | 'displayUnits' | 'currencySymbol',
+    label: string,
+    value: string | null,
+    options: Array<[string, string]>,
+  ): ChoiceFormatControl => ({
+    id: `numberFormat:${field}:${part}`,
+    kind: 'choice',
+    label,
+    group: { id: `numberFormat:${field}`, label: 'Sales' },
+    target: { property: 'numberFormat', field, part },
     value,
-    customFormat,
-  };
+    options: options.map(([value, label]) => ({ value, label })),
+  });
+  return [
+    control('kind', 'Format', setting?.kind ?? null, [
+      ['number', 'Number'],
+      ['currency', 'Currency'],
+      ['percentage', 'Percentage'],
+    ]),
+    control('decimals', 'Decimal places', setting ? String(setting.decimals) : null, [
+      ['0', '0'],
+      ['1', '1'],
+      ['2', '2'],
+    ]),
+    ...(setting?.kind === 'percentage'
+      ? []
+      : [
+          control('displayUnits', 'Display units', setting?.displayUnits ?? null, [
+            ['none', 'None'],
+            ['thousands', 'Thousands (K)'],
+            ['millions', 'Millions (M)'],
+            ['billions', 'Billions (B)'],
+          ]),
+        ]),
+    ...(setting?.kind === 'currency'
+      ? [
+          control('currencySymbol', 'Currency symbol', setting.currencySymbol ?? null, [
+            ['$', '$'],
+            ['€', '€'],
+            ['£', '£'],
+            ['¥', '¥'],
+          ]),
+        ]
+      : []),
+  ];
 }
 
 describe('applyWorksheetFormats', () => {

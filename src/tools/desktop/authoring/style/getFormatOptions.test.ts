@@ -55,20 +55,46 @@ describe('get-format-options tool', () => {
             {
               id: 'showLabels',
               kind: 'toggle',
-              group: 'labels',
               label: 'Show mark labels',
-              property: 'showLabels',
+              group: { id: 'labels', label: 'Labels' },
+              target: { property: 'showLabels' },
               value: true,
+              onLabel: 'Show',
+              offLabel: 'Hide',
             },
             {
-              id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]',
-              kind: 'numberFormat',
-              group: 'numberFormats',
-              label: 'Sales',
-              property: 'numberFormats',
-              field: '[Sample - Superstore].[sum:Sales:qk]',
-              value: { kind: 'percentage', decimals: 1 },
-              customFormat: false,
+              id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]:kind',
+              kind: 'choice',
+              label: 'Format',
+              group: { id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]', label: 'Sales' },
+              target: {
+                property: 'numberFormat',
+                field: '[Sample - Superstore].[sum:Sales:qk]',
+                part: 'kind',
+              },
+              value: 'percentage',
+              options: [
+                { value: 'number', label: 'Number' },
+                { value: 'currency', label: 'Currency' },
+                { value: 'percentage', label: 'Percentage' },
+              ],
+            },
+            {
+              id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]:decimals',
+              kind: 'choice',
+              label: 'Decimal places',
+              group: { id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]', label: 'Sales' },
+              target: {
+                property: 'numberFormat',
+                field: '[Sample - Superstore].[sum:Sales:qk]',
+                part: 'decimals',
+              },
+              value: '1',
+              options: [
+                { value: '0', label: '0' },
+                { value: '1', label: '1' },
+                { value: '2', label: '2' },
+              ],
             },
           ],
         },
@@ -91,18 +117,17 @@ describe('get-format-options tool', () => {
       }),
     });
 
-    expect(controls(result).find(({ kind }) => kind === 'memberColors')).toEqual({
+    expect(controls(result).find(({ kind }) => kind === 'qualitativeColors')).toEqual({
       id: 'memberColors:[none:Category:nk]',
-      kind: 'memberColors',
-      group: 'colors',
+      kind: 'qualitativeColors',
       label: 'Category',
-      property: 'colors',
-      field: '[none:Category:nk]',
-      members: [
-        { member: 'Furniture', color: '#ff0000' },
-        { member: 'Office Supplies', color: null },
-        { member: 'Technology', color: null },
-        { member: 'Retired', color: '#00ff00' },
+      group: { id: 'colors', label: 'Colors' },
+      target: { property: 'memberColors', field: '[none:Category:nk]' },
+      items: [
+        { key: 'Furniture', label: 'Furniture', color: '#ff0000' },
+        { key: 'Office Supplies', label: 'Office Supplies', color: null },
+        { key: 'Technology', label: 'Technology', color: null },
+        { key: 'Retired', label: 'Retired', color: '#00ff00' },
       ],
       truncated: false,
     });
@@ -115,10 +140,11 @@ describe('get-format-options tool', () => {
     );
     const { result } = await callTool(['ws-1'], { sheetXml });
 
-    expect(controls(result).map(({ group }) => group)).toEqual([
+    expect(controls(result).map(({ group }) => group.id)).toEqual([
       'labels',
       'colors',
-      'numberFormats',
+      'numberFormat:[superstore].[sum:Sales:qk]',
+      'numberFormat:[superstore].[sum:Sales:qk]',
     ]);
   });
 
@@ -126,8 +152,8 @@ describe('get-format-options tool', () => {
     const members = Array.from({ length: 30 }, (_, index) => `Member ${index}`);
     const { result } = await callTool(['ws-1'], { sheetXml: worksheetXml(), members });
 
-    const colors = controls(result).find(({ kind }) => kind === 'memberColors');
-    expect(colors?.members).toHaveLength(24);
+    const colors = controls(result).find(({ kind }) => kind === 'qualitativeColors');
+    expect(colors?.items).toHaveLength(24);
     expect(colors?.truncated).toBe(true);
   });
 
@@ -142,7 +168,8 @@ describe('get-format-options tool', () => {
     expect(controls(result).map(({ id }) => id)).toEqual([
       'showLabels',
       'continuousColors:[Sample - Superstore].[sum:Sales:qk]',
-      'numberFormat:[Sample - Superstore].[sum:Sales:qk]',
+      'numberFormat:[Sample - Superstore].[sum:Sales:qk]:kind',
+      'numberFormat:[Sample - Superstore].[sum:Sales:qk]:decimals',
     ]);
     expect(controls(result)[1]).toMatchObject({
       kind: 'continuousColors',
@@ -160,14 +187,13 @@ describe('get-format-options tool', () => {
       }),
     });
 
-    expect(controls(result).find(({ kind }) => kind === 'memberColors')).toEqual({
+    expect(controls(result).find(({ kind }) => kind === 'qualitativeColors')).toEqual({
       id: 'memberColors:[io:Sub-Category Set:nk]',
-      kind: 'memberColors',
-      group: 'colors',
+      kind: 'qualitativeColors',
       label: 'Sub-Category Set',
-      property: 'colors',
-      field: '[io:Sub-Category Set:nk]',
-      members: [],
+      group: { id: 'colors', label: 'Colors' },
+      target: { property: 'memberColors', field: '[io:Sub-Category Set:nk]' },
+      items: [],
       truncated: false,
       disabledReason: '"Sub-Category Set" is a set; colors can be set only on fields.',
     });
@@ -182,8 +208,8 @@ describe('get-format-options tool', () => {
       },
     });
 
-    expect(controls(result).find(({ kind }) => kind === 'memberColors')).toMatchObject({
-      members: [],
+    expect(controls(result).find(({ kind }) => kind === 'qualitativeColors')).toMatchObject({
+      items: [],
       disabledReason: 'Datasource "superstore" is not in the workbook.',
     });
   });
@@ -202,9 +228,9 @@ describe('get-format-options tool', () => {
     });
 
     const sheetControls = controls(result);
-    expect(sheetControls.map(({ group }) => group)).toContain('labels');
-    expect(sheetControls.find(({ kind }) => kind === 'memberColors')).toMatchObject({
-      members: [],
+    expect(sheetControls.map(({ group }) => group.id)).toContain('labels');
+    expect(sheetControls.find(({ kind }) => kind === 'qualitativeColors')).toMatchObject({
+      items: [],
       disabledReason: expect.stringContaining('Read failed.'),
     });
   });
@@ -213,8 +239,8 @@ describe('get-format-options tool', () => {
     const members = Array.from({ length: DATA_MAX_ROWS }, (_, index) => `Member ${index % 3}`);
     const { result } = await callTool(['ws-1'], { sheetXml: worksheetXml(), members });
 
-    const colors = controls(result).find(({ kind }) => kind === 'memberColors');
-    expect(colors?.members).toHaveLength(3);
+    const colors = controls(result).find(({ kind }) => kind === 'qualitativeColors');
+    expect(colors?.items).toHaveLength(3);
     expect(colors?.truncated).toBe(true);
   });
 
