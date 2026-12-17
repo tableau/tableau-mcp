@@ -47,6 +47,10 @@ const CUSTOM_RAMP_XML = CONTINUOUS_XML.replace(
   '<style/>',
   `<style><style-rule element='mark'><encoding attr='color' field='${SALES}' type='custom-interpolated'><color-palette custom='true' name='' type='ordered-diverging'><color>#FFFFFF</color><color>#08519c</color></color-palette></encoding></style-rule></style>`,
 );
+const BUILT_IN_RAMP_XML = CONTINUOUS_XML.replace(
+  '<style/>',
+  `<style><style-rule element='mark'><encoding attr='color' field='${SALES}' max='0.5' min='-0.5' num-steps='6' palette='orange_blue_diverging_10_0' reverse='true' type='interpolated' /></style-rule></style>`,
+);
 const PROFIT = '[Sample - Superstore].[sum:Profit:qk]';
 const MEASURE_VALUES = '[Sample - Superstore].[Multiple Values]';
 const MEASURE_VALUES_XML = `<worksheet name='Sales Crosstab'>
@@ -71,13 +75,13 @@ const MEASURE_VALUES_XML = `<worksheet name='Sales Crosstab'>
 describe('formatWorksheetDocument', () => {
   it('writes a palette and per-measure cell formats onto Measure Values', () => {
     const result = formatWorksheetDocument(MEASURE_VALUES_XML, {
-      colorPalette: { palette: 'orangeBlue' },
+      colorPalette: { palette: 'orange_blue_diverging_10_0' },
       numberFormats: [{ field: 'Profit', kind: 'number', decimals: 0, displayUnits: 'thousands' }],
     });
 
     invariant(result.ok);
     expect(result.xml).toContain(
-      `<encoding attr='color' field='${MEASURE_VALUES}' type='custom-interpolated'>`,
+      `<encoding attr='color' field='${MEASURE_VALUES}' palette='orange_blue_diverging_10_0' type='interpolated' />`,
     );
     expect(result.xml).toContain(
       `<style-rule element='cell'><format attr='text-format' field='${PROFIT}'`,
@@ -97,31 +101,44 @@ describe('formatWorksheetDocument', () => {
 
   it('writes a listed palette onto the continuous color field', () => {
     const result = formatWorksheetDocument(CONTINUOUS_XML, {
-      colorPalette: { palette: 'green' },
+      colorPalette: { palette: 'green_10_0' },
     });
 
     invariant(result.ok);
     expect(result.xml).toContain(
-      `<style><style-rule element='mark'><encoding attr='color' field='${SALES}' type='custom-interpolated'><color-palette custom='true' name='' type='ordered-sequential'>${COLOR_PALETTES.green.colors.map((color) => `<color>${color}</color>`).join('')}</color-palette></encoding></style-rule></style>`,
+      `<style><style-rule element='mark'><encoding attr='color' field='${SALES}' palette='green_10_0' type='interpolated' /></style-rule></style>`,
+    );
+  });
+
+  it('keeps the range of an existing color ramp when changing its palette', () => {
+    const result = formatWorksheetDocument(BUILT_IN_RAMP_XML, {
+      colorPalette: { palette: 'blue_10_0' },
+    });
+
+    invariant(result.ok);
+    expect(result.xml).toContain(
+      `<encoding attr='color' field='${SALES}' min='-0.5' max='0.5' num-steps='6' palette='blue_10_0' type='interpolated' />`,
     );
   });
 
   it('replaces an existing color ramp and reverses the palette', () => {
     const result = formatWorksheetDocument(CUSTOM_RAMP_XML, {
-      colorPalette: { palette: 'redBlue', reversed: true },
+      colorPalette: { palette: 'red_blue_diverging_10_0', reversed: true },
     });
 
     invariant(result.ok);
     expect(result.xml.match(/<encoding attr='color'/g)).toHaveLength(1);
     expect(result.xml).not.toContain('#FFFFFF');
     expect(readFormatOptions(result.xml).continuousColors?.value).toEqual({
-      palette: 'redBlue',
+      palette: 'red_blue_diverging_10_0',
       reversed: true,
     });
   });
 
   it('fails closed when no continuous field is on Color', () => {
-    expect(formatWorksheetDocument(WORKSHEET_XML, { colorPalette: { palette: 'blue' } })).toEqual({
+    expect(
+      formatWorksheetDocument(WORKSHEET_XML, { colorPalette: { palette: 'blue_10_0' } }),
+    ).toEqual({
       ok: false,
       message: 'The worksheet has no continuous field on Color.',
     });
@@ -377,6 +394,13 @@ describe('readFormatOptions', () => {
     );
   });
 
+  it('reads a built-in palette and its direction', () => {
+    expect(readFormatOptions(BUILT_IN_RAMP_XML).continuousColors?.value).toEqual({
+      palette: 'orange_blue_diverging_10_0',
+      reversed: true,
+    });
+  });
+
   it('reports a palette of its own as no listed palette', () => {
     expect(readFormatOptions(CUSTOM_RAMP_XML).continuousColors?.value).toEqual({
       palette: null,
@@ -384,14 +408,18 @@ describe('readFormatOptions', () => {
     });
   });
 
-  it('round-trips each listed palette', () => {
+  it('round-trips each listed palette in both directions', () => {
     for (const palette of Object.keys(COLOR_PALETTES) as Array<keyof typeof COLOR_PALETTES>) {
-      const formatted = formatWorksheetDocument(CONTINUOUS_XML, { colorPalette: { palette } });
+      for (const reversed of [false, true]) {
+        const formatted = formatWorksheetDocument(CONTINUOUS_XML, {
+          colorPalette: { palette, reversed },
+        });
       invariant(formatted.ok);
       expect(readFormatOptions(formatted.xml).continuousColors?.value).toEqual({
         palette,
-        reversed: false,
+          reversed,
       });
+    }
     }
   });
 
@@ -466,26 +494,29 @@ function salesControl(
 }
 
 describe('applyWorksheetFormats', () => {
-  it('verifies a palette read back with uppercase colors', async () => {
+  it('verifies a palette read back with reordered attributes', async () => {
     let current = CONTINUOUS_XML;
     const executor = {
       listWorksheets: vi.fn(async () => Ok({ worksheets: [{ id: 'worksheet-1', name: 'Sales' }] })),
       getWorksheetDocument: vi.fn(async () => Ok({ xml: current })),
       applyWorksheetDocument: vi.fn(async (_id: string, xml: string) => {
-        current = xml.replace(/#[0-9a-f]{6}/g, (color) => color.toUpperCase());
+        current = xml.replace(
+          / palette='([^']*)' type='interpolated' \/>/,
+          ' type="interpolated" palette="$1"/>',
+        );
         return Ok({});
       }),
     };
 
     const result = await applyWorksheetFormats({
       executor: executor as never,
-      worksheets: [{ worksheetId: 'worksheet-1', colorPalette: { palette: 'orange' } }],
+      worksheets: [{ worksheetId: 'worksheet-1', colorPalette: { palette: 'orange_10_0' } }],
       signal: new AbortController().signal,
     });
 
     expect(result.isOk()).toBe(true);
     expect(executor.applyWorksheetDocument).toHaveBeenCalledTimes(1);
-    expect(current).toContain('#A63603');
+    expect(current).toContain('palette="orange_10_0"');
   });
 });
 

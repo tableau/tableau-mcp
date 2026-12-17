@@ -166,11 +166,16 @@ describe('format-workbook tool', () => {
   });
 
   it('routes a palette change to the worksheet formatter', async () => {
-    await callTool([{ sheetId: 'ws-1', palette: 'redBlue', reverse: true }]);
+    await callTool([{ sheetId: 'ws-1', palette: 'red_blue_diverging_10_0', reverse: true }]);
 
     expect(applyWorksheetFormats).toHaveBeenCalledWith(
       expect.objectContaining({
-        worksheets: [{ worksheetId: 'ws-1', colorPalette: { palette: 'redBlue', reversed: true } }],
+        worksheets: [
+          {
+            worksheetId: 'ws-1',
+            colorPalette: { palette: 'red_blue_diverging_10_0', reversed: true },
+          },
+        ],
       }),
     );
   });
