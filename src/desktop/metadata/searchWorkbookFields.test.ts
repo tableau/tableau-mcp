@@ -21,6 +21,7 @@ const WORKBOOK_XML = `
   </datasources>
   <worksheets>
     <worksheet name="Overview">
+      <simple-id uuid="{OVERVIEW-GUID}" />
       <table>
         <view>
           <datasource-dependencies datasource="Alpha">
@@ -56,7 +57,7 @@ const WORKBOOK_XML = `
 </workbook>`;
 
 const ALPHA_PROFIT = {
-  datasource: 'Alpha',
+  datasourceId: 'Alpha',
   caption: 'Gross Profit',
   localName: 'Profit Amount',
   columnRef: '[Alpha].[sum:Profit Amount:qk]',
@@ -64,9 +65,14 @@ const ALPHA_PROFIT = {
   datatype: 'real',
   matchedOn: ['caption'] as const,
   placements: [
-    { worksheet: 'Detail', location: 'columns' as const },
-    { worksheet: 'Overview', location: 'encoding' as const, encoding: 'color' },
-    { worksheet: 'Overview', location: 'rows' as const },
+    { worksheetName: 'Detail', location: 'columns' as const },
+    {
+      worksheetId: '{OVERVIEW-GUID}',
+      worksheetName: 'Overview',
+      location: 'encoding' as const,
+      encoding: 'color',
+    },
+    { worksheetId: '{OVERVIEW-GUID}', worksheetName: 'Overview', location: 'rows' as const },
   ],
 };
 
@@ -122,7 +128,7 @@ describe('searchWorkbookFields', () => {
       matches: [
         ALPHA_PROFIT,
         {
-          datasource: 'Beta',
+          datasourceId: 'Beta',
           caption: 'Gross Profit',
           localName: 'Net Income',
           columnRef: '[Beta].[sum:Net Income:qk]',
@@ -130,9 +136,14 @@ describe('searchWorkbookFields', () => {
           datatype: 'integer',
           matchedOn: ['caption'],
           placements: [
-            { worksheet: 'Detail', location: 'encoding', encoding: 'size' },
-            { worksheet: 'Overview', location: 'columns' },
-            { worksheet: 'Overview', location: 'encoding', encoding: 'tooltip' },
+            { worksheetName: 'Detail', location: 'encoding', encoding: 'size' },
+            { worksheetId: '{OVERVIEW-GUID}', worksheetName: 'Overview', location: 'columns' },
+            {
+              worksheetId: '{OVERVIEW-GUID}',
+              worksheetName: 'Overview',
+              location: 'encoding',
+              encoding: 'tooltip',
+            },
           ],
         },
       ],
@@ -155,7 +166,7 @@ describe('searchWorkbookFields', () => {
   it('does not treat datasource dependency declarations as placements', () => {
     expect(searchWorkbookFields(WORKBOOK_XML, 'declared field').matches).toEqual([
       {
-        datasource: 'Alpha',
+        datasourceId: 'Alpha',
         caption: 'Declared Field',
         localName: 'Dependency Only',
         columnRef: '[Alpha].[none:Dependency Only:nk]',
@@ -180,7 +191,7 @@ describe('searchWorkbookFields', () => {
   it('maps AVG and SUM instances to the same field while keeping duplicate local names datasource-scoped', () => {
     expect(searchWorkbookFields(PLACEMENT_VARIANTS_XML, 'sales').matches).toEqual([
       {
-        datasource: 'DS One',
+        datasourceId: 'DS One',
         caption: 'Sales One',
         localName: 'Sales',
         columnRef: '[DS One].[sum:Sales:qk]',
@@ -188,29 +199,29 @@ describe('searchWorkbookFields', () => {
         datatype: 'real',
         matchedOn: ['caption', 'localName'],
         placements: [
-          { worksheet: 'Variants', location: 'encoding', encoding: 'color' },
-          { worksheet: 'Variants', location: 'rows' },
+          { worksheetName: 'Variants', location: 'encoding', encoding: 'color' },
+          { worksheetName: 'Variants', location: 'rows' },
         ],
       },
       {
-        datasource: 'DS One',
+        datasourceId: 'DS One',
         caption: 'Z Sales Bin',
         localName: 'Sales Bin',
         columnRef: '[DS One].[none:Sales Bin:qk]',
         role: 'dimension',
         datatype: 'real',
         matchedOn: ['caption', 'localName'],
-        placements: [{ worksheet: 'Variants', location: 'encoding', encoding: 'size' }],
+        placements: [{ worksheetName: 'Variants', location: 'encoding', encoding: 'size' }],
       },
       {
-        datasource: 'DS Two',
+        datasourceId: 'DS Two',
         caption: 'Sales Two',
         localName: 'Sales',
         columnRef: '[DS Two].[sum:Sales:qk]',
         role: 'measure',
         datatype: 'real',
         matchedOn: ['caption', 'localName'],
-        placements: [{ worksheet: 'Variants', location: 'rows' }],
+        placements: [{ worksheetName: 'Variants', location: 'rows' }],
       },
     ]);
   });
@@ -218,7 +229,7 @@ describe('searchWorkbookFields', () => {
   it('maps discrete and continuous instances to one field placement', () => {
     expect(
       searchWorkbookFields(PLACEMENT_VARIANTS_XML, 'order date').matches[0].placements,
-    ).toEqual([{ worksheet: 'Variants', location: 'columns' }]);
+    ).toEqual([{ worksheetName: 'Variants', location: 'columns' }]);
   });
 
   it.each([
@@ -227,14 +238,14 @@ describe('searchWorkbookFields', () => {
     ['sales bin', 'size'],
   ] as const)('maps the %s instance independent of its derivation', (query, encoding) => {
     expect(searchWorkbookFields(PLACEMENT_VARIANTS_XML, query).matches[0].placements).toEqual([
-      { worksheet: 'Variants', location: 'encoding', encoding },
+      { worksheetName: 'Variants', location: 'encoding', encoding },
     ]);
   });
 
   it('uses complete pill boundaries instead of substring matches on near-colliding shelf text', () => {
     expect(searchWorkbookFields(PLACEMENT_VARIANTS_XML, 'revenue').matches).toEqual([
       {
-        datasource: 'DS One',
+        datasourceId: 'DS One',
         caption: 'Revenue',
         localName: 'Revenue',
         columnRef: '[DS One].[sum:Revenue:qk]',
@@ -244,14 +255,14 @@ describe('searchWorkbookFields', () => {
         placements: [],
       },
       {
-        datasource: 'DS One',
+        datasourceId: 'DS One',
         caption: 'Revenue Total',
         localName: 'Revenue Total',
         columnRef: '[DS One].[sum:Revenue Total:qk]',
         role: 'measure',
         datatype: 'real',
         matchedOn: ['localName'],
-        placements: [{ worksheet: 'Variants', location: 'rows' }],
+        placements: [{ worksheetName: 'Variants', location: 'rows' }],
       },
     ]);
   });
