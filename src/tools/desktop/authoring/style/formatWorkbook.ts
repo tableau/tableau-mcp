@@ -20,7 +20,7 @@ import {
   applyWorksheetFormats,
   FormattedWorksheet,
   WorksheetFormat,
-  worksheetFormatSchema,
+  worksheetFormatChangeSchema,
 } from './formatWorksheets.js';
 import { applyMemberColors, memberColorsSchema, SetMemberColorsResult } from './setMemberColors.js';
 
@@ -33,7 +33,9 @@ const changeSchema = z.object({
     .describe('{field,kind:number|currency|percentage,decimals:0-2,displayUnits,currencySymbol}'),
   colors: z.record(z.string(), z.string()).optional().describe('member: #rrggbb'),
   colorField: z.string().optional(),
-  cornerRadius: z.number().int().optional(),
+  palette: z.string().optional(),
+  reverse: z.boolean().optional(),
+  cornerRadius: z.number().optional(),
   zoneIds: z.array(z.string()).optional(),
 });
 
@@ -155,9 +157,22 @@ export function routeChanges(
 ): Result<RoutedChanges, McpToolError> {
   const routed: RoutedChanges = { worksheets: [], memberColors: [], dashboards: [] };
   for (const change of changes) {
-    const { sheetId, showLabels, numberFormats, colors, colorField, cornerRadius, zoneIds } =
-      change;
-    const worksheetProperties = showLabels !== undefined || numberFormats !== undefined;
+    const {
+      sheetId,
+      showLabels,
+      numberFormats,
+      colors,
+      colorField,
+      palette,
+      reverse,
+      cornerRadius,
+      zoneIds,
+    } = change;
+    const worksheetProperties =
+      showLabels !== undefined ||
+      numberFormats !== undefined ||
+      palette !== undefined ||
+      reverse !== undefined;
     const colorProperties = colors !== undefined || colorField !== undefined;
     const dashboardProperties = cornerRadius !== undefined || zoneIds !== undefined;
     if (!worksheetProperties && !colorProperties && !dashboardProperties) {
@@ -188,10 +203,14 @@ export function routeChanges(
     const worksheet = resolveItemByNameOrId('Worksheet', sheetId, worksheets);
     if (worksheet.isErr()) return worksheet.error.toErr();
     if (worksheetProperties) {
-      const format = worksheetFormatSchema.safeParse({
+      const format = worksheetFormatChangeSchema.safeParse({
         worksheetId: worksheet.value.id,
         showLabels,
         numberFormats,
+        colorPalette:
+          palette === undefined && reverse === undefined
+            ? undefined
+            : { palette, reversed: reverse },
       });
       if (!format.success) return invalid(sheetId, format.error);
       routed.worksheets.push(format.data);

@@ -10,6 +10,9 @@ import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
 import { getMockRequestHandlerExtra } from '../../toolContext.mock.js';
 import {
+  applyWorksheetFormats,
+  COLOR_PALETTES,
+  type ContinuousColorsControl,
   formatWorksheetDocument,
   getFormatWorksheetsTool,
   type NumberFormatControl,
@@ -35,7 +38,49 @@ const WORKSHEET_XML = `<worksheet name='Sales by Category'>
   <simple-id uuid='worksheet-1'/>
 </worksheet>`;
 
+const SALES = '[Sample - Superstore].[sum:Sales:qk]';
+const CONTINUOUS_XML = WORKSHEET_XML.replace(
+  '<encodings><text',
+  `<encodings><color column='${SALES}'/><text`,
+);
+const CUSTOM_RAMP_XML = CONTINUOUS_XML.replace(
+  '<style/>',
+  `<style><style-rule element='mark'><encoding attr='color' field='${SALES}' type='custom-interpolated'><color-palette custom='true' name='' type='ordered-diverging'><color>#FFFFFF</color><color>#08519c</color></color-palette></encoding></style-rule></style>`,
+);
+
 describe('formatWorksheetDocument', () => {
+  it('writes a listed palette onto the continuous color field', () => {
+    const result = formatWorksheetDocument(CONTINUOUS_XML, {
+      colorPalette: { palette: 'green' },
+    });
+
+    invariant(result.ok);
+    expect(result.xml).toContain(
+      `<style><style-rule element='mark'><encoding attr='color' field='${SALES}' type='custom-interpolated'><color-palette custom='true' name='' type='ordered-sequential'>${COLOR_PALETTES.green.colors.map((color) => `<color>${color}</color>`).join('')}</color-palette></encoding></style-rule></style>`,
+    );
+  });
+
+  it('replaces an existing color ramp and reverses the palette', () => {
+    const result = formatWorksheetDocument(CUSTOM_RAMP_XML, {
+      colorPalette: { palette: 'redBlue', reversed: true },
+    });
+
+    invariant(result.ok);
+    expect(result.xml.match(/<encoding attr='color'/g)).toHaveLength(1);
+    expect(result.xml).not.toContain('#FFFFFF');
+    expect(readFormatOptions(result.xml).continuousColors?.value).toEqual({
+      palette: 'redBlue',
+      reversed: true,
+    });
+  });
+
+  it('fails closed when no continuous field is on Color', () => {
+    expect(formatWorksheetDocument(WORKSHEET_XML, { colorPalette: { palette: 'blue' } })).toEqual({
+      ok: false,
+      message: 'The worksheet has no continuous field on Color.',
+    });
+  });
+
   it('adds labels and an explicit USD format without copying donor currency', () => {
     const result = formatWorksheetDocument(WORKSHEET_XML, {
       showLabels: true,
@@ -280,11 +325,60 @@ describe('readFormatOptions', () => {
     expect(fields).not.toContain('[Sample - Superstore].[none:Category:nk]');
   });
 
+  it('reads a continuous color control with every listed palette', () => {
+    expect(readFormatOptions(CONTINUOUS_XML).continuousColors).toEqual(
+      continuousControl({ palette: null, reversed: false }),
+    );
+  });
+
+  it('reports a palette of its own as no listed palette', () => {
+    expect(readFormatOptions(CUSTOM_RAMP_XML).continuousColors?.value).toEqual({
+      palette: null,
+      reversed: false,
+    });
+  });
+
+  it('round-trips each listed palette', () => {
+    for (const palette of Object.keys(COLOR_PALETTES) as Array<keyof typeof COLOR_PALETTES>) {
+      const formatted = formatWorksheetDocument(CONTINUOUS_XML, { colorPalette: { palette } });
+      invariant(formatted.ok);
+      expect(readFormatOptions(formatted.xml).continuousColors?.value).toEqual({
+        palette,
+        reversed: false,
+      });
+    }
+  });
+
+  it('omits the continuous color control for a discrete field on Color', () => {
+    const discrete = WORKSHEET_XML.replace(
+      '<encodings><text',
+      "<encodings><color column='[Sample - Superstore].[none:Category:nk]'/><text",
+    );
+    expect(readFormatOptions(discrete).continuousColors).toBeUndefined();
+  });
+
   it('omits the labels control when the worksheet has no pane', () => {
     const paneless = WORKSHEET_XML.replace(/<panes>[\s\S]*<\/panes>/, '');
     expect(readFormatOptions(paneless).showLabels).toBeUndefined();
   });
 });
+
+function continuousControl(value: ContinuousColorsControl['value']): ContinuousColorsControl {
+  return {
+    id: `continuousColors:${SALES}`,
+    kind: 'continuousColors',
+    group: 'colors',
+    label: 'Sales',
+    property: 'colorPalette',
+    field: SALES,
+    value,
+    palettes: Object.entries(COLOR_PALETTES).map(([id, palette]) => ({
+      id: id as keyof typeof COLOR_PALETTES,
+      label: palette.label,
+      colors: [...palette.colors],
+    })),
+  };
+}
 
 function labelsControl(value: boolean): ToggleFormatControl {
   return {
@@ -312,6 +406,30 @@ function salesControl(
     customFormat,
   };
 }
+
+describe('applyWorksheetFormats', () => {
+  it('verifies a palette read back with uppercase colors', async () => {
+    let current = CONTINUOUS_XML;
+    const executor = {
+      listWorksheets: vi.fn(async () => Ok({ worksheets: [{ id: 'worksheet-1', name: 'Sales' }] })),
+      getWorksheetDocument: vi.fn(async () => Ok({ xml: current })),
+      applyWorksheetDocument: vi.fn(async (_id: string, xml: string) => {
+        current = xml.replace(/#[0-9a-f]{6}/g, (color) => color.toUpperCase());
+        return Ok({});
+      }),
+    };
+
+    const result = await applyWorksheetFormats({
+      executor: executor as never,
+      worksheets: [{ worksheetId: 'worksheet-1', colorPalette: { palette: 'orange' } }],
+      signal: new AbortController().signal,
+    });
+
+    expect(result.isOk()).toBe(true);
+    expect(executor.applyWorksheetDocument).toHaveBeenCalledTimes(1);
+    expect(current).toContain('#A63603');
+  });
+});
 
 describe('format-worksheets tool', () => {
   afterEach(() => {

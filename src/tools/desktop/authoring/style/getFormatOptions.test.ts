@@ -131,6 +131,27 @@ describe('get-format-options tool', () => {
     expect(colors?.truncated).toBe(true);
   });
 
+  it('offers a continuous color control instead of member colors for a measure on Color', async () => {
+    const { result, executor } = await callTool(['worksheet-1'], {
+      sheetXml: WORKSHEET_XML.replace(
+        "<mark class='Bar'/>",
+        "<mark class='Bar'/><encodings><color column='[Sample - Superstore].[sum:Sales:qk]'/></encodings>",
+      ),
+    });
+
+    expect(controls(result).map(({ id }) => id)).toEqual([
+      'showLabels',
+      'continuousColors:[Sample - Superstore].[sum:Sales:qk]',
+      'numberFormat:[Sample - Superstore].[sum:Sales:qk]',
+    ]);
+    expect(controls(result)[1]).toMatchObject({
+      kind: 'continuousColors',
+      value: { palette: null, reversed: false },
+    });
+    expect(controls(result)[1]).not.toHaveProperty('disabledReason');
+    expect(executor.listWorkbookDatasources).not.toHaveBeenCalled();
+  });
+
   it('returns a disabled colors control when the field on Color is unsupported', async () => {
     const { result, executor } = await callTool(['ws-1'], {
       sheetXml: worksheetXml({
