@@ -8,13 +8,14 @@ export type SearchWorkbookFieldMatchAttribute =
   'caption' | 'localName' | 'formula' | 'folder' | 'datasource';
 
 export interface SearchWorkbookFieldPlacement {
-  worksheet: string;
+  worksheetId?: string;
+  worksheetName: string;
   location: 'rows' | 'columns' | 'encoding';
   encoding?: string;
 }
 
 export interface SearchWorkbookFieldMatch {
-  datasource: string;
+  datasourceId: string;
   caption: string;
   localName: string;
   columnRef: string;
@@ -64,7 +65,7 @@ export function searchWorkbookFields(
 
       const fieldLocalName = localName(field.columnName);
       return {
-        datasource: field.datasource,
+        datasourceId: field.datasource,
         caption: field.caption ?? fieldLocalName,
         localName: fieldLocalName,
         columnRef: field.columnRef,
@@ -78,8 +79,8 @@ export function searchWorkbookFields(
     .filter((match): match is SearchWorkbookFieldMatch => match !== undefined)
     .sort((left, right) =>
       compareText(
-        `${left.datasource}\u0000${left.caption}\u0000${left.localName}\u0000${left.columnRef}`,
-        `${right.datasource}\u0000${right.caption}\u0000${right.localName}\u0000${right.columnRef}`,
+        `${left.datasourceId}\u0000${left.caption}\u0000${left.localName}\u0000${left.columnRef}`,
+        `${right.datasourceId}\u0000${right.caption}\u0000${right.localName}\u0000${right.columnRef}`,
       ),
     );
 
@@ -100,16 +101,18 @@ function collectPlacements(worksheets: ParsedWorksheet[]): PlacementsByField {
   for (const worksheet of worksheets) {
     const worksheetName = worksheet['@_name'];
     if (typeof worksheetName !== 'string') continue;
+    const worksheetId = worksheet['simple-id']?.['@_uuid']?.trim();
+    const sheet = { ...(worksheetId ? { worksheetId } : {}), worksheetName };
 
     for (const columnRef of parseShelfValue(worksheet.table?.rows)) {
       addPlacement(placementsByField, columnRef, {
-        worksheet: worksheetName,
+        ...sheet,
         location: 'rows',
       });
     }
     for (const columnRef of parseShelfValue(worksheet.table?.cols)) {
       addPlacement(placementsByField, columnRef, {
-        worksheet: worksheetName,
+        ...sheet,
         location: 'columns',
       });
     }
@@ -126,7 +129,7 @@ function collectPlacements(worksheets: ParsedWorksheet[]): PlacementsByField {
           const columnRef = record?.['@_column'];
           if (typeof columnRef === 'string') {
             addPlacement(placementsByField, columnRef, {
-              worksheet: worksheetName,
+              ...sheet,
               location: 'encoding',
               encoding,
             });
@@ -147,8 +150,8 @@ function placementsForField(
   return [...(placementsByField.get(fieldKey(datasource, fieldLocalName))?.values() ?? [])].sort(
     (left, right) =>
       compareText(
-        `${left.worksheet}\u0000${left.location}\u0000${left.encoding ?? ''}`,
-        `${right.worksheet}\u0000${right.location}\u0000${right.encoding ?? ''}`,
+        `${left.worksheetName}\u0000${left.location}\u0000${left.encoding ?? ''}`,
+        `${right.worksheetName}\u0000${right.location}\u0000${right.encoding ?? ''}`,
       ),
   );
 }
@@ -164,7 +167,7 @@ function addPlacement(
   const key = fieldKey(parsed.datasource, parsed.localFieldName);
   const fieldPlacements = placementsByField.get(key) ?? new Map();
   fieldPlacements.set(
-    `${placement.worksheet}\u0000${placement.location}\u0000${placement.encoding ?? ''}`,
+    `${placement.worksheetName}\u0000${placement.location}\u0000${placement.encoding ?? ''}`,
     placement,
   );
   placementsByField.set(key, fieldPlacements);
