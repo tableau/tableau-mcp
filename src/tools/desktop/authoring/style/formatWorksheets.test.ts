@@ -658,7 +658,7 @@ describe('applyWorksheetFormats', () => {
   });
 
   it('verifies a mark color read back on every pane', async () => {
-    let current = WORKSHEET_XML;
+    let current = TWO_PANE_XML;
     const executor = {
       listWorksheets: vi.fn(async () => Ok({ worksheets: [{ id: 'worksheet-1', name: 'Sales' }] })),
       getWorksheetDocument: vi.fn(async () => Ok({ xml: current })),
@@ -675,7 +675,32 @@ describe('applyWorksheetFormats', () => {
     });
 
     expect(result.isOk()).toBe(true);
-    expect(current).toContain("<format attr='mark-color' value='#7b4fb8'/>");
+    expect(current.match(/<format attr='mark-color' value='#7b4fb8'\/>/g)).toHaveLength(2);
+  });
+
+  it('rejects a mark color that does not survive readback', async () => {
+    vi.useFakeTimers();
+    let current = TWO_PANE_XML;
+    const executor = {
+      listWorksheets: vi.fn(async () => Ok({ worksheets: [{ id: 'worksheet-1', name: 'Sales' }] })),
+      getWorksheetDocument: vi.fn(async () => Ok({ xml: current })),
+      applyWorksheetDocument: vi.fn(async (_id: string, xml: string) => {
+        current = xml.replaceAll("<format attr='mark-color' value='#7b4fb8'/>", '');
+        return Ok({});
+      }),
+    };
+
+    const resultPromise = applyWorksheetFormats({
+      executor: executor as never,
+      worksheets: [{ worksheetId: 'worksheet-1', markColor: '#7b4fb8' }],
+      signal: new AbortController().signal,
+    });
+    await vi.advanceTimersByTimeAsync(READBACK_POLL_INTERVAL_MS * READBACK_POLL_MAX_ATTEMPTS);
+    const result = await resultPromise;
+    vi.useRealTimers();
+
+    invariant(result.isErr());
+    expect(result.error.message).toContain('did not survive readback');
   });
 });
 

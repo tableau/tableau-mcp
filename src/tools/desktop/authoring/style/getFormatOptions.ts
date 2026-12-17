@@ -15,7 +15,6 @@ import {
   type ChoiceFormatControl,
   type ColorFormatControl,
   type ContinuousColorsControl,
-  type FormatControlBase,
   type RangeFormatControl,
   readFormatOptions,
   type SliderFormatControl,
@@ -32,20 +31,12 @@ const paramsSchema = {
 
 const MEMBER_LIMIT = 24;
 
-export type QualitativeColorsControl = FormatControlBase & {
-  kind: 'qualitativeColors';
-  /** `color` is lowercase `#rrggbb`, or null for the palette default. */
-  items: Array<{ key: string; label: string; color: string | null }>;
-  truncated: boolean;
-};
-
 export type FormatControl =
   | ToggleFormatControl
   | ChoiceFormatControl
   | SliderFormatControl
   | RangeFormatControl
   | ColorFormatControl
-  | QualitativeColorsControl
   | ContinuousColorsControl;
 
 export type WorksheetFormatControls = {
@@ -99,22 +90,23 @@ export const getGetFormatOptionsTool = (
             const { showLabels, continuousColors, markColor, numberFormats } = readFormatOptions(
               document.value.xml,
             );
-            const colors =
-              continuousColors ??
-              markColor ??
-              (await readMemberColorsControl({
-                executor,
-                worksheetId: worksheet.id,
-                worksheetXml: document.value.xml,
-                datasourceReads,
-                signal: extra.signal,
-              }));
+            const colors = continuousColors
+              ? [continuousColors]
+              : markColor
+                ? [markColor]
+                : await readMemberColorsControls({
+                    executor,
+                    worksheetId: worksheet.id,
+                    worksheetXml: document.value.xml,
+                    datasourceReads,
+                    signal: extra.signal,
+                  });
             results.push({
               worksheetId: worksheet.id,
               worksheetName: worksheet.name,
               controls: [
                 ...(showLabels === undefined ? [] : [showLabels]),
-                ...(colors === undefined ? [] : [colors]),
+                ...colors,
                 ...numberFormats,
               ],
             });
@@ -127,7 +119,7 @@ export const getGetFormatOptionsTool = (
   return tool;
 };
 
-async function readMemberColorsControl({
+async function readMemberColorsControls({
   executor,
   worksheetId,
   worksheetXml,
@@ -139,24 +131,26 @@ async function readMemberColorsControl({
   worksheetXml: string;
   datasourceReads: DatasourceReads;
   signal: AbortSignal;
-}): Promise<QualitativeColorsControl | undefined> {
+}): Promise<ColorFormatControl[]> {
   const colorRef = [...worksheetXml.matchAll(/<color\s(?:[^>'"]|'[^']*'|"[^"]*")*>/g)]
     .map(([tag]) => attrOf(tag, 'column'))
     .find((column) => column !== undefined);
-  if (colorRef === undefined) return undefined;
+  if (colorRef === undefined) return [];
 
-  const disabled = (disabledReason: string): QualitativeColorsControl => {
+  const disabled = (disabledReason: string): ColorFormatControl[] => {
     const { instance } = splitColumnRef(colorRef);
-    return {
-      id: `memberColors:${instance}`,
-      kind: 'qualitativeColors',
-      label: parseCanonicalColumnRef(colorRef)?.localFieldName ?? instance,
-      group: { id: 'colors', label: 'Colors' },
-      target: { property: 'memberColors', field: instance },
-      items: [],
-      truncated: false,
-      disabledReason,
-    };
+    const label = parseCanonicalColumnRef(colorRef)?.localFieldName ?? instance;
+    return [
+      {
+        id: `memberColors:${instance}`,
+        kind: 'color',
+        label,
+        group: { id: `memberColors:${instance}`, label },
+        target: { property: 'memberColors', field: instance },
+        value: null,
+        disabledReason,
+      },
+    ];
   };
 
   const resolved = resolveColorTarget(worksheetXml);
@@ -189,15 +183,19 @@ async function readMemberColorsControl({
       (map) => map.datasource === target.datasource && map.field === target.instance,
     )?.members ?? new Map<string, string>();
   const members = [...new Set([...(data?.values ?? []), ...current.keys()])];
-  return {
+  const group = {
     id: `memberColors:${target.instance}`,
-    kind: 'qualitativeColors',
     label: target.label,
-    group: { id: 'colors', label: 'Colors' },
-    target: { property: 'memberColors', field: target.instance },
-    items: members
-      .slice(0, MEMBER_LIMIT)
-      .map((member) => ({ key: member, label: member, color: current.get(member) ?? null })),
-    truncated: members.length > MEMBER_LIMIT || data?.complete === false,
+    ...(members.length > MEMBER_LIMIT || data?.complete === false
+      ? { note: 'Only some members are shown.' }
+      : {}),
   };
+  return members.slice(0, MEMBER_LIMIT).map((member) => ({
+    id: `memberColors:${target.instance}:${member}`,
+    kind: 'color',
+    label: member,
+    group,
+    target: { property: 'memberColors', field: target.instance, member },
+    value: current.get(member) ?? null,
+  }));
 }

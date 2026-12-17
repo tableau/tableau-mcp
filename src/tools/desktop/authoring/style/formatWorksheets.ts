@@ -687,12 +687,13 @@ export type FormatControlTarget = {
   property: 'showLabels' | 'numberFormat' | 'memberColors' | 'colorPalette' | 'markColor';
   field?: string;
   part?: NumberFormatPart;
+  member?: string;
 };
 
 export type FormatControlBase = {
   id: string;
   label: string;
-  group: { id: string; label: string };
+  group: { id: string; label: string; note?: string };
   note?: string;
   disabledReason?: string;
   target: FormatControlTarget;
