@@ -63,6 +63,14 @@ describe('get-format-options tool', () => {
               offLabel: 'Hide',
             },
             {
+              id: 'markColor',
+              kind: 'color',
+              label: 'Mark color',
+              group: { id: 'colors', label: 'Colors' },
+              target: { property: 'markColor' },
+              value: null,
+            },
+            {
               id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]:kind',
               kind: 'choice',
               label: 'Format',

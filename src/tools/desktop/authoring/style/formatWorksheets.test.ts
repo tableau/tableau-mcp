@@ -13,6 +13,7 @@ import {
   applyWorksheetFormats,
   type ChoiceFormatControl,
   COLOR_PALETTES,
+  type ColorFormatControl,
   type ContinuousColorsControl,
   formatWorksheetDocument,
   getFormatWorksheetsTool,
@@ -51,6 +52,10 @@ const CUSTOM_RAMP_XML = CONTINUOUS_XML.replace(
 const BUILT_IN_RAMP_XML = CONTINUOUS_XML.replace(
   '<style/>',
   `<style><style-rule element='mark'><encoding attr='color' field='${SALES}' max='0.5' min='-0.5' num-steps='6' palette='orange_blue_diverging_10_0' reverse='true' type='interpolated' /></style-rule></style>`,
+);
+const TWO_PANE_XML = WORKSHEET_XML.replace(
+  /<panes>[\s\S]*<\/panes>/,
+  "<panes><pane id='1'><mark class='Bar'/></pane><pane id='2'><mark class='Bar'/></pane></panes>",
 );
 const PROFIT = '[Sample - Superstore].[sum:Profit:qk]';
 const MEASURE_VALUES = '[Sample - Superstore].[Multiple Values]';
@@ -353,6 +358,7 @@ describe('readFormatOptions', () => {
   it('reports labels off and an unformatted measure on a plain worksheet', () => {
     expect(readFormatOptions(WORKSHEET_XML)).toEqual({
       showLabels: labelsControl(false),
+      markColor: markColorControl(null),
       numberFormats: salesControls(),
     });
   });
@@ -371,6 +377,7 @@ describe('readFormatOptions', () => {
 
     expect(readFormatOptions(formatted.xml)).toEqual({
       showLabels: labelsControl(true),
+      markColor: markColorControl(null),
       numberFormats: salesControls(setting),
     });
   });
@@ -456,7 +463,76 @@ describe('readFormatOptions', () => {
     const paneless = WORKSHEET_XML.replace(/<panes>[\s\S]*<\/panes>/, '');
     expect(readFormatOptions(paneless).showLabels).toBeUndefined();
   });
+
+  it('reads the lowercased mark color of the first pane that has one', () => {
+    const colored = TWO_PANE_XML.replace(
+      "<pane id='2'>",
+      "<pane id='2'><style><style-rule element='mark'><format attr='mark-color' value='#7B4FB8'/></style-rule></style>",
+    );
+    expect(readFormatOptions(colored).markColor).toEqual(markColorControl('#7b4fb8'));
+  });
+
+  it.each([
+    ['a continuous', CONTINUOUS_XML],
+    [
+      'a discrete',
+      WORKSHEET_XML.replace(
+        '<encodings><text',
+        "<encodings><color column='[Sample - Superstore].[none:Category:nk]'/><text",
+      ),
+    ],
+  ])('omits the mark color control for %s field on Color', (_, xml) => {
+    expect(readFormatOptions(xml).markColor).toBeUndefined();
+  });
 });
+
+describe('formatWorksheetDocument markColor', () => {
+  it('writes the mark color to every pane, creating the style and rule where missing', () => {
+    const withRule = TWO_PANE_XML.replace(
+      "<pane id='2'>",
+      "<pane id='2'><style><style-rule element='mark'><format attr='mark-labels-show' value='true'/></style-rule></style>",
+    );
+
+    const formatted = formatWorksheetDocument(withRule, { markColor: '#7B4FB8' });
+    invariant(formatted.ok);
+
+    const panes = [...formatted.xml.matchAll(/<pane\b[^>]*>[\s\S]*?<\/pane>/g)].map(([p]) => p);
+    expect(panes).toEqual([
+      "<pane id='1'><style><style-rule element='mark'><format attr='mark-color' value='#7b4fb8'/></style-rule></style><mark class='Bar'/></pane>",
+      "<pane id='2'><style><style-rule element='mark'><format attr='mark-labels-show' value='true'/><format attr='mark-color' value='#7b4fb8'/></style-rule></style><mark class='Bar'/></pane>",
+    ]);
+  });
+
+  it('replaces an existing mark color', () => {
+    const first = formatWorksheetDocument(TWO_PANE_XML, { markColor: '#7b4fb8' });
+    invariant(first.ok);
+
+    const second = formatWorksheetDocument(first.xml, { markColor: '#112233' });
+    invariant(second.ok);
+
+    expect(second.xml.match(/attr='mark-color'/g)).toHaveLength(2);
+    expect(second.xml).not.toContain('#7b4fb8');
+    expect(readFormatOptions(second.xml).markColor?.value).toBe('#112233');
+  });
+
+  it('rejects a mark color when a field is on Color', () => {
+    expect(formatWorksheetDocument(CONTINUOUS_XML, { markColor: '#7b4fb8' })).toEqual({
+      ok: false,
+      message: 'The worksheet has a field on Color, so a single mark color does not apply.',
+    });
+  });
+});
+
+function markColorControl(value: string | null): ColorFormatControl {
+  return {
+    id: 'markColor',
+    kind: 'color',
+    label: 'Mark color',
+    group: { id: 'colors', label: 'Colors' },
+    target: { property: 'markColor' },
+    value,
+  };
+}
 
 function continuousControl(value: ContinuousColorsControl['value']): ContinuousColorsControl {
   return {
@@ -561,6 +637,45 @@ describe('applyWorksheetFormats', () => {
     expect(result.isOk()).toBe(true);
     expect(executor.applyWorksheetDocument).toHaveBeenCalledTimes(1);
     expect(current).toContain('palette="orange_10_0"');
+  });
+
+  it('rejects a mark color on a worksheet with a field on Color before applying', async () => {
+    const executor = {
+      listWorksheets: vi.fn(async () => Ok({ worksheets: [{ id: 'worksheet-1', name: 'Sales' }] })),
+      getWorksheetDocument: vi.fn(async () => Ok({ xml: CONTINUOUS_XML })),
+      applyWorksheetDocument: vi.fn(),
+    };
+
+    const result = await applyWorksheetFormats({
+      executor: executor as never,
+      worksheets: [{ worksheetId: 'worksheet-1', markColor: '#7b4fb8' }],
+      signal: new AbortController().signal,
+    });
+
+    invariant(result.isErr());
+    expect(result.error.message).toContain('field on Color');
+    expect(executor.applyWorksheetDocument).not.toHaveBeenCalled();
+  });
+
+  it('verifies a mark color read back on every pane', async () => {
+    let current = WORKSHEET_XML;
+    const executor = {
+      listWorksheets: vi.fn(async () => Ok({ worksheets: [{ id: 'worksheet-1', name: 'Sales' }] })),
+      getWorksheetDocument: vi.fn(async () => Ok({ xml: current })),
+      applyWorksheetDocument: vi.fn(async (_id: string, xml: string) => {
+        current = xml;
+        return Ok({});
+      }),
+    };
+
+    const result = await applyWorksheetFormats({
+      executor: executor as never,
+      worksheets: [{ worksheetId: 'worksheet-1', markColor: '#7B4FB8' }],
+      signal: new AbortController().signal,
+    });
+
+    expect(result.isOk()).toBe(true);
+    expect(current).toContain("<format attr='mark-color' value='#7b4fb8'/>");
   });
 });
 

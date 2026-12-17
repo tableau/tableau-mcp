@@ -35,6 +35,7 @@ const changeSchema = z.object({
   colorField: z.string().optional(),
   palette: z.string().optional(),
   reverse: z.boolean().optional(),
+  markColor: z.string().optional().describe('#rrggbb for every mark; only with no field on Color'),
   cornerRadius: z.number().optional(),
   zoneIds: z.array(z.string()).optional(),
 });
@@ -165,6 +166,7 @@ export function routeChanges(
       colorField,
       palette,
       reverse,
+      markColor,
       cornerRadius,
       zoneIds,
     } = change;
@@ -172,7 +174,8 @@ export function routeChanges(
       showLabels !== undefined ||
       numberFormats !== undefined ||
       palette !== undefined ||
-      reverse !== undefined;
+      reverse !== undefined ||
+      markColor !== undefined;
     const colorProperties = colors !== undefined || colorField !== undefined;
     const dashboardProperties = cornerRadius !== undefined || zoneIds !== undefined;
     if (!worksheetProperties && !colorProperties && !dashboardProperties) {
@@ -211,6 +214,7 @@ export function routeChanges(
           palette === undefined && reverse === undefined
             ? undefined
             : { palette, reversed: reverse },
+        markColor,
       });
       if (!format.success) return invalid(sheetId, format.error);
       routed.worksheets.push(format.data);

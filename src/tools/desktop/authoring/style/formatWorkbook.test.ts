@@ -152,6 +152,7 @@ describe('format-workbook tool', () => {
     ],
     ['names an unknown palette', { sheetId: 'ws-1', palette: 'rainbow' }, 'palette'],
     ['reverses without a palette', { sheetId: 'ws-1', reverse: true }, 'palette'],
+    ['sends a mark color that is not hex', { sheetId: 'ws-1', markColor: 'purple' }, 'markColor'],
     ['sends a fractional corner radius', { sheetId: 'db-1', cornerRadius: 2.5 }, 'cornerRadius'],
     ['sends an out-of-range corner radius', { sheetId: 'db-1', cornerRadius: 500 }, 'cornerRadius'],
   ])('rejects a change that %s before applying anything', async (_case, change, message) => {
@@ -176,6 +177,16 @@ describe('format-workbook tool', () => {
             colorPalette: { palette: 'red_blue_diverging_10_0', reversed: true },
           },
         ],
+      }),
+    );
+  });
+
+  it('routes a mark color change to the worksheet formatter', async () => {
+    await callTool([{ sheetId: 'ws-1', markColor: '#7b4fb8' }]);
+
+    expect(applyWorksheetFormats).toHaveBeenCalledWith(
+      expect.objectContaining({
+        worksheets: [{ worksheetId: 'ws-1', markColor: '#7b4fb8' }],
       }),
     );
   });
