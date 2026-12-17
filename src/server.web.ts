@@ -28,7 +28,10 @@ import {
   siteRoleMeetsMinimum,
 } from './sdks/tableau/types/user.js';
 import { ClientInfo, Server } from './server.js';
-import { ClientCapabilitiesWithUiExtension } from './server/mcpUiCapability.js';
+import {
+  ClientCapabilitiesWithUiExtension,
+  clientSupportsMcpUi,
+} from './server/mcpUiCapability.js';
 import { getTableauAuthInfo } from './server/oauth/getTableauAuthInfo.js';
 import { TableauAuthInfo } from './server/oauth/schemas.js';
 import { getScopeGrantChecker } from './server/oauth/scopes.js';
@@ -422,6 +425,14 @@ export class WebMcpServer extends Server {
     const isKnownIncompatibleClient =
       getClientDisplayName(this.clientId) === 'Claude' &&
       !(await getFeatureGate().isFeatureEnabled('mcp-apps-for-claude'));
+    // A client that sent its capabilities without the MCP-Apps UI extension (e.g. Claude Code CLI)
+    // cannot render an app card. Treat it like a known-incompatible client: plain registration
+    // plus the text/token flow. Without this, a HITL tool returns an approval panel the client
+    // cannot show and rejects every model confirm. If capabilities are unknown for this request
+    // (stateless HTTP: only `initialize` carries them), keep the app path. Gating on unknown
+    // re-hid app tools for every client on stateless deployments (W-24332896, #946).
+    const clientLacksMcpUi = clientSupportsMcpUi(this.capabilities) === false;
+    const appToolsRenderable = mcpAppsEnabled && !isKnownIncompatibleClient && !clientLacksMcpUi;
 
     const toolCallback = async (args: unknown, extra: ServerContext): Promise<CallToolResult> => {
       if (config.breakGlassDisableGlobally) {
@@ -470,13 +481,13 @@ export class WebMcpServer extends Server {
           getConfigWithOverrides({ restApiArgs: tableauRequestHandlerExtra, requestOverrides }),
         // Keep tool callback behavior aligned with the registration path: clients forced onto the
         // plain-tool fallback must receive text results even when the global MCP Apps flag is on.
-        mcpAppToolsRenderable: mcpAppsEnabled && !isKnownIncompatibleClient,
+        mcpAppToolsRenderable: appToolsRenderable,
       };
 
       return tableauToolCallback(args, tableauRequestHandlerExtra);
     };
 
-    if (mcpAppsEnabled && tool.app && !isKnownIncompatibleClient) {
+    if (appToolsRenderable && tool.app) {
       await this._registerAppTool(tool, toolCallback);
     } else if (tool.app?.hideWhenUnsupported) {
       return false;

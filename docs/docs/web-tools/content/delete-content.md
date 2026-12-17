@@ -89,7 +89,7 @@ When omitted or `false`, runs the non-destructive **preview**: it reports the ta
 `true`
 
 :::note[Human confirmation panel]
-When the [`mcp-apps`](../../developers/feature-flags.md) feature flag is enabled, the model-driven `confirm: true` path is **closed** entirely: a `confirm: true` call is rejected, and the deletion is performed only when a person clicks the button in the in-iframe confirm panel.
+When the [`mcp-apps`](../../developers/feature-flags.md) feature flag is enabled and the client can render the in-iframe confirm panel, the model-driven `confirm: true` path is **closed** entirely: a `confirm: true` call is rejected, and the deletion is performed only when a person clicks the button in the panel. A client that cannot render the panel, such as one that sends its capabilities without the MCP Apps UI extension (`io.modelcontextprotocol/ui`), uses the text preview and `confirm: true` flow instead.
 :::
 
 <hr />
@@ -222,7 +222,9 @@ When the `mcp-apps` feature flag is enabled **and the client can render the in-i
 panel**, the model-driven `confirm: true` path is **closed** entirely — deletion requires a human
 gesture in that panel. A flag-on client that cannot render the panel (registered as a plain tool)
 falls back to the readable text preview flow described above, so it never receives an unrenderable
-app-card payload.
+app-card payload. A client counts as unable to render the panel if it is a known-incompatible
+client, or if it sent its capabilities without the MCP Apps UI extension
+(`io.modelcontextprotocol/ui`), as Claude Code CLI does.
 :::
 
 ## Batch expiry

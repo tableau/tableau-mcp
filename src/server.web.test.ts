@@ -10,7 +10,7 @@ vi.mock('./skills/repository.js', () => ({
 }));
 
 import { McpServer, type ServerContext } from '@modelcontextprotocol/server';
-import type { MockedFunction } from 'vitest';
+import type { Mock, MockedFunction } from 'vitest';
 
 import features from '../features.json';
 import { ServiceUnavailableError } from './errors/mcpToolError.js';
@@ -2445,6 +2445,115 @@ describe('server', () => {
       expect.anything(),
     );
   });
+
+  // A client that sent its capabilities WITHOUT the MCP-Apps UI extension cannot render an app card
+  // (captured from Claude Code CLI's initialize). With the flag on, app tools must fall back to
+  // plain registration and the callback must see mcpAppToolsRenderable=false, so HITL tools use
+  // the text/token flow instead of an approval panel that never renders.
+  describe('client UI capability', () => {
+    const claudeCodeCapabilities: ClientCapabilitiesWithUiExtension = {
+      roots: { listChanged: true },
+      elicitation: { form: {}, url: {} },
+    };
+
+    async function registerAndInvoke(
+      capabilities: ClientCapabilitiesWithUiExtension | undefined,
+    ): Promise<{ registration: 'app' | 'plain' | 'none'; renderable: unknown }> {
+      mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(true);
+      const server = getServer({ capabilities, clientId: 'https://cursor.com/some/cimd' });
+      const mockAppTool = createMockAppTool({ name: 'delete-content' });
+      vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([mockAppTool]);
+
+      await server.registerTools();
+
+      const appCallback = mocks.mockRegisterAppTool.mock.calls[0]?.[3];
+      const plainCallback = vi
+        .mocked(server.mcpServer.registerTool)
+        .mock.calls.find((call) => call[0] === 'delete-content')?.[2];
+      const callback = appCallback ?? plainCallback;
+      if (!callback) {
+        return { registration: 'none', renderable: undefined };
+      }
+      await callback({}, getMockServerContext());
+      const extra = (mockAppTool.callback as unknown as Mock).mock.calls[0]?.[1] as
+        { mcpAppToolsRenderable?: boolean } | undefined;
+      return {
+        registration: appCallback ? 'app' : 'plain',
+        renderable: extra?.mcpAppToolsRenderable,
+      };
+    }
+
+    it.each<{
+      label: string;
+      capabilities: ClientCapabilitiesWithUiExtension | undefined;
+      registration: 'app' | 'plain';
+      renderable: boolean;
+    }>([
+      {
+        label: 'no UI extension (Claude Code CLI)',
+        capabilities: claudeCodeCapabilities,
+        registration: 'plain',
+        renderable: false,
+      },
+      {
+        label: 'empty capabilities object',
+        capabilities: {},
+        registration: 'plain',
+        renderable: false,
+      },
+      {
+        label: 'UI extension without the MCP Apps MIME type',
+        capabilities: { extensions: { [UI_EXTENSION_ID]: { mimeTypes: ['text/plain'] } } },
+        registration: 'plain',
+        renderable: false,
+      },
+      {
+        label: 'UI extension with the MCP Apps MIME type',
+        capabilities: uiCapableClientCapabilities,
+        registration: 'app',
+        renderable: true,
+      },
+      {
+        label: 'UI extension without a mimeTypes list',
+        capabilities: { extensions: { [UI_EXTENSION_ID]: {} } },
+        registration: 'app',
+        renderable: true,
+      },
+      {
+        // Stateless HTTP: only `initialize` carries capabilities, so later requests can't tell.
+        // Keep the app path so stateless deployments still offer app tools (W-24332896, #946).
+        label: 'capabilities unknown (stateless request)',
+        capabilities: undefined,
+        registration: 'app',
+        renderable: true,
+      },
+    ])(
+      '$label → $registration registration, mcpAppToolsRenderable=$renderable',
+      async ({ capabilities, registration, renderable }) => {
+        const result = await registerAndInvoke(capabilities);
+        expect(result).toEqual({ registration, renderable });
+      },
+    );
+
+    it('omits a hideWhenUnsupported app tool for a client without the UI extension', async () => {
+      mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(true);
+      const server = getServer({ capabilities: claudeCodeCapabilities });
+      vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([
+        createMockAppTool({ hideWhenUnsupported: true }),
+      ]);
+
+      await server.registerTools();
+
+      expect(server.mcpServer.registerTool).not.toHaveBeenCalledWith(
+        'mock-app-tool',
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(mocks.mockRegisterAppTool).not.toHaveBeenCalled();
+      expect(mocks.mockRegisterAppResource).not.toHaveBeenCalled();
+    });
+  });
+
   it.each([
     { mcpApps: true, interactiveViz: false, vizToolsPresent: false, recordEventPresent: true },
     { mcpApps: true, interactiveViz: true, vizToolsPresent: true, recordEventPresent: true },

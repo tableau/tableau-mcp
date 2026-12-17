@@ -182,16 +182,23 @@ export const getUpdateCloudExtractRefreshTaskTool = async (
         extra,
         args,
         callback: async () => {
+          // Whether the confirm panel can render for THIS client. That needs the `mcp-apps` flag
+          // AND a UI-capable, non-incompatible client (server.web.ts sets this). The flag alone
+          // is not enough: a client registered as a plain tool with the flag on can't show the
+          // panel, so closing model confirm:true for it would make the tool unusable. Absent
+          // means false (text/token flow), matching delete-content.
+          const appRenderable = extra.mcpAppToolsRenderable ?? false;
           return await useRestApi({
             ...extra,
             jwtScopes: updateCloudExtractRefreshTaskTool.requiredApiScopes,
             callback: async (restApi) => {
-              // Flag ON (MCP-Apps HITL): the model-driven confirm:true path is CLOSED so an agent
-              // cannot self-confirm a schedule change by re-calling this tool — the only route to
+              // App-renderable (MCP-Apps HITL): the model-driven confirm:true path is CLOSED so an
+              // agent cannot self-confirm a schedule change by re-calling this tool — the only route to
               // applying the change is a human gesture in the confirm panel
-              // (confirm-update-cloud-extract-refresh-task). Reject before any side effect. Flag OFF
-              // keeps the original nonce-gated confirm:true path intact.
-              if (args.confirm && mcpAppsEnabled) {
+              // (confirm-update-cloud-extract-refresh-task). Reject before any side effect. Otherwise
+              // (flag off, or a client that can't render the panel) the nonce-gated confirm:true
+              // path stays open.
+              if (args.confirm && appRenderable) {
                 return new PreviewNotRunError(
                   renderConfirmClosedMessage({
                     actionPhrase: 'changing an extract refresh schedule',
@@ -256,15 +263,15 @@ export const getUpdateCloudExtractRefreshTaskTool = async (
               const { recordOutcome, target } = guardResult.value;
 
               // Preview phase: the guard minted a short-lived, schedule-bound confirmation token.
-              // Report the change and surface the token (flag OFF) or open the confirm panel (flag ON).
-              // Nothing has been applied.
+              // Report the change and surface the token (text flow) or open the confirm panel
+              // (app-renderable). Nothing has been applied.
               if (!args.confirm) {
                 const { frequency, frequencyDetails } = args.schedule;
                 const window = frequencyDetails.end
                   ? ` (${frequencyDetails.start}–${frequencyDetails.end})`
                   : ` (start ${frequencyDetails.start})`;
 
-                // Flag ON: ALSO mint a signed, short-lived app-approval token and return an
+                // App-renderable: ALSO mint a signed, short-lived app-approval token and return an
                 // AppToolResult so the host renders the in-iframe confirm panel describing the schedule
                 // change. The change is then applied by the model-invisible
                 // confirm-update-cloud-extract-refresh-task tool, which verifies the token (on any
@@ -273,7 +280,7 @@ export const getUpdateCloudExtractRefreshTaskTool = async (
                 // guard above; the confirm tool re-resolves it the same way), so a schedule change
                 // between preview and the click rejects the approval. It reaches the iframe in
                 // `_meta` only — never the model-visible text (see appApproval.ts).
-                if (mcpAppsEnabled) {
+                if (appRenderable) {
                   const expiresAtMs = Date.now() + getMutationPreviewTtlMs();
                   return new Ok<AppToolResult<UpdateCloudExtractRefreshTaskConfirmPanel>>(
                     await attachAppApproval(
@@ -309,8 +316,9 @@ export const getUpdateCloudExtractRefreshTaskTool = async (
                   );
                 }
 
-                // Flag OFF: today's exact preview text — surface the nonce so the caller can supply it
-                // on the confirmed call. No approval recorded, no iframe.
+                // Not app-renderable (flag off, or a client that can't render apps): text preview.
+                // Surface the nonce so the caller can supply it on the confirmed call. No approval
+                // recorded, no iframe.
                 return new Ok(
                   `Preview — extract refresh task '${args.taskId}' would be updated to: ${frequency}${window}. ` +
                     'No change has been made. ' +
