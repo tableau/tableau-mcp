@@ -1,6 +1,8 @@
 import { getUiCapability, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { ClientCapabilities } from '@modelcontextprotocol/server';
 
+import { parseUrl } from '../utils/parseUrl.js';
+
 /**
  * `ClientCapabilities` widened with the `extensions` field where a client advertises MCP Apps
  * support during the `initialize` handshake (`extensions["io.modelcontextprotocol/ui"]`). The
@@ -38,4 +40,50 @@ export function clientSupportsMcpUi(
   }
   const { mimeTypes } = uiCap as { mimeTypes?: unknown };
   return !Array.isArray(mimeTypes) || mimeTypes.includes(RESOURCE_MIME_TYPE);
+}
+
+/**
+ * OAuth `client_id` values of clients known to be unable to render MCP Apps. This check exists
+ * for stateless HTTP (`DISABLE_SESSION_MANAGEMENT=true`, as on hosted): there,
+ * {@link clientSupportsMcpUi} returns `undefined` on every tool call, while the `client_id`
+ * comes from the bearer token and is present on every request.
+ *
+ * Entries are compared to the `client_id` reduced to `origin + pathname` for URL ids (Client ID
+ * Metadata Document URLs), or as exact strings otherwise. Match on the full URL, not the host: a
+ * host can serve both a UI-capable client and a CLI (for example claude.ai). Ids minted by
+ * Dynamic Client Registration (`/oauth2/register`) are random per registration and can't be
+ * listed here.
+ *
+ * Telemetry records the same reduced value as `oauth_client_id` (`sanitizeClientIdForTelemetry`),
+ * so an entry can be read from `tool_call` events for the client.
+ */
+const knownNoUiClientIds: ReadonlySet<string> = new Set<string>([
+  // TODO: Claude Code CLI. Its hosted `client_id` is unconfirmed. Find it from `tool_call`
+  // telemetry (`oauth_client_id`) for a Claude Code session and add it here if it is a stable
+  // metadata URL. Don't add a guessed value.
+]);
+
+function canonicalClientId(clientId: string): string {
+  const url = parseUrl(clientId);
+  return url ? `${url.origin}${url.pathname}` : clientId;
+}
+
+/**
+ * True when the OAuth `client_id` is on the known-no-UI list ({@link knownNoUiClientIds}).
+ * `ids` is injectable for tests.
+ */
+export function isKnownNoUiClient(
+  clientId: string | undefined,
+  ids: ReadonlySet<string> = knownNoUiClientIds,
+): boolean {
+  if (!clientId || ids.size === 0) {
+    return false;
+  }
+  const canonical = canonicalClientId(clientId);
+  for (const id of ids) {
+    if (canonicalClientId(id) === canonical) {
+      return true;
+    }
+  }
+  return false;
 }

@@ -57,6 +57,12 @@ const mocks = vi.hoisted(() => ({
   mockGetCurrentUserSiteRole: vi.fn(),
   mockAssertAdmin: vi.fn(),
   mockCheckRegistrationConditions: vi.fn(),
+  mockIsKnownNoUiClient: vi.fn<(clientId: string | undefined) => boolean>(() => false),
+}));
+
+vi.mock('./server/mcpUiCapability.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./server/mcpUiCapability.js')>()),
+  isKnownNoUiClient: (clientId: string | undefined) => mocks.mockIsKnownNoUiClient(clientId),
 }));
 
 const UI_EXTENSION_ID = 'io.modelcontextprotocol/ui';
@@ -2534,6 +2540,23 @@ describe('server', () => {
         expect(result).toEqual({ registration, renderable });
       },
     );
+
+    // Stateless HTTP: capabilities are unknown on tool calls, so the client_id (from the bearer
+    // token) is the only per-request signal. A client on the known-no-UI list gets plain tools.
+    it('registers plain for a known-no-UI client_id even when capabilities are unknown', async () => {
+      mocks.mockIsKnownNoUiClient.mockImplementation(
+        (clientId) => clientId === 'https://cursor.com/some/cimd',
+      );
+      try {
+        expect(await registerAndInvoke(undefined)).toEqual({
+          registration: 'plain',
+          renderable: false,
+        });
+        expect(mocks.mockIsKnownNoUiClient).toHaveBeenCalledWith('https://cursor.com/some/cimd');
+      } finally {
+        mocks.mockIsKnownNoUiClient.mockImplementation(() => false);
+      }
+    });
 
     it('omits a hideWhenUnsupported app tool for a client without the UI extension', async () => {
       mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(true);

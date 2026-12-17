@@ -31,6 +31,7 @@ import { ClientInfo, Server } from './server.js';
 import {
   ClientCapabilitiesWithUiExtension,
   clientSupportsMcpUi,
+  isKnownNoUiClient,
 } from './server/mcpUiCapability.js';
 import { getTableauAuthInfo } from './server/oauth/getTableauAuthInfo.js';
 import { TableauAuthInfo } from './server/oauth/schemas.js';
@@ -202,6 +203,13 @@ const buildMissingScopesNote = (omittedToolNames: string[]): string =>
 export function buildWebInstructions(): string {
   return BASE_INSTRUCTIONS;
 }
+
+/**
+ * What to assume when a request doesn't tell us whether the client can render MCP Apps (stateless
+ * HTTP: only `initialize` carries capabilities). `true` keeps app tools registered on stateless
+ * deployments (see W-24332896, #946); `false` would send every such client to the text/token flow.
+ */
+const UNKNOWN_UI_CAPABILITY_RENDERS_APPS = true;
 
 export class WebMcpServer extends Server {
   private readonly _loadedLazyWebToolGroups = new Set<WebToolGroupName>();
@@ -425,13 +433,17 @@ export class WebMcpServer extends Server {
     const isKnownIncompatibleClient =
       getClientDisplayName(this.clientId) === 'Claude' &&
       !(await getFeatureGate().isFeatureEnabled('mcp-apps-for-claude'));
-    // A client that sent its capabilities without the MCP-Apps UI extension (e.g. Claude Code CLI)
-    // cannot render an app card. Treat it like a known-incompatible client: plain registration
-    // plus the text/token flow. Without this, a HITL tool returns an approval panel the client
-    // cannot show and rejects every model confirm. If capabilities are unknown for this request
-    // (stateless HTTP: only `initialize` carries them), keep the app path. Gating on unknown
-    // re-hid app tools for every client on stateless deployments (W-24332896, #946).
-    const clientLacksMcpUi = clientSupportsMcpUi(this.capabilities) === false;
+    // Clients that can't render MCP Apps get plain registration and the text/token flow. Otherwise
+    // a HITL tool returns an approval panel the client can't show and rejects every model confirm.
+    // Two signals:
+    // - The client sent its capabilities without the MCP-Apps UI extension (e.g. Claude Code
+    //   CLI). Only available with session management or the 2026-07-28 protocol.
+    // - Its OAuth client_id is on the known-no-UI list. Comes from the bearer token, so it also
+    //   works in stateless HTTP, where only `initialize` carries capabilities.
+    // Unknown capabilities keep the app path (UNKNOWN_UI_CAPABILITY_RENDERS_APPS): gating on
+    // them hid app tools for every client on stateless deployments (W-24332896, #946).
+    const uiSupport = clientSupportsMcpUi(this.capabilities) ?? UNKNOWN_UI_CAPABILITY_RENDERS_APPS;
+    const clientLacksMcpUi = !uiSupport || isKnownNoUiClient(this.clientId);
     const appToolsRenderable = mcpAppsEnabled && !isKnownIncompatibleClient && !clientLacksMcpUi;
 
     const toolCallback = async (args: unknown, extra: ServerContext): Promise<CallToolResult> => {
