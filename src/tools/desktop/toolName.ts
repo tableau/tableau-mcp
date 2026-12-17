@@ -43,6 +43,8 @@ export const desktopToolNames = [
   'author-set',
   'author-action',
   'format-worksheets',
+  'get-format-options',
+  'format-workbook',
   'format-dashboard-zones',
   'set-member-colors',
   'author-parameter',

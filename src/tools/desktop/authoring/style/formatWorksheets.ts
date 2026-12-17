@@ -1,9 +1,11 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
-import { Ok } from 'ts-results-es';
+import { Ok, Result } from 'ts-results-es';
 import { z } from 'zod';
 
+import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
 import { resolveItemByNameOrId } from '../../../../desktop/externalApi/toolUtils.js';
 import { parseCanonicalColumnRef } from '../../../../desktop/metadata/field-resolver.js';
+import { listFields } from '../../../../desktop/metadata/index.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import {
   formatReadbackVerificationWarnings,
@@ -15,7 +17,11 @@ import { sourceSha256 } from '../../../../desktop/wrappers/cacheFingerprint.js';
 import { pollReadback } from '../../../../desktop/wrappers/pollReadback.js';
 import { decodeXmlEntities } from '../../../../desktop/xmlElement.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
-import { ArgsValidationError, XmlModificationError } from '../../../../errors/mcpToolError.js';
+import {
+  ArgsValidationError,
+  McpToolError,
+  XmlModificationError,
+} from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import { resolveShelfField } from '../../api/resolveShelfField.js';
 import { objectIdParam, sessionParam } from '../../params.js';
@@ -23,9 +29,9 @@ import { DesktopTool } from '../../tool.js';
 
 const displayUnitsSchema = z.enum(['none', 'thousands', 'millions', 'billions']);
 const currencySymbolSchema = z.enum(['$', '€', '£', '¥']);
-const numberFormatSchema = z
+export const numberFormatSchema = z
   .object({
-    field: z.string().trim().min(1),
+    field: z.string().trim().min(1).max(255),
     kind: z.enum(['number', 'currency', 'percentage']),
     decimals: z.number().int().min(0).max(2).optional(),
     displayUnits: displayUnitsSchema.optional(),
@@ -55,7 +61,7 @@ const numberFormatSchema = z
     }
   });
 
-const worksheetFormatSchema = z
+export const worksheetFormatSchema = z
   .object({
     worksheetId: objectIdParam('worksheet').trim(),
     showLabels: z.boolean().optional(),
@@ -71,6 +77,7 @@ const paramsSchema = {
 };
 
 type NumberFormat = z.infer<typeof numberFormatSchema>;
+export type WorksheetFormat = z.infer<typeof worksheetFormatSchema>;
 export type WorksheetFormatRequest = {
   showLabels?: boolean;
   numberFormats?: NumberFormat[];
@@ -79,11 +86,40 @@ export type WorksheetFormatRequest = {
 export type FormatWorksheetDocumentResult =
   { ok: true; xml: string } | { ok: false; message: string };
 
-type FormattedWorksheet = {
+export type FormattedWorksheet = {
   worksheetId: string;
   worksheetName: string;
   verified: true;
   readbackWarning?: string;
+};
+
+export type NumberFormatSetting = Omit<NumberFormat, 'field'>;
+
+export type FormatControlBase = {
+  id: string;
+  label: string;
+  disabledReason?: string;
+};
+
+export type ToggleFormatControl = FormatControlBase & {
+  kind: 'toggle';
+  group: 'labels';
+  property: 'showLabels';
+  value: boolean;
+};
+
+export type NumberFormatControl = FormatControlBase & {
+  kind: 'numberFormat';
+  group: 'numberFormats';
+  property: 'numberFormats';
+  field: string;
+  value: NumberFormatSetting | null;
+  customFormat: boolean;
+};
+
+export type FormatOptions = {
+  showLabels?: ToggleFormatControl;
+  numberFormats: NumberFormatControl[];
 };
 
 const title = 'Format';
@@ -95,7 +131,7 @@ export const getFormatWorksheetsTool = (
     server,
     name: 'format-worksheets',
     title,
-    description: 'Set labels and number formats.',
+    description: 'Format labels and numbers.',
     paramsSchema,
     annotations: {
       readOnlyHint: false,
@@ -111,127 +147,131 @@ export const getFormatWorksheetsTool = (
           const sessionResult = resolveSession(session);
           if (sessionResult.isErr()) return sessionResult.error.toErr();
           const executor = await extra.getExecutor(sessionResult.value);
-          const listed = await executor.listWorksheets(extra.signal);
-          if (listed.isErr()) return new DesktopCommandExecutionError(listed.error).toErr();
-
-          const resolved = [];
-          for (const request of worksheets) {
-            const item = resolveItemByNameOrId(
-              'Worksheet',
-              request.worksheetId,
-              listed.value.worksheets ?? [],
-            );
-            if (item.isErr()) return item.error.toErr();
-            resolved.push({
-              request,
-              worksheetId: item.value.id,
-              worksheetName: item.value.name,
-            });
-          }
-
-          const worksheetIds = resolved.map(({ worksheetId }) => worksheetId);
-          if (new Set(worksheetIds).size !== worksheetIds.length) {
-            return new ArgsValidationError(
-              'Worksheet targets must not contain duplicates.',
-            ).toErr();
-          }
-
-          const prepared = [];
-          for (const { request, worksheetId, worksheetName } of resolved) {
-            const document = await executor.getWorksheetDocument(worksheetId, extra.signal);
-            if (document.isErr()) {
-              return new DesktopCommandExecutionError(document.error).toErr();
-            }
-            const edited = formatWorksheetDocument(document.value.xml, {
-              showLabels: request.showLabels,
-              numberFormats: request.numberFormats,
-            });
-            if (!edited.ok) return new ArgsValidationError(edited.message).toErr();
-            prepared.push({
-              worksheetId,
-              worksheetName,
-              xml: edited.xml,
-              sourceHash: sourceSha256(document.value.xml),
-              alreadyFormatted: hasRequestedFormatting(document.value.xml, edited.xml),
-            });
-          }
-
-          const formatted: FormattedWorksheet[] = [];
-          let updatedWorksheetCount = 0;
-          for (const {
-            worksheetId,
-            worksheetName,
-            xml,
-            sourceHash,
-            alreadyFormatted,
-          } of prepared) {
-            if (alreadyFormatted) {
-              formatted.push({ worksheetId, worksheetName, verified: true });
-              continue;
-            }
-            const applied = await withApplyLock(async () => {
-              const latest = await executor.getWorksheetDocument(worksheetId, extra.signal);
-              if (latest.isErr()) return { kind: 'error' as const, error: latest.error };
-              if (sourceSha256(latest.value.xml) !== sourceHash) {
-                return { kind: 'drift' as const };
-              }
-              const result = await executor.applyWorksheetDocument(worksheetId, xml, extra.signal);
-              return result.isErr()
-                ? { kind: 'error' as const, error: result.error }
-                : { kind: 'applied' as const };
-            });
-            if (applied.kind === 'error') {
-              return new DesktopCommandExecutionError(
-                applied.error,
-                earlierUpdatesWarning(updatedWorksheetCount),
-              ).toErr();
-            }
-            if (applied.kind === 'drift') {
-              return new XmlModificationError(
-                `Worksheet "${worksheetName}" changed while formatting was being applied. ${earlierUpdatesWarning(updatedWorksheetCount)}`,
-              ).toErr();
-            }
-
-            const readback = await pollReadback({
-              read: async () => await executor.getWorksheetDocument(worksheetId, extra.signal),
-              settled: (value) =>
-                hasRequestedFormatting(value.xml, xml) &&
-                !isReadbackUnsettled(verifyWorksheetReadback(xml, value.xml)),
-              signal: extra.signal,
-            });
-            if (!readback.ok) {
-              return new DesktopCommandExecutionError(
-                readback.error,
-                earlierUpdatesWarning(updatedWorksheetCount),
-              ).toErr();
-            }
-            // W-24366132: shelf and sort warnings are non-blocking once the poll budget is spent.
-            const lastFindings = verifyWorksheetReadback(xml, readback.value.xml);
-            const onlyWarnings =
-              hasRequestedFormatting(readback.value.xml, xml) &&
-              !lastFindings.some((finding) => finding.severity === 'error');
-            if (!readback.settled && !onlyWarnings) {
-              return new XmlModificationError(
-                `Desktop accepted formatting for "${worksheetName}", but the requested formatting did not survive readback or Tableau dropped worksheet semantics. ${earlierUpdatesWarning(updatedWorksheetCount)}`,
-              ).toErr();
-            }
-            updatedWorksheetCount += 1;
-            const readbackWarning = formatReadbackVerificationWarnings(lastFindings).trim();
-            formatted.push({
-              worksheetId,
-              worksheetName,
-              verified: true,
-              ...(readbackWarning ? { readbackWarning } : {}),
-            });
-          }
-
-          return new Ok({ formatted });
+          return await applyWorksheetFormats({ executor, worksheets, signal: extra.signal });
         },
       });
     },
   });
   return tool;
 };
+
+export async function applyWorksheetFormats({
+  executor,
+  worksheets,
+  signal,
+}: {
+  executor: ExternalApiToolExecutor;
+  worksheets: WorksheetFormat[];
+  signal: AbortSignal;
+}): Promise<Result<{ formatted: FormattedWorksheet[] }, McpToolError>> {
+  const listed = await executor.listWorksheets(signal);
+  if (listed.isErr()) return new DesktopCommandExecutionError(listed.error).toErr();
+
+  const resolved = [];
+  for (const request of worksheets) {
+    const item = resolveItemByNameOrId(
+      'Worksheet',
+      request.worksheetId,
+      listed.value.worksheets ?? [],
+    );
+    if (item.isErr()) return item.error.toErr();
+    resolved.push({
+      request,
+      worksheetId: item.value.id,
+      worksheetName: item.value.name,
+    });
+  }
+
+  const worksheetIds = resolved.map(({ worksheetId }) => worksheetId);
+  if (new Set(worksheetIds).size !== worksheetIds.length) {
+    return new ArgsValidationError('Worksheet targets must not contain duplicates.').toErr();
+  }
+
+  const prepared = [];
+  for (const { request, worksheetId, worksheetName } of resolved) {
+    const document = await executor.getWorksheetDocument(worksheetId, signal);
+    if (document.isErr()) {
+      return new DesktopCommandExecutionError(document.error).toErr();
+    }
+    const edited = formatWorksheetDocument(document.value.xml, {
+      showLabels: request.showLabels,
+      numberFormats: request.numberFormats,
+    });
+    if (!edited.ok) return new ArgsValidationError(edited.message).toErr();
+    prepared.push({
+      worksheetId,
+      worksheetName,
+      xml: edited.xml,
+      sourceHash: sourceSha256(document.value.xml),
+      alreadyFormatted: hasRequestedFormatting(document.value.xml, edited.xml),
+    });
+  }
+
+  const formatted: FormattedWorksheet[] = [];
+  let updatedWorksheetCount = 0;
+  for (const { worksheetId, worksheetName, xml, sourceHash, alreadyFormatted } of prepared) {
+    if (alreadyFormatted) {
+      formatted.push({ worksheetId, worksheetName, verified: true });
+      continue;
+    }
+    const applied = await withApplyLock(async () => {
+      const latest = await executor.getWorksheetDocument(worksheetId, signal);
+      if (latest.isErr()) return { kind: 'error' as const, error: latest.error };
+      if (sourceSha256(latest.value.xml) !== sourceHash) {
+        return { kind: 'drift' as const };
+      }
+      const result = await executor.applyWorksheetDocument(worksheetId, xml, signal);
+      return result.isErr()
+        ? { kind: 'error' as const, error: result.error }
+        : { kind: 'applied' as const };
+    });
+    if (applied.kind === 'error') {
+      return new DesktopCommandExecutionError(
+        applied.error,
+        earlierUpdatesWarning(updatedWorksheetCount),
+      ).toErr();
+    }
+    if (applied.kind === 'drift') {
+      return new XmlModificationError(
+        `Worksheet "${worksheetName}" changed while formatting was being applied. ${earlierUpdatesWarning(updatedWorksheetCount)}`,
+      ).toErr();
+    }
+
+    const readback = await pollReadback({
+      read: async () => await executor.getWorksheetDocument(worksheetId, signal),
+      settled: (value) =>
+        hasRequestedFormatting(value.xml, xml) &&
+        !isReadbackUnsettled(verifyWorksheetReadback(xml, value.xml)),
+      signal: signal,
+    });
+    if (!readback.ok) {
+      return new DesktopCommandExecutionError(
+        readback.error,
+        earlierUpdatesWarning(updatedWorksheetCount),
+      ).toErr();
+    }
+    // W-24366132: shelf and sort warnings are non-blocking once the poll budget is spent.
+    const lastFindings = verifyWorksheetReadback(xml, readback.value.xml);
+    const onlyWarnings =
+      hasRequestedFormatting(readback.value.xml, xml) &&
+      !lastFindings.some((finding) => finding.severity === 'error');
+    if (!readback.settled && !onlyWarnings) {
+      return new XmlModificationError(
+        `Desktop accepted formatting for "${worksheetName}", but the requested formatting did not survive readback or Tableau dropped worksheet semantics. ${earlierUpdatesWarning(updatedWorksheetCount)}`,
+      ).toErr();
+    }
+    updatedWorksheetCount += 1;
+    const readbackWarning = formatReadbackVerificationWarnings(lastFindings).trim();
+    formatted.push({
+      worksheetId,
+      worksheetName,
+      verified: true,
+      ...(readbackWarning ? { readbackWarning } : {}),
+    });
+  }
+
+  return new Ok({ formatted });
+}
 
 export function formatWorksheetDocument(
   worksheetXml: string,
@@ -285,6 +325,101 @@ export function formatWorksheetDocument(
     }
   }
   return { ok: true, xml };
+}
+
+export function readFormatOptions(worksheetXml: string): FormatOptions {
+  const pane = firstElementBounds(worksheetXml, 'pane');
+  const showLabels: ToggleFormatControl | undefined =
+    pane === undefined
+      ? undefined
+      : {
+          id: 'showLabels',
+          kind: 'toggle',
+          group: 'labels',
+          label: 'Show mark labels',
+          property: 'showLabels',
+          value:
+            readStyleFormat(
+              worksheetXml.slice(pane.start, pane.end),
+              'mark',
+              'mark-labels-show',
+            ) === 'true',
+        };
+
+  const panesStart = worksheetXml.search(/<panes\b/);
+  const tableScope = panesStart === -1 ? worksheetXml : worksheetXml.slice(0, panesStart);
+  const measures = listFields(worksheetXml)
+    .map(({ column }) => column)
+    .filter((column, index, columns) => columns.indexOf(column) === index)
+    .filter(
+      (column) =>
+        parseCanonicalColumnRef(column)?.pivot === 'qk' &&
+        numberFormatElements(worksheetXml, column).length > 0,
+    );
+
+  const numberFormats = measures.map((column): NumberFormatControl => {
+    const raw =
+      readStyleFormat(tableScope, 'label', 'text-format', column) ??
+      readStyleFormat(tableScope, 'cell', 'text-format', column);
+    const value = raw === undefined ? undefined : parseNumberFormat(raw);
+    return {
+      id: `numberFormat:${column}`,
+      kind: 'numberFormat',
+      group: 'numberFormats',
+      label: parseCanonicalColumnRef(column)?.localFieldName ?? column,
+      property: 'numberFormats',
+      field: column,
+      value: value ?? null,
+      customFormat: raw !== undefined && value === undefined,
+    };
+  });
+  return { ...(showLabels === undefined ? {} : { showLabels }), numberFormats };
+}
+
+function readStyleFormat(
+  styleOwnerXml: string,
+  element: string,
+  attr: string,
+  field?: string,
+): string | undefined {
+  const rules = styleOwnerXml.matchAll(
+    new RegExp(
+      `<style-rule\\b[^>]*element=(['"])${escapeRegExp(element)}\\1[^>]*>[\\s\\S]*?<\\/style-rule>`,
+      'g',
+    ),
+  );
+  for (const [rule] of rules) {
+    for (const [tag] of rule.matchAll(/<format\b[^>]*\/?\s*>/g)) {
+      if (readXmlAttribute(tag, 'attr') !== attr) continue;
+      if (field !== undefined && readXmlAttribute(tag, 'field') !== field) continue;
+      return readXmlAttribute(tag, 'value');
+    }
+  }
+  return undefined;
+}
+
+function parseNumberFormat(value: string): NumberFormatSetting | undefined {
+  const percentage = /^p0(?:\.(0{1,2}))?%$/.exec(value);
+  if (percentage) return { kind: 'percentage', decimals: percentage[1]?.length ?? 0 };
+
+  const match =
+    /^(n|c"([$€£¥])")#,##0(,{0,3})(?:\.(0{1,2}))?([KMB]?);-(?:"\2")?#,##0\3(?:\.\4)?\5$/.exec(
+      value,
+    );
+  if (!match) return undefined;
+  const [, prefix, currencySymbol, scale, decimalZeros, suffix] = match;
+  const displayUnits = (
+    { '': 'none', ',K': 'thousands', ',,M': 'millions', ',,,B': 'billions' } as const
+  )[`${scale}${suffix}` as '' | ',K' | ',,M' | ',,,B'];
+  if (displayUnits === undefined) return undefined;
+  const decimals = decimalZeros?.length ?? 0;
+  if (prefix === 'n') return { kind: 'number', decimals, displayUnits };
+  return {
+    kind: 'currency',
+    decimals,
+    displayUnits,
+    currencySymbol: currencySymbol as NumberFormatSetting['currencySymbol'],
+  };
 }
 
 function renderNumberFormat(format: NumberFormat): string {
