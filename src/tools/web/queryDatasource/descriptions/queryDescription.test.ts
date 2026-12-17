@@ -1,7 +1,10 @@
 import invariant from '../../../../utils/invariant.js';
 import { queryDatasourceToolDescription20253 } from './queryDescription.2025.3.js';
 import { queryDatasourceToolDescription20261 } from './queryDescription.2026.1.js';
-import { queryDatasourceToolDescription20263 } from './queryDescription.2026.3.js';
+import {
+  queryDatasourceToolDescription20263,
+  queryDatasourceToolSummary20263,
+} from './queryDescription.2026.3.js';
 import { queryDatasourceToolDescription } from './queryDescription.js';
 
 const variants = [
@@ -171,6 +174,18 @@ describe('query-datasource descriptions', () => {
     expect(end).toBeGreaterThan(start);
     expect(end).toBeLessThanOrEqual(2_000);
     for (const rule of QUERY_RULES) expect(rules).toContain(rule);
+  });
+
+  it('keeps the same rules in the short 2026.3 description', () => {
+    expect(queryDatasourceToolSummary20263.length).toBeLessThanOrEqual(2_000);
+    expect(queryDatasourceToolSummary20263.endsWith(rules)).toBe(true);
+    expect(queryDatasourceToolSummary20263).toContain('published or embedded data sources');
+    expect(queryDatasourceToolSummary20263).toContain('Prefer queryable embedded copies');
+    expect(queryDatasourceToolSummary20263).toContain('`workbookLuid`');
+    expect(queryDatasourceToolSummary20263).toContain('Send a query directly.');
+    expect(queryDatasourceToolSummary20263).toContain(
+      'optionally send `{"action":"instructions"}`',
+    );
   });
 
   it('shows how to exclude nulls without adding a second filter on the CONDITION field', () => {

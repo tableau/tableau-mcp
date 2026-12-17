@@ -6,6 +6,7 @@ import { getTableauServerInfo } from './getTableauServerInfo.js';
 import { functionSchema } from './sdks/tableau/apis/vizqlDataServiceApi.js';
 import { RestApi } from './sdks/tableau/restApi.js';
 import { buildWebInstructions, WebMcpServer } from './server.web.js';
+import { queryDatasourceToolDescription20253 } from './tools/web/queryDatasource/descriptions/queryDescription.2025.3.js';
 import { queryDatasourceToolDescription20261 } from './tools/web/queryDatasource/descriptions/queryDescription.2026.1.js';
 import { queryDatasourceToolDescription20263 } from './tools/web/queryDatasource/descriptions/queryDescription.2026.3.js';
 import { queryDatasourceToolDescription } from './tools/web/queryDatasource/descriptions/queryDescription.js';
@@ -103,12 +104,14 @@ describe('query-datasource over the MCP SDK', () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it.each([
-    ['2025.2.0', false, queryDatasourceToolDescription],
-    ['2026.2.0', true, queryDatasourceToolDescription20261],
-    ['2026.3.0', true, queryDatasourceToolDescription20263],
+    ['2025.2.0', false, queryDatasourceToolDescription, false],
+    ['2025.3.0', true, queryDatasourceToolDescription20253, false],
+    ['2026.1.0', true, queryDatasourceToolDescription20261, false],
+    ['2026.2.0', true, queryDatasourceToolDescription20261, false],
+    ['2026.3.0', true, queryDatasourceToolDescription20263, true],
   ] as const)(
     'compacts only the standalone query schema on %s',
-    async (version, acceptsInternalFieldNames, description) => {
+    async (version, acceptsInternalFieldNames, fullDescription, offersInstructions) => {
       useVersion(version);
       const standalone = await listTools('stdio');
       const combined = await listTools('combined');
@@ -117,13 +120,48 @@ describe('query-datasource over the MCP SDK', () => {
 
       const compact = standalone.query.inputSchema;
       const inline = combined.query.inputSchema;
-      expect(standalone.query.description).toBe(description);
-      expect(combined.query.description).toBe(description);
+      expect(combined.query.description).toBe(fullDescription);
       expect(Object.hasOwn(compact.properties ?? {}, 'interpretFieldCaptionsAsFieldNames')).toBe(
         acceptsInternalFieldNames,
       );
       expect(inline).not.toHaveProperty('$defs');
-      expect(expandReferences(compact)).toEqual(inline);
+      expect(inline.required).toEqual(['query']);
+      expect(inline.properties).not.toHaveProperty('action');
+      const expanded = expandReferences(compact);
+
+      if (offersInstructions) {
+        expect(standalone.query.description).toContain('{"action":"instructions"}');
+        expect(standalone.query.description?.length).toBeLessThanOrEqual(2_000);
+        expect(compact).not.toHaveProperty('required');
+        const { required: _required, ...inlineEnvelope } = inline;
+        const query = inline.properties?.query;
+        const datasourceLuid = inline.properties?.datasourceLuid;
+        invariant(query && typeof query === 'object', 'Expected the inline query property');
+        invariant(
+          datasourceLuid && typeof datasourceLuid === 'object',
+          'Expected the inline datasourceLuid property',
+        );
+        expect(expanded).toEqual({
+          ...inlineEnvelope,
+          properties: {
+            ...inline.properties,
+            action: {
+              type: 'string',
+              const: 'instructions',
+              description: 'Set to read the query instructions. Omit it when sending a query.',
+            },
+            query: { ...query, description: 'Required when action is omitted.' },
+            datasourceLuid: {
+              ...datasourceLuid,
+              description:
+                'The data source LUID. For a query, required unless datasource.datasourceLuid is given. Optional for instructions.',
+            },
+          },
+        });
+      } else {
+        expect(standalone.query.description).toBe(fullDescription);
+        expect(expanded).toEqual(inline);
+      }
 
       const json = JSON.stringify(compact);
       // The long list of functions should occur exactly once.
@@ -151,7 +189,7 @@ describe('query-datasource over the MCP SDK', () => {
     expect(await withClient('combined', call)).toEqual(result);
   });
 
-  it('forwards the parsed query with the default TOP direction', async () => {
+  it('accepts direct queries before and after the optional guide and defaults TOP direction', async () => {
     useVersion('2026.3.0');
     const queryDatasource = vi.fn().mockResolvedValue(Ok({ data: [] }));
     const field = { fieldCaption: 'Category' };
@@ -161,28 +199,67 @@ describe('query-datasource over the MCP SDK', () => {
       howMany: 3,
       fieldToMeasure: { fieldCaption: 'Sales', function: 'SUM' },
     };
-    const result = await withClient('stdio', (client) => {
-      vi.mocked(RestApi).mockImplementationOnce(function () {
-        return {
-          signIn: vi.fn(),
-          signOut: vi.fn(),
-          vizqlDataServiceMethods: {
-            queryDatasource,
-            readMetadata: vi.fn().mockResolvedValue(Ok({ data: [field] })),
-          },
-        } as unknown as RestApi;
+    const queryArgs = { datasourceLuid, query: { fields: [field], filters: [top] } };
+    await withClient('stdio', async (client) => {
+      const call = (args: Record<string, unknown>): ReturnType<Client['callTool']> =>
+        client.callTool({ name: 'query-datasource', arguments: args });
+      const mockQueryRestApi = (): void => {
+        vi.mocked(RestApi).mockImplementationOnce(function () {
+          return {
+            signIn: vi.fn(),
+            signOut: vi.fn(),
+            vizqlDataServiceMethods: {
+              queryDatasource,
+              readMetadata: vi.fn().mockResolvedValue(Ok({ data: [field] })),
+            },
+          } as unknown as RestApi;
+        });
+      };
+      mockQueryRestApi();
+      const first = await call(queryArgs);
+      expect(first).toMatchObject({
+        isError: false,
+        content: [{ type: 'text', text: JSON.stringify({ data: [] }) }],
       });
-      return client.callTool({
-        name: 'query-datasource',
-        arguments: { datasourceLuid, query: { fields: [field], filters: [top] } },
+      expect(queryDatasource).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          datasource: { datasourceLuid },
+          query: { fields: [field], filters: [{ ...top, direction: 'TOP' }] },
+        }),
+      );
+
+      vi.mocked(RestApi).mockClear();
+      for (const invalid of [
+        {},
+        { datasourceLuid },
+        { ...queryArgs, action: 'other' },
+        { ...queryArgs, action: 'instructions' },
+        { action: 'instructions', datasourceLuid: 'invalid' },
+        { action: 'instructions', workbookLuid: datasourceLuid },
+        { action: 'instructions', section: 'filters' },
+      ]) {
+        expect((await call(invalid)).isError).toBe(true);
+      }
+      const guide = await call({ action: 'instructions' });
+      expect(guide).toMatchObject({
+        isError: false,
+        content: [{ type: 'text', text: queryDatasourceToolDescription20263 }],
       });
+      expect(await call({ action: 'instructions', datasourceLuid })).toEqual(guide);
+      expect(RestApi).not.toHaveBeenCalled();
+
+      mockQueryRestApi();
+      const otherLuid = 'b64d721a-3400-4387-a660-ab8586c7baec';
+      expect(await call({ ...queryArgs, datasourceLuid: otherLuid })).toEqual(first);
+      expect(queryDatasource).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          datasource: { datasourceLuid: otherLuid },
+          query: { fields: [field], filters: [{ ...top, direction: 'TOP' }] },
+        }),
+      );
+      expect(queryDatasource).toHaveBeenCalledTimes(2);
     });
-    expect(result.isError).toBeFalsy();
-    expect(queryDatasource).toHaveBeenCalledWith(
-      expect.objectContaining({
-        datasource: { datasourceLuid },
-        query: { fields: [field], filters: [{ ...top, direction: 'TOP' }] },
-      }),
-    );
   });
 });

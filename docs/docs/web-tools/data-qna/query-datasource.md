@@ -17,6 +17,12 @@ The standalone Web server, over stdio or HTTP, describes shared query rules once
 Clients that read the schema can follow local `$ref` pointers within the same tool definition.
 The same query arguments and validation apply.
 
+On the standalone Web server with Tableau 2026.3 or later, send queries directly. To read the full
+guide and examples, call `query-datasource` with `{"action":"instructions"}`. This optional call
+returns the guide as plain text and accepts an optional, valid `datasourceLuid`. Omit `action`
+when sending a query. Earlier Tableau versions and the combined server include the full guide in
+the tool description.
+
 ## APIs called
 
 This tool runs its queries against the VizQL Data Service (VDS) API (served by Tableau Cloud or
@@ -48,6 +54,8 @@ data source details from the Tableau REST API. The MCP-layer gate requires the
     [Query Data Source](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_data_sources.htm#query_data_source)
 
 ## Required arguments
+
+These arguments apply when you send a query.
 
 ### `datasourceLuid`
 

@@ -1,8 +1,4 @@
-export const queryDatasourceToolDescription20263 = `# Query Tableau Data Source Tool
-
-Executes VizQL queries against a Tableau data source (identified by \`datasourceLuid\`) to answer business questions, retrieving aggregated and filtered data with proper sorting and grouping.
-
-## Query rules
+const queryRules20263 = `## Query rules
 - Pass "query" as a JSON object, never as a string.
 - Every "fields" entry with "calculation" needs "fieldCaption" set to a NEW name, not an existing field. "fieldAlias" is only a display label.
 - Null checks: ISNULL([X]) or NOT ISNULL([X]). SQL "IS NULL" / "IS NOT NULL" is a syntax error.
@@ -15,7 +11,17 @@ Executes VizQL queries against a Tableau data source (identified by \`datasource
   CONDITION and TOP keep a passing null member; drop it with {"field": {"calculation": "NOT ISNULL([Customer ID])"}, "filterType": "SET", "values": [true], "context": true}.
 - SET filters need at least one value; omit an empty one.
 - sortDirection and sortPriority go on a field, not on "query". Parameters go inside "query"; "limit" stays outside it.
-- binSize works only on measure fields. Otherwise bin with a calculation such as FLOOR([X] / 5) * 5.
+- binSize works only on measure fields. Otherwise bin with a calculation such as FLOOR([X] / 5) * 5.`;
+
+export const queryDatasourceToolSummary20263 = `Run VizQL queries on published or embedded data sources. Prefer queryable embedded copies from \`get-workbook\` and pass \`workbookLuid\`. Send a query directly. For examples and the full guide, optionally send \`{"action":"instructions"}\`.
+
+${queryRules20263}`;
+
+export const queryDatasourceToolDescription20263 = `# Query Tableau Data Source Tool
+
+Executes VizQL queries against a Tableau data source (identified by \`datasourceLuid\`) to answer business questions, retrieving aggregated and filtered data with proper sorting and grouping.
+
+${queryRules20263}
 
 The \`datasourceLuid\` may be a published or an embedded (workbook) data source — including embedded LUIDs from \`get-workbook\`'s \`upstreamDatasources\` (\`datasourceType: 'embedded'\`); prefer the embedded copy when both exist, as it carries the workbook's local field semantics and calculations. Embedded querying must be enabled on the site — when a LUID comes from \`get-workbook\`, its \`queryability.isQueryable\` flag tells you up front whether you can query it (\`false\` → skip, and \`queryability.reason\` explains why); otherwise, querying a data source that isn't enabled returns a clear "not enabled" error. When querying an embedded data source, also pass \`workbookLuid\`: the LUID of the workbook it belongs to (the workbook LUID you passed to \`get-workbook\`). The server configuration may restrict access to embedded data sources based on their workbook.
 
