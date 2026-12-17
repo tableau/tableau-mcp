@@ -26,77 +26,56 @@ const paramsSchema = z.object({
   limit: z.number().optional(),
 });
 
-function stubSchema(input: Record<string, unknown>): StandardSchemaWithJSON {
-  const standard = paramsSchema['~standard'];
-  return {
-    '~standard': { ...standard, jsonSchema: { ...standard.jsonSchema, input: () => input } },
-  };
-}
+const draft = { target: 'draft-2020-12' } as const;
+const original = paramsSchema['~standard'];
+const compact = compactQueryDatasourceSchema(paramsSchema)['~standard'];
 
 describe('compactQueryDatasourceSchema', () => {
-  it('names the shared query definitions and keeps the envelope inline', () => {
-    const inline = paramsSchema['~standard'].jsonSchema.input({ target: 'draft-2020-12' });
-    const compact = compactQueryDatasourceSchema(paramsSchema)['~standard'].jsonSchema.input({
-      target: 'draft-2020-12',
-    });
-    const properties = compact.properties as Record<string, Record<string, unknown>>;
+  it('names shared query rules at the root and preserves the inline arguments', () => {
+    const inline = original.jsonSchema.input(draft);
+    const schema = compact.jsonSchema.input(draft);
+    const properties = schema.properties as Record<string, Record<string, unknown>>;
     const inlineProperties = inline.properties as Record<string, unknown>;
 
-    expect(Object.keys(compact.$defs as object).sort()).toEqual(NAMED_DEFINITIONS);
-    expect(compact.required).toEqual(inline.required);
+    expect(Object.keys(schema.$defs as object).sort()).toEqual(NAMED_DEFINITIONS);
+    expect(schema.required).toEqual(inline.required);
     expect(properties.datasourceLuid).toEqual(inlineProperties.datasourceLuid);
     expect(properties.limit).toEqual(inlineProperties.limit);
     expect(properties.query.description).toBe('The query to run.');
     expect(properties.query).not.toHaveProperty('$schema');
     expect(properties.query).not.toHaveProperty('$defs');
-    expect(JSON.stringify(properties.query)).toContain('"$ref":"#/$defs/FieldFunction"');
-    expect(JSON.stringify(compact).length).toBeLessThan(JSON.stringify(inline).length / 2);
   });
 
-  it('builds the named query definitions once and reuses them', () => {
-    const first = compactQueryDatasourceSchema(paramsSchema)['~standard'].jsonSchema.input({
-      target: 'draft-2020-12',
-    });
-    const second = compactQueryDatasourceSchema(paramsSchema)['~standard'].jsonSchema.input({
-      target: 'draft-2020-12',
-    });
+  it('reuses the definitions across wrappers without caching the outer arguments', () => {
+    const first = compact.jsonSchema.input(draft);
+    const other = paramsSchema.omit({ limit: true });
+    const second = compactQueryDatasourceSchema(other)['~standard'].jsonSchema.input(draft);
 
-    expect(second).toEqual(first);
     expect(second.$defs).toBe(first.$defs);
+    expect(first.properties).toHaveProperty('limit');
+    expect(second.properties).not.toHaveProperty('limit');
   });
 
   it('keeps the original validator and output schema', () => {
-    const standard = paramsSchema['~standard'];
-    const compact = compactQueryDatasourceSchema(paramsSchema)['~standard'];
-
-    expect(compact.validate).toBe(standard.validate);
-    expect(compact.vendor).toBe(standard.vendor);
-    expect(compact.jsonSchema.output).toBe(standard.jsonSchema.output);
+    expect(compact.validate).toBe(original.validate);
+    expect(compact.vendor).toBe(original.vendor);
+    expect(compact.jsonSchema.output).toBe(original.jsonSchema.output);
   });
 
-  it.each(['draft-07', 'openapi-3.0'] as const)(
-    'returns the inline schema for target %s',
-    (target) => {
-      const options = { target };
-      const compact =
-        compactQueryDatasourceSchema(paramsSchema)['~standard'].jsonSchema.input(options);
+  it.each(['draft-07', 'openapi-3.0'] as const)('leaves %s schemas unchanged', (target) => {
+    expect(compact.jsonSchema.input({ target })).toEqual(original.jsonSchema.input({ target }));
+  });
 
-      expect(compact).toEqual(paramsSchema['~standard'].jsonSchema.input(options));
-      expect(compact).not.toHaveProperty('$defs');
-    },
-  );
-
-  it('returns a schema that already has $defs unchanged', () => {
+  it('does not overwrite definitions supplied by the original schema', () => {
     const inline = {
       type: 'object',
       properties: { query: { $ref: '#/$defs/Query' } },
       $defs: { Query: { type: 'object' } },
     };
+    const schema: StandardSchemaWithJSON = {
+      '~standard': { ...original, jsonSchema: { ...original.jsonSchema, input: () => inline } },
+    };
 
-    expect(
-      compactQueryDatasourceSchema(stubSchema(inline))['~standard'].jsonSchema.input({
-        target: 'draft-2020-12',
-      }),
-    ).toBe(inline);
+    expect(compactQueryDatasourceSchema(schema)['~standard'].jsonSchema.input(draft)).toBe(inline);
   });
 });

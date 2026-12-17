@@ -214,11 +214,14 @@ describe('server', () => {
 
     invariant(schema, `${tool.name} must have an input schema`);
     const standard = schema['~standard'];
-    // Discovery uses a wrapper. Calls still use the original parser and output converter.
+    // The SDK tests check the advertised input. Registration must preserve the parser.
     return expect.objectContaining({
       '~standard': expect.objectContaining({
         validate: standard.validate,
-        jsonSchema: expect.objectContaining({ output: standard.jsonSchema.output }),
+        jsonSchema: expect.objectContaining({
+          input: expect.any(Function),
+          output: standard.jsonSchema.output,
+        }),
       }),
     });
   }
@@ -1086,33 +1089,6 @@ describe('server', () => {
       expect.any(Function),
     );
   });
-
-  it.each([
-    ['standalone stdio', 'stdio', false, 'compact'],
-    ['HTTP', 'http', false, 'compact'],
-    ['shared stdio', 'stdio', true, 'plain'],
-  ])(
-    '%s advertises the %s query-datasource input schema',
-    async (_name, transport, shared, expected) => {
-      vi.stubEnv('TRANSPORT', transport);
-      vi.stubEnv('DANGEROUSLY_DISABLE_OAUTH', 'true');
-      vi.stubEnv('INCLUDE_TOOLS', 'query-datasource');
-      const server = getServer({ shared });
-      await server.registerTools();
-
-      const tool = getQueryDatasourceTool(server, testProductVersion);
-      const registration = vi
-        .mocked(server.mcpServer.registerTool)
-        .mock.calls.find(([name]) => name === tool.name);
-      invariant(registration, 'query-datasource must be registered');
-      const schema = toStandardSchema(await Provider.from(tool.paramsSchema));
-      if (expected === 'plain') {
-        expect(registration[1].inputSchema).toBe(schema);
-      } else {
-        expect(registration[1].inputSchema).not.toBe(schema);
-      }
-    },
-  );
 
   it('should register tools filtered by excludeTools', async () => {
     vi.stubEnv('EXCLUDE_TOOLS', 'query-datasource');

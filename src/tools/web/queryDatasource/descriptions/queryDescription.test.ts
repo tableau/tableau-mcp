@@ -1,3 +1,4 @@
+import invariant from '../../../../utils/invariant.js';
 import { queryDatasourceToolDescription20253 } from './queryDescription.2025.3.js';
 import { queryDatasourceToolDescription20261 } from './queryDescription.2026.1.js';
 import { queryDatasourceToolDescription20263 } from './queryDescription.2026.3.js';
@@ -65,28 +66,23 @@ const EMBEDDED_DATASOURCE = [
   'also pass `workbookLuid`',
 ];
 
-const QUERY_RULES_HEADING = '## Query rules';
-
-// One distinctive phrase per 2026.3 query rule. Each rule targets a tool error models made.
+// Keep the actionable part of each rule. Check the filter examples as data below.
 const QUERY_RULES = [
-  QUERY_RULES_HEADING,
-  'Pass "query" as a JSON object, never as a string.',
+  'Pass "query" as a JSON object, never as a string',
   'Every "fields" entry with "calculation" needs "fieldCaption" set to a NEW name',
-  'SQL "IS NULL" / "IS NOT NULL" is a syntax error.',
+  'ISNULL([X]) or NOT ISNULL([X])',
+  'SQL "IS NULL" / "IS NOT NULL" is a syntax error',
   'SUM([Sales]) / MIN({FIXED [Region] : SUM([Sales])})',
-  'need "tableCalculation" with "tableCalcType": "CUSTOM".',
-  'Merge two CONDITIONs into one calculation.',
+  'need "tableCalculation" with "tableCalcType": "CUSTOM"',
+  'One filter per field',
+  'Merge two CONDITIONs into one calculation',
   'Drop nulls with a SET filter, "values": [null], "exclude": true, except on a field with a CONDITION or TOP filter',
-  'use one QUANTITATIVE_DATE range (YYYY-MM-DD).',
-  // A date-only maxDate on a datetime field is midnight, so the raw filter drops the last day.
-  'On a datetime field filter {"calculation": "DATE([X])"}; a raw maxDate is midnight and drops that day.',
-  // A CONDITION or TOP filter keeps the null member when it passes the test.
-  'CONDITION and TOP keep a passing null member; drop it with {"field": {"calculation": "NOT ISNULL([Customer ID])"}, "filterType": "SET", "values": [true], "context": true}',
-  'Use a CONDITION filter with comparison and value INSIDE "condition"',
-  'SET filters need at least one value; omit an empty one.',
-  'sortDirection and sortPriority go on a field, not on "query".',
-  'Parameters go inside "query"; "limit" stays outside it.',
-  'binSize works only on measure fields.',
+  'use one QUANTITATIVE_DATE range (YYYY-MM-DD)',
+  'On a datetime field filter {"calculation": "DATE([X])"}; a raw maxDate is midnight and drops that day',
+  'SET filters need at least one value; omit an empty one',
+  'sortDirection and sortPriority go on a field, not on "query"',
+  'Parameters go inside "query"; "limit" stays outside it',
+  'binSize works only on measure fields',
 ];
 
 // 2026.1 text that 2026.3 drops or shortens to make room for its query rules, each because the
@@ -165,22 +161,41 @@ describe('query-datasource descriptions', () => {
     }
   });
 
-  const queryRulesBlock = (): { end: number; text: string } => {
-    const start = queryDatasourceToolDescription20263.indexOf(QUERY_RULES_HEADING);
-    const end = queryDatasourceToolDescription20263.indexOf('\n\n', start);
-    expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
-    return { end, text: queryDatasourceToolDescription20263.slice(start, end) };
-  };
+  const start = queryDatasourceToolDescription20263.indexOf('## Query rules');
+  const end = queryDatasourceToolDescription20263.indexOf('\n\n', start);
+  const rules = queryDatasourceToolDescription20263.slice(start, end);
 
-  it('2026.3 keeps every query rule in its rules block', () => {
-    const { text } = queryRulesBlock();
-    for (const rule of QUERY_RULES) expect(text).toContain(rule);
+  // Some clients show only the opening of a long tool description.
+  it('keeps the complete 2026.3 query rules within the first 2,000 characters', () => {
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    expect(end).toBeLessThanOrEqual(2_000);
+    for (const rule of QUERY_RULES) expect(rules).toContain(rule);
   });
 
-  // Some clients show the model only the first 2000 characters of a long description.
-  it('2026.3 ends its query rules within the first 2000 characters', () => {
-    expect(queryRulesBlock().end).toBeLessThanOrEqual(2000);
+  it('shows how to exclude nulls without adding a second filter on the CONDITION field', () => {
+    function filterAfter(instruction: string): unknown {
+      const json = rules
+        .split(instruction)[1]
+        ?.trimStart()
+        .match(/^\{.*\}/)?.[0];
+      invariant(json, `Expected a filter example after "${instruction}"`);
+      return JSON.parse(json);
+    }
+
+    expect(
+      filterAfter('Use a CONDITION filter with comparison and value INSIDE "condition":'),
+    ).toEqual({
+      field: { fieldCaption: 'Customer ID' },
+      filterType: 'CONDITION',
+      condition: { fieldCaption: 'Order ID', function: 'COUNTD', comparison: '>=', value: 10 },
+    });
+    expect(filterAfter('CONDITION and TOP keep a passing null member; drop it with')).toEqual({
+      field: { calculation: 'NOT ISNULL([Customer ID])' },
+      filterType: 'SET',
+      values: [true],
+      context: true,
+    });
   });
 
   it('2026.1 and 2026.3 differ only in the opening, the text the query rules replace, and the withNewSession version note', () => {
