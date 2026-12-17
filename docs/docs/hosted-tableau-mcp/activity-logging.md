@@ -6,7 +6,7 @@ sidebar_position: 3
 
 Starting in December 2026, when a user works with Tableau through an AI assistant on hosted Tableau MCP, each tool call can be written as one audit event. The event is attributed to the user who made the call and sent to the Tableau Cloud [Activity Log](https://help.tableau.com/current/online/en-us/activity_log_overview.htm).
 
-Recording does not change the result of a tool call. If logging fails, the tool call still succeeds. 
+Recording does not change the result of a tool call. If logging fails, the success or failure of the tool call is unchanged. 
 
 For field details, see the **[Activity Log site event type reference](https://help.tableau.com/current/online/en-us/activity_log_schema.htm#mcp-tool-call)**.
 
