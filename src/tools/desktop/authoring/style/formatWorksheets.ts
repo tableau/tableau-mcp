@@ -131,7 +131,7 @@ export const getFormatWorksheetsTool = (
     server,
     name: 'format-worksheets',
     title,
-    description: 'Set labels and number formats.',
+    description: 'Format labels and numbers.',
     paramsSchema,
     annotations: {
       readOnlyHint: false,

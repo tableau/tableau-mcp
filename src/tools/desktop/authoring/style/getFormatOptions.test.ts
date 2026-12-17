@@ -44,12 +44,13 @@ describe('get-format-options tool', () => {
   });
 
   it('reads the labels toggle and number formats of a sheet with nothing on Color', async () => {
-    const { result, executor } = await callTool(['Sales by Category']);
+    const { result, executor } = await callTool(['worksheet-1']);
 
     expect(body(result)).toEqual({
-      sheets: [
+      worksheets: [
         {
-          sheet: 'Sales by Category',
+          worksheetId: 'worksheet-1',
+          worksheetName: 'Sales by Category',
           controls: [
             {
               id: 'showLabels',
@@ -77,7 +78,7 @@ describe('get-format-options tool', () => {
   });
 
   it('lists member colors with current colors and null palette defaults', async () => {
-    const { result } = await callTool(['L1'], {
+    const { result } = await callTool(['ws-1'], {
       sheetXml: worksheetXml(),
       datasource: datasourceDoc({
         instances: STRING_CI,
@@ -112,7 +113,7 @@ describe('get-format-options tool', () => {
       '<style />',
       "<style><style-rule element='label'><format attr='text-format' field='[superstore].[sum:Sales:qk]' value='p0%'/></style-rule></style>",
     );
-    const { result } = await callTool(['L1'], { sheetXml });
+    const { result } = await callTool(['ws-1'], { sheetXml });
 
     expect(controls(result).map(({ group }) => group)).toEqual([
       'labels',
@@ -123,7 +124,7 @@ describe('get-format-options tool', () => {
 
   it('caps the members at 24 and flags the rest as truncated', async () => {
     const members = Array.from({ length: 30 }, (_, index) => `Member ${index}`);
-    const { result } = await callTool(['L1'], { sheetXml: worksheetXml(), members });
+    const { result } = await callTool(['ws-1'], { sheetXml: worksheetXml(), members });
 
     const colors = controls(result).find(({ kind }) => kind === 'memberColors');
     expect(colors?.members).toHaveLength(24);
@@ -131,7 +132,7 @@ describe('get-format-options tool', () => {
   });
 
   it('returns a disabled colors control when the field on Color is unsupported', async () => {
-    const { result, executor } = await callTool(['L1'], {
+    const { result, executor } = await callTool(['ws-1'], {
       sheetXml: worksheetXml({
         panes: ['[superstore].[io:Sub-Category Set:nk]'],
         instances: [SET_CI],
@@ -153,7 +154,7 @@ describe('get-format-options tool', () => {
   });
 
   it('returns a disabled colors control when the datasource is not in the workbook', async () => {
-    const { result } = await callTool(['L1'], {
+    const { result } = await callTool(['ws-1'], {
       sheetXml: worksheetXml(),
       executorOverrides: {
         listWorkbookDatasources: vi.fn().mockResolvedValue(Ok({ datasources: [] })),
@@ -167,7 +168,7 @@ describe('get-format-options tool', () => {
   });
 
   it('returns a disabled colors control and keeps the other controls when the datasource read fails', async () => {
-    const { result } = await callTool(['L1'], {
+    const { result } = await callTool(['ws-1'], {
       sheetXml: worksheetXml(),
       executorOverrides: {
         getDatasourceDocument: vi.fn().mockResolvedValue(
@@ -189,7 +190,7 @@ describe('get-format-options tool', () => {
 
   it('flags the members as truncated when the data read hits the row limit', async () => {
     const members = Array.from({ length: DATA_MAX_ROWS }, (_, index) => `Member ${index % 3}`);
-    const { result } = await callTool(['L1'], { sheetXml: worksheetXml(), members });
+    const { result } = await callTool(['ws-1'], { sheetXml: worksheetXml(), members });
 
     const colors = controls(result).find(({ kind }) => kind === 'memberColors');
     expect(colors?.members).toHaveLength(3);
@@ -197,31 +198,28 @@ describe('get-format-options tool', () => {
   });
 
   it('reads each datasource once across sheets', async () => {
-    const { result, executor } = await callTool(['L1', 'Sales by Category'], {
+    const { result, executor } = await callTool(['ws-1', 'worksheet-1'], {
       sheetXml: worksheetXml(),
     });
 
-    expect(body(result).sheets).toHaveLength(2);
+    expect(body(result).worksheets).toHaveLength(2);
     expect(executor.listWorkbookDatasources).toHaveBeenCalledTimes(1);
     expect(executor.getDatasourceDocument).toHaveBeenCalledTimes(1);
   });
 
-  it('returns no controls for an unknown worksheet and still reads the others', async () => {
-    const { result, executor } = await callTool(['Missing', 'Sales by Category']);
+  it('returns no controls for an unknown worksheet id and still reads the others', async () => {
+    const { result, executor } = await callTool(['Sales by Category', 'worksheet-1']);
 
-    const { sheets } = body(result);
-    expect(sheets.map((entry: { sheet: string }) => entry.sheet)).toEqual([
-      'Missing',
-      'Sales by Category',
-    ]);
-    expect(sheets[0].controls).toEqual([]);
-    expect(sheets[1].controls.length).toBeGreaterThan(0);
+    const { worksheets } = body(result);
+    expect(worksheets[0]).toEqual({ worksheetId: 'Sales by Category', controls: [] });
+    expect(worksheets[1].worksheetId).toBe('worksheet-1');
+    expect(worksheets[1].controls.length).toBeGreaterThan(0);
     expect(executor.getWorksheetDocument).toHaveBeenCalledTimes(1);
   });
 });
 
 async function callTool(
-  worksheets: string[],
+  worksheetIds: string[],
   {
     sheetXml = WORKSHEET_XML,
     datasource = datasourceDoc({ instances: STRING_CI }),
@@ -264,7 +262,7 @@ async function callTool(
   };
   const tool = getGetFormatOptionsTool(new DesktopMcpServer());
   const callback = await Provider.from(tool.callback);
-  const result = await callback({ session: '12345', worksheets }, extra);
+  const result = await callback({ session: '12345', worksheetIds }, extra);
   return { result, executor };
 }
 
@@ -275,5 +273,5 @@ function body(result: CallToolResult): Record<string, any> {
 }
 
 function controls(result: CallToolResult): Array<Record<string, any>> {
-  return body(result).sheets[0].controls;
+  return body(result).worksheets[0].controls;
 }

@@ -65,15 +65,15 @@ describe('format-workbook tool', () => {
 
   it('routes each change to its formatter and returns every receipt', async () => {
     const result = await callTool([
-      { sheet: 'Sales', showLabels: true, colors: { Furniture: '#ff0000' } },
-      { sheet: 'Overview', cornerRadius: 8 },
+      { sheetId: 'ws-1', showLabels: true, colors: { Furniture: '#ff0000' } },
+      { sheetId: 'db-1', cornerRadius: 8 },
     ]);
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toEqual({
       worksheets: [{ worksheetId: 'ws-1', worksheetName: 'Sales', verified: true }],
-      memberColors: [MEMBER_COLORS_RESULT],
+      memberColors: [{ worksheetId: 'ws-1', ...MEMBER_COLORS_RESULT }],
       dashboards: [DASHBOARD_RESULT],
     });
     expect(applyWorksheetFormats).toHaveBeenCalledWith(
@@ -97,8 +97,8 @@ describe('format-workbook tool', () => {
 
   it('formats every worksheet change in one preflighted batch', async () => {
     await callTool([
-      { sheet: 'Sales', showLabels: true },
-      { sheet: 'Profit', numberFormats: [{ field: 'Profit', kind: 'number', decimals: 0 }] },
+      { sheetId: 'ws-1', showLabels: true },
+      { sheetId: 'ws-2', numberFormats: [{ field: 'Profit', kind: 'number', decimals: 0 }] },
     ]);
 
     expect(applyWorksheetFormats).toHaveBeenCalledTimes(1);
@@ -111,8 +111,8 @@ describe('format-workbook tool', () => {
     );
 
     const result = await callTool([
-      { sheet: 'Sales', showLabels: true },
-      { sheet: 'Overview', cornerRadius: 8 },
+      { sheetId: 'ws-1', showLabels: true },
+      { sheetId: 'db-1', cornerRadius: 8 },
     ]);
 
     expect(result.isError).toBe(true);
@@ -128,8 +128,8 @@ describe('format-workbook tool', () => {
     );
 
     const result = await callTool([
-      { sheet: 'Sales', showLabels: true },
-      { sheet: 'Overview', cornerRadius: 8 },
+      { sheetId: 'ws-1', showLabels: true },
+      { sheetId: 'db-1', cornerRadius: 8 },
     ]);
 
     expect(result.isError).toBe(true);
@@ -138,23 +138,19 @@ describe('format-workbook tool', () => {
   });
 
   it.each([
-    ['sets nothing', { sheet: 'Sales' }, 'sets nothing'],
+    ['sets nothing', { sheetId: 'ws-1' }, 'sets nothing'],
     [
       'mixes dashboard and worksheet',
-      { sheet: 'Overview', cornerRadius: 8, showLabels: true },
+      { sheetId: 'db-1', cornerRadius: 8, showLabels: true },
       'mixes',
     ],
-    ['targets an unknown sheet', { sheet: 'Missing', showLabels: true }, 'Missing'],
+    ['targets an unknown sheet', { sheetId: 'Missing', showLabels: true }, 'Missing'],
     [
       'sends a currency format without a symbol',
-      { sheet: 'Sales', numberFormats: [{ field: 'Sales', kind: 'currency' }] },
+      { sheetId: 'ws-1', numberFormats: [{ field: 'Sales', kind: 'currency' }] },
       'currencySymbol',
     ],
-    [
-      'sends an out-of-range corner radius',
-      { sheet: 'Overview', cornerRadius: 500 },
-      'cornerRadius',
-    ],
+    ['sends an out-of-range corner radius', { sheetId: 'db-1', cornerRadius: 500 }, 'cornerRadius'],
   ])('rejects a change that %s before applying anything', async (_case, change, message) => {
     const result = await callTool([change]);
 
@@ -167,7 +163,7 @@ describe('format-workbook tool', () => {
   });
 
   it('rounds only the named zones when zone ids are given', async () => {
-    await callTool([{ sheet: 'Overview', cornerRadius: 4, zoneIds: ['3'] }]);
+    await callTool([{ sheetId: 'db-1', cornerRadius: 4, zoneIds: ['3'] }]);
 
     expect(applyDashboardZoneFormat).toHaveBeenCalledWith(
       expect.objectContaining({ request: { cornerRadius: 4, scope: 'zoneIds', zoneIds: ['3'] } }),
