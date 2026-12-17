@@ -3,14 +3,13 @@ import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
-import { resolveItemByNameOrId } from '../../../../desktop/externalApi/toolUtils.js';
 import { parseCanonicalColumnRef } from '../../../../desktop/metadata/field-resolver.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import { extractColorMaps } from '../../../../desktop/validation/colorMapReadback.js';
 import { decodedId } from '../../../../desktop/wrappers/readColorMapsBack.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { sessionParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import {
   type FormatControlBase,
@@ -24,7 +23,7 @@ import { resolveColorTarget } from './memberColorsTarget.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  worksheets: z.array(z.string().trim().min(1).max(255)).min(1).max(12),
+  worksheetIds: z.array(objectIdParam('worksheet').trim().min(1).max(255)).min(1).max(12),
 };
 
 const MEMBER_LIMIT = 24;
@@ -41,7 +40,11 @@ export type MemberColorsControl = FormatControlBase & {
 
 export type FormatControl = ToggleFormatControl | NumberFormatControl | MemberColorsControl;
 
-export type SheetFormatControls = { sheet: string; controls: FormatControl[] };
+export type WorksheetFormatControls = {
+  worksheetId: string;
+  worksheetName?: string;
+  controls: FormatControl[];
+};
 
 type DatasourceReads = {
   inventory?: ReturnType<ExternalApiToolExecutor['listWorkbookDatasources']>;
@@ -64,10 +67,10 @@ export const getGetFormatOptionsTool = (
       idempotentHint: true,
       openWorldHint: false,
     },
-    callback: async ({ session, worksheets }, extra): Promise<CallToolResult> => {
-      return await tool.logAndExecute<{ sheets: SheetFormatControls[] }>({
+    callback: async ({ session, worksheetIds }, extra): Promise<CallToolResult> => {
+      return await tool.logAndExecute<{ worksheets: WorksheetFormatControls[] }>({
         extra,
-        args: { session, worksheets },
+        args: { session, worksheetIds },
         callback: async () => {
           const sessionResult = resolveSession(session);
           if (sessionResult.isErr()) return sessionResult.error.toErr();
@@ -76,25 +79,26 @@ export const getGetFormatOptionsTool = (
           if (listed.isErr()) return new DesktopCommandExecutionError(listed.error).toErr();
 
           const datasourceReads: DatasourceReads = { documents: new Map() };
-          const sheets: SheetFormatControls[] = [];
-          for (const name of worksheets) {
-            const item = resolveItemByNameOrId('Worksheet', name, listed.value.worksheets ?? []);
-            if (item.isErr()) {
-              sheets.push({ sheet: name, controls: [] });
+          const results: WorksheetFormatControls[] = [];
+          for (const worksheetId of worksheetIds) {
+            const worksheet = (listed.value.worksheets ?? []).find(({ id }) => id === worksheetId);
+            if (worksheet === undefined) {
+              results.push({ worksheetId, controls: [] });
               continue;
             }
-            const document = await executor.getWorksheetDocument(item.value.id, extra.signal);
+            const document = await executor.getWorksheetDocument(worksheet.id, extra.signal);
             if (document.isErr()) return new DesktopCommandExecutionError(document.error).toErr();
             const { showLabels, numberFormats } = readFormatOptions(document.value.xml);
             const colors = await readMemberColorsControl({
               executor,
-              worksheetName: item.value.name,
+              worksheetId: worksheet.id,
               worksheetXml: document.value.xml,
               datasourceReads,
               signal: extra.signal,
             });
-            sheets.push({
-              sheet: item.value.name,
+            results.push({
+              worksheetId: worksheet.id,
+              worksheetName: worksheet.name,
               controls: [
                 ...(showLabels === undefined ? [] : [showLabels]),
                 ...(colors === undefined ? [] : [colors]),
@@ -102,7 +106,7 @@ export const getGetFormatOptionsTool = (
               ],
             });
           }
-          return new Ok({ sheets });
+          return new Ok({ worksheets: results });
         },
       });
     },
@@ -112,13 +116,13 @@ export const getGetFormatOptionsTool = (
 
 async function readMemberColorsControl({
   executor,
-  worksheetName,
+  worksheetId,
   worksheetXml,
   datasourceReads,
   signal,
 }: {
   executor: ExternalApiToolExecutor;
-  worksheetName: string;
+  worksheetId: string;
   worksheetXml: string;
   datasourceReads: DatasourceReads;
   signal: AbortSignal;
@@ -159,7 +163,7 @@ async function readMemberColorsControl({
 
   const data =
     target.datatype === 'string'
-      ? await readDataMembers({ executor, worksheetName, target, signal })
+      ? await readDataMembers({ executor, worksheetId, target, signal })
       : undefined;
   const documentRead =
     datasourceReads.documents.get(datasourceId) ??
