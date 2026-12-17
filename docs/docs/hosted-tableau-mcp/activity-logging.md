@@ -8,7 +8,7 @@ Starting in December 2026, when a user works with Tableau through an AI assistan
 
 Recording does not change the result of a tool call. If logging fails, the tool call still succeeds. 
 
-For field details, see the **[Activity Log site event type reference](https://help.tableau.com/current/online/en-us/activity_log_schema.htm#mcptoolcall)**.
+For field details, see the **[Activity Log site event type reference](https://help.tableau.com/current/online/en-us/activity_log_schema.htm#mcp-tool-call)**.
 
 
 ## What is recorded
@@ -31,12 +31,6 @@ This happens only when activity logging is turned on for that pod.
 ## Limits and Reliability
 
 Delivery is best effort. Do not treat the log as a complete record of every tool call.
-
-- Events are buffered and written about once a second. An event can be dropped if the buffer exceeds 8MB or a single line is larger than 15K. 
-- The event buffer holds 10,000 in-progress events. Any new events after the first 9,000 are not recorded until the buffer drops below that number.
-- A request that is stopped before it finishes, for example because the pod restarts, writes no event. 
-- Calls that fail before a tool-call executes or where the user cannot be determined are not recorded.
-- Events still in the buffer are flushed when the service shuts down.
 
 ## Where to look
 
