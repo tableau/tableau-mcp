@@ -14,15 +14,15 @@ bind-template({
     "template": "trend-line-chart",
     "title": "Profit — monthly trend",      // ≤80 chars
     "bindings": [
-      { "slot_id": "field_base_2", "field": "Order Date" }, // card.timeField
-      { "slot_id": "field_base_1", "field": "Profit" },     // card.measure
-      { "slot_id": "field_base_3", "field": "Region" }      // card.breakdownDimension
+      { "slotId": "field_base_2", "field": "Order Date" },  // card.timeField
+      { "slotId": "field_base_1", "field": "Profit" },      // card.measure
+      { "slotId": "field_base_3", "field": "Region" }       // card.breakdownDimension
     ],
     "confidence": 0.95,
     "sort": { "by": "Profit", "direction": "desc" },        // optional
-    "top_n": 5                                              // optional
+    "topN": 5                                               // optional
   },
-  "auto_apply": true
+  "autoApply": true
 })
 ```
 
@@ -37,18 +37,18 @@ The `InsightCard` payload maps 1:1 onto manifest slot kinds:
 | `measure` | `quantitative` | default derivation comes from the manifest (usually `sum`) |
 | `timeField` | `temporal` | a string month (`YYYY-MM`) is rejected as a kind mismatch — no template currently sets `temporal_from_string` |
 | `breakdownDimension` | `categorical` | drives bar/ranking/waterfall category slots |
-| `contributors` (count) | `top_n` | "top 5 drivers" = `top_n: 5` + `sort` desc by the measure |
+| `contributors` (count) | `topN` | "top 5 drivers" = `topN: 5` + `sort` desc by the measure |
 
 ## Routing table: insight shape → template → bindings
 
 Recommended launch set (all `fast_path_eligible`, live render-verified):
 
-| Insight shape | Template | Required bindings (slot_id ← card field) |
+| Insight shape | Template | Required bindings (slotId ← card field) |
 |---|---|---|
 | Trend / "X trended up 12%" (`series` present) | `trend-line-chart` | `field_base_2` ← timeField, `field_base_1` ← measure, `field_base_3` ← breakdownDimension |
 | Single number / KPI delta (`headline`+`deltaPct`) | `kpi-text` | `field_base_1` ← measure |
 | Magnitude / "biggest category" (`breakdown`) | `magnitude-simple-bar` | `field_base_1` ← breakdownDimension, `field_base_2` ← measure |
-| Top contributors / drivers (`contributors`) | `ranking-ordered-bar` | `field_base_1` ← breakdownDimension, `field_base_2` ← measure, + `sort`/`top_n` |
+| Top contributors / drivers (`contributors`) | `ranking-ordered-bar` | `field_base_1` ← breakdownDimension, `field_base_2` ← measure, + `sort`/`topN` |
 | Share of total (part-to-whole) | `part-to-whole-pie-chart` | `field_base_1` ← breakdownDimension, `field_base_2` ← measure |
 | Contribution to a change (share-of-swing) | `part-to-whole-waterfall` | `field_base_2` ← breakdownDimension, `field_base_1_sum` and `field_base_1_none` ← measure (sort defaults DESC by measure) |
 

@@ -195,7 +195,7 @@ describe('set-member-colors tool', () => {
         'Set 2 member color(s) for Category in datasource superstore: Furniture -> #ff0000; Technology -> #0000ff. ' +
         'Read back the datasource document: every requested member color matched.',
       field: 'Category',
-      datasource: 'superstore',
+      datasourceId: 'superstore',
       colors: [
         { member: 'Furniture', color: '#ff0000' },
         { member: 'Technology', color: '#0000ff' },

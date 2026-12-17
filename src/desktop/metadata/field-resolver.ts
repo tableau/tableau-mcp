@@ -390,7 +390,11 @@ export function resolveUniqueDatasourceNameFromWorkbook(
 }
 
 // The External Client API datasource id is the URL-encoded datasource name.
-function decodeDatasourceId(id: string): string {
+export function datasourceIdFromName(name: string): string {
+  return encodeURIComponent(name);
+}
+
+export function decodeDatasourceId(id: string): string {
   try {
     return decodeURIComponent(id);
   } catch {

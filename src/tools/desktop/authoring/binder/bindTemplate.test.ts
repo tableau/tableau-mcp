@@ -682,7 +682,7 @@ const boundWithTopNResult: BinderResult = {
   ...boundViaProposalResult,
   args: {
     ...boundViaProposalResult.args,
-    top_n: 10,
+    topN: 10,
   },
 };
 const boundWithSortAndTopNResult: BinderResult = {
@@ -690,7 +690,7 @@ const boundWithSortAndTopNResult: BinderResult = {
   args: {
     ...boundViaProposalResult.args,
     sort: { by: 'Sales', direction: 'desc' },
-    top_n: 10,
+    topN: 10,
   },
 };
 // Declarative-filter (order-of-operations) fixtures. READ workbook carries product/region/sales
@@ -806,7 +806,7 @@ const boundM7TopNContextFilterResult: BinderResult = {
       Region: '[M7].[none:product:nk]',
       Sales: '[M7].[sum:sales:qk]',
     },
-    top_n: 10,
+    topN: 10,
     filters: [{ field: 'Region', context: true }],
   },
 };
@@ -6267,7 +6267,7 @@ describe('bindTemplateTool autoApply gate', () => {
     );
   });
 
-  it('autoApply=true splices proposal top_n into the applied workbook XML', async () => {
+  it('autoApply=true splices proposal topN into the applied workbook XML', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       bind: boundWithTopNResult,
       inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
@@ -6288,7 +6288,7 @@ describe('bindTemplateTool autoApply gate', () => {
     );
   });
 
-  it('autoApply=true splices proposal sort and top_n together in one apply', async () => {
+  it('autoApply=true splices proposal sort and topN together in one apply', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       bind: boundWithSortAndTopNResult,
       inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
@@ -6311,7 +6311,7 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(xml).toMatch(/function='end'\s+end='top'\s+count='10'/);
   });
 
-  it('splices a context Region filter AFTER top_n, declares its CI, adds it to <slices>, and shows a filter card', async () => {
+  it('splices a context Region filter AFTER topN, declares its CI, adds it to <slices>, and shows a filter card', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       bind: boundM7TopNContextFilterResult,
       inject: { ok: true, xml: INJECTED_M7_RANKING_XML },
@@ -10730,7 +10730,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
   it.each([
     ['a filter', { filters: [{ field: 'Region', values: ['Region 1'] }] }],
     ['a context filter', { filters: [{ field: 'Region', values: ['Region 1'], context: true }] }],
-    ['top_n', { top_n: 5 }],
+    ['topN', { topN: 5 }],
     [
       'an AVG derivation',
       {

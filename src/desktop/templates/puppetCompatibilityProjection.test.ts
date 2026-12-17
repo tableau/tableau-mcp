@@ -222,7 +222,7 @@ describe('createPuppetCompatibilityProjection', () => {
         templateParameters: result.args.templateParameters,
         fieldMapping: result.args.fieldMapping,
         templateSlots: catalogValue.snapshot.descriptor.slots,
-        optionalFieldPrunes: result.args.optional_field_prunes,
+        optionalFieldPrunes: result.args.optionalFieldPrunes,
         applyNonce: 'waterfall-raw-slots',
       });
       expect(injected.ok).toBe(true);
@@ -476,8 +476,8 @@ describe('createPuppetCompatibilityProjection', () => {
         templateParameters: result.args.templateParameters,
         fieldMapping: result.args.fieldMapping,
         templateSlots: catalogValue.snapshot.descriptor.slots,
-        optionalFieldPrunes: result.args.optional_field_prunes,
-        dateparseAxis: result.args.dateparse_axis,
+        optionalFieldPrunes: result.args.optionalFieldPrunes,
+        dateparseAxis: result.args.dateparseAxis,
         applyNonce: `${testCase.template}-raw-slots`,
       });
 
@@ -550,7 +550,7 @@ describe('createPuppetCompatibilityProjection', () => {
       templateParameters: result.args.templateParameters,
       fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
-      optionalFieldPrunes: result.args.optional_field_prunes,
+      optionalFieldPrunes: result.args.optionalFieldPrunes,
       applyNonce: 'quota-attainment-bullet-actual-target',
     });
     expect(injected.ok).toBe(true);
@@ -698,7 +698,7 @@ describe('createPuppetCompatibilityProjection', () => {
       fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'advanced-histogram',
-      histogramBinSize: result.args.bin_size,
+      histogramBinSize: result.args.binSize,
     });
     expect(injected.ok).toBe(true);
     if (!injected.ok) return;
@@ -815,7 +815,7 @@ describe('createPuppetCompatibilityProjection', () => {
       templateParameters: colored.args.templateParameters,
       fieldMapping: colored.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
-      optionalFieldPrunes: colored.args.optional_field_prunes,
+      optionalFieldPrunes: colored.args.optionalFieldPrunes,
       applyNonce: 'advanced-bubble-color',
     });
     expect(coloredXml.ok).toBe(true);
@@ -849,7 +849,7 @@ describe('createPuppetCompatibilityProjection', () => {
       templateParameters: uncolored.args.templateParameters,
       fieldMapping: uncolored.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
-      optionalFieldPrunes: uncolored.args.optional_field_prunes,
+      optionalFieldPrunes: uncolored.args.optionalFieldPrunes,
       applyNonce: 'advanced-bubble-plain',
     });
     expect(plainXml.ok).toBe(true);

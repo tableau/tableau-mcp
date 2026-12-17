@@ -45,7 +45,7 @@ import { pollReadback } from './pollReadback.js';
 export type LoadDashboardXmlError =
   | { type: 'invalid-xml' }
   | { type: 'validation-failed'; issues: Array<ValidationIssue> }
-  // The caller's dashboard_name disagrees with the `<dashboard name>` in the authored XML, or the
+  // The caller's dashboard ref disagrees with the `<dashboard name>` in the authored XML, or the
   // payload carries no top-level `<dashboard>` fragment to gate on (e.g. a whole `<workbook>`
   // document). Caught BEFORE apply so the agent gets an actionable message instead of a misleading
   // empty-name mismatch.

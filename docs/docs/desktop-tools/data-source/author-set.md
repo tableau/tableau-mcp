@@ -196,7 +196,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 {
   "setName": "[Top N Sub-Category Set]",
   "caption": "Top N Sub-Category Set",
-  "datasource": "Sample - Superstore",
+  "datasourceId": "Sample%20-%20Superstore",
   "hint": "reference it by caption in a build-worksheets-from-templates fieldMapping, or as a filter/color field"
 }
 ```
@@ -207,7 +207,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 {
   "setName": "[Bottom 3]",
   "caption": "Bottom 3",
-  "datasource": "Sample - Superstore",
+  "datasourceId": "Sample%20-%20Superstore",
   "hint": "reference it by caption in a build-worksheets-from-templates fieldMapping, or as a filter/color field"
 }
 ```
@@ -218,7 +218,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 {
   "setName": "[Watchlist]",
   "caption": "Watchlist",
-  "datasource": "Sample - Superstore",
+  "datasourceId": "Sample%20-%20Superstore",
   "hint": "reference it by caption in a build-worksheets-from-templates fieldMapping, or as a filter/color field"
 }
 ```
@@ -229,7 +229,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 {
   "setName": "[High Sales Cities]",
   "caption": "High Sales Cities",
-  "datasource": "Sample - Superstore",
+  "datasourceId": "Sample%20-%20Superstore",
   "hint": "reference it by caption in a build-worksheets-from-templates fieldMapping, or as a filter/color field"
 }
 ```

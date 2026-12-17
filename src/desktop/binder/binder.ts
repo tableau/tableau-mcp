@@ -139,17 +139,17 @@ export interface InjectTemplateArgs {
   templateParameters: { DATASOURCE: string } & Record<string, string>;
   fieldMapping: Record<string, string>;
   sort?: { by: string; direction: 'asc' | 'desc' };
-  top_n?: number;
+  topN?: number;
   /** Histogram-only positive bin width; undefined preserves the authored default. */
-  bin_size?: number;
+  binSize?: number;
   /** Declarative interactive dimension filters. A context:true filter is emitted at
    * Tableau OoO step 3 so a Top-N within that dimension ranks within the selection. */
   filters?: FilterSpec[];
   /** temporal_axis_from_string: when a temporal slot bound a date-like STRING, the
    * apply path injects a DATEPARSE calc for that slot (see dateparseTemporalAxis.ts). */
-  dateparse_axis?: DateparseAxisSpec;
+  dateparseAxis?: DateparseAxisSpec;
   /** Optional template refs the apply path must remove when their manifest slots are unbound. */
-  optional_field_prunes?: OptionalFieldPruneSpec[];
+  optionalFieldPrunes?: OptionalFieldPruneSpec[];
 }
 
 export type LlmProposeFn = (input: LlmProposeInput) => Promise<BindingProposal>;
@@ -576,11 +576,11 @@ function validateAndBuild(
     },
     fieldMapping: v.fieldMapping,
     ...(sort ? { sort } : {}),
-    ...(proposal.topN !== undefined ? { top_n: proposal.topN } : {}),
-    ...(proposal.binSize !== undefined ? { bin_size: proposal.binSize } : {}),
+    ...(proposal.topN !== undefined ? { topN: proposal.topN } : {}),
+    ...(proposal.binSize !== undefined ? { binSize: proposal.binSize } : {}),
     ...(proposal.filters && proposal.filters.length > 0 ? { filters: proposal.filters } : {}),
-    ...(v.dateparse_axis ? { dateparse_axis: v.dateparse_axis } : {}),
-    ...(v.optional_field_prunes ? { optional_field_prunes: v.optional_field_prunes } : {}),
+    ...(v.dateparseAxis ? { dateparseAxis: v.dateparseAxis } : {}),
+    ...(v.optionalFieldPrunes ? { optionalFieldPrunes: v.optionalFieldPrunes } : {}),
   };
   return {
     status: 'bound',

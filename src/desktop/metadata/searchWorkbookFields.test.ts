@@ -191,7 +191,7 @@ describe('searchWorkbookFields', () => {
   it('maps AVG and SUM instances to the same field while keeping duplicate local names datasource-scoped', () => {
     expect(searchWorkbookFields(PLACEMENT_VARIANTS_XML, 'sales').matches).toEqual([
       {
-        datasourceId: 'DS One',
+        datasourceId: 'DS%20One',
         caption: 'Sales One',
         localName: 'Sales',
         columnRef: '[DS One].[sum:Sales:qk]',
@@ -204,7 +204,7 @@ describe('searchWorkbookFields', () => {
         ],
       },
       {
-        datasourceId: 'DS One',
+        datasourceId: 'DS%20One',
         caption: 'Z Sales Bin',
         localName: 'Sales Bin',
         columnRef: '[DS One].[none:Sales Bin:qk]',
@@ -214,7 +214,7 @@ describe('searchWorkbookFields', () => {
         placements: [{ worksheetName: 'Variants', location: 'encoding', encoding: 'size' }],
       },
       {
-        datasourceId: 'DS Two',
+        datasourceId: 'DS%20Two',
         caption: 'Sales Two',
         localName: 'Sales',
         columnRef: '[DS Two].[sum:Sales:qk]',
@@ -245,7 +245,7 @@ describe('searchWorkbookFields', () => {
   it('uses complete pill boundaries instead of substring matches on near-colliding shelf text', () => {
     expect(searchWorkbookFields(PLACEMENT_VARIANTS_XML, 'revenue').matches).toEqual([
       {
-        datasourceId: 'DS One',
+        datasourceId: 'DS%20One',
         caption: 'Revenue',
         localName: 'Revenue',
         columnRef: '[DS One].[sum:Revenue:qk]',
@@ -255,7 +255,7 @@ describe('searchWorkbookFields', () => {
         placements: [],
       },
       {
-        datasourceId: 'DS One',
+        datasourceId: 'DS%20One',
         caption: 'Revenue Total',
         localName: 'Revenue Total',
         columnRef: '[DS One].[sum:Revenue Total:qk]',

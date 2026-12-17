@@ -2,6 +2,7 @@ import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
+import { datasourceIdFromName } from '../../../../desktop/metadata/field-resolver.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import { getWorkbookXml } from '../../../../desktop/wrappers/getWorkbookXml.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
@@ -28,7 +29,7 @@ const paramsSchema = {
 type AuthorCalcResult = {
   calcName: string;
   caption: string;
-  datasource: string;
+  datasourceId: string;
   hint: string;
 };
 
@@ -91,7 +92,7 @@ export const getAuthorCalcTool = (server: DesktopMcpServer): DesktopTool<typeof 
           return new Ok({
             calcName: outcome.calcName,
             caption: outcome.caption,
-            datasource: outcome.datasource,
+            datasourceId: datasourceIdFromName(outcome.datasource),
             hint: 'reference it by caption in a build-worksheets-from-templates fieldMapping (name the caption plus a chart shape)',
           });
         },

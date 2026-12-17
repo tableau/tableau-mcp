@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
+import { datasourceIdFromName } from '../../../../desktop/metadata/field-resolver.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import {
   buildTemplateWorksheetArtifact,
@@ -135,7 +136,7 @@ export const getBuildWorksheetsFromTemplatesTool = (
             artifactId,
             templateName,
             title,
-            datasourceId: encodeURIComponent(built.value.artifact.datasource),
+            datasourceId: datasourceIdFromName(built.value.artifact.datasource),
             provenance: built.value.provenance,
             bindings: built.value.bindings,
             ...(topN !== undefined ? { topN } : {}),

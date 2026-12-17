@@ -156,6 +156,20 @@ describe('bind-template datasource scope with the real binder', () => {
     },
   );
 
+  it('returns a URL-encoded datasourceId in the Call-2 contract and accepts it back', async () => {
+    const spaced = 'federated.orders copy';
+    vi.mocked(getWorkbookXmlModule.getWorkbookXml).mockResolvedValue(
+      Ok(XML.replaceAll(SOURCE, spaced)),
+    );
+    const first = body(await call({ datasourceId: spaced }));
+    expect(first.call2Contract.arguments.datasourceId).toBe('federated.orders%20copy');
+    const second = body(
+      await call({ datasourceId: first.call2Contract.arguments.datasourceId, proposal: PROPOSAL }),
+    );
+    expect(second.status, JSON.stringify(second)).toBe('bound');
+    expect(second.args.templateParameters.DATASOURCE).toBe(spaced);
+  });
+
   it('inherits scope on an omitted Call-2 datasource and allows an equivalent caption', async () => {
     await call({ datasourceId: SOURCE });
     expect(body(await call({ proposal: PROPOSAL })).args.templateParameters.DATASOURCE).toBe(
