@@ -12,6 +12,7 @@ import { DesktopMcpServer } from '../../../../server.desktop.js';
 import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import {
+  type ContinuousColorsControl,
   type FormatControlBase,
   type NumberFormatControl,
   readFormatOptions,
@@ -38,7 +39,8 @@ export type MemberColorsControl = FormatControlBase & {
   truncated: boolean;
 };
 
-export type FormatControl = ToggleFormatControl | NumberFormatControl | MemberColorsControl;
+export type FormatControl =
+  ToggleFormatControl | NumberFormatControl | MemberColorsControl | ContinuousColorsControl;
 
 export type WorksheetFormatControls = {
   worksheetId: string;
@@ -88,14 +90,18 @@ export const getGetFormatOptionsTool = (
             }
             const document = await executor.getWorksheetDocument(worksheet.id, extra.signal);
             if (document.isErr()) return new DesktopCommandExecutionError(document.error).toErr();
-            const { showLabels, numberFormats } = readFormatOptions(document.value.xml);
-            const colors = await readMemberColorsControl({
-              executor,
-              worksheetId: worksheet.id,
-              worksheetXml: document.value.xml,
-              datasourceReads,
-              signal: extra.signal,
-            });
+            const { showLabels, continuousColors, numberFormats } = readFormatOptions(
+              document.value.xml,
+            );
+            const colors =
+              continuousColors ??
+              (await readMemberColorsControl({
+                executor,
+                worksheetId: worksheet.id,
+                worksheetXml: document.value.xml,
+                datasourceReads,
+                signal: extra.signal,
+              }));
             results.push({
               worksheetId: worksheet.id,
               worksheetName: worksheet.name,

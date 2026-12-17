@@ -61,15 +61,77 @@ export const numberFormatSchema = z
     }
   });
 
-export const worksheetFormatSchema = z
-  .object({
+export const COLOR_PALETTES = {
+  blue: {
+    label: 'Blue',
+    type: 'ordered-sequential',
+    colors: ['#eff3ff', '#bdd7e7', '#6baed6', '#3182bd', '#08519c'],
+  },
+  green: {
+    label: 'Green',
+    type: 'ordered-sequential',
+    colors: ['#edf8e9', '#bae4b3', '#74c476', '#31a354', '#006d2c'],
+  },
+  orange: {
+    label: 'Orange',
+    type: 'ordered-sequential',
+    colors: ['#feedde', '#fdbe85', '#fd8d3c', '#e6550d', '#a63603'],
+  },
+  purple: {
+    label: 'Purple',
+    type: 'ordered-sequential',
+    colors: ['#f2f0f7', '#cbc9e2', '#9e9ac8', '#756bb1', '#54278f'],
+  },
+  gray: {
+    label: 'Gray',
+    type: 'ordered-sequential',
+    colors: ['#f7f7f7', '#cccccc', '#969696', '#636363', '#252525'],
+  },
+  redBlue: {
+    label: 'Red-Blue Diverging',
+    type: 'ordered-diverging',
+    colors: ['#ca0020', '#f4a582', '#f7f7f7', '#92c5de', '#0571b0'],
+  },
+  orangeBlue: {
+    label: 'Orange-Blue Diverging',
+    type: 'ordered-diverging',
+    colors: ['#d95f0e', '#fdae6b', '#f7f7f7', '#9ecae1', '#3182bd'],
+  },
+  redGreen: {
+    label: 'Red-Green Diverging',
+    type: 'ordered-diverging',
+    colors: ['#d7191c', '#fdae61', '#ffffbf', '#a6d96a', '#1a9641'],
+  },
+} as const;
+
+export type ColorPaletteId = keyof typeof COLOR_PALETTES;
+
+export const colorPaletteSchema = z.object({
+  palette: z.enum(Object.keys(COLOR_PALETTES) as [ColorPaletteId, ...ColorPaletteId[]]),
+  reversed: z.boolean().optional(),
+});
+
+const worksheetFormatFields = {
     worksheetId: objectIdParam('worksheet').trim(),
     showLabels: z.boolean().optional(),
     numberFormats: z.array(numberFormatSchema).min(1).max(12).optional(),
-  })
+};
+
+export const worksheetFormatSchema = z
+  .object(worksheetFormatFields)
   .refine((value) => value.showLabels !== undefined || value.numberFormats !== undefined, {
     message: 'Each worksheet needs showLabels, numberFormats, or both.',
   });
+
+export const worksheetFormatChangeSchema = z
+  .object({ ...worksheetFormatFields, colorPalette: colorPaletteSchema.optional() })
+  .refine(
+    (value) =>
+      value.showLabels !== undefined ||
+      value.numberFormats !== undefined ||
+      value.colorPalette !== undefined,
+    { message: 'Each worksheet needs showLabels, numberFormats, or colorPalette.' },
+  );
 
 const paramsSchema = {
   session: sessionParam(),
@@ -77,10 +139,12 @@ const paramsSchema = {
 };
 
 type NumberFormat = z.infer<typeof numberFormatSchema>;
-export type WorksheetFormat = z.infer<typeof worksheetFormatSchema>;
+type ColorPalette = z.infer<typeof colorPaletteSchema>;
+export type WorksheetFormat = z.infer<typeof worksheetFormatChangeSchema>;
 export type WorksheetFormatRequest = {
   showLabels?: boolean;
   numberFormats?: NumberFormat[];
+  colorPalette?: ColorPalette;
 };
 
 export type FormatWorksheetDocumentResult =
@@ -117,8 +181,19 @@ export type NumberFormatControl = FormatControlBase & {
   customFormat: boolean;
 };
 
+export type ContinuousColorsControl = FormatControlBase & {
+  kind: 'continuousColors';
+  group: 'colors';
+  property: 'colorPalette';
+  field: string;
+  /** `palette` is null when the current colors match no listed palette. */
+  value: { palette: ColorPaletteId | null; reversed: boolean };
+  palettes: Array<{ id: ColorPaletteId; label: string; colors: string[] }>;
+};
+
 export type FormatOptions = {
   showLabels?: ToggleFormatControl;
+  continuousColors?: ContinuousColorsControl;
   numberFormats: NumberFormatControl[];
 };
 
@@ -196,6 +271,7 @@ export async function applyWorksheetFormats({
             const edited = formatWorksheetDocument(document.value.xml, {
               showLabels: request.showLabels,
               numberFormats: request.numberFormats,
+      colorPalette: request.colorPalette,
             });
             if (!edited.ok) return new ArgsValidationError(edited.message).toErr();
             prepared.push({
@@ -284,10 +360,11 @@ export function formatWorksheetDocument(
       return { ok: false, message: 'The worksheet has no pane to format.' };
     }
     const paneXml = xml.slice(pane.start, pane.end);
-    const nextPane = upsertStyleFormat(paneXml, 'mark', {
-      attr: 'mark-labels-show',
-      value: request.showLabels ? 'true' : 'false',
-    });
+    const nextPane = upsertStyleEntry(
+      paneXml,
+      'mark',
+      formatEntry({ attr: 'mark-labels-show', value: request.showLabels ? 'true' : 'false' }),
+    );
     xml = xml.slice(0, pane.start) + nextPane + xml.slice(pane.end);
   }
 
@@ -317,12 +394,20 @@ export function formatWorksheetDocument(
       };
     }
     for (const element of elements) {
-      xml = upsertTableStyleFormat(xml, element, {
-        attr: 'text-format',
-        field: resolved.column,
-        value,
-      });
+      xml = upsertTableStyleEntry(
+        xml,
+        element,
+        formatEntry({ attr: 'text-format', field: resolved.column, value }),
+      );
     }
+  }
+
+  if (request.colorPalette !== undefined) {
+    const column = continuousColorColumn(xml);
+    if (column === undefined) {
+      return { ok: false, message: 'The worksheet has no continuous field on Color.' };
+    }
+    xml = upsertTableStyleEntry(xml, 'mark', colorEncodingEntry(column, request.colorPalette));
   }
   return { ok: true, xml };
 }
@@ -373,7 +458,77 @@ export function readFormatOptions(worksheetXml: string): FormatOptions {
       customFormat: raw !== undefined && value === undefined,
     };
   });
-  return { ...(showLabels === undefined ? {} : { showLabels }), numberFormats };
+  const continuousColors = readContinuousColorsControl(worksheetXml, tableScope);
+  return {
+    ...(showLabels === undefined ? {} : { showLabels }),
+    ...(continuousColors === undefined ? {} : { continuousColors }),
+    numberFormats,
+  };
+}
+
+function continuousColorColumn(worksheetXml: string): string | undefined {
+  const column = [...worksheetXml.matchAll(/<color\b[^>]*>/g)]
+    .map(([tag]) => readXmlAttribute(tag, 'column'))
+    .find((value) => value !== undefined);
+  return column !== undefined && parseCanonicalColumnRef(column)?.pivot === 'qk'
+    ? column
+    : undefined;
+}
+
+function readContinuousColorsControl(
+  worksheetXml: string,
+  tableScope: string,
+): ContinuousColorsControl | undefined {
+  const column = continuousColorColumn(worksheetXml);
+  if (column === undefined) return undefined;
+  const encoding = colorEncodingPattern(column).exec(tableScope)?.[0];
+  const colors = [...(encoding ?? '').matchAll(/<color>\s*([^<]*?)\s*<\/color>/g)].map(
+    ([, color]) => color.toLowerCase(),
+  );
+  const matches = (candidate: readonly string[]): boolean =>
+    candidate.length === colors.length &&
+    candidate.every((color, index) => color === colors[index]);
+  const palettes = Object.entries(COLOR_PALETTES) as Array<
+    [ColorPaletteId, (typeof COLOR_PALETTES)[ColorPaletteId]]
+  >;
+  const forward = palettes.find(([, palette]) => matches(palette.colors));
+  const reversed = palettes.find(([, palette]) => matches([...palette.colors].reverse()));
+  return {
+    id: `continuousColors:${column}`,
+    kind: 'continuousColors',
+    group: 'colors',
+    label: parseCanonicalColumnRef(column)?.localFieldName ?? column,
+    property: 'colorPalette',
+    field: column,
+    value: {
+      palette: (forward ?? reversed)?.[0] ?? null,
+      reversed: forward === undefined && reversed !== undefined,
+    },
+    palettes: palettes.map(([id, palette]) => ({
+      id,
+      label: palette.label,
+      colors: [...palette.colors],
+    })),
+  };
+}
+
+function colorEncodingPattern(column: string): RegExp {
+  return new RegExp(
+    `<encoding\\b(?=[^>]*\\battr=(['"])color\\1)(?=[^>]*\\bfield=(['"])${escapeRegExp(escapeAttribute(column))}\\2)[^>]*?(?:\\/>|>[\\s\\S]*?<\\/encoding>)`,
+  );
+}
+
+function colorEncodingEntry(column: string, { palette, reversed }: ColorPalette): StyleEntry {
+  const { type, colors } = COLOR_PALETTES[palette];
+  const ordered = reversed ? [...colors].reverse() : colors;
+  return {
+    pattern: colorEncodingPattern(column),
+    rendered:
+      `<encoding attr='color' field='${escapeAttribute(column)}' type='custom-interpolated'>` +
+      `<color-palette custom='true' name='' type='${type}'>` +
+      ordered.map((color) => `<color>${color}</color>`).join('') +
+      '</color-palette></encoding>',
+  };
 }
 
 function readStyleFormat(
@@ -439,8 +594,20 @@ function renderNumberFormat(format: NumberFormat): string {
 }
 
 type StyleFormat = { attr: string; value: string; field?: string };
+type StyleEntry = { pattern: RegExp; rendered: string };
 
-function upsertTableStyleFormat(xml: string, element: string, format: StyleFormat): string {
+function formatEntry(format: StyleFormat): StyleEntry {
+  const attr = escapeRegExp(format.attr);
+  const fieldLookahead = format.field
+    ? `(?=[^>]*field=(['"])${escapeRegExp(escapeAttribute(format.field))}\\2)`
+    : '';
+  return {
+    pattern: new RegExp(`<format\\b(?=[^>]*attr=(['"])${attr}\\1)${fieldLookahead}[^>]*\\/>`),
+    rendered: renderFormat(format),
+  };
+}
+
+function upsertTableStyleEntry(xml: string, element: string, entry: StyleEntry): string {
   const panes = xml.search(/<panes\b/);
   const limit = panes === -1 ? xml.length : panes;
   const beforePanes = xml.slice(0, limit);
@@ -448,7 +615,7 @@ function upsertTableStyleFormat(xml: string, element: string, format: StyleForma
   const tableStyle = styleMatches.at(-1);
   if (tableStyle?.index !== undefined) {
     const styleXml = tableStyle[0];
-    const nextStyle = upsertStyleFormat(styleXml, element, format);
+    const nextStyle = upsertStyleEntry(styleXml, element, entry);
     return (
       xml.slice(0, tableStyle.index) + nextStyle + xml.slice(tableStyle.index + styleXml.length)
     );
@@ -458,18 +625,18 @@ function upsertTableStyleFormat(xml: string, element: string, format: StyleForma
   const insertAt = viewClose + '</view>'.length;
   return (
     xml.slice(0, insertAt) +
-    `<style>${renderStyleRule(element, format)}</style>` +
+    `<style>${renderStyleRule(element, entry)}</style>` +
     xml.slice(insertAt)
   );
 }
 
-function upsertStyleFormat(styleOwnerXml: string, element: string, format: StyleFormat): string {
+function upsertStyleEntry(styleOwnerXml: string, element: string, entry: StyleEntry): string {
   const rulePattern = new RegExp(
     `<style-rule\\b[^>]*element=(['"])${escapeRegExp(element)}\\1[^>]*>[\\s\\S]*?<\\/style-rule>`,
   );
   const rule = rulePattern.exec(styleOwnerXml);
   if (rule?.index !== undefined) {
-    const nextRule = upsertFormatInRule(rule[0], format);
+    const nextRule = upsertEntryInRule(rule[0], entry);
     return (
       styleOwnerXml.slice(0, rule.index) +
       nextRule +
@@ -477,7 +644,7 @@ function upsertStyleFormat(styleOwnerXml: string, element: string, format: Style
     );
   }
 
-  const rendered = renderStyleRule(element, format);
+  const rendered = renderStyleRule(element, entry);
   const selfClosing = /<style\s*\/>/.exec(styleOwnerXml);
   if (selfClosing?.index !== undefined) {
     return (
@@ -498,19 +665,13 @@ function upsertStyleFormat(styleOwnerXml: string, element: string, format: Style
   );
 }
 
-function upsertFormatInRule(ruleXml: string, format: StyleFormat): string {
-  const attr = escapeRegExp(format.attr);
-  const fieldLookahead = format.field
-    ? `(?=[^>]*field=(['"])${escapeRegExp(escapeAttribute(format.field))}\\2)`
-    : '';
-  const pattern = new RegExp(`<format\\b(?=[^>]*attr=(['"])${attr}\\1)${fieldLookahead}[^>]*\\/>`);
-  const rendered = renderFormat(format);
+function upsertEntryInRule(ruleXml: string, { pattern, rendered }: StyleEntry): string {
   if (pattern.test(ruleXml)) return ruleXml.replace(pattern, () => rendered);
   return ruleXml.replace('</style-rule>', () => `${rendered}</style-rule>`);
 }
 
-function renderStyleRule(element: string, format: StyleFormat): string {
-  return `<style-rule element='${escapeAttribute(element)}'>${renderFormat(format)}</style-rule>`;
+function renderStyleRule(element: string, { rendered }: StyleEntry): string {
+  return `<style-rule element='${escapeAttribute(element)}'>${rendered}</style-rule>`;
 }
 
 function renderFormat(format: StyleFormat): string {
@@ -541,13 +702,24 @@ function styleFormatKeys(xml: string, scope: string): string[] {
   return [...xml.matchAll(/<style-rule\b[^>]*>[\s\S]*?<\/style-rule>/g)].flatMap(([rule]) => {
     const ruleTag = /<style-rule\b[^>]*>/.exec(rule)?.[0] ?? '';
     const element = readXmlAttribute(ruleTag, 'element') ?? '';
-    return [...rule.matchAll(/<format\b[^>]*\/?\s*>/g)].flatMap(([tag]) => {
+    const formats = [...rule.matchAll(/<format\b[^>]*\/?\s*>/g)].flatMap(([tag]) => {
       const attr = readXmlAttribute(tag, 'attr');
       if (attr !== 'mark-labels-show' && attr !== 'text-format') return [];
       return [
         `${scope}\0${element}\0${attr}\0${readXmlAttribute(tag, 'field') ?? ''}\0${readXmlAttribute(tag, 'value') ?? ''}`,
       ];
     });
+    const colorEncodings = [
+      ...rule.matchAll(/<encoding\b[^>]*?(?:\/>|>[\s\S]*?<\/encoding>)/g),
+    ].flatMap(([encoding]) => {
+      const tag = /<encoding\b[^>]*>/.exec(encoding)?.[0] ?? '';
+      if (readXmlAttribute(tag, 'attr') !== 'color') return [];
+      const colors = [...encoding.matchAll(/<color>\s*([^<]*?)\s*<\/color>/g)]
+        .map(([, color]) => color.toLowerCase())
+        .join(',');
+      return [`${scope}\0${element}\0color\0${readXmlAttribute(tag, 'field') ?? ''}\0${colors}`];
+    });
+    return [...formats, ...colorEncodings];
   });
 }
 

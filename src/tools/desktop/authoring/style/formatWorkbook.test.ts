@@ -150,6 +150,9 @@ describe('format-workbook tool', () => {
       { sheetId: 'ws-1', numberFormats: [{ field: 'Sales', kind: 'currency' }] },
       'currencySymbol',
     ],
+    ['names an unknown palette', { sheetId: 'ws-1', palette: 'rainbow' }, 'palette'],
+    ['reverses without a palette', { sheetId: 'ws-1', reverse: true }, 'palette'],
+    ['sends a fractional corner radius', { sheetId: 'db-1', cornerRadius: 2.5 }, 'cornerRadius'],
     ['sends an out-of-range corner radius', { sheetId: 'db-1', cornerRadius: 500 }, 'cornerRadius'],
   ])('rejects a change that %s before applying anything', async (_case, change, message) => {
     const result = await callTool([change]);
@@ -160,6 +163,16 @@ describe('format-workbook tool', () => {
     expect(applyWorksheetFormats).not.toHaveBeenCalled();
     expect(applyMemberColors).not.toHaveBeenCalled();
     expect(applyDashboardZoneFormat).not.toHaveBeenCalled();
+  });
+
+  it('routes a palette change to the worksheet formatter', async () => {
+    await callTool([{ sheetId: 'ws-1', palette: 'redBlue', reverse: true }]);
+
+    expect(applyWorksheetFormats).toHaveBeenCalledWith(
+      expect.objectContaining({
+        worksheets: [{ worksheetId: 'ws-1', colorPalette: { palette: 'redBlue', reversed: true } }],
+      }),
+    );
   });
 
   it('rounds only the named zones when zone ids are given', async () => {
