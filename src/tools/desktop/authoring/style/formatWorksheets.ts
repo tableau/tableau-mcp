@@ -690,19 +690,17 @@ export type FormatControlTarget = {
   member?: string;
 };
 
-export type FormatControlGroup = {
+export type FormatControlField = {
   id: string;
-  textKey: string;
   label: string;
   note?: string;
-  offerWhen: string;
 };
 
 export type FormatControlBase = {
   id: string;
   textKey: string;
   label: string;
-  group: FormatControlGroup;
+  field?: FormatControlField;
   note?: string;
   disabledReason?: string;
   target: FormatControlTarget;
@@ -774,19 +772,6 @@ const CURRENCY_SYMBOL_OPTIONS = currencySymbolSchema.options.map((value) => ({
   value,
   label: value,
 }));
-
-const LABELS_GROUP: FormatControlGroup = {
-  id: 'labels',
-  textKey: 'labels',
-  label: 'Labels',
-  offerWhen: 'mark labels were turned on or off',
-};
-const COLORS_GROUP: FormatControlGroup = {
-  id: 'colors',
-  textKey: 'colors',
-  label: 'Colors',
-  offerWhen: 'a measure was put on Color or recolored, or the marks were recolored to one color',
-};
 
 const title = 'Format';
 
@@ -1029,7 +1014,6 @@ export function readFormatOptions(worksheetXml: string): FormatOptions {
           kind: 'toggle',
           textKey: 'showLabels',
           label: 'Show mark labels',
-          group: LABELS_GROUP,
           target: { property: 'showLabels' },
           value:
             readStyleFormat(
@@ -1079,12 +1063,7 @@ function numberFormatControls(
   raw: string | undefined,
   setting: NumberFormatSetting | undefined,
 ): ChoiceFormatControl[] {
-  const group: FormatControlGroup = {
-    id: `numberFormat:${column}`,
-    textKey: 'numberFormat',
-    label: parseCanonicalColumnRef(column)?.localFieldName ?? column,
-    offerWhen: "this measure's number format was set, or its values were shown as text or labels",
-  };
+  const field = formatControlField(column);
   const control = (
     part: NumberFormatPart,
     label: string,
@@ -1095,7 +1074,7 @@ function numberFormatControls(
     kind: 'choice',
     textKey: `numberFormat_${part}`,
     label,
-    group,
+    field,
     target: { property: 'numberFormat', field: column, part },
     value,
     options,
@@ -1148,7 +1127,6 @@ function readMarkColorControl(worksheetXml: string): ColorFormatControl | undefi
     kind: 'color',
     textKey: 'markColor',
     label: 'Mark color',
-    group: COLORS_GROUP,
     target: { property: 'markColor' },
     value: current?.toLowerCase() ?? null,
   };
@@ -1166,6 +1144,15 @@ function continuousColorColumn(worksheetXml: string): string | undefined {
     (parseCanonicalColumnRef(column)?.pivot === 'qk' || isMeasureValues(column))
     ? column
     : undefined;
+}
+
+function formatControlField(column: string): FormatControlField {
+  return {
+    id: column,
+    label: isMeasureValues(column)
+      ? 'Measure Values'
+      : (parseCanonicalColumnRef(column)?.localFieldName ?? column),
+  };
 }
 
 function isMeasureValues(column: string): boolean {
@@ -1222,10 +1209,8 @@ function readContinuousColorsControl(
     id: `continuousColors:${column}`,
     kind: 'continuousColors',
     textKey: 'colorPalette',
-    label: isMeasureValues(column)
-      ? 'Measure Values'
-      : (parseCanonicalColumnRef(column)?.localFieldName ?? column),
-    group: COLORS_GROUP,
+    label: 'Color palette',
+    field: formatControlField(column),
     target: { property: 'colorPalette', field: column },
     value: {
       palette: builtIn,

@@ -17,7 +17,6 @@ import {
   type ChoiceFormatControl,
   type ColorFormatControl,
   type ContinuousColorsControl,
-  type FormatControlGroup,
   type RangeFormatControl,
   readFormatOptions,
   type SliderFormatControl,
@@ -33,7 +32,6 @@ const paramsSchema = {
 };
 
 const MEMBER_LIMIT = 24;
-const MEMBER_COLORS_OFFER_WHEN = 'this field was put on Color or its members were recolored';
 
 export type FormatControl =
   | ToggleFormatControl
@@ -169,7 +167,7 @@ async function readMemberColorsControls({
         kind: 'color',
         textKey: 'memberColors',
         label,
-        group: memberColorsGroup(instance, label),
+        field: { id: colorRef, label },
         target: { property: 'memberColors', field: instance },
         value: null,
         disabledReason,
@@ -207,8 +205,9 @@ async function readMemberColorsControls({
       (map) => map.datasource === target.datasource && map.field === target.instance,
     )?.members ?? new Map<string, string>();
   const members = [...new Set([...(data?.values ?? []), ...current.keys()])];
-  const group = {
-    ...memberColorsGroup(target.instance, target.label),
+  const field = {
+    id: colorRef,
+    label: target.label,
     ...(members.length > MEMBER_LIMIT || data?.complete === false
       ? { note: 'Only some members are shown.' }
       : {}),
@@ -218,17 +217,8 @@ async function readMemberColorsControls({
     kind: 'color',
     textKey: 'memberColors',
     label: member,
-    group,
+    field,
     target: { property: 'memberColors', field: target.instance, member },
     value: current.get(member) ?? null,
   }));
-}
-
-function memberColorsGroup(instance: string, label: string): FormatControlGroup {
-  return {
-    id: `memberColors:${instance}`,
-    textKey: 'memberColors',
-    label,
-    offerWhen: MEMBER_COLORS_OFFER_WHEN,
-  };
 }

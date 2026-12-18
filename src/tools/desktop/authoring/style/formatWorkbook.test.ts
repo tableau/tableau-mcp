@@ -15,7 +15,6 @@ import {
   applyWorksheetFormats,
   ChoiceFormatControl,
   COLOR_PALETTES,
-  FormatControlGroup,
   NumberFormatPart,
 } from './formatWorksheets.js';
 import { FormatControl, readWorksheetControls } from './getFormatOptions.js';
@@ -40,8 +39,6 @@ vi.mock('./getFormatOptions.js', async (importOriginal) => ({
 const SALES = '[superstore].[sum:Sales:qk]';
 const CATEGORY = '[none:Category:nk]';
 
-const GROUP: FormatControlGroup = { id: 'g', textKey: 'g', label: 'G', offerWhen: 'always' };
-
 const MEMBER_COLORS_RESULT = {
   message: 'Set 1 member color(s).',
   field: 'Category',
@@ -55,7 +52,6 @@ const CONTROLS: FormatControl[] = [
     textKey: 'showLabels',
     kind: 'toggle',
     label: 'Show mark labels',
-    group: GROUP,
     target: { property: 'showLabels' },
     value: false,
     onLabel: 'Show',
@@ -66,7 +62,6 @@ const CONTROLS: FormatControl[] = [
     textKey: 'markColor',
     kind: 'color',
     label: 'Mark color',
-    group: GROUP,
     target: { property: 'markColor' },
     value: null,
   },
@@ -75,7 +70,6 @@ const CONTROLS: FormatControl[] = [
     textKey: 'colorPalette',
     kind: 'continuousColors',
     label: 'Sales',
-    group: GROUP,
     target: { property: 'colorPalette', field: SALES },
     value: { palette: null, reversed: false },
     palettes: Object.entries(COLOR_PALETTES).map(([id, palette]) => ({
@@ -95,7 +89,6 @@ const CONTROLS: FormatControl[] = [
     textKey: 'memberColors',
     kind: 'color',
     label: 'Set',
-    group: GROUP,
     target: { property: 'memberColors', field: '[io:Set:nk]' },
     value: null,
     disabledReason: '"Set" is a set; colors can be set only on fields.',
@@ -320,7 +313,6 @@ function numberFormatControl(
     textKey: `numberFormat_${part}`,
     kind: 'choice',
     label: part,
-    group: GROUP,
     target: { property: 'numberFormat', field: SALES, part },
     value,
     options: options.map((option) => ({ value: option, label: option })),
@@ -333,7 +325,6 @@ function memberColorControl(member: string): FormatControl {
     textKey: 'memberColors',
     kind: 'color',
     label: member,
-    group: GROUP,
     target: { property: 'memberColors', field: CATEGORY, member },
     value: null,
   };

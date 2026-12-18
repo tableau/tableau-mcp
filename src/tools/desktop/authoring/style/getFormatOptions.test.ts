@@ -36,12 +36,8 @@ const WORKSHEET_XML = `<worksheet name='Sales by Category'>
 
 const CATEGORY_MEMBERS = ['Furniture', 'Office Supplies', 'Technology'];
 
-const SALES_NUMBER_FORMAT_GROUP = {
-  id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]',
-  textKey: 'numberFormat',
-  label: 'Sales',
-  offerWhen: "this measure's number format was set, or its values were shown as text or labels",
-};
+const SALES_FIELD = { id: '[Sample - Superstore].[sum:Sales:qk]', label: 'Sales' };
+const CATEGORY_FIELD = { id: '[superstore].[none:Category:nk]', label: 'Category' };
 
 describe('get-format-options tool', () => {
   it('is a read-only tool', () => {
@@ -64,12 +60,6 @@ describe('get-format-options tool', () => {
               kind: 'toggle',
               label: 'Show mark labels',
               textKey: 'showLabels',
-              group: {
-                id: 'labels',
-                textKey: 'labels',
-                label: 'Labels',
-                offerWhen: 'mark labels were turned on or off',
-              },
               value: true,
               onLabel: 'Show',
               offLabel: 'Hide',
@@ -79,13 +69,6 @@ describe('get-format-options tool', () => {
               kind: 'color',
               label: 'Mark color',
               textKey: 'markColor',
-              group: {
-                id: 'colors',
-                textKey: 'colors',
-                label: 'Colors',
-                offerWhen:
-                  'a measure was put on Color or recolored, or the marks were recolored to one color',
-              },
               value: null,
             },
             {
@@ -93,7 +76,7 @@ describe('get-format-options tool', () => {
               kind: 'choice',
               label: 'Format',
               textKey: 'numberFormat_kind',
-              group: SALES_NUMBER_FORMAT_GROUP,
+              field: SALES_FIELD,
               value: 'percentage',
               options: [
                 { value: 'number', label: 'Number' },
@@ -106,7 +89,7 @@ describe('get-format-options tool', () => {
               kind: 'choice',
               label: 'Decimal places',
               textKey: 'numberFormat_decimals',
-              group: SALES_NUMBER_FORMAT_GROUP,
+              field: SALES_FIELD,
               value: '1',
               options: [
                 { value: '0', label: '0' },
@@ -146,7 +129,7 @@ describe('get-format-options tool', () => {
         kind: 'color',
         label: member,
         textKey: 'memberColors',
-        group: memberColorsGroup('[none:Category:nk]', 'Category'),
+        field: CATEGORY_FIELD,
         value,
       })),
     );
@@ -159,11 +142,11 @@ describe('get-format-options tool', () => {
     );
     const { result } = await callTool(['ws-1'], { sheetXml });
 
-    expect(controls(result).map(({ group }) => group.id)).toEqual([
-      'labels',
-      ...CATEGORY_MEMBERS.map(() => 'memberColors:[none:Category:nk]'),
-      'numberFormat:[superstore].[sum:Sales:qk]',
-      'numberFormat:[superstore].[sum:Sales:qk]',
+    expect(controls(result).map(({ textKey, field }) => [textKey, field?.id])).toEqual([
+      ['showLabels', undefined],
+      ...CATEGORY_MEMBERS.map(() => ['memberColors', CATEGORY_FIELD.id]),
+      ['numberFormat_kind', '[superstore].[sum:Sales:qk]'],
+      ['numberFormat_decimals', '[superstore].[sum:Sales:qk]'],
     ]);
   });
 
@@ -173,10 +156,7 @@ describe('get-format-options tool', () => {
 
     const colors = memberColorControls(result);
     expect(colors).toHaveLength(24);
-    expect(colors[0].group).toEqual({
-      ...memberColorsGroup('[none:Category:nk]', 'Category'),
-      note: 'Only some members are shown.',
-    });
+    expect(colors[0].field).toEqual({ ...CATEGORY_FIELD, note: 'Only some members are shown.' });
   });
 
   it('offers a continuous color control instead of member colors for a measure on Color', async () => {
@@ -195,8 +175,11 @@ describe('get-format-options tool', () => {
     ]);
     expect(controls(result)[1]).toMatchObject({
       kind: 'continuousColors',
+      label: 'Color palette',
+      field: SALES_FIELD,
       value: { palette: null, reversed: false },
     });
+    expect(controls(result)[2].field).toEqual(SALES_FIELD);
     expect(controls(result)[1]).not.toHaveProperty('disabledReason');
     expect(executor.listWorkbookDatasources).not.toHaveBeenCalled();
   });
@@ -215,7 +198,7 @@ describe('get-format-options tool', () => {
         kind: 'color',
         label: 'Sub-Category Set',
         textKey: 'memberColors',
-        group: memberColorsGroup('[io:Sub-Category Set:nk]', 'Sub-Category Set'),
+        field: { id: '[superstore].[io:Sub-Category Set:nk]', label: 'Sub-Category Set' },
         value: null,
         disabledReason: '"Sub-Category Set" is a set; colors can be set only on fields.',
       },
@@ -253,7 +236,7 @@ describe('get-format-options tool', () => {
     });
 
     const sheetControls = controls(result);
-    expect(sheetControls.map(({ group }) => group.id)).toContain('labels');
+    expect(sheetControls.map(({ id }) => id)).toContain('showLabels');
     expect(memberColorControls(result)).toEqual([
       expect.objectContaining({
         value: null,
@@ -268,7 +251,7 @@ describe('get-format-options tool', () => {
 
     const colors = memberColorControls(result);
     expect(colors).toHaveLength(3);
-    expect(colors.map(({ group }) => group.note)).toEqual(
+    expect(colors.map(({ field }) => field.note)).toEqual(
       Array(3).fill('Only some members are shown.'),
     );
   });
@@ -354,13 +337,4 @@ function controls(result: CallToolResult): Array<Record<string, any>> {
 
 function memberColorControls(result: CallToolResult): Array<Record<string, any>> {
   return controls(result).filter(({ textKey }) => textKey === 'memberColors');
-}
-
-function memberColorsGroup(instance: string, label: string): Record<string, string> {
-  return {
-    id: `memberColors:${instance}`,
-    textKey: 'memberColors',
-    label,
-    offerWhen: 'this field was put on Color or its members were recolored',
-  };
 }
