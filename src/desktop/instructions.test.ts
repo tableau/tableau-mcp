@@ -260,15 +260,21 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(rendered).not.toContain('tableau-agent-debug');
   });
 
-  it('caps targeted expertise consultation at one read before authoring proceeds', () => {
+  it('uses the inline module or directs the agent to read the top hit before authoring', () => {
     const expertise = routes.find((route) => route.id === 'expertise-consult');
 
     expect(expertise).toMatchObject({
       trigger:
         'an unfamiliar or non-trivial authoring ask (calc-heavy, uncertain which chart fits, formatting/design)',
       toolSequence: ['search-expertise', 'read-expertise-resource'],
-      stopConditions: ['read the top hit once, then proceed'],
+      stopConditions: [
+        'use it directly',
+        'use read-expertise-resource before authoring',
+        'Continue if there is no hit',
+      ],
     });
+    expect(expertise?.action).toContain('If topHitBody is present, use it directly.');
+    expect(expertise?.action).toContain('Otherwise, if the top hit has mustReadUri');
   });
 
   it('places the deterministic plain-chart route before expertise consultation', () => {

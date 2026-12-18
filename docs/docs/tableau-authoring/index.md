@@ -53,7 +53,7 @@ flowchart LR
     BT -->|"bound / applied"| OUT(["Authored<br/>workbook"])
     BT -->|"escalate —<br/>no template fit"| FB["List, then build,<br/>then apply"]
     R -->|"Preview, several charts,<br/>or ambiguous"| FB
-    R -->|"Unfamiliar or<br/>which chart?"| GS["Expertise library:<br/>search then read"]
+    R -->|"Unfamiliar or<br/>which chart?"| GS["Search expertise.<br/>Read if needed."]
     GS --> BT
     GS --> FB
     R -->|"Edit existing<br/>sheet"| RF["Refine or<br/>add-field"]
@@ -65,9 +65,11 @@ flowchart LR
 ```
 
 For an unfamiliar or non-trivial authoring ask, the agent runs
-[`search-expertise`](../desktop-tools/expertise/search-expertise.md) first, then
-[`read-expertise-resource`](../desktop-tools/expertise/read-expertise-resource.md) on the
-top hit, and only then proceeds. When no expertise library is configured
+[`search-expertise`](../desktop-tools/expertise/search-expertise.md) first. If the response
+includes `topHitBody`, the agent uses the full module directly. Otherwise, if the top hit
+has `mustReadUri`, the agent calls
+[`read-expertise-resource`](../desktop-tools/expertise/read-expertise-resource.md) before
+authoring. When no expertise library is configured
 ([`TABLEAU_EXPERTISE_DIR`](../configuration/mcp-config/env-vars.md#tableau_expertise_dir)), the
 server leaves out both tools and this route, and the agent goes straight to the authoring paths.
 

@@ -19,7 +19,8 @@ const TOP_HIT = {
   snippet: 'Choose a chart from the analytical question.',
   match: 'keyword' as const,
   mustReadUri: 'expertise://tableau/strategy/viz-design/chart-selection',
-  instruction: 'snippet is not the module — read this URI before authoring',
+  instruction:
+    'If topHitBody is absent, use read-expertise-resource on mustReadUri before authoring.',
 };
 
 beforeEach(() => {
@@ -39,7 +40,10 @@ describe('searchExpertiseTool', () => {
     expect(description).toContain(
       'When topHitBody is present, it is the full module; no follow-up read is needed.',
     );
-    expect(description).not.toContain('read-expertise-resource');
+    expect(description).toContain(
+      'Otherwise, if the top hit has mustReadUri, use read-expertise-resource before authoring.',
+    );
+    expect(description).toContain('#section');
   });
 
   it('identifies the library as Tableau authoring guidance', async () => {
