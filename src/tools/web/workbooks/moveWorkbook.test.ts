@@ -75,7 +75,7 @@ describe('moveWorkbookTool', () => {
       personalSpace: expect.any(Object),
     });
     expect(annotations.readOnlyHint).toBe(false);
-    expect(annotations.destructiveHint).toBe(false);
+    expect(annotations.destructiveHint).toBe(true);
     expect(annotations.idempotentHint).toBe(true);
     expect(annotations.openWorldHint).toBe(true);
     expect(paramsSchema.workbookId.safeParse('').success).toBe(false);

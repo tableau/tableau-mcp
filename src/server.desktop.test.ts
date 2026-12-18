@@ -1,3 +1,16 @@
+import { resetSkillRegistry } from './skills/registry.js';
+import { fetchSkillFiles } from './skills/repository.js';
+vi.mock('./skills/repository.js', () => ({
+  fetchSkillFiles: vi.fn(async () => [
+    {
+      directoryName: 'fixture',
+      files: new Map([
+        ['SKILL.md', Buffer.from('---\nname: fixture\ndescription: Test skill\n---\n')],
+      ]),
+    },
+  ]),
+}));
+
 import { type CallToolResult, McpServer, type Tool as McpTool } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 
@@ -375,7 +388,7 @@ describe('desktop tools/list per-tool byte accounting', () => {
     // fix, not prose — the stub describes on these three tools cost 69 failed add-field calls
     // (591s) and 299 repeat binds (2,562s) in shipped v10. Each number below is the CURRENT
     // measured size; the ratchet is unchanged, so trim rather than raise.
-    ['bind-template', 2620], // ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; raised 2026-11-10 for keep_large_pie: the user-confirmed way to keep a pie the slice gate blocked (#1203)
+    ['bind-template', 2619], // ratcheted down 2026-12-15: destructiveHint false -> true (W-25329394); 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; raised 2026-11-10 for keep_large_pie: the user-confirmed way to keep a pie the slice gate blocked (#1203)
     ['add-field', 1367], // ratcheted down 2026-08-12: worksheetName/worksheetFile describes trimmed to fund the sticky edit-buffer nudge while staying under budget
     ['apply-worksheet', 1489], // ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; ratcheted down 2026-08-19: worksheetName inferred from a cached fragment, describe drops the redundant "worksheet"; earlier ratchet 2026-08-12 trimming the worksheetName describe to id-or-name; earlier raise 2026-08-10: direct templatePlan folds an exact single-view build into the existing guarded apply tool; no new tool surface
     ['refine-worksheet', 1569], // ratcheted down with innermost nested-sort omit copy; do not grow
@@ -1061,6 +1074,39 @@ describe('DesktopMcpServer TOOL_PROFILE env wiring', () => {
       .mock.calls.map((call) => call[0]);
     for (const webOwnedOperation of ['open-publish-workbook-dialog', 'publish-workbook']) {
       expect(registeredNames).not.toContain(webOwnedOperation);
+    }
+  });
+
+  it('registers tools without starting a skills download', async () => {
+    resetSkillRegistry();
+    vi.mocked(fetchSkillFiles).mockClear();
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'skills-over-mcp',
+    );
+    const server = getServer();
+    await server.registerTools();
+    expect(server.mcpServer.registerTool).toHaveBeenCalled();
+    expect(fetchSkillFiles).not.toHaveBeenCalled();
+  });
+
+  it('keeps Desktop tools available when the skills repository fails', async () => {
+    resetSkillRegistry();
+    vi.mocked(fetchSkillFiles).mockRejectedValueOnce(new Error('Repository unavailable'));
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'skills-over-mcp',
+    );
+    const server = getServer();
+    try {
+      await expect(server.registerTools()).resolves.toBeUndefined();
+      expect(server.mcpServer.registerTool).toHaveBeenCalled();
+      const call = vi
+        .mocked(server.mcpServer.server.setRequestHandler)
+        .mock.calls.find(([method]) => method === 'skills/list');
+      expect(call).toBeDefined();
+      const handler = call![2] as (params: unknown) => Promise<unknown>;
+      await expect(handler({})).rejects.toThrow('Skills repository unavailable.');
+    } finally {
+      resetSkillRegistry();
     }
   });
 

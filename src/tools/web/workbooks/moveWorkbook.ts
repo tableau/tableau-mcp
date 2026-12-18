@@ -52,7 +52,7 @@ export const getMoveWorkbookTool = (server: WebMcpServer): WebTool<typeof params
     annotations: {
       title: 'Move Workbook',
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true, // changes the workbook's inherited permissions and who can see it
       idempotentHint: true,
       openWorldHint: true,
     },
