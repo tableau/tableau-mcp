@@ -1224,6 +1224,10 @@ In a client that supports MCP Apps, the preview reads summary rows from Desktop.
 Desktop** reads the same worksheet again. The launch result contains worksheet metadata. A direct
 call to `get-summary-data` returns the values.
 
+With this setting enabled, every Desktop tool not marked as read-only is limited to the model. Hosts
+that follow the MCP Apps spec then let views call only the read-only tools; the server can't enforce
+this itself. The model can still call every Desktop tool.
+
 <hr />
 
 ## `TABLEAU_DESKTOP_SESSION_ID`

@@ -183,11 +183,23 @@ const worksheetApp = {
   [RESOURCE_URI_META_KEY]: worksheetResourceUri,
 };
 
-function getDesktopToolMeta(name: DesktopToolName): {
-  _meta?: typeof worksheetApp | { 'anthropic/alwaysLoad': true };
-} {
-  if (name === 'show-worksheet-data') return { _meta: worksheetApp };
-  return ALWAYS_LOAD_TOOL_NAMES.has(name) ? { _meta: { 'anthropic/alwaysLoad': true } } : {};
+function getDesktopToolMeta(
+  name: DesktopToolName,
+  annotations: McpTool['annotations'],
+  appsEnabled: boolean,
+): Pick<McpTool, '_meta'> {
+  const app = name === 'show-worksheet-data' ? worksheetApp : undefined;
+  const alwaysLoad = ALWAYS_LOAD_TOOL_NAMES.has(name);
+  const modelOnly = appsEnabled && annotations?.readOnlyHint !== true;
+  if (!app && !alwaysLoad && !modelOnly) return {};
+
+  return {
+    _meta: {
+      ...app,
+      ...(alwaysLoad && { 'anthropic/alwaysLoad': true }),
+      ...(modelOnly && { ui: { ...app?.ui, visibility: ['model'] } }),
+    },
+  };
 }
 
 /**
@@ -351,7 +363,10 @@ export class DesktopMcpServer extends Server {
   registerTools = async (): Promise<void> => {
     const config = getDesktopConfig();
     const tools = await this._getToolsToRegister();
-    const listedTools = await Promise.all(tools.map(getDesktopToolListEntry));
+    const appsEnabled = this.ownsMcpServer && config.desktopMcpApps;
+    const listedTools = await Promise.all(
+      tools.map((tool) => getDesktopToolListEntry(tool, appsEnabled)),
+    );
 
     log({
       message: 'Desktop transport ACTIVE: External Client API (Athena V0)',
@@ -359,8 +374,9 @@ export class DesktopMcpServer extends Server {
       logger: 'DesktopMcpServer',
     });
 
-    for (const tool of tools) {
-      const { name, title, description, paramsSchema, annotations, callback } = tool;
+    for (const [index, tool] of tools.entries()) {
+      const { name, title, description, paramsSchema, callback } = tool;
+      const { annotations, _meta } = listedTools[index];
       const toolCallback = async (args: unknown, extra: ServerContext): Promise<CallToolResult> => {
         const tableauToolCallback = await Provider.from(callback);
         // One clock per tool call, composed into extra.signal so the socket really aborts.
@@ -393,19 +409,18 @@ export class DesktopMcpServer extends Server {
         title: await Provider.from(title),
         description: await Provider.from(description),
         inputSchema: toStandardSchema(await Provider.from(paramsSchema)),
-        annotations: await Provider.from(annotations),
+        annotations,
       };
-      const meta = getDesktopToolMeta(name);
-      if (meta._meta && 'ui' in meta._meta) {
-        registerAppTool(this.mcpServer, name, { ...definition, _meta: meta._meta }, toolCallback);
+      if (_meta && typeof _meta[RESOURCE_URI_META_KEY] === 'string') {
+        registerAppTool(this.mcpServer, name, { ...definition, _meta }, toolCallback);
         registerAppHtmlResource(
           this.mcpServer,
           name,
-          meta._meta.ui.resourceUri,
+          _meta[RESOURCE_URI_META_KEY],
           'desktop/apps/worksheet.html',
         );
       } else {
-        this.mcpServer.registerTool(name, { ...definition, ...meta }, toolCallback);
+        this.mcpServer.registerTool(name, { ...definition, _meta }, toolCallback);
       }
     }
 
@@ -541,21 +556,25 @@ function normalizeToolSchemaProfile(profile: string): ToolSchemaProfile {
     : 'dynamic-authoring';
 }
 
-export async function getDesktopToolListEntry(tool: DesktopTool<any>): Promise<McpTool> {
+export async function getDesktopToolListEntry(
+  tool: DesktopTool<any>,
+  appsEnabled = false,
+): Promise<McpTool> {
   // Same conversion the SDK's own tools/list applies, minus the $schema dialect tag.
   const inputSchema = toInputJsonSchema(
     toStandardSchema(await Provider.from(tool.paramsSchema)),
   ) as McpTool['inputSchema'] & { $schema?: string };
   delete inputSchema.$schema;
   stripEmptySchemaNoise(inputSchema);
+  const annotations = await Provider.from(tool.annotations);
 
   return {
     name: tool.name,
     title: await Provider.from(tool.title),
     description: await Provider.from(tool.description),
     inputSchema,
-    annotations: await Provider.from(tool.annotations),
-    ...getDesktopToolMeta(tool.name),
+    annotations,
+    ...getDesktopToolMeta(tool.name, annotations, appsEnabled),
   };
 }
 
