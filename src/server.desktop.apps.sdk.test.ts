@@ -18,6 +18,7 @@ import {
   getModelFacingToolEntry,
 } from './server.desktop.js';
 import { getRenameSheetTool } from './tools/desktop/api/renameSheet.js';
+import { DesktopTool } from './tools/desktop/tool.js';
 
 vi.unmock('@modelcontextprotocol/server');
 vi.mock('./features/init.js', () => ({
@@ -133,10 +134,82 @@ describe('Desktop MCP Apps', () => {
       shared,
       async (client) => {
         await expect(client.readResource({ uri })).rejects.toThrow();
+        await client.callTool({ name: 'list-instances' });
         expect(logs()).toEqual([]);
       },
       appCapabilities,
     );
+  });
+
+  it('skips tool call logs when the profile has no worksheet view', async () => {
+    vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
+    vi.stubEnv('TOOL_PROFILE', 'demo');
+    const logs = watchAppLogs();
+    await withClient(false, async (client) => {
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name)).not.toContain(name);
+      expect(tools.some((tool) => tool.name === 'list-instances')).toBe(true);
+      await client.callTool({ name: 'list-instances' });
+      expect(logs().map(({ message }) => message)).toEqual([
+        expect.stringMatching(/^MCP Apps client support:/),
+      ]);
+    });
+  });
+
+  it.each(['1 rows=999 ms=0 ok\n2', '1'.repeat(11)])(
+    'replaces the session %j in the tool call log',
+    async (session) => {
+      vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
+      vi.stubEnv('TOOL_PROFILE', 'full');
+      const calls = watchAppLogs('MCP Apps tool call');
+      await withClient(false, async (client) => {
+        await client.callTool({ name: 'get-summary-data', arguments: { session } });
+        expect(calls().map(({ message }) => message)).toEqual([
+          expect.stringMatching(
+            /^MCP Apps tool call \(model or view\): get-summary-data session=invalid ms=\d+ error$/,
+          ),
+        ]);
+      });
+    },
+  );
+
+  it('logs an error when the tool callback rejects', async () => {
+    vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
+    vi.stubEnv('TOOL_PROFILE', 'full');
+    const calls = watchAppLogs('MCP Apps tool call');
+    await withClient(false, async (client) => {
+      vi.spyOn(DesktopTool.prototype, 'logAndExecute').mockRejectedValueOnce(
+        new Error('callback failed'),
+      );
+      const result = await client.callTool({ name: 'list-instances' });
+      expect(result.isError).toBe(true);
+      expect(result.content).toContainEqual({ type: 'text', text: 'callback failed' });
+      expect(calls().map(({ message }) => message)).toEqual([expect.stringMatching(/ error$/)]);
+    });
+  });
+
+  it('logs a view-callable tool without rows and skips model-only calls', async () => {
+    vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
+    vi.stubEnv('TOOL_PROFILE', 'full');
+    const calls = watchAppLogs('MCP Apps tool call');
+    await withClient(false, async (client) => {
+      await client.callTool({ name: 'list-instances' });
+      expect(calls()).toEqual([
+        {
+          level: 'info',
+          logger: 'DesktopMcpServer',
+          message: expect.stringMatching(
+            /^MCP Apps tool call \(model or view\): list-instances ms=\d+ error$/,
+          ),
+        },
+      ]);
+      const rename = await client.callTool({
+        name: 'rename-sheet',
+        arguments: { sheet: 'sheet-sales', name: 'Renamed' },
+      });
+      expect(rename.isError).toBe(true);
+      expect(calls()).toHaveLength(1);
+    });
   });
 
   it('logs the resource URI once for each successful HTML read', async () => {
@@ -267,6 +340,7 @@ describe('Desktop MCP Apps', () => {
   it('keeps rows out of the launch result and resolves the same worksheet for the view', async () => {
     vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
     vi.stubEnv('TOOL_PROFILE', 'full');
+    const calls = watchAppLogs('MCP Apps tool call');
     const mock = await startMockExternalApiServer();
     const executor = new ExternalApiToolExecutor({
       discover: () => [
@@ -303,10 +377,30 @@ describe('Desktop MCP Apps', () => {
         expect(JSON.stringify(launch)).not.toMatch(/West|East|1200/);
         const result = await client.callTool({
           name: 'get-summary-data',
-          arguments: { session: '999', worksheetName: 'sheet-sales', maxRows: 10 },
+          arguments: { session: '999', worksheetName: 'sheet-sales', maxRows: 11 },
         });
         expect(JSON.stringify(result.content)).toContain('West');
         expect(getExecutor).toHaveBeenCalledWith('999');
+        const missing = await client.callTool({
+          name: 'get-summary-data',
+          arguments: { session: '999', worksheetName: 'missing' },
+        });
+        expect(missing.isError).toBe(true);
+        const messages = calls().map(({ message }) => message);
+        expect(messages.join(' ')).not.toMatch(
+          /West|East|1200|Sales by Region|sheet-sales|missing/,
+        );
+        expect(messages).toEqual([
+          expect.stringMatching(
+            /^MCP Apps tool call \(model or view\): show-worksheet-data maxRows=10 rows=2 ms=\d+ ok$/,
+          ),
+          expect.stringMatching(
+            /^MCP Apps tool call \(model or view\): get-summary-data session=999 maxRows=11 rows=2 ms=\d+ ok$/,
+          ),
+          expect.stringMatching(
+            /^MCP Apps tool call \(model or view\): get-summary-data session=999 ms=\d+ error$/,
+          ),
+        ]);
       });
     } finally {
       executor.stop();
