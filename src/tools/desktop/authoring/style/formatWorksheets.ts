@@ -672,6 +672,8 @@ export type WorksheetFormatRequest = {
 export type FormatWorksheetDocumentResult =
   { ok: true; xml: string } | { ok: false; message: string };
 
+export type WorksheetEdit = (worksheetXml: string) => FormatWorksheetDocumentResult;
+
 export type FormattedWorksheet = {
   worksheetId: string;
   worksheetName: string;
@@ -702,7 +704,6 @@ export type FormatControlBase = {
   label: string;
   field?: FormatControlField;
   note?: string;
-  disabledReason?: string;
   target: FormatControlTarget;
 };
 
@@ -815,19 +816,34 @@ export async function applyWorksheetFormats({
   worksheets: WorksheetFormat[];
   signal: AbortSignal;
 }): Promise<Result<{ formatted: FormattedWorksheet[] }, McpToolError>> {
+  return await applyWorksheetEdits({
+    executor,
+    edits: worksheets.map(({ worksheetId, ...request }) => ({
+      worksheetId,
+      edit: (worksheetXml) => formatWorksheetDocument(worksheetXml, request),
+    })),
+    signal,
+  });
+}
+
+export async function applyWorksheetEdits({
+  executor,
+  edits,
+  signal,
+}: {
+  executor: ExternalApiToolExecutor;
+  edits: Array<{ worksheetId: string; edit: WorksheetEdit }>;
+  signal: AbortSignal;
+}): Promise<Result<{ formatted: FormattedWorksheet[] }, McpToolError>> {
   const listed = await executor.listWorksheets(signal);
           if (listed.isErr()) return new DesktopCommandExecutionError(listed.error).toErr();
 
           const resolved = [];
-          for (const request of worksheets) {
-            const item = resolveItemByNameOrId(
-              'Worksheet',
-              request.worksheetId,
-              listed.value.worksheets ?? [],
-            );
+  for (const { worksheetId, edit } of edits) {
+    const item = resolveItemByNameOrId('Worksheet', worksheetId, listed.value.worksheets ?? []);
             if (item.isErr()) return item.error.toErr();
             resolved.push({
-              request,
+      edit,
               worksheetId: item.value.id,
               worksheetName: item.value.name,
             });
@@ -839,17 +855,12 @@ export async function applyWorksheetFormats({
           }
 
           const prepared = [];
-          for (const { request, worksheetId, worksheetName } of resolved) {
+  for (const { edit, worksheetId, worksheetName } of resolved) {
     const document = await executor.getWorksheetDocument(worksheetId, signal);
             if (document.isErr()) {
               return new DesktopCommandExecutionError(document.error).toErr();
             }
-            const edited = formatWorksheetDocument(document.value.xml, {
-              showLabels: request.showLabels,
-              numberFormats: request.numberFormats,
-      colorPalette: request.colorPalette,
-      markColor: request.markColor,
-            });
+    const edited = edit(document.value.xml);
             if (!edited.ok) return new ArgsValidationError(edited.message).toErr();
             prepared.push({
               worksheetId,
