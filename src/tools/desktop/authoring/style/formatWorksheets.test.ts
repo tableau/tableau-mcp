@@ -449,7 +449,8 @@ describe('readFormatOptions', () => {
 
     expect(options.continuousColors).toMatchObject({
       id: `continuousColors:${MEASURE_VALUES}`,
-      label: 'Measure Values',
+      label: 'Color palette',
+      field: { id: MEASURE_VALUES, label: 'Measure Values' },
       target: { property: 'colorPalette', field: MEASURE_VALUES },
       value: { palette: null, reversed: false },
     });
@@ -529,13 +530,6 @@ function markColorControl(value: string | null): ColorFormatControl {
     textKey: 'markColor',
     kind: 'color',
     label: 'Mark color',
-    group: {
-      id: 'colors',
-      textKey: 'colors',
-      label: 'Colors',
-      offerWhen:
-        'a measure was put on Color or recolored, or the marks were recolored to one color',
-    },
     target: { property: 'markColor' },
     value,
   };
@@ -546,14 +540,8 @@ function continuousControl(value: ContinuousColorsControl['value']): ContinuousC
     id: `continuousColors:${SALES}`,
     textKey: 'colorPalette',
     kind: 'continuousColors',
-    label: 'Sales',
-    group: {
-      id: 'colors',
-      textKey: 'colors',
-      label: 'Colors',
-      offerWhen:
-        'a measure was put on Color or recolored, or the marks were recolored to one color',
-    },
+    label: 'Color palette',
+    field: { id: SALES, label: 'Sales' },
     target: { property: 'colorPalette', field: SALES },
     value,
     palettes: Object.entries(COLOR_PALETTES).map(([id, palette]) => ({
@@ -570,12 +558,6 @@ function labelsControl(value: boolean): ToggleFormatControl {
     textKey: 'showLabels',
     kind: 'toggle',
     label: 'Show mark labels',
-    group: {
-      id: 'labels',
-      textKey: 'labels',
-      label: 'Labels',
-      offerWhen: 'mark labels were turned on or off',
-    },
     target: { property: 'showLabels' },
     value,
     onLabel: 'Show',
@@ -595,12 +577,7 @@ function salesControls(setting?: NumberFormatSetting): ChoiceFormatControl[] {
     textKey: `numberFormat_${part}`,
     kind: 'choice',
     label,
-    group: {
-      id: `numberFormat:${field}`,
-      textKey: 'numberFormat',
-      label: 'Sales',
-      offerWhen: "this measure's number format was set, or its values were shown as text or labels",
-    },
+    field: { id: field, label: 'Sales' },
     target: { property: 'numberFormat', field, part },
     value,
     options: options.map(([value, label]) => ({ value, label })),
