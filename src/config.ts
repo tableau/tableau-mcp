@@ -504,10 +504,11 @@ export class Config extends BaseConfig {
           'ENABLE_PASSTHROUGH_AUTH cannot be "true" with external OAuth authentication',
         );
       }
-    } else {
-      invariant(server, 'The environment variable SERVER is not set');
-      validateServer(server);
     }
+
+    // The web runtime fetches server info before any OAuth token is available.
+    invariant(server, 'The environment variable SERVER is not set');
+    validateServer(server);
 
     if (this.oauth.enabled) {
       if (this.oauth.embeddedAuthzServer) {
@@ -584,15 +585,11 @@ export class Config extends BaseConfig {
       }
     }
 
-    this.server = server ?? '';
+    this.server = server;
 
     // Configure CSP domains with serverOrigin in defaults
-    const serverOrigin = this.server ? new URL(this.server).origin : '';
-    const defaultDomains = [
-      'https://*.online.tableau.com',
-      'https://*.tableau.com',
-      ...(serverOrigin ? [serverOrigin] : []),
-    ];
+    const serverOrigin = new URL(this.server).origin;
+    const defaultDomains = ['https://*.online.tableau.com', 'https://*.tableau.com', serverOrigin];
     const customDomains = cspAllowedDomains
       ? cspAllowedDomains.split(',').map((d) => d.trim())
       : [];
@@ -625,7 +622,7 @@ function parseOptionalBoolean(value: string | undefined): boolean | undefined {
 }
 
 function validateServer(server: string): void {
-  if (!['https://', 'http://'].find((prefix) => server.startsWith(prefix))) {
+  if (!/^https?:\/\//i.test(server)) {
     throw new Error(
       `The environment variable SERVER must start with "http://" or "https://": ${server}`,
     );

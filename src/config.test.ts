@@ -20,11 +20,11 @@ describe('Config', () => {
     expect(() => new Config()).toThrow('The environment variable SERVER is not set');
   });
 
-  it('should accept HTTP URLs for SERVER', () => {
-    vi.stubEnv('SERVER', 'http://foo.com');
+  it.each(['http://foo.com', 'HTTPS://foo.com'])('accepts %s for SERVER', (server) => {
+    vi.stubEnv('SERVER', server);
 
     const config = new Config();
-    expect(config.server).toBe('http://foo.com');
+    expect(config.server).toBe(server);
   });
 
   it('should throw error when SERVER is not HTTP/HTTPS', () => {
@@ -1171,6 +1171,12 @@ describe('Config', () => {
           vi.stubEnv('CONNECTED_APP_CLIENT_ID', undefined);
           vi.stubEnv('CONNECTED_APP_SECRET_ID', undefined);
           vi.stubEnv('CONNECTED_APP_SECRET_VALUE', undefined);
+        });
+
+        it('requires SERVER for external OAuth', () => {
+          vi.stubEnv('SERVER', undefined);
+
+          expect(() => new Config()).toThrow('The environment variable SERVER is not set');
         });
 
         it('rejects passthrough combined with external OAuth at initialization', () => {
