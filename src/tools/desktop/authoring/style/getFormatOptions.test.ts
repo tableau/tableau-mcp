@@ -36,6 +36,13 @@ const WORKSHEET_XML = `<worksheet name='Sales by Category'>
 
 const CATEGORY_MEMBERS = ['Furniture', 'Office Supplies', 'Technology'];
 
+const SALES_NUMBER_FORMAT_GROUP = {
+  id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]',
+  textKey: 'numberFormat',
+  label: 'Sales',
+  offerWhen: "this measure's number format was set, or its values were shown as text or labels",
+};
+
 describe('get-format-options tool', () => {
   it('is a read-only tool', () => {
     const tool = getGetFormatOptionsTool(new DesktopMcpServer());
@@ -56,8 +63,13 @@ describe('get-format-options tool', () => {
               id: 'showLabels',
               kind: 'toggle',
               label: 'Show mark labels',
-              group: { id: 'labels', label: 'Labels' },
-              target: { property: 'showLabels' },
+              textKey: 'showLabels',
+              group: {
+                id: 'labels',
+                textKey: 'labels',
+                label: 'Labels',
+                offerWhen: 'mark labels were turned on or off',
+              },
               value: true,
               onLabel: 'Show',
               offLabel: 'Hide',
@@ -66,20 +78,22 @@ describe('get-format-options tool', () => {
               id: 'markColor',
               kind: 'color',
               label: 'Mark color',
-              group: { id: 'colors', label: 'Colors' },
-              target: { property: 'markColor' },
+              textKey: 'markColor',
+              group: {
+                id: 'colors',
+                textKey: 'colors',
+                label: 'Colors',
+                offerWhen:
+                  'a measure was put on Color or recolored, or the marks were recolored to one color',
+              },
               value: null,
             },
             {
               id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]:kind',
               kind: 'choice',
               label: 'Format',
-              group: { id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]', label: 'Sales' },
-              target: {
-                property: 'numberFormat',
-                field: '[Sample - Superstore].[sum:Sales:qk]',
-                part: 'kind',
-              },
+              textKey: 'numberFormat_kind',
+              group: SALES_NUMBER_FORMAT_GROUP,
               value: 'percentage',
               options: [
                 { value: 'number', label: 'Number' },
@@ -91,12 +105,8 @@ describe('get-format-options tool', () => {
               id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]:decimals',
               kind: 'choice',
               label: 'Decimal places',
-              group: { id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]', label: 'Sales' },
-              target: {
-                property: 'numberFormat',
-                field: '[Sample - Superstore].[sum:Sales:qk]',
-                part: 'decimals',
-              },
+              textKey: 'numberFormat_decimals',
+              group: SALES_NUMBER_FORMAT_GROUP,
               value: '1',
               options: [
                 { value: '0', label: '0' },
@@ -125,7 +135,7 @@ describe('get-format-options tool', () => {
       }),
     });
 
-    expect(controls(result).filter(({ target }) => target.property === 'memberColors')).toEqual(
+    expect(memberColorControls(result)).toEqual(
       [
         ['Furniture', '#ff0000'],
         ['Office Supplies', null],
@@ -135,8 +145,8 @@ describe('get-format-options tool', () => {
         id: `memberColors:[none:Category:nk]:${member}`,
         kind: 'color',
         label: member,
-        group: { id: 'memberColors:[none:Category:nk]', label: 'Category' },
-        target: { property: 'memberColors', field: '[none:Category:nk]', member },
+        textKey: 'memberColors',
+        group: memberColorsGroup('[none:Category:nk]', 'Category'),
         value,
       })),
     );
@@ -164,8 +174,7 @@ describe('get-format-options tool', () => {
     const colors = memberColorControls(result);
     expect(colors).toHaveLength(24);
     expect(colors[0].group).toEqual({
-      id: 'memberColors:[none:Category:nk]',
-      label: 'Category',
+      ...memberColorsGroup('[none:Category:nk]', 'Category'),
       note: 'Only some members are shown.',
     });
   });
@@ -205,8 +214,8 @@ describe('get-format-options tool', () => {
         id: 'memberColors:[io:Sub-Category Set:nk]',
         kind: 'color',
         label: 'Sub-Category Set',
-        group: { id: 'memberColors:[io:Sub-Category Set:nk]', label: 'Sub-Category Set' },
-        target: { property: 'memberColors', field: '[io:Sub-Category Set:nk]' },
+        textKey: 'memberColors',
+        group: memberColorsGroup('[io:Sub-Category Set:nk]', 'Sub-Category Set'),
         value: null,
         disabledReason: '"Sub-Category Set" is a set; colors can be set only on fields.',
       },
@@ -344,5 +353,14 @@ function controls(result: CallToolResult): Array<Record<string, any>> {
 }
 
 function memberColorControls(result: CallToolResult): Array<Record<string, any>> {
-  return controls(result).filter(({ target }) => target.property === 'memberColors');
+  return controls(result).filter(({ textKey }) => textKey === 'memberColors');
+}
+
+function memberColorsGroup(instance: string, label: string): Record<string, string> {
+  return {
+    id: `memberColors:${instance}`,
+    textKey: 'memberColors',
+    label,
+    offerWhen: 'this field was put on Color or its members were recolored',
+  };
 }

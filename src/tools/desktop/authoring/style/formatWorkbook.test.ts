@@ -8,9 +8,15 @@ import { DesktopMcpServer } from '../../../../server.desktop.js';
 import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
 import { getMockRequestHandlerExtra } from '../../toolContext.mock.js';
-import { applyDashboardZoneFormat } from './formatDashboardZones.js';
 import { getFormatWorkbookTool } from './formatWorkbook.js';
-import { applyWorksheetFormats } from './formatWorksheets.js';
+import {
+  applyWorksheetFormats,
+  ChoiceFormatControl,
+  COLOR_PALETTES,
+  FormatControlGroup,
+  NumberFormatPart,
+} from './formatWorksheets.js';
+import { FormatControl, readWorksheetControls } from './getFormatOptions.js';
 import { applyMemberColors } from './setMemberColors.js';
 
 vi.mock('../../../../desktop/session/sessionResolution.js');
@@ -22,10 +28,15 @@ vi.mock('./setMemberColors.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./setMemberColors.js')>()),
   applyMemberColors: vi.fn(),
 }));
-vi.mock('./formatDashboardZones.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./formatDashboardZones.js')>()),
-  applyDashboardZoneFormat: vi.fn(),
+vi.mock('./getFormatOptions.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./getFormatOptions.js')>()),
+  readWorksheetControls: vi.fn(),
 }));
+
+const SALES = '[superstore].[sum:Sales:qk]';
+const CATEGORY = '[none:Category:nk]';
+
+const GROUP: FormatControlGroup = { id: 'g', textKey: 'g', label: 'G', offerWhen: 'always' };
 
 const MEMBER_COLORS_RESULT = {
   message: 'Set 1 member color(s).',
@@ -33,22 +44,68 @@ const MEMBER_COLORS_RESULT = {
   datasource: 'superstore',
   colors: [{ member: 'Furniture', color: '#ff0000' }],
 };
-const DASHBOARD_RESULT = {
-  dashboardId: 'db-1',
-  dashboardName: 'Overview',
-  cornerRadius: 8,
-  zoneIds: ['3'],
-  verified: true as const,
-};
+
+const CONTROLS: FormatControl[] = [
+  {
+    id: 'showLabels',
+    textKey: 'showLabels',
+    kind: 'toggle',
+    label: 'Show mark labels',
+    group: GROUP,
+    target: { property: 'showLabels' },
+    value: false,
+    onLabel: 'Show',
+    offLabel: 'Hide',
+  },
+  {
+    id: 'markColor',
+    textKey: 'markColor',
+    kind: 'color',
+    label: 'Mark color',
+    group: GROUP,
+    target: { property: 'markColor' },
+    value: null,
+  },
+  {
+    id: 'continuousColors',
+    textKey: 'colorPalette',
+    kind: 'continuousColors',
+    label: 'Sales',
+    group: GROUP,
+    target: { property: 'colorPalette', field: SALES },
+    value: { palette: null, reversed: false },
+    palettes: Object.entries(COLOR_PALETTES).map(([id, palette]) => ({
+      id: id as keyof typeof COLOR_PALETTES,
+      label: palette.label,
+      colors: [...palette.colors],
+    })),
+  },
+  numberFormatControl('kind', 'percentage', ['number', 'currency', 'percentage']),
+  numberFormatControl('decimals', '1', ['0', '1', '2']),
+  numberFormatControl('displayUnits', null, ['none', 'thousands']),
+  numberFormatControl('currencySymbol', null, ['$', '€']),
+  memberColorControl('Furniture'),
+  memberColorControl('Technology'),
+  {
+    id: 'memberColors:[io:Set:nk]',
+    textKey: 'memberColors',
+    kind: 'color',
+    label: 'Set',
+    group: GROUP,
+    target: { property: 'memberColors', field: '[io:Set:nk]' },
+    value: null,
+    disabledReason: '"Set" is a set; colors can be set only on fields.',
+  },
+];
 
 describe('format-workbook tool', () => {
   beforeEach(() => {
     vi.mocked(sessionResolution.resolveSession).mockReturnValue(Ok('12345'));
+    vi.mocked(readWorksheetControls).mockResolvedValue(Ok(CONTROLS));
     vi.mocked(applyWorksheetFormats).mockResolvedValue(
       Ok({ formatted: [{ worksheetId: 'ws-1', worksheetName: 'Sales', verified: true }] }),
     );
     vi.mocked(applyMemberColors).mockResolvedValue(Ok(MEMBER_COLORS_RESULT));
-    vi.mocked(applyDashboardZoneFormat).mockResolvedValue(Ok(DASHBOARD_RESULT));
   });
 
   afterEach(() => {
@@ -58,116 +115,103 @@ describe('format-workbook tool', () => {
   it('is a write tool', () => {
     const tool = getFormatWorkbookTool(new DesktopMcpServer());
     expect(tool.name).toBe('format-workbook');
-    expect(tool.annotations).toMatchObject({ readOnlyHint: false, idempotentHint: true });
-    expect(Object.keys(tool.paramsSchema)).toEqual(['session', 'changes']);
-    expect(tool.annotations).toMatchObject({ destructiveHint: true });
+    expect(tool.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+    });
+    expect(Object.keys(tool.paramsSchema)).toEqual(['session', 'worksheetId', 'changes']);
   });
 
-  it('routes each change to its formatter and returns every receipt', async () => {
+  it('applies worksheet formats then member colors and returns both receipts', async () => {
     const result = await callTool([
-      { sheetId: 'ws-1', showLabels: true, colors: { Furniture: '#ff0000' } },
-      { sheetId: 'db-1', cornerRadius: 8 },
+      { controlId: 'showLabels', value: true },
+      { controlId: `memberColors:${CATEGORY}:Furniture`, value: '#ff0000' },
     ]);
 
-    expect(result.isError).toBe(false);
-    invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text)).toEqual({
-      worksheets: [{ worksheetId: 'ws-1', worksheetName: 'Sales', verified: true }],
-      memberColors: [{ worksheetId: 'ws-1', ...MEMBER_COLORS_RESULT }],
-      dashboards: [DASHBOARD_RESULT],
+    expect(body(result)).toEqual({
+      worksheet: { worksheetId: 'ws-1', worksheetName: 'Sales', verified: true },
+      memberColors: [MEMBER_COLORS_RESULT],
     });
+    expect(readWorksheetControls).toHaveBeenCalledWith(
+      expect.objectContaining({ worksheetId: 'ws-1' }),
+    );
     expect(applyWorksheetFormats).toHaveBeenCalledWith(
-      expect.objectContaining({
-        worksheets: [{ worksheetId: 'ws-1', showLabels: true, numberFormats: undefined }],
-      }),
+      expect.objectContaining({ worksheets: [{ worksheetId: 'ws-1', showLabels: true }] }),
     );
     expect(applyMemberColors).toHaveBeenCalledWith(
       expect.objectContaining({
         worksheetId: 'ws-1',
+        field: CATEGORY,
         colors: [{ member: 'Furniture', color: '#ff0000' }],
       }),
     );
-    expect(applyDashboardZoneFormat).toHaveBeenCalledWith(
+  });
+
+  it('sets every member color of a field in one call', async () => {
+    await callTool([
+      { controlId: `memberColors:${CATEGORY}:Furniture`, value: '#ff0000' },
+      { controlId: `memberColors:${CATEGORY}:Technology`, value: '#00ff00' },
+    ]);
+
+    expect(applyWorksheetFormats).not.toHaveBeenCalled();
+    expect(applyMemberColors).toHaveBeenCalledTimes(1);
+    expect(applyMemberColors).toHaveBeenCalledWith(
       expect.objectContaining({
-        dashboardId: 'db-1',
-        request: { cornerRadius: 8, scope: 'all', zoneIds: undefined },
+        colors: [
+          { member: 'Furniture', color: '#ff0000' },
+          { member: 'Technology', color: '#00ff00' },
+        ],
       }),
     );
   });
 
-  it('formats every worksheet change in one preflighted batch', async () => {
+  it('composes a number format from the changed part and the current parts', async () => {
+    await callTool([{ controlId: numberFormatId('decimals'), value: '2' }]);
+
+    expect(applyWorksheetFormats).toHaveBeenCalledWith(
+      expect.objectContaining({
+        worksheets: [
+          {
+            worksheetId: 'ws-1',
+            numberFormats: [{ field: SALES, kind: 'percentage', decimals: 2 }],
+          },
+        ],
+      }),
+    );
+  });
+
+  it('defaults the unset parts of a number format', async () => {
+    await callTool([{ controlId: numberFormatId('kind'), value: 'currency' }]);
+
+    expect(applyWorksheetFormats).toHaveBeenCalledWith(
+      expect.objectContaining({
+        worksheets: [
+          {
+            worksheetId: 'ws-1',
+            numberFormats: [
+              {
+                field: SALES,
+                kind: 'currency',
+                decimals: 1,
+                displayUnits: 'none',
+                currencySymbol: '$',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+  });
+
+  it('sets a palette and a mark color through the worksheet formatter', async () => {
     await callTool([
-      { sheetId: 'ws-1', showLabels: true },
-      { sheetId: 'ws-2', numberFormats: [{ field: 'Profit', kind: 'number', decimals: 0 }] },
+      {
+        controlId: 'continuousColors',
+        value: { palette: 'red_blue_diverging_10_0', reversed: true },
+      },
+      { controlId: 'markColor', value: '#7b4fb8' },
     ]);
-
-    expect(applyWorksheetFormats).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(applyWorksheetFormats).mock.calls[0][0].worksheets).toHaveLength(2);
-  });
-
-  it('stops before other formatters when worksheet preflight fails', async () => {
-    vi.mocked(applyWorksheetFormats).mockResolvedValue(
-      new ArgsValidationError('Field "Discount" is not used by this worksheet.').toErr(),
-    );
-
-    const result = await callTool([
-      { sheetId: 'ws-1', showLabels: true },
-      { sheetId: 'db-1', cornerRadius: 8 },
-    ]);
-
-    expect(result.isError).toBe(true);
-    invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('Discount');
-    expect(result.content[0].text).not.toContain('already applied');
-    expect(applyDashboardZoneFormat).not.toHaveBeenCalled();
-  });
-
-  it('says how many changes were already applied when a later change fails', async () => {
-    vi.mocked(applyDashboardZoneFormat).mockResolvedValue(
-      new ArgsValidationError('Dashboard zone ids were not found: 9.').toErr(),
-    );
-
-    const result = await callTool([
-      { sheetId: 'ws-1', showLabels: true },
-      { sheetId: 'db-1', cornerRadius: 8 },
-    ]);
-
-    expect(result.isError).toBe(true);
-    invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('1 earlier change was already applied.');
-  });
-
-  it.each([
-    ['sets nothing', { sheetId: 'ws-1' }, 'sets nothing'],
-    [
-      'mixes dashboard and worksheet',
-      { sheetId: 'db-1', cornerRadius: 8, showLabels: true },
-      'mixes',
-    ],
-    ['targets an unknown sheet', { sheetId: 'Missing', showLabels: true }, 'Missing'],
-    [
-      'sends a currency format without a symbol',
-      { sheetId: 'ws-1', numberFormats: [{ field: 'Sales', kind: 'currency' }] },
-      'currencySymbol',
-    ],
-    ['names an unknown palette', { sheetId: 'ws-1', palette: 'rainbow' }, 'palette'],
-    ['reverses without a palette', { sheetId: 'ws-1', reverse: true }, 'palette'],
-    ['sends a mark color that is not hex', { sheetId: 'ws-1', markColor: 'purple' }, 'markColor'],
-    ['sends a fractional corner radius', { sheetId: 'db-1', cornerRadius: 2.5 }, 'cornerRadius'],
-    ['sends an out-of-range corner radius', { sheetId: 'db-1', cornerRadius: 500 }, 'cornerRadius'],
-  ])('rejects a change that %s before applying anything', async (_case, change, message) => {
-    const result = await callTool([change]);
-
-    expect(result.isError).toBe(true);
-    invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain(message);
-    expect(applyWorksheetFormats).not.toHaveBeenCalled();
-    expect(applyMemberColors).not.toHaveBeenCalled();
-    expect(applyDashboardZoneFormat).not.toHaveBeenCalled();
-  });
-
-  it('routes a palette change to the worksheet formatter', async () => {
-    await callTool([{ sheetId: 'ws-1', palette: 'red_blue_diverging_10_0', reverse: true }]);
 
     expect(applyWorksheetFormats).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -175,51 +219,133 @@ describe('format-workbook tool', () => {
           {
             worksheetId: 'ws-1',
             colorPalette: { palette: 'red_blue_diverging_10_0', reversed: true },
+            markColor: '#7b4fb8',
           },
         ],
       }),
     );
   });
 
-  it('routes a mark color change to the worksheet formatter', async () => {
-    await callTool([{ sheetId: 'ws-1', markColor: '#7b4fb8' }]);
-
-    expect(applyWorksheetFormats).toHaveBeenCalledWith(
-      expect.objectContaining({
-        worksheets: [{ worksheetId: 'ws-1', markColor: '#7b4fb8' }],
-      }),
+  it('stops before member colors when the worksheet formats fail', async () => {
+    vi.mocked(applyWorksheetFormats).mockResolvedValue(
+      new ArgsValidationError('Field "Sales" is not used by this worksheet.').toErr(),
     );
+
+    const result = await callTool([
+      { controlId: 'showLabels', value: true },
+      { controlId: `memberColors:${CATEGORY}:Furniture`, value: '#ff0000' },
+    ]);
+
+    expect(errorText(result)).toContain('Sales');
+    expect(errorText(result)).not.toContain('already applied');
+    expect(applyMemberColors).not.toHaveBeenCalled();
   });
 
-  it('rounds only the named zones when zone ids are given', async () => {
-    await callTool([{ sheetId: 'db-1', cornerRadius: 4, zoneIds: ['3'] }]);
-
-    expect(applyDashboardZoneFormat).toHaveBeenCalledWith(
-      expect.objectContaining({ request: { cornerRadius: 4, scope: 'zoneIds', zoneIds: ['3'] } }),
+  it('says how many changes were already applied when member colors fail', async () => {
+    vi.mocked(applyMemberColors).mockResolvedValue(
+      new ArgsValidationError('Members were not found.').toErr(),
     );
+
+    const result = await callTool([
+      { controlId: 'showLabels', value: true },
+      { controlId: `memberColors:${CATEGORY}:Furniture`, value: '#ff0000' },
+    ]);
+
+    expect(errorText(result)).toContain('1 earlier change was already applied.');
+  });
+
+  it.each([
+    ['names an unknown control', { controlId: 'cornerRadius', value: 8 }, 'cornerRadius'],
+    [
+      'names a disabled control',
+      { controlId: 'memberColors:[io:Set:nk]', value: '#ff0000' },
+      'is a set',
+    ],
+    ['sends a string to a toggle', { controlId: 'showLabels', value: 'yes' }, 'toggle'],
+    [
+      'sends a choice that is not offered',
+      { controlId: numberFormatId('decimals'), value: '7' },
+      'choice',
+    ],
+    ['sends a color that is not hex', { controlId: 'markColor', value: 'purple' }, 'color'],
+    [
+      'names an unknown palette',
+      { controlId: 'continuousColors', value: { palette: 'rainbow', reversed: false } },
+      'continuousColors',
+    ],
+  ])('rejects a change that %s before applying anything', async (_case, change, message) => {
+    const result = await callTool([{ controlId: 'showLabels', value: true }, change]);
+
+    expect(errorText(result)).toContain(message);
+    expect(applyWorksheetFormats).not.toHaveBeenCalled();
+    expect(applyMemberColors).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown worksheet before reading its controls', async () => {
+    const result = await callTool([{ controlId: 'showLabels', value: true }], 'Missing');
+
+    expect(errorText(result)).toContain('Missing');
+    expect(readWorksheetControls).not.toHaveBeenCalled();
   });
 });
 
-async function callTool(changes: unknown[]): Promise<CallToolResult> {
+function numberFormatId(part: NumberFormatPart): string {
+  return `numberFormat:${SALES}:${part}`;
+}
+
+function numberFormatControl(
+  part: NumberFormatPart,
+  value: string | null,
+  options: string[],
+): ChoiceFormatControl {
+  return {
+    id: numberFormatId(part),
+    textKey: `numberFormat_${part}`,
+    kind: 'choice',
+    label: part,
+    group: GROUP,
+    target: { property: 'numberFormat', field: SALES, part },
+    value,
+    options: options.map((option) => ({ value: option, label: option })),
+  };
+}
+
+function memberColorControl(member: string): FormatControl {
+  return {
+    id: `memberColors:${CATEGORY}:${member}`,
+    textKey: 'memberColors',
+    kind: 'color',
+    label: member,
+    group: GROUP,
+    target: { property: 'memberColors', field: CATEGORY, member },
+    value: null,
+  };
+}
+
+async function callTool(changes: unknown[], worksheetId = 'ws-1'): Promise<CallToolResult> {
   const extra = {
     ...getMockRequestHandlerExtra(),
     getExecutor: vi.fn().mockResolvedValue(
       makeExecutorMock({
-        listWorksheets: vi.fn().mockResolvedValue(
-          Ok({
-            worksheets: [
-              { id: 'ws-1', name: 'Sales', hidden: false },
-              { id: 'ws-2', name: 'Profit', hidden: false },
-            ],
-          }),
-        ),
-        listDashboards: vi
+        listWorksheets: vi
           .fn()
-          .mockResolvedValue(Ok({ dashboards: [{ id: 'db-1', name: 'Overview' }] })),
+          .mockResolvedValue(Ok({ worksheets: [{ id: 'ws-1', name: 'Sales', hidden: false }] })),
       }),
     ),
   };
   const tool = getFormatWorkbookTool(new DesktopMcpServer());
   const callback = await Provider.from(tool.callback);
-  return await callback({ session: '12345', changes } as never, extra);
+  return await callback({ session: '12345', worksheetId, changes } as never, extra);
+}
+
+function body(result: CallToolResult): unknown {
+  expect(result.isError).toBe(false);
+  invariant(result.content[0].type === 'text');
+  return JSON.parse(result.content[0].text);
+}
+
+function errorText(result: CallToolResult): string {
+  expect(result.isError).toBe(true);
+  invariant(result.content[0].type === 'text');
+  return result.content[0].text;
 }
