@@ -133,6 +133,7 @@ const NON_TOOL_VOCABULARY = [
   'load-worksheet',
   'load-worksheet-xml-error',
   'malformed-worksheet-fragment',
+  'mark-color',
   'mark-labels-show',
   'missing-required-slot',
   'multi-select',

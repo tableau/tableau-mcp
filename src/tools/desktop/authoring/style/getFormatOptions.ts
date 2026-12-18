@@ -1,5 +1,5 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
-import { Ok } from 'ts-results-es';
+import { Ok, Result } from 'ts-results-es';
 import { z } from 'zod';
 
 import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
@@ -8,13 +8,16 @@ import { resolveSession } from '../../../../desktop/session/sessionResolution.js
 import { extractColorMaps } from '../../../../desktop/validation/colorMapReadback.js';
 import { decodedId } from '../../../../desktop/wrappers/readColorMapsBack.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
+import { McpToolError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
+import { DistributiveOmit } from '../../../../utils/types.js';
 import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import {
   type ChoiceFormatControl,
   type ColorFormatControl,
   type ContinuousColorsControl,
+  type FormatControlGroup,
   type RangeFormatControl,
   readFormatOptions,
   type SliderFormatControl,
@@ -30,6 +33,7 @@ const paramsSchema = {
 };
 
 const MEMBER_LIMIT = 24;
+const MEMBER_COLORS_OFFER_WHEN = 'this field was put on Color or its members were recolored';
 
 export type FormatControl =
   | ToggleFormatControl
@@ -39,13 +43,15 @@ export type FormatControl =
   | ColorFormatControl
   | ContinuousColorsControl;
 
+export type OfferedFormatControl = DistributiveOmit<FormatControl, 'target'>;
+
 export type WorksheetFormatControls = {
   worksheetId: string;
   worksheetName?: string;
-  controls: FormatControl[];
+  controls: OfferedFormatControl[];
 };
 
-type DatasourceReads = {
+export type DatasourceReads = {
   inventory?: ReturnType<ExternalApiToolExecutor['listWorkbookDatasources']>;
   documents: Map<string, ReturnType<ExternalApiToolExecutor['getDatasourceDocument']>>;
 };
@@ -58,7 +64,7 @@ export const getGetFormatOptionsTool = (
     name: 'get-format-options',
     title: 'Get Format Options',
     description:
-      'List the formatting format-workbook can set on each worksheet, with current values.',
+      'List the formatting controls format-workbook can set on each worksheet, with current values.',
     paramsSchema,
     annotations: {
       readOnlyHint: true,
@@ -85,30 +91,17 @@ export const getGetFormatOptionsTool = (
               results.push({ worksheetId, controls: [] });
               continue;
             }
-            const document = await executor.getWorksheetDocument(worksheet.id, extra.signal);
-            if (document.isErr()) return new DesktopCommandExecutionError(document.error).toErr();
-            const { showLabels, continuousColors, markColor, numberFormats } = readFormatOptions(
-              document.value.xml,
-            );
-            const colors = continuousColors
-              ? [continuousColors]
-              : markColor
-                ? [markColor]
-                : await readMemberColorsControls({
-                    executor,
-                    worksheetId: worksheet.id,
-                    worksheetXml: document.value.xml,
-                    datasourceReads,
-                    signal: extra.signal,
-                  });
+            const controls = await readWorksheetControls({
+              executor,
+              worksheetId: worksheet.id,
+              datasourceReads,
+              signal: extra.signal,
+            });
+            if (controls.isErr()) return controls;
             results.push({
               worksheetId: worksheet.id,
               worksheetName: worksheet.name,
-              controls: [
-                ...(showLabels === undefined ? [] : [showLabels]),
-                ...colors,
-                ...numberFormats,
-              ],
+              controls: controls.value.map(({ target: _target, ...control }) => control),
             });
           }
           return new Ok({ worksheets: results });
@@ -118,6 +111,36 @@ export const getGetFormatOptionsTool = (
   });
   return tool;
 };
+
+export async function readWorksheetControls({
+  executor,
+  worksheetId,
+  datasourceReads,
+  signal,
+}: {
+  executor: ExternalApiToolExecutor;
+  worksheetId: string;
+  datasourceReads: DatasourceReads;
+  signal: AbortSignal;
+}): Promise<Result<FormatControl[], McpToolError>> {
+  const document = await executor.getWorksheetDocument(worksheetId, signal);
+  if (document.isErr()) return new DesktopCommandExecutionError(document.error).toErr();
+  const worksheetXml = document.value.xml;
+  const { showLabels, continuousColors, markColor, numberFormats } =
+    readFormatOptions(worksheetXml);
+  const colors = continuousColors
+    ? [continuousColors]
+    : markColor
+      ? [markColor]
+      : await readMemberColorsControls({
+          executor,
+          worksheetId,
+          worksheetXml,
+          datasourceReads,
+          signal,
+        });
+  return new Ok([...(showLabels === undefined ? [] : [showLabels]), ...colors, ...numberFormats]);
+}
 
 async function readMemberColorsControls({
   executor,
@@ -144,8 +167,9 @@ async function readMemberColorsControls({
       {
         id: `memberColors:${instance}`,
         kind: 'color',
+        textKey: 'memberColors',
         label,
-        group: { id: `memberColors:${instance}`, label },
+        group: memberColorsGroup(instance, label),
         target: { property: 'memberColors', field: instance },
         value: null,
         disabledReason,
@@ -184,8 +208,7 @@ async function readMemberColorsControls({
     )?.members ?? new Map<string, string>();
   const members = [...new Set([...(data?.values ?? []), ...current.keys()])];
   const group = {
-    id: `memberColors:${target.instance}`,
-    label: target.label,
+    ...memberColorsGroup(target.instance, target.label),
     ...(members.length > MEMBER_LIMIT || data?.complete === false
       ? { note: 'Only some members are shown.' }
       : {}),
@@ -193,9 +216,19 @@ async function readMemberColorsControls({
   return members.slice(0, MEMBER_LIMIT).map((member) => ({
     id: `memberColors:${target.instance}:${member}`,
     kind: 'color',
+    textKey: 'memberColors',
     label: member,
     group,
     target: { property: 'memberColors', field: target.instance, member },
     value: current.get(member) ?? null,
   }));
+}
+
+function memberColorsGroup(instance: string, label: string): FormatControlGroup {
+  return {
+    id: `memberColors:${instance}`,
+    textKey: 'memberColors',
+    label,
+    offerWhen: MEMBER_COLORS_OFFER_WHEN,
+  };
 }
