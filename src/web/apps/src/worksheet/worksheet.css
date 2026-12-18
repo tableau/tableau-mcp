@@ -1,0 +1,139 @@
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#152e47, #ebf2fb);
+  --muted: light-dark(#516578, #b5c3d4);
+  --line: light-dark(#dbe4eb, #3b4a5c);
+  --tint: light-dark(#f1f6fb, #283747);
+  --blue: light-dark(#1565a7, #74bdfa);
+  --bar: light-dark(#2a7bbc, #68b8f9);
+  --negative: light-dark(#b64d1b, #ff985c);
+}
+body {
+  margin: 0;
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+  color: var(--ink);
+}
+main {
+  padding: 16px;
+}
+header,
+button,
+.source,
+.measure {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.source,
+button {
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 600;
+}
+svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+h1 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+button {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--tint);
+  padding: 10px 13px;
+  cursor: pointer;
+}
+button:hover:enabled {
+  border-color: currentColor;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+footer,
+p {
+  color: var(--muted);
+  font-size: 13px;
+}
+p {
+  margin: 8px 0 16px;
+}
+footer {
+  margin-top: 12px;
+}
+#data {
+  max-height: 340px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#data:empty {
+  display: none;
+}
+table {
+  border-spacing: 0;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+th,
+td {
+  padding: 11px 14px;
+  white-space: nowrap;
+}
+th {
+  font-size: 13px;
+  font-weight: 600;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--tint);
+}
+td {
+  border-top: 1px solid var(--line);
+}
+tr:hover {
+  background: var(--tint);
+}
+.number {
+  text-align: right;
+}
+.measure {
+  justify-content: space-between;
+  gap: 16px;
+}
+.track {
+  position: relative;
+  min-width: 70px;
+  flex: 1;
+  height: 12px;
+}
+.bar {
+  position: absolute;
+  height: 100%;
+  background: var(--bar);
+  border-radius: 2px;
+}
+.negative {
+  background: var(--negative);
+}

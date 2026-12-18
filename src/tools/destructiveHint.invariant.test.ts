@@ -8,7 +8,11 @@ import { DesktopMcpServer } from '../server.desktop.js';
 import { WebMcpServer } from '../server.web.js';
 import { testProductVersion } from '../testShared.js';
 import { Provider } from '../utils/provider.js';
-import { desktopToolFactories, episodeToolFactories } from './desktop/tools.js';
+import {
+  desktopAppToolFactories,
+  desktopToolFactories,
+  episodeToolFactories,
+} from './desktop/tools.js';
 import { webToolFactories } from './web/tools.js';
 
 // Building every Web tool reads the feature gate, which would otherwise look for features.json.
@@ -69,10 +73,12 @@ async function collectTools(): Promise<Annotated[]> {
     ...(
       await Promise.all(webToolFactories.map((factory) => factory(webServer, testProductVersion)))
     ).map((tool) => ({ tool, variant: 'web' as const })),
-    ...[...desktopToolFactories, ...episodeToolFactories].map((factory) => ({
-      tool: factory(desktopServer),
-      variant: 'desktop' as const,
-    })),
+    ...[...desktopToolFactories, ...episodeToolFactories, ...desktopAppToolFactories].map(
+      (factory) => ({
+        tool: factory(desktopServer),
+        variant: 'desktop' as const,
+      }),
+    ),
   ];
   return Promise.all(
     built.map(async ({ tool, variant }) => {
@@ -99,6 +105,9 @@ describe('destructiveHint invariant', () => {
   });
 
   it('builds the Web and Desktop tools', () => {
+    expect(tools.some((t) => t.variant === 'desktop' && t.name === 'show-worksheet-data')).toBe(
+      true,
+    );
     expect(tools.some((t) => t.variant === 'web' && t.name === 'move-workbook')).toBe(true);
     expect(tools.some((t) => t.variant === 'desktop' && t.name === 'set-auto-updates-paused')).toBe(
       true,

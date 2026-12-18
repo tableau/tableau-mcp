@@ -1,3 +1,4 @@
+import { registerAppTool, RESOURCE_URI_META_KEY } from '@modelcontextprotocol/ext-apps/server';
 import {
   CallToolResult,
   McpServer,
@@ -10,6 +11,7 @@ import {
 
 import pkg from '../package.json';
 import { getDesktopConfig } from './config.desktop.js';
+import { WORKSHEET_PREVIEW_ROUTE } from './desktop/appInstructions.js';
 import {
   DATA_ROOT,
   getConfiguredExpertiseDir,
@@ -40,9 +42,14 @@ import { registerSkills } from './skills/index.js';
 import { DesktopTool } from './tools/desktop/tool.js';
 import { TableauDesktopRequestHandlerExtra } from './tools/desktop/toolContext.js';
 import { DesktopToolName } from './tools/desktop/toolName.js';
-import { desktopToolFactories, episodeToolFactories } from './tools/desktop/tools.js';
+import {
+  desktopAppToolFactories,
+  desktopToolFactories,
+  episodeToolFactories,
+} from './tools/desktop/tools.js';
 import { getRequestFields, toInputJsonSchema, toStandardSchema } from './tools/toolContext.js';
 import { Provider } from './utils/provider.js';
+import { registerAppHtmlResource } from './web/apps/appResource.js';
 
 const serverName = DESKTOP_MCP_NAME;
 const serverVersion = pkg.version;
@@ -170,7 +177,16 @@ export const ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<DesktopToolName> = new Set<Desk
   'search-expertise',
 ]);
 
-function getDesktopToolMeta(name: DesktopToolName): { _meta?: Record<string, unknown> } {
+const worksheetResourceUri = 'ui://tableau/worksheet.html';
+const worksheetApp = {
+  ui: { resourceUri: worksheetResourceUri },
+  [RESOURCE_URI_META_KEY]: worksheetResourceUri,
+};
+
+function getDesktopToolMeta(name: DesktopToolName): {
+  _meta?: typeof worksheetApp | { 'anthropic/alwaysLoad': true };
+} {
+  if (name === 'show-worksheet-data') return { _meta: worksheetApp };
   return ALWAYS_LOAD_TOOL_NAMES.has(name) ? { _meta: { 'anthropic/alwaysLoad': true } } : {};
 }
 
@@ -296,14 +312,17 @@ export class DesktopMcpServer extends Server {
   private expertiseCorpusChecked = false;
 
   constructor({ mcpServer, clientInfo }: { mcpServer?: McpServer; clientInfo?: ClientInfo } = {}) {
+    const config = getDesktopConfig();
     super({
       mcpServer,
       clientInfo,
       serverName,
       serverVersion,
       instructions: buildDesktopInstructions({
-        sessionPinned: getDesktopConfig().desktopSessionId !== undefined,
-        profile: getDesktopConfig().toolProfile,
+        sessionPinned: config.desktopSessionId !== undefined,
+        profile: config.toolProfile,
+        appRoutes:
+          mcpServer === undefined && config.desktopMcpApps ? [WORKSHEET_PREVIEW_ROUTE] : [],
         expertiseAvailable: getExpertiseCorpusEntryCount() > 0,
       }),
     });
@@ -370,22 +389,32 @@ export class DesktopMcpServer extends Server {
         }
       };
 
-      this.mcpServer.registerTool(
-        name,
-        {
-          title: await Provider.from(title),
-          description: await Provider.from(description),
-          inputSchema: toStandardSchema(await Provider.from(paramsSchema)),
-          annotations: await Provider.from(annotations),
-          ...getDesktopToolMeta(name),
-        },
-        toolCallback,
-      );
+      const definition = {
+        title: await Provider.from(title),
+        description: await Provider.from(description),
+        inputSchema: toStandardSchema(await Provider.from(paramsSchema)),
+        annotations: await Provider.from(annotations),
+      };
+      const meta = getDesktopToolMeta(name);
+      if (meta._meta && 'ui' in meta._meta) {
+        registerAppTool(this.mcpServer, name, { ...definition, _meta: meta._meta }, toolCallback);
+        registerAppHtmlResource(
+          this.mcpServer,
+          name,
+          meta._meta.ui.resourceUri,
+          'desktop/apps/worksheet.html',
+        );
+      } else {
+        this.mcpServer.registerTool(name, { ...definition, ...meta }, toolCallback);
+      }
     }
 
     const instructions = buildDesktopInstructions({
       sessionPinned: config.desktopSessionId !== undefined,
       profile: config.toolProfile,
+      appRoutes: tools.some((tool) => tool.name === 'show-worksheet-data')
+        ? [WORKSHEET_PREVIEW_ROUTE]
+        : [],
       expertiseAvailable: getExpertiseCorpusEntryCount() > 0,
     });
     await emitEpisodeEvent(config, {
@@ -417,10 +446,17 @@ export class DesktopMcpServer extends Server {
       ...(config.episodeEventsEnabled ? episodeToolFactories : []),
     ];
     const allTools = factories.map((toolFactory) => toolFactory(this));
-    const profileTools = withoutUnservedExpertiseTools(
+    const baseTools = withoutUnservedExpertiseTools(
       selectToolsForProfile(allTools, config.toolProfile),
       getExpertiseCorpusEntryCount() > 0,
     );
+
+    const profileTools =
+      this.ownsMcpServer &&
+      config.desktopMcpApps &&
+      baseTools.some((tool) => tool.name === 'get-summary-data')
+        ? [...baseTools, ...desktopAppToolFactories.map((factory) => factory(this))]
+        : baseTools;
 
     const connectedApiVersion = pinnedApiVersion(
       discoverInstances({ discoveryDir: config.externalApiDiscoveryDir }),

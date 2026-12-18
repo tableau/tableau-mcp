@@ -44,6 +44,9 @@ export class Config extends BaseConfig {
   /** Optional override for the External Client API discovery directory. */
   externalApiDiscoveryDir: string | undefined;
 
+  /** Opt in to interactive worksheet previews on MCP Apps hosts. */
+  desktopMcpApps: boolean;
+
   /**
    * Product token (`name/version`) of the app that launched this server, via
    * `TABLEAU_USER_AGENT_PREFIX`. Leads the `User-Agent` sent to the External Client API so Desktop
@@ -121,6 +124,7 @@ export class Config extends BaseConfig {
       INLINE_XML_MAX_BYTES: inlineXmlMaxBytes,
       INLINE_IMAGE_MAX_BYTES: inlineImageMaxBytes,
       IMAGE_EXPORT_TIMEOUT_MS: imageExportTimeoutMs,
+      TABLEAU_DESKTOP_MCP_APPS: desktopMcpApps,
       TABLEAU_EXTERNAL_API_DISCOVERY_DIR: externalApiDiscoveryDir,
       TABLEAU_USER_AGENT_PREFIX: userAgentPrefix,
       TABLEAU_DESKTOP_SESSION_ID: desktopSessionId,
@@ -136,6 +140,7 @@ export class Config extends BaseConfig {
       throw new Error('TRANSPORT must be "stdio" for Tableau Desktop authoring');
     }
 
+    this.desktopMcpApps = desktopMcpApps === 'true';
     this.externalApiDiscoveryDir = externalApiDiscoveryDir || undefined;
     this.userAgentPrefix = parseUserAgentPrefix(userAgentPrefix);
     this.desktopSessionId =
