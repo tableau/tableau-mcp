@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * The flat key/value frontmatter block parsed from a skill's `SKILL.md`. `name` and
+ * The YAML frontmatter object parsed from a skill's `SKILL.md`. `name` and
  * `description` are required; `.passthrough()` keeps any additional keys.
  */
 export const SkillFrontmatterSchema = z
@@ -27,8 +27,8 @@ export const SkillResourceSchema = z.object({
 export type SkillResource = z.infer<typeof SkillResourceSchema>;
 
 /**
- * A skill manifest entry returned by `skills/list` and `skills/get`. `uri` is `skill://<name>/SKILL.md`; `frontmatter` is the flat
- * key/value block parsed from the manifest; `resources` lists every file in the skill directory.
+ * A skill manifest entry returned by `skills/list` and `skills/get`. `uri` is `skill://<name>/SKILL.md`; `frontmatter` is the YAML
+ * object parsed from the manifest; `resources` lists every file in the skill directory.
  */
 export const SkillEntrySchema = z.object({
   uri: z.string(), // skill://<name>/SKILL.md
@@ -49,6 +49,9 @@ export const SkillsHandlerParamsSchema = z.unknown();
 
 export const SkillsListResultSchema = z.object({
   resultType: z.literal('complete'),
+  // Required on the 2026 wire; optional here to also accept legacy results.
+  ttlMs: z.number().int().nonnegative().optional(),
+  cacheScope: z.enum(['public', 'private']).optional(),
   skills: z.array(SkillEntrySchema),
   nextCursor: z.string().optional(), // omitted on the final page
 });
@@ -63,6 +66,9 @@ export const SkillsGetRequestSchema = z.object({
 
 export const SkillsGetResultSchema = z.object({
   resultType: z.literal('complete'),
+  // Required on the 2026 wire; optional here to also accept legacy results.
+  ttlMs: z.number().int().nonnegative().optional(),
+  cacheScope: z.enum(['public', 'private']).optional(),
   skill: SkillEntrySchema,
 });
 
