@@ -323,6 +323,43 @@ export const DESKTOP_INSTRUCTIONS = buildDesktopInstructions({
   expertiseAvailable: true,
 });
 
+function logAppToolCall(
+  name: DesktopToolName,
+  args: unknown,
+  result: CallToolResult | undefined,
+  ms: number,
+): void {
+  const { session, maxRows } = (args ?? {}) as { session?: unknown; maxRows?: unknown };
+  const parts = [`MCP Apps tool call (model or view): ${name}`];
+  if (typeof session === 'string') {
+    parts.push(`session=${/^\d{1,10}$/.test(session) ? session : 'invalid'}`);
+  }
+  if (Number.isFinite(maxRows)) parts.push(`maxRows=${maxRows}`);
+
+  if (name === 'show-worksheet-data') {
+    const data = result?.structuredContent;
+    if (
+      data &&
+      typeof data === 'object' &&
+      'rowCount' in data &&
+      typeof data.rowCount === 'number'
+    ) {
+      parts.push(`rows=${data.rowCount}`);
+    }
+  } else if (name === 'get-summary-data') {
+    try {
+      const block = result?.content.find((item) => item.type === 'text');
+      const rows = block && JSON.parse(block.text)?.summaryData?.rows;
+      if (Array.isArray(rows)) parts.push(`rows=${rows.length}`);
+    } catch {
+      // Errors can arrive as plain text.
+    }
+  }
+
+  parts.push(`ms=${Math.round(ms)}`, !result || result.isError ? 'error' : 'ok');
+  log({ message: parts.join(' '), level: 'info', logger: 'DesktopMcpServer' });
+}
+
 export class DesktopMcpServer extends Server {
   private readonly sessionManager = new SessionManager();
   private expertiseCorpusChecked = false;
@@ -386,6 +423,7 @@ export class DesktopMcpServer extends Server {
     const config = getDesktopConfig();
     const tools = await this._getToolsToRegister();
     const appsEnabled = this.ownsMcpServer && config.desktopMcpApps;
+    const hasView = tools.some((tool) => tool.name === 'show-worksheet-data');
     if (appsEnabled) {
       this.mcpServer.server.oninitialized = this.logAppClientSupport;
     }
@@ -402,6 +440,8 @@ export class DesktopMcpServer extends Server {
     for (const [index, tool] of tools.entries()) {
       const { name, title, description, paramsSchema, callback } = tool;
       const { annotations, _meta } = listedTools[index];
+      const ui = _meta?.ui as { visibility?: string[] } | undefined;
+      const logCalls = appsEnabled && hasView && (ui?.visibility?.includes('app') ?? true);
       const toolCallback = async (args: unknown, extra: ServerContext): Promise<CallToolResult> => {
         const tableauToolCallback = await Provider.from(callback);
         // One clock per tool call, composed into extra.signal so the socket really aborts.
@@ -410,6 +450,8 @@ export class DesktopMcpServer extends Server {
           budgetMs: config.desktopCallTimeoutMs,
         });
 
+        const start = logCalls ? performance.now() : undefined;
+        let result: CallToolResult | undefined;
         try {
           const tableauRequestHandlerExtra: TableauDesktopRequestHandlerExtra = {
             ...getRequestFields(extra),
@@ -424,9 +466,11 @@ export class DesktopMcpServer extends Server {
             server: this,
           };
 
-          return await tableauToolCallback(args, tableauRequestHandlerExtra);
+          result = await tableauToolCallback(args, tableauRequestHandlerExtra);
+          return result;
         } finally {
           deadline.dispose();
+          if (start !== undefined) logAppToolCall(name, args, result, performance.now() - start);
         }
       };
 
@@ -459,9 +503,7 @@ export class DesktopMcpServer extends Server {
     const instructions = buildDesktopInstructions({
       sessionPinned: config.desktopSessionId !== undefined,
       profile: config.toolProfile,
-      appRoutes: tools.some((tool) => tool.name === 'show-worksheet-data')
-        ? [WORKSHEET_PREVIEW_ROUTE]
-        : [],
+      appRoutes: hasView ? [WORKSHEET_PREVIEW_ROUTE] : [],
       expertiseAvailable: getExpertiseCorpusEntryCount() > 0,
     });
     await emitEpisodeEvent(config, {
