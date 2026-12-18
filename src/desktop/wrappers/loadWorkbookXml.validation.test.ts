@@ -4,6 +4,7 @@ import * as loggerModule from '../../logging/logger.js';
 import invariant from '../../utils/invariant.js';
 import { makeExecutorMock } from '../externalApi/executor.mock.js';
 import { buildInjectedWorkbookXml } from '../templates/injectTemplateCore.js';
+import { getRuntimeTemplateSnapshot } from '../templates/runtimeTemplateCatalog.js';
 import { readTemplate } from '../templates/templatePath.js';
 import { loadWorkbookXml } from './loadWorkbookXml.js';
 
@@ -441,5 +442,106 @@ describe('loadWorkbookXml validation preflight', () => {
       ]);
     }
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
+  });
+});
+
+describe('bind-template rebinding the sankey-viz-extension template', () => {
+  // The template carries a fixed instance-id, so every bind of it reuses that id.
+  const SANKEY_INSTANCE_ID = '551A2C7F88A54479A8C5C745E694BA77';
+  const SAVED =
+    "<instance-settings><setting key='sankey-state' value='{&quot;levels&quot;:[&quot;Region&quot;]}' /></instance-settings>";
+  const snapshot = getRuntimeTemplateSnapshot('sankey-viz-extension')!;
+  const DS = 'Superstore';
+  const fieldMapping = Object.fromEntries(
+    snapshot.descriptor.slots.map((slot, index) => {
+      const quantitative = slot.kind === 'quantitative';
+      const field = quantitative ? 'Sales' : `Level ${index}`;
+      return [
+        slot.template_field,
+        `[${DS}].[${slot.derivation}:${field}:${quantitative ? 'qk' : 'nk'}]`,
+      ];
+    }),
+  );
+  const inject = (workbookXml: string, title: string): string => {
+    const injected = buildInjectedWorkbookXml({
+      workbookXml,
+      templateXml: snapshot.xml,
+      title,
+      sheetType: 'worksheet',
+      templateParameters: { DATASOURCE: DS },
+      fieldMapping,
+      templateSlots: snapshot.descriptor.slots,
+      applyNonce: 'sankey-pin',
+    });
+    if (!injected.ok) throw new Error(injected.issues.join(' | '));
+    return injected.xml;
+  };
+  const configure = (xml: string): string => {
+    const configured = xml.replace(
+      /<instance-settings\s*\/>|<instance-settings>\s*<\/instance-settings>/,
+      SAVED,
+    );
+    expect(configured).not.toBe(xml);
+    return configured;
+  };
+  const EMPTY_WORKBOOK =
+    "<?xml version='1.0' encoding='utf-8' ?><workbook><worksheets><worksheet name='Other'><table /></worksheet></worksheets><windows><window class='worksheet' name='Other' /></windows></workbook>";
+
+  async function applyAsBindTemplate(
+    xml: string,
+    liveXml: string,
+  ): Promise<{
+    result: Awaited<ReturnType<typeof loadWorkbookXml>>;
+    applyWorkbookDocument: ReturnType<typeof vi.fn>;
+  }> {
+    const applyWorkbookDocument = vi
+      .fn()
+      .mockResolvedValue(Ok({ command_id: 'cmd', status: 'completed', submitted_at: '' }));
+    const executor = makeExecutorMock({
+      getWorkbookDocument: vi.fn().mockResolvedValue(Ok({ xml: liveXml })),
+      applyWorkbookDocument,
+    });
+    const result = await loadWorkbookXml({
+      xml,
+      baselineXml: liveXml,
+      expectedWorkbookXml: liveXml,
+      skipValidation: true,
+      focus: NO_FOCUS,
+      executor,
+      signal: new AbortController().signal,
+    });
+    return { result, applyWorkbookDocument };
+  }
+
+  it('refuses a rebind over a sheet whose live copy of the extension has saved settings', async () => {
+    const live = configure(inject(EMPTY_WORKBOOK, 'Sankey'));
+    expect(live).toContain(SANKEY_INSTANCE_ID);
+    const rebound = inject(live, 'Sankey');
+    expect(rebound).toContain(SANKEY_INSTANCE_ID);
+    expect(rebound).not.toContain('sankey-state');
+
+    const { result, applyWorkbookDocument } = await applyAsBindTemplate(rebound, live);
+
+    invariant(result.isErr());
+    invariant(result.error.type === 'load-workbook-xml-error');
+    invariant(result.error.error.type === 'validation-failed');
+    expect(result.error.error.issues).toEqual([
+      expect.objectContaining({ ruleId: 'add-in-settings-dropped', severity: 'error' }),
+    ]);
+    expect(result.error.error.issues[0].message).toContain("'sankey-state'");
+    expect(result.error.error.issues[0].message).toContain("on 'Sankey'");
+    expect(applyWorkbookDocument).not.toHaveBeenCalled();
+  });
+
+  it('applies a second bind on a new sheet and keeps the configured sheet as it is', async () => {
+    const live = configure(inject(EMPTY_WORKBOOK, 'Sankey'));
+    const second = inject(live, 'Sankey 2');
+    expect(second.split(SANKEY_INSTANCE_ID)).toHaveLength(3);
+
+    const { result, applyWorkbookDocument } = await applyAsBindTemplate(second, live);
+
+    expect(result.isErr() ? result.error : undefined).toBeUndefined();
+    expect(applyWorkbookDocument).toHaveBeenCalledOnce();
+    expect(applyWorkbookDocument.mock.calls[0][0]).toContain('sankey-state');
   });
 });
