@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { resolveItemByNameOrId } from '../../../../desktop/externalApi/toolUtils.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
+import { FormatWorkbookSubtype } from '../../../../errors/errorSubtypes.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, McpToolError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
@@ -93,7 +94,7 @@ export const getFormatWorkbookTool = (
             worksheetId,
             listed.value.worksheets ?? [],
           );
-          if (worksheet.isErr()) return worksheet.error.toErr();
+          if (worksheet.isErr()) return staleControl(worksheet.error.message);
 
           const controls = await readWorksheetControls({
             executor,
@@ -151,12 +152,10 @@ export function planChanges(
   for (const { controlId, value } of changes) {
     const control = byId.get(controlId);
     if (control === undefined) {
-      return new ArgsValidationError(`Control "${controlId}" is not on this worksheet.`).toErr();
+      return staleControl(`Control "${controlId}" is not on this worksheet.`);
     }
     if (control.disabledReason !== undefined) {
-      return new ArgsValidationError(
-        `Control "${controlId}" is disabled: ${control.disabledReason}`,
-      ).toErr();
+      return staleControl(`Control "${controlId}" is disabled: ${control.disabledReason}`);
     }
     if (!fits(control, value)) {
       return new ArgsValidationError(
@@ -215,6 +214,10 @@ export function planChanges(
     planned.format = parsed.data;
   }
   return new Ok(planned);
+}
+
+function staleControl(message: string): Result<never, McpToolError> {
+  return new ArgsValidationError(message, FormatWorkbookSubtype.StaleControl).toErr();
 }
 
 function fits(control: FormatControl, value: ControlChange['value']): boolean {

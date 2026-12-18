@@ -3,10 +3,12 @@ import { Ok } from 'ts-results-es';
 
 import { makeExecutorMock } from '../../../../desktop/externalApi/executor.mock.js';
 import * as sessionResolution from '../../../../desktop/session/sessionResolution.js';
+import { FormatWorkbookSubtype } from '../../../../errors/errorSubtypes.js';
 import { ArgsValidationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
+import { TOOL_ERROR_SUBTYPE_META_KEY } from '../../../../utils/toolErrorMeta.js';
 import { getMockRequestHandlerExtra } from '../../toolContext.mock.js';
 import { getFormatWorkbookTool } from './formatWorkbook.js';
 import {
@@ -18,6 +20,8 @@ import {
 } from './formatWorksheets.js';
 import { FormatControl, readWorksheetControls } from './getFormatOptions.js';
 import { applyMemberColors } from './setMemberColors.js';
+
+const STALE = FormatWorkbookSubtype.StaleControl;
 
 vi.mock('../../../../desktop/session/sessionResolution.js');
 vi.mock('./formatWorksheets.js', async (importOriginal) => ({
@@ -255,36 +259,49 @@ describe('format-workbook tool', () => {
   });
 
   it.each([
-    ['names an unknown control', { controlId: 'cornerRadius', value: 8 }, 'cornerRadius'],
+    ['names an unknown control', { controlId: 'cornerRadius', value: 8 }, 'cornerRadius', STALE],
     [
       'names a disabled control',
       { controlId: 'memberColors:[io:Set:nk]', value: '#ff0000' },
       'is a set',
+      STALE,
     ],
-    ['sends a string to a toggle', { controlId: 'showLabels', value: 'yes' }, 'toggle'],
+    ['sends a string to a toggle', { controlId: 'showLabels', value: 'yes' }, 'toggle', undefined],
     [
       'sends a choice that is not offered',
       { controlId: numberFormatId('decimals'), value: '7' },
       'choice',
+      undefined,
     ],
-    ['sends a color that is not hex', { controlId: 'markColor', value: 'purple' }, 'color'],
+    [
+      'sends a color that is not hex',
+      { controlId: 'markColor', value: 'purple' },
+      'color',
+      undefined,
+    ],
     [
       'names an unknown palette',
       { controlId: 'continuousColors', value: { palette: 'rainbow', reversed: false } },
       'continuousColors',
+      undefined,
     ],
-  ])('rejects a change that %s before applying anything', async (_case, change, message) => {
-    const result = await callTool([{ controlId: 'showLabels', value: true }, change]);
+  ])(
+    'rejects a change that %s before applying anything',
+    async (_case, change, message, subtype) => {
+      const result = await callTool([{ controlId: 'showLabels', value: true }, change]);
 
-    expect(errorText(result)).toContain(message);
-    expect(applyWorksheetFormats).not.toHaveBeenCalled();
-    expect(applyMemberColors).not.toHaveBeenCalled();
-  });
+      expect(errorText(result)).toContain(message);
+      expect(result._meta?.[TOOL_ERROR_SUBTYPE_META_KEY]).toBe(subtype);
+      expect(applyWorksheetFormats).not.toHaveBeenCalled();
+      expect(applyMemberColors).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects an unknown worksheet before reading its controls', async () => {
     const result = await callTool([{ controlId: 'showLabels', value: true }], 'Missing');
 
     expect(errorText(result)).toContain('Missing');
+    expect(result._meta?.[TOOL_ERROR_SUBTYPE_META_KEY]).toBe(STALE);
     expect(readWorksheetControls).not.toHaveBeenCalled();
   });
 });
