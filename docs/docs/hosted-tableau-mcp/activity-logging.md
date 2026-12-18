@@ -28,10 +28,6 @@ The hosted service writes each event on the Tableau Cloud pod. A log shipper on 
 
 This happens only when activity logging is turned on for that pod.
 
-## Limits and Reliability
-
-Delivery is best effort. Do not treat the log as a complete record of every tool call.
-
 ## Where to look
 
 - [Activity Log overview](https://help.tableau.com/current/online/en-us/activity_log_overview.htm)
