@@ -3,6 +3,7 @@ import { Err, Ok } from 'ts-results-es';
 import * as loggerModule from '../../logging/logger.js';
 import { makeExecutorMock } from '../externalApi/executor.mock.js';
 import * as validationRegistry from '../validation/registry.js';
+import { LIVE_WITH_SETTINGS_XML, STALE_SCAFFOLD_XML } from './addInSettings.fixtures.js';
 import { sourceSha256 } from './cacheFingerprint.js';
 import { type PerSheetKind, tryApplyViaPerSheetRoute } from './perSheetDocumentApply.js';
 
@@ -718,6 +719,214 @@ describe('root name comparison for entity-like names', () => {
       type: 'name-differs',
       submittedName: 'A &amp; B',
       liveName: 'A & B',
+    });
+    expect(apply).not.toHaveBeenCalled();
+  });
+});
+
+describe('saved extension settings guard', () => {
+  const signal = new AbortController().signal;
+  function setup(liveXml: string): {
+    apply: ReturnType<typeof vi.fn>;
+    getDocument: ReturnType<typeof vi.fn>;
+    executor: ReturnType<typeof makeExecutorMock>;
+  } {
+    const apply = vi
+      .fn()
+      .mockResolvedValue(Ok({ command_id: 'c', status: 'completed', submitted_at: '' }));
+    const getDocument = vi.fn().mockResolvedValue(Ok({ xml: liveXml }));
+    const executor = makeExecutorMock({
+      listWorksheets: vi
+        .fn()
+        .mockResolvedValue(Ok({ worksheets: [{ id: 'sheet-15', name: 'Sheet 15' }] })),
+      getWorksheetDocument: getDocument,
+      applyWorksheetDocument: apply,
+    });
+    return { apply, getDocument, executor };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(loggerModule, 'log').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe.each([
+    ['no sidecar or context', {}],
+    ["apply-worksheet's config (validationContext worksheet)", { validationContext: 'worksheet' }],
+    [
+      "refine-worksheet's config (expectedSourceHash, no context)",
+      { expectedSourceHash: sourceSha256(LIVE_WITH_SETTINGS_XML) },
+    ],
+  ] as const)('refuses a stale fragment: %s', (_name, extra) => {
+    it('returns validation-failed and sends no POST', async () => {
+      const { apply, executor } = setup(LIVE_WITH_SETTINGS_XML);
+      const result = await tryApplyViaPerSheetRoute({
+        kind: 'worksheet',
+        sheetName: 'Sheet 15',
+        fragmentXml: STALE_SCAFFOLD_XML,
+        focus: NO_FOCUS,
+        executor,
+        signal,
+        ...extra,
+      });
+      expect(result.isOk()).toBe(true);
+      const outcome = result.isOk() ? result.value : undefined;
+      expect(outcome).toMatchObject({
+        type: 'validation-failed',
+        issues: [{ ruleId: 'add-in-settings-dropped', severity: 'error' }],
+      });
+      const message = (outcome as { issues: Array<{ message: string }> }).issues[0].message;
+      expect(message).toContain("'data-app-state', 'one-app-receipt'");
+      expect(message).toContain("on 'Sheet 15'");
+      expect(message).toContain('get-xml (kind=worksheet)');
+      expect(message).toContain('rewrite the extension package and reload extensions instead');
+      expect(message).not.toContain('Bronx');
+      expect(apply).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('dashboard extension zone (validationContext dashboard)', () => {
+    const zone = (settings: string): string =>
+      `<dashboard name='Dash'><zones><zone id='4' type-v2='extension'><add-in add-in-id='com.example.ext' instance-id='D1'>${settings}</add-in></zone></zones></dashboard>`;
+    const LIVE_DASHBOARD = zone(
+      "<instance-settings><setting key='state' value='secret-1' /></instance-settings>",
+    );
+
+    function dashboardSetup(): ReturnType<typeof setup> {
+      const apply = vi
+        .fn()
+        .mockResolvedValue(Ok({ command_id: 'c', status: 'completed', submitted_at: '' }));
+      const getDocument = vi.fn().mockResolvedValue(Ok({ xml: LIVE_DASHBOARD }));
+      const executor = makeExecutorMock({
+        listDashboards: vi
+          .fn()
+          .mockResolvedValue(Ok({ dashboards: [{ id: 'dash-1', name: 'Dash' }] })),
+        getDashboardDocument: getDocument,
+        applyDashboardDocument: apply,
+      });
+      return { apply, getDocument, executor };
+    }
+
+    function run(
+      fragmentXml: string,
+      s: ReturnType<typeof setup>,
+    ): ReturnType<typeof tryApplyViaPerSheetRoute> {
+      return tryApplyViaPerSheetRoute({
+        kind: 'dashboard',
+        sheetName: 'Dash',
+        fragmentXml,
+        validationContext: 'dashboard',
+        focus: NO_FOCUS,
+        executor: s.executor,
+        signal,
+      });
+    }
+
+    it('passes the round trip with an edited value', async () => {
+      const s = dashboardSetup();
+      const result = await run(LIVE_DASHBOARD.replace('secret-1', 'secret-2'), s);
+      expect(result.isOk() && typeof result.value === 'object' && result.value).toMatchObject({
+        status: 'applied',
+      });
+      expect(s.apply).toHaveBeenCalledOnce();
+    });
+
+    it('refuses a stale zone with empty settings and sends no POST', async () => {
+      const s = dashboardSetup();
+      const result = await run(zone('<instance-settings />'), s);
+      const outcome = result.isOk() ? result.value : undefined;
+      expect(outcome).toMatchObject({
+        type: 'validation-failed',
+        issues: [{ ruleId: 'add-in-settings-dropped' }],
+      });
+      const message = (outcome as { issues: Array<{ message: string }> }).issues[0].message;
+      expect(message).toContain('get-xml (kind=dashboard)');
+      expect(message).not.toContain('secret-1');
+      expect(s.apply).not.toHaveBeenCalled();
+    });
+  });
+
+  it('applies the live document re-applied with an edited setting value', async () => {
+    const { apply, executor } = setup(LIVE_WITH_SETTINGS_XML);
+    const result = await tryApplyViaPerSheetRoute({
+      kind: 'worksheet',
+      sheetName: 'Sheet 15',
+      fragmentXml: LIVE_WITH_SETTINGS_XML.replace('Bronx', 'Queens'),
+      focus: NO_FOCUS,
+      executor,
+      signal,
+    });
+    expect(result.isOk() && typeof result.value === 'object' && result.value).toMatchObject({
+      status: 'applied',
+    });
+    expect(apply).toHaveBeenCalledOnce();
+  });
+
+  it('reads the live document once for an add-in fragment with no sidecar or context', async () => {
+    const { getDocument, executor } = setup(LIVE_WITH_SETTINGS_XML);
+    await tryApplyViaPerSheetRoute({
+      kind: 'worksheet',
+      sheetName: 'Sheet 15',
+      fragmentXml: LIVE_WITH_SETTINGS_XML,
+      focus: NO_FOCUS,
+      executor,
+      signal,
+    });
+    expect(getDocument).toHaveBeenCalledOnce();
+  });
+
+  it('makes no live read for a fragment without an add-in', async () => {
+    const { getDocument, executor } = setup(LIVE_WITH_SETTINGS_XML);
+    await tryApplyViaPerSheetRoute({
+      kind: 'worksheet',
+      sheetName: 'Sheet 15',
+      fragmentXml: "<worksheet name='Sheet 15'><table><rows /></table></worksheet>",
+      focus: NO_FOCUS,
+      executor,
+      signal,
+    });
+    expect(getDocument).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unparseable file over saved settings with no POST (no context)', async () => {
+    const { apply, executor } = setup(LIVE_WITH_SETTINGS_XML);
+    const result = await tryApplyViaPerSheetRoute({
+      kind: 'worksheet',
+      sheetName: 'Sheet 15',
+      fragmentXml: STALE_SCAFFOLD_XML.replace('<style />', '<style><foo:bar /></style>'),
+      focus: NO_FOCUS,
+      executor,
+      signal,
+    });
+    const outcome = result.isOk() ? result.value : undefined;
+    expect(outcome).toMatchObject({
+      type: 'validation-failed',
+      issues: [{ ruleId: 'add-in-settings-dropped' }],
+    });
+    expect((outcome as { issues: Array<{ message: string }> }).issues[0].message).toContain(
+      'the XML did not parse',
+    );
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('reports malformed XML as well-formed-xml validation-failed with no POST', async () => {
+    const { apply, executor } = setup(LIVE_WITH_SETTINGS_XML);
+    const result = await tryApplyViaPerSheetRoute({
+      kind: 'worksheet',
+      sheetName: 'Sheet 15',
+      fragmentXml: LIVE_WITH_SETTINGS_XML.replace('</table>', ''),
+      validationContext: 'worksheet',
+      focus: NO_FOCUS,
+      executor,
+      signal,
+    });
+    expect(result.isOk()).toBe(true);
+    expect(result.isOk() ? result.value : undefined).toMatchObject({
+      type: 'validation-failed',
+      issues: expect.arrayContaining([expect.objectContaining({ ruleId: 'well-formed-xml' })]),
     });
     expect(apply).not.toHaveBeenCalled();
   });

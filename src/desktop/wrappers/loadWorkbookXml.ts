@@ -16,6 +16,7 @@ import {
   runValidation,
 } from '../validation/registry.js';
 import { ValidationIssue } from '../validation/types.js';
+import { addInSettingsDroppedIssue, droppedAddInSettings } from './addInSettings.js';
 import { type ApplyFocus, dispatchApplyFocus } from './applyFocus.js';
 import { withApplyLock } from './applyMutex.js';
 import { sourceSha256 } from './cacheFingerprint.js';
@@ -146,6 +147,17 @@ export async function loadWorkbookXml({
       if (cachedLiveRelative) {
         const sheetsRemoved = rejectRemovedSheets(xml, currentWorkbook.value.xml);
         if (sheetsRemoved !== undefined) return sheetsRemoved;
+      }
+
+      const dropped = droppedAddInSettings(currentWorkbook.value.xml, xml);
+      if (dropped.length > 0) {
+        const refusal = rejectBlockingValidationIssues([
+          addInSettingsDroppedIssue(dropped, {
+            kind: 'workbook',
+            source: cachedLiveRelative ? 'cached-file' : 'tool',
+          }),
+        ]);
+        if (refusal !== undefined) return refusal;
       }
 
       if (cachedLiveRelative && !skipValidation) {
