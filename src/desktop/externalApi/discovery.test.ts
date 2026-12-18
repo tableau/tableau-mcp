@@ -2,7 +2,12 @@ import { homedir } from 'os';
 import { basename, join } from 'path';
 
 import { log } from '../../logging/logger.js';
-import { discoverInstances, getExternalApiDiscoveryDirs } from './discovery.js';
+import {
+  discoverInstances,
+  type DiscoverInstancesDeps,
+  exportedForTesting,
+  getExternalApiDiscoveryDirs,
+} from './discovery.js';
 
 vi.mock('os', () => ({
   homedir: vi.fn(() => '/home/testuser'),
@@ -11,6 +16,10 @@ vi.mock('os', () => ({
 vi.mock('../../logging/logger.js', () => ({
   log: vi.fn(),
 }));
+
+const baseDeps = {
+  readProcessStartTimes: () => ({ starts: new Map<number, number>(), failed: false }),
+};
 
 const validFile = (overrides: Record<string, unknown> = {}): string =>
   JSON.stringify({
@@ -28,12 +37,14 @@ const validFile = (overrides: Record<string, unknown> = {}): string =>
 
 describe('discoverInstances', () => {
   beforeEach(() => {
+    exportedForTesting.reset();
     vi.clearAllMocks();
     vi.mocked(homedir).mockReturnValue('/home/testuser');
   });
 
   it('parses a valid schemaVersion 1 discovery file into an instance', () => {
     const instances = discoverInstances({
+      ...baseDeps,
       discoveryDir: '/discovery',
       readDir: () => ['12345.json'],
       readFile: () => validFile(),
@@ -56,6 +67,7 @@ describe('discoverInstances', () => {
     'accepts the exact producer loopback origin %s',
     (baseUrl) => {
       const instances = discoverInstances({
+        ...baseDeps,
         discoveryDir: '/discovery',
         readDir: () => ['12345.json'],
         readFile: () => validFile({ baseUrl }),
@@ -83,6 +95,7 @@ describe('discoverInstances', () => {
   ])('rejects a discovery origin outside the exact producer form: %s', (baseUrl) => {
     const readFile = vi.fn(() => validFile({ baseUrl }));
     const instances = discoverInstances({
+      ...baseDeps,
       discoveryDir: '/discovery',
       readDir: () => ['12345.json'],
       readFile,
@@ -95,6 +108,7 @@ describe('discoverInstances', () => {
 
   it('skips entries whose pid is dead', () => {
     const instances = discoverInstances({
+      ...baseDeps,
       discoveryDir: '/discovery',
       readDir: () => ['12345.json'],
       readFile: () => validFile(),
@@ -106,6 +120,7 @@ describe('discoverInstances', () => {
 
   it('skips files whose schemaVersion is not 1', () => {
     const instances = discoverInstances({
+      ...baseDeps,
       discoveryDir: '/discovery',
       readDir: () => ['bad.json'],
       readFile: () => validFile({ schemaVersion: 2 }),
@@ -117,6 +132,7 @@ describe('discoverInstances', () => {
 
   it('skips files that are not valid JSON', () => {
     const instances = discoverInstances({
+      ...baseDeps,
       discoveryDir: '/discovery',
       readDir: () => ['broken.json'],
       readFile: () => 'not json at all',
@@ -129,6 +145,7 @@ describe('discoverInstances', () => {
   it('ignores non-json files in the discovery directory', () => {
     const readFile = vi.fn(() => validFile());
     const instances = discoverInstances({
+      ...baseDeps,
       discoveryDir: '/discovery',
       readDir: () => ['12345.json', 'notes.txt', '.DS_Store'],
       readFile,
@@ -154,6 +171,7 @@ describe('discoverInstances', () => {
     };
 
     const instances = discoverInstances({
+      ...baseDeps,
       discoveryDir: '/discovery',
       readDir: () => Object.keys(files),
       readFile: (path) => files[basename(path)],
@@ -165,6 +183,7 @@ describe('discoverInstances', () => {
 
   it('returns an empty array when the discovery directory cannot be read', () => {
     const instances = discoverInstances({
+      ...baseDeps,
       discoveryDir: '/nope',
       readDir: () => {
         throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
@@ -177,8 +196,168 @@ describe('discoverInstances', () => {
   });
 });
 
+describe('process identity', () => {
+  beforeEach(() => {
+    exportedForTesting.reset();
+    vi.clearAllMocks();
+  });
+
+  function scan(
+    files: Array<{ pid: number; startedAt?: string; instanceId?: string }>,
+    deps: DiscoverInstancesDeps = {},
+  ): Array<number> {
+    return discoverInstances({
+      ...baseDeps,
+      discoveryDir: '/discovery',
+      readDir: () => files.map((_, i) => i + '.json'),
+      readFile: (path) => validFile(files[Number(basename(path, '.json'))]),
+      isPidAlive: () => true,
+      ...deps,
+    }).map(({ pid }) => pid);
+  }
+
+  it('excludes both reused pids and returns the two live instances newest-first', () => {
+    const files = [
+      { pid: 12078, startedAt: '2026-12-17T15:06:36Z' },
+      { pid: 19243, startedAt: '2026-12-17T04:00:26Z' },
+      { pid: 18185, startedAt: '2026-12-17T20:55:56Z' },
+      { pid: 26678, startedAt: '2026-12-17T18:16:25Z' },
+    ];
+    const starts = new Map([
+      [12078, Date.parse('2026-12-18T15:51:54Z')],
+      [19243, Date.parse('2026-12-17T16:22:03Z')],
+      [18185, Date.parse('2026-12-17T20:55:55Z')],
+      [26678, Date.parse('2026-12-17T18:16:23Z')],
+    ]);
+    expect(scan(files, { readProcessStartTimes: () => ({ starts, failed: false }) })).toEqual([
+      18185, 26678,
+    ]);
+    expect(vi.mocked(log).mock.calls[0][0].data).toStrictEqual({
+      dirs: [{ dir: '/discovery', files: 4 }],
+      live: [
+        { pid: 18185, instanceId: 'inst-1', startedAt: '2026-12-17T20:55:56Z' },
+        { pid: 26678, instanceId: 'inst-1', startedAt: '2026-12-17T18:16:25Z' },
+      ],
+      reusedPidCount: 2,
+      newestReused: { pid: 12078, instanceId: 'inst-1', startedAt: '2026-12-17T15:06:36Z' },
+      newestDead: undefined,
+      deadPidCount: 0,
+      invalidCount: 0,
+    });
+  });
+
+  it.each([
+    [-14_400_000, [42]],
+    [2_000, [42]],
+    [120_000, [42]],
+    [120_001, []],
+  ] as const)('applies a one-sided grace period at a difference of %i ms', (delta, expected) => {
+    const startedAt = '2026-12-17T12:00:00-06:00';
+    const starts = new Map([[42, Date.parse('2026-12-17T18:00:00Z') + delta]]);
+    expect(
+      scan([{ pid: 42, startedAt }], { readProcessStartTimes: () => ({ starts, failed: false }) }),
+    ).toEqual(expected);
+  });
+
+  it.each([false, true])('keeps an instance without a start time when failed=%s', (failed) => {
+    expect(
+      scan([{ pid: 42 }], { readProcessStartTimes: () => ({ starts: new Map(), failed }) }),
+    ).toEqual([42]);
+    const data = vi.mocked(log).mock.calls[0][0].data;
+    if (failed) expect(data).toHaveProperty('probeFailed', true);
+    else expect(data).not.toHaveProperty('probeFailed');
+  });
+
+  it('keeps live instances if the probe throws', () => {
+    expect(
+      scan([{ pid: 42 }], {
+        readProcessStartTimes: () => {
+          throw new Error('unavailable');
+        },
+      }),
+    ).toEqual([42]);
+    expect(vi.mocked(log).mock.calls[0][0].data).toHaveProperty('probeFailed', true);
+  });
+
+  it.each([undefined, 'invalidZ', '2026-12-17T12:00:00'])(
+    'does not probe an ambiguous timestamp %s',
+    (startedAt) => {
+      const readProcessStartTimes = vi.fn(baseDeps.readProcessStartTimes);
+      expect(scan([{ pid: 42, startedAt }], { readProcessStartTimes })).toEqual([42]);
+      expect(readProcessStartTimes).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps a file without startedAt when another file with the same pid is stale', () => {
+    const starts = new Map([[42, Date.parse('2026-12-18T00:00:00Z')]]);
+    const files = [
+      { pid: 42, instanceId: 'stale', startedAt: '2026-12-17T00:00:00Z' },
+      { pid: 42, instanceId: 'unknown', startedAt: undefined },
+    ];
+    expect(scan(files, { readProcessStartTimes: () => ({ starts, failed: false }) })).toEqual([42]);
+    expect(vi.mocked(log).mock.calls[0][0].data).toMatchObject({
+      live: [{ pid: 42, instanceId: 'unknown' }],
+      newestReused: files[0],
+    });
+  });
+
+  it('batches only live pids and keeps the pid missing from partial results', () => {
+    const starts = new Map([[42, Date.parse('2026-12-18T00:00:00Z')]]);
+    const readProcessStartTimes = vi.fn(() => ({ starts, failed: false }));
+    expect(
+      scan([{ pid: 41 }, { pid: 42 }, { pid: 43 }], {
+        isPidAlive: (pid) => pid !== 41,
+        readProcessStartTimes,
+      }),
+    ).toEqual([43]);
+    expect(readProcessStartTimes).toHaveBeenCalledExactlyOnceWith([42, 43]);
+  });
+
+  it('never probes when every pid is dead', () => {
+    const readProcessStartTimes = vi.fn(baseDeps.readProcessStartTimes);
+    expect(
+      scan([{ pid: 41 }, { pid: 42 }], { isPidAlive: () => false, readProcessStartTimes }),
+    ).toEqual([]);
+    expect(readProcessStartTimes).not.toHaveBeenCalled();
+  });
+
+  it('remembers only the discarded file identity across scans', () => {
+    const file = { pid: 42, instanceId: 'first', startedAt: '2026-12-17T01:00:00+01:00' };
+    const readProcessStartTimes = vi.fn(baseDeps.readProcessStartTimes).mockReturnValueOnce({
+      starts: new Map([[42, Date.parse('2026-12-18T00:00:00Z')]]),
+      failed: false,
+    });
+    expect(scan([file], { readProcessStartTimes })).toEqual([]);
+    expect(scan([file], { readProcessStartTimes })).toEqual([]);
+    expect(readProcessStartTimes).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(log).mock.calls[1][0].data).toMatchObject({
+      reusedPidCount: 1,
+      newestReused: file,
+    });
+    const kept = { ...file, instanceId: 'second' };
+    expect(scan([kept], { readProcessStartTimes })).toEqual([42]);
+    expect(scan([kept], { readProcessStartTimes })).toEqual([42]);
+    expect(
+      scan([{ ...file, startedAt: '2026-12-18T00:00:00Z' }], { readProcessStartTimes }),
+    ).toEqual([42]);
+    expect(readProcessStartTimes).toHaveBeenCalledTimes(4);
+  });
+
+  it('counts non-positive and fractional pids as invalid before checking liveness', () => {
+    const isPidAlive = vi.fn(() => true);
+    expect(scan([{ pid: 0 }, { pid: -1 }, { pid: 1.5 }], { isPidAlive })).toEqual([]);
+    expect(isPidAlive).not.toHaveBeenCalled();
+    expect(vi.mocked(log).mock.calls[0][0].data).toMatchObject({
+      invalidCount: 3,
+      deadPidCount: 0,
+      reusedPidCount: 0,
+    });
+  });
+});
+
 describe('discoverInstances scan logging', () => {
   beforeEach(() => {
+    exportedForTesting.reset();
     vi.clearAllMocks();
   });
 
@@ -186,6 +365,7 @@ describe('discoverInstances scan logging', () => {
     const names = Array.from({ length: 50 }, (_, i) => `${1000 + i}.json`);
     names.push('live.json');
     const instances = discoverInstances({
+      ...baseDeps,
       discoveryDir: '/discovery',
       readDir: () => names,
       readFile: (path) =>
@@ -205,6 +385,8 @@ describe('discoverInstances scan logging', () => {
         dirs: [{ dir: '/discovery', files: 51 }],
         live: [{ pid: 999, instanceId: 'live-1', startedAt: '2026-07-07T10:00:00Z' }],
         deadPidCount: 50,
+        reusedPidCount: 0,
+        newestReused: undefined,
         newestDead: { pid: 1, instanceId: 'dead', startedAt: '2026-07-07T10:00:00Z' },
         invalidCount: 0,
       },
@@ -213,6 +395,7 @@ describe('discoverInstances scan logging', () => {
 
   it('reports an unreadable dir inside dirs instead of logging it separately', () => {
     discoverInstances({
+      ...baseDeps,
       discoveryDir: '/nope',
       readDir: () => {
         throw Object.assign(new Error('no such dir'), { code: 'ENOENT' });
@@ -224,6 +407,8 @@ describe('discoverInstances scan logging', () => {
       dirs: [{ dir: '/nope', error: 'ENOENT' }],
       live: [],
       deadPidCount: 0,
+      reusedPidCount: 0,
+      newestReused: undefined,
       invalidCount: 0,
     });
   });
@@ -235,6 +420,7 @@ describe('discoverInstances scan logging', () => {
       'ok.json': validFile(),
     };
     discoverInstances({
+      ...baseDeps,
       discoveryDir: '/discovery',
       readDir: () => Object.keys(files),
       readFile: (path) => files[basename(path)],
@@ -256,6 +442,7 @@ describe('discoverInstances scan logging', () => {
       'd.json': validFile({ pid: 4, instanceId: 'd', startedAt: undefined }),
     };
     discoverInstances({
+      ...baseDeps,
       discoveryDir: '/discovery',
       readDir: () => Object.keys(files),
       readFile: (path) => files[basename(path)],
@@ -270,6 +457,7 @@ describe('discoverInstances scan logging', () => {
 
   it('survives a readDir that throws a non-Error value', () => {
     discoverInstances({
+      ...baseDeps,
       discoveryDir: '/weird',
       readDir: () => {
         throw undefined;
@@ -284,6 +472,7 @@ describe('discoverInstances scan logging', () => {
 
   it('still logs once when the directory has no json files', () => {
     const instances = discoverInstances({
+      ...baseDeps,
       discoveryDir: '/discovery',
       readDir: () => ['notes.txt'],
     });
@@ -294,6 +483,8 @@ describe('discoverInstances scan logging', () => {
       dirs: [{ dir: '/discovery', files: 0 }],
       live: [],
       deadPidCount: 0,
+      reusedPidCount: 0,
+      newestReused: undefined,
       invalidCount: 0,
     });
   });
@@ -301,6 +492,7 @@ describe('discoverInstances scan logging', () => {
 
 describe('getExternalApiDiscoveryDirs', () => {
   beforeEach(() => {
+    exportedForTesting.reset();
     vi.stubEnv('TABLEAU_EXTERNAL_API_DISCOVERY_DIR', undefined);
   });
 
