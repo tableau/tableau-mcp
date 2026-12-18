@@ -1,0 +1,37 @@
+---
+sidebar_position: 3
+---
+
+# Activity logging
+
+Starting in December 2026, when a user works with Tableau through an AI assistant on hosted Tableau MCP, each tool call can be written as one audit event. The event is attributed to the user who made the call and sent to the Tableau Cloud [Activity Log](https://help.tableau.com/current/online/en-us/activity_log_overview.htm).
+
+Recording does not change the result of a tool call. If logging fails, the success or failure of the tool call is unchanged. 
+
+For field details, see the **[Activity Log site event type reference](https://help.tableau.com/current/online/en-us/activity_log_schema.htm#mcp-tool-call)**.
+
+
+## What is recorded
+
+Hosted Tableau MCP records tool calls that run on the common tool path.
+
+These calls are not recorded:
+
+- A call that fails before a tool runs, for example during registration or a scope check.
+- A call whose site or user could not be determined.
+
+Only `mcp_tool_call` is recorded. Session events and settings changes are not.
+
+## How an event is delivered
+
+The hosted service writes each event on the Tableau Cloud pod. A log shipper on the pod forwards the event into the Activity Log pipeline, which stores it with the site's other Activity Log events.
+
+This happens only when activity logging is turned on for that pod.
+
+## Where to look
+
+- [Activity Log overview](https://help.tableau.com/current/online/en-us/activity_log_overview.htm)
+- [Site event reference](https://help.tableau.com/current/online/en-us/activity_log_schema.htm), the reference for site Activity Log event types
+- [Tenant event reference](https://help.tableau.com/current/online/en-us/activity_log_tenant_schema.htm)
+- [Set up Activity Log with Amazon S3](https://help.tableau.com/current/online/en-us/activity_log_setup.htm)
+- [Tableau Cloud Manager REST API](https://help.tableau.com/current/api/cloud-manager/en-us/docs/platform_data.html), for reading Activity Log data
