@@ -1,5 +1,5 @@
-import { Client } from '@modelcontextprotocol/client';
-import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
+import { Client, type ClientCapabilities } from '@modelcontextprotocol/client';
+import { EXTENSION_ID, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { InMemoryTransport, McpServer, type Tool } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 
@@ -11,6 +11,7 @@ import { startMockExternalApiServer } from './desktop/externalApi/mockExternalAp
 import { SessionManager } from './desktop/session/sessionManager.js';
 import * as sessionResolution from './desktop/session/sessionResolution.js';
 import { buildCombinedInstructions } from './instructions.combined.js';
+import * as loggerModule from './logging/logger.js';
 import {
   DesktopMcpServer,
   getDesktopToolListEntry,
@@ -40,10 +41,18 @@ vi.mock('fs/promises', async (original) => {
 const uri = 'ui://tableau/worksheet.html';
 const name = 'show-worksheet-data';
 const profiles = [...TOOL_PROFILE_NAMES, '', 'bogus'];
+const appCapabilities = { extensions: { [EXTENSION_ID]: { mimeTypes: [RESOURCE_MIME_TYPE] } } };
+
+function watchAppLogs(prefix = 'MCP Apps ') {
+  const spy = vi.spyOn(loggerModule, 'log');
+  return () =>
+    spy.mock.calls.map(([entry]) => entry).filter(({ message }) => message.startsWith(prefix));
+}
 
 async function withClient(
   shared: boolean,
   check: (client: Client) => Promise<void>,
+  capabilities?: ClientCapabilities,
 ): Promise<void> {
   const config = getDesktopConfig();
   const mcpServer = shared
@@ -60,7 +69,7 @@ async function withClient(
     : undefined;
   mcpServer?.registerTool('web-marker', { description: 'Web tool' }, () => ({ content: [] }));
   const server = new DesktopMcpServer({ mcpServer });
-  const client = new Client({ name: 'worksheet-test', version: '1' });
+  const client = new Client({ name: 'worksheet-test', version: '1' }, { capabilities });
   const [a, b] = InMemoryTransport.createLinkedPair();
   try {
     await server.registerTools();
@@ -77,6 +86,76 @@ describe('Desktop MCP Apps', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  it.each<{ capabilities?: ClientCapabilities; support: string }>([
+    { capabilities: appCapabilities, support: `declared (${RESOURCE_MIME_TYPE})` },
+    { capabilities: undefined, support: 'not declared' },
+    { capabilities: { extensions: { [EXTENSION_ID]: {} } }, support: 'declared (no MIME types)' },
+    {
+      capabilities: {
+        extensions: { [EXTENSION_ID]: { mimeTypes: [RESOURCE_MIME_TYPE, 'text/html', {}] } },
+      },
+      support: `declared (${RESOURCE_MIME_TYPE}, text/html)`,
+    },
+  ])(
+    'logs client support once after initialization: $support',
+    async ({ capabilities, support }) => {
+      vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
+      const logs = watchAppLogs();
+      await withClient(
+        false,
+        async (client) => {
+          expect(logs()).toEqual([
+            {
+              level: 'info',
+              logger: 'DesktopMcpServer',
+              message: `MCP Apps client support: ${support} [worksheet-test 1]`,
+            },
+          ]);
+          await client.notification({ method: 'notifications/initialized' });
+          await client.listTools();
+          expect(logs()).toHaveLength(1);
+        },
+        capabilities,
+      );
+    },
+  );
+
+  it.each([
+    { shared: false, enabled: 'false' },
+    { shared: true, enabled: 'false' },
+    { shared: true, enabled: 'true' },
+  ])('skips app logs (shared=$shared, enabled=$enabled)', async ({ shared, enabled }) => {
+    vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', enabled);
+    const logs = watchAppLogs();
+    await withClient(
+      shared,
+      async (client) => {
+        await expect(client.readResource({ uri })).rejects.toThrow();
+        expect(logs()).toEqual([]);
+      },
+      appCapabilities,
+    );
+  });
+
+  it('logs the resource URI once for each successful HTML read', async () => {
+    vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
+    vi.stubEnv('TOOL_PROFILE', 'full');
+    const reads = watchAppLogs('MCP Apps resource read:');
+    const entry = {
+      level: 'info',
+      logger: 'DesktopMcpServer',
+      message: `MCP Apps resource read: ${uri}`,
+    };
+    await withClient(false, async (client) => {
+      await client.listResources();
+      expect(reads()).toEqual([]);
+      await client.readResource({ uri });
+      expect(reads()).toEqual([entry]);
+      await client.readResource({ uri });
+      expect(reads()).toEqual([entry, entry]);
+    });
   });
 
   it.each([

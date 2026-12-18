@@ -1,4 +1,8 @@
-import { registerAppTool, RESOURCE_URI_META_KEY } from '@modelcontextprotocol/ext-apps/server';
+import {
+  getUiCapability,
+  registerAppTool,
+  RESOURCE_URI_META_KEY,
+} from '@modelcontextprotocol/ext-apps/server';
 import {
   CallToolResult,
   McpServer,
@@ -322,6 +326,7 @@ export const DESKTOP_INSTRUCTIONS = buildDesktopInstructions({
 export class DesktopMcpServer extends Server {
   private readonly sessionManager = new SessionManager();
   private expertiseCorpusChecked = false;
+  private appClientSupportLogged = false;
 
   constructor({ mcpServer, clientInfo }: { mcpServer?: McpServer; clientInfo?: ClientInfo } = {}) {
     const config = getDesktopConfig();
@@ -360,10 +365,30 @@ export class DesktopMcpServer extends Server {
     }
   };
 
+  private logAppClientSupport = (): void => {
+    if (this.appClientSupportLogged) return;
+    this.appClientSupportLogged = true;
+
+    const client = this.clientInfo;
+    const ui = getUiCapability(this.capabilities);
+    const mimeTypes = Array.isArray(ui?.mimeTypes)
+      ? ui.mimeTypes.filter((type) => typeof type === 'string')
+      : [];
+    const support = ui ? `declared (${mimeTypes.join(', ') || 'no MIME types'})` : 'not declared';
+    log({
+      message: `MCP Apps client support: ${support}${client ? ` [${client.name} ${client.version}]` : ''}`,
+      level: 'info',
+      logger: 'DesktopMcpServer',
+    });
+  };
+
   registerTools = async (): Promise<void> => {
     const config = getDesktopConfig();
     const tools = await this._getToolsToRegister();
     const appsEnabled = this.ownsMcpServer && config.desktopMcpApps;
+    if (appsEnabled) {
+      this.mcpServer.server.oninitialized = this.logAppClientSupport;
+    }
     const listedTools = await Promise.all(
       tools.map((tool) => getDesktopToolListEntry(tool, appsEnabled)),
     );
@@ -418,6 +443,13 @@ export class DesktopMcpServer extends Server {
           name,
           _meta[RESOURCE_URI_META_KEY],
           'desktop/apps/worksheet.html',
+          undefined,
+          (uri) =>
+            log({
+              message: `MCP Apps resource read: ${uri}`,
+              level: 'info',
+              logger: 'DesktopMcpServer',
+            }),
         );
       } else {
         this.mcpServer.registerTool(name, { ...definition, _meta }, toolCallback);
