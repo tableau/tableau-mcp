@@ -5,6 +5,7 @@ import { ExternalApiToolExecutor } from '../../../desktop/externalApi/externalAp
 import { resolveItemByNameOrId } from '../../../desktop/externalApi/toolUtils.js';
 import { DataTable, WorksheetItem } from '../../../desktop/externalApi/types.js';
 import { ArgsValidationError, McpToolError } from '../../../errors/mcpToolError.js';
+import { capRows, rowsToRequest } from './rowCap.js';
 
 export type SummaryDataRead = <T>(
   endpoint: string,
@@ -22,11 +23,6 @@ export const SUMMARY_ROW_ORDER = {
 } as const;
 
 export type SummaryRowOrder = typeof SUMMARY_ROW_ORDER;
-
-// The /v0 API caps maxRows at 10000 by default, and a server can configure that lower. We can only
-// request maxRows + 1 below 10000. If a server's cap is at or below maxRows, rows are cut silently and
-// truncated is reported false, because the client cannot detect that.
-const API_DEFAULT_ROW_CAP = 10000;
 
 export const SUMMARY_DATA_READ_SCOPE = {
   target: 'worksheet',
@@ -90,8 +86,7 @@ export async function fetchWorksheetSummaryData({
 
   // No columnsToIncludeByFieldName: it matches only a column-instance name, not a plain field
   // name, so it would silently no-op. Columns are projected from the returned data below instead.
-  const canProbeExtraRow = maxRows < API_DEFAULT_ROW_CAP;
-  const requestedRows = canProbeExtraRow ? maxRows + 1 : maxRows;
+  const requestedRows = rowsToRequest(maxRows);
   const querySummary = async (): Promise<Result<DataTable, McpToolError>> =>
     await read(
       'summary-data',
@@ -134,17 +129,7 @@ export async function fetchWorksheetSummaryData({
   }
 
   const returnedColumns = summaryResult.value.columns ?? [];
-  const fetchedRows = summaryResult.value.rows ?? [];
-  // The API counts rows from the first column, so rows can be empty while data exists; a real
-  // empty sheet returns no columns either (materializeEmpty above handles that case).
-  const truncated =
-    fetchedRows.length > maxRows
-      ? true
-      : fetchedRows.length >= API_DEFAULT_ROW_CAP ||
-          (fetchedRows.length === 0 && returnedColumns.length > 0)
-        ? null
-        : false;
-  const returnedRows = fetchedRows.slice(0, maxRows);
+  const { rows: returnedRows, truncated } = capRows(summaryResult.value, maxRows);
   if (!columns || columns.length === 0) {
     return Ok({
       worksheet: resolvedWorksheet,

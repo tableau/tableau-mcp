@@ -7,14 +7,12 @@ import { DesktopMcpServer } from '../../../server.desktop.js';
 import { deprecatedArtifactAliasParam, resolveArtifactNameArg } from '../params.js';
 import { jsonToolResult } from '../structuredContent.js';
 import { DesktopTool } from '../tool.js';
+import { toolRowLimit } from './rowCap.js';
 import {
   fetchWorksheetSummaryData,
   type SummaryDataReadScope,
   type SummaryRowOrder,
 } from './summaryDataCore.js';
-
-const DEFAULT_MAX_ROWS = 200;
-const MAX_ROWS_CAP = 1000;
 
 const paramsSchema = {
   session: z.string().optional().describe('Session ID; optional if pinned or unique.'),
@@ -68,7 +66,7 @@ export const getSummaryDataTool = (server: DesktopMcpServer): DesktopTool<typeof
           if (worksheetArg.isErr()) {
             return worksheetArg;
           }
-          const resolvedMaxRows = Math.min(maxRows ?? DEFAULT_MAX_ROWS, MAX_ROWS_CAP);
+          const resolvedMaxRows = toolRowLimit(maxRows);
           return await runExternalApiReadTool<SummaryDataResult>({
             session,
             extra,
