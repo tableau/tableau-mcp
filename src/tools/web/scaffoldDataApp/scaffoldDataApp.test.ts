@@ -2,7 +2,11 @@ import { CallToolResult } from '@modelcontextprotocol/server';
 import { existsSync } from 'fs';
 import { z } from 'zod';
 
-import { DataAppTemplate } from '../../../dataApps/dataAppTemplates.js';
+import {
+  DATA_APP_TEMPLATE_TAG_LINES,
+  DATA_APP_TEMPLATES,
+  DataAppTemplate,
+} from '../../../dataApps/dataAppTemplates.js';
 import * as loggerModule from '../../../logging/logger.js';
 import { buildTemplateZip } from '../../../scripts/buildTemplateZip.js';
 import { ProductVersion } from '../../../sdks/tableau/types/serverInfo.js';
@@ -14,13 +18,26 @@ import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import * as workspaceStore from './dataAppWorkspaceStore.js';
 import { getScaffoldDataAppTool, ScaffoldDataAppResult } from './scaffoldDataApp.js';
 
+const TEMPLATE_KEYS = [
+  'general-dashboard',
+  'what-if',
+  'briefing-deck',
+  'report',
+  'scrollytelling',
+] as const satisfies readonly DataAppTemplate[];
+
 const mocks = vi.hoisted(() => ({
   mockIsFeatureEnabled: vi.fn(),
   mockGetAllowedOrigins: vi.fn(),
+  mockTelemetrySend: vi.fn(),
 }));
 
 vi.mock('../../../features/init.js', () => ({
   getFeatureGate: vi.fn(() => ({ isFeatureEnabled: mocks.mockIsFeatureEnabled })),
+}));
+
+vi.mock('../../../telemetry/productTelemetry/telemetryForwarder.js', () => ({
+  getProductTelemetry: () => ({ send: mocks.mockTelemetrySend }),
 }));
 
 vi.mock('../../../restApiInstance.js', () => ({
@@ -103,21 +120,50 @@ describe('getScaffoldDataAppTool', () => {
   });
 
   describe('template schema', () => {
-    it('offers template when data app templates are on', async () => {
-      expect(
-        (await parseArgs({ datappName: 'Sales Review', template: 'storytelling' })).data,
-      ).toEqual({
-        datappName: 'Sales Review',
-        template: 'storytelling',
-      });
-      // A format such as a deck is not a template.
-      expect((await parseArgs({ datappName: 'Sales Review', template: 'deck' })).success).toBe(
-        false,
-      );
+    it('accepts the five template keys', async () => {
+      expect(DATA_APP_TEMPLATES.map(({ key }) => key)).toEqual([...TEMPLATE_KEYS]);
+      for (const template of TEMPLATE_KEYS) {
+        expect((await parseArgs({ datappName: 'Sales Review', template })).data).toEqual({
+          datappName: 'Sales Review',
+          template,
+        });
+      }
+    });
+
+    it('rejects categories, aliases, and free text, and lists the valid keys', async () => {
+      for (const template of ['exploratory', 'storytelling', 'deck', 'briefing_deck']) {
+        const parsed = await parseArgs({ datappName: 'Sales Review', template });
+        expect(parsed.success).toBe(false);
+        if (!parsed.success) {
+          const message = parsed.error.issues.map((issue) => issue.message).join(' ');
+          for (const key of TEMPLATE_KEYS) {
+            expect(message).toContain(key);
+          }
+        }
+      }
+    });
+
+    it('describes the template the user chose, and keeps the category lines off the param', async () => {
+      const schema = z.object(await Provider.from(makeTool().paramsSchema));
+      const description = schema.shape.template.description;
+      expect(description).toContain('The template the user chose');
+      expect(description).toContain("isn't a category");
+      expect(description).toContain('clients may omit it');
+      expect(description).toContain('deck and slides');
+      expect(description).toContain('what-if');
+      expect(description).toContain('A report.');
+      expect(description).toContain('scrolling story');
+      expect(description).not.toContain(DATA_APP_TEMPLATE_TAG_LINES.exploratory);
+      expect(description).not.toContain(DATA_APP_TEMPLATE_TAG_LINES.storytelling);
+      expect(description).not.toContain('exploratory');
+      expect(description).not.toContain('storytelling');
     });
 
     it('drops template when data app templates are off', async () => {
       mocks.mockIsFeatureEnabled.mockImplementation(async (flag) => flag !== 'data-app-templates');
+      expect((await parseArgs({ datappName: 'Sales Review', template: 'report' })).data).toEqual({
+        datappName: 'Sales Review',
+      });
       expect(
         (await parseArgs({ datappName: 'Sales Review', template: 'storytelling' })).data,
       ).toEqual({
@@ -255,30 +301,49 @@ describe('getScaffoldDataAppTool', () => {
     });
 
     describe('data app templates', () => {
-      it('echoes the template', async () => {
-        const payload = await invokeForPayload('Sales Review', 'storytelling');
-        expect(payload.template).toBe('storytelling');
+      it.each([
+        ['general-dashboard', 'exploratory'],
+        ['what-if', 'exploratory'],
+        ['briefing-deck', 'storytelling'],
+        ['report', 'storytelling'],
+        ['scrollytelling', 'storytelling'],
+      ] as const)('echoes %s and records its category tag', async (template, tag) => {
+        mocks.mockTelemetrySend.mockClear();
+        const payload = await invokeForPayload('Sales Review', template);
+        expect(payload.template).toBe(template);
         expect(payload).not.toHaveProperty('availableTemplates');
         expect(existsSync(payload.filePath)).toBe(true);
+        expect(mocks.mockTelemetrySend).toHaveBeenCalledWith(
+          'tool_call',
+          expect.objectContaining({ parameters: JSON.stringify({ template, tag }) }),
+        );
       });
 
-      it('lists the available templates when none was given', async () => {
+      it('scaffolds the workspace when template is omitted', async () => {
+        mocks.mockTelemetrySend.mockClear();
         const payload = await invokeForPayload('Sales Demo');
         expect(payload).not.toHaveProperty('template');
-        expect(payload.availableTemplates).toEqual([
-          { template: 'exploratory', use: expect.stringContaining('viewer drives') },
-          { template: 'storytelling', use: expect.stringContaining('author drives') },
-        ]);
+        expect(payload).not.toHaveProperty('availableTemplates');
+        expect(existsSync(payload.filePath)).toBe(true);
+        expect(mocks.mockTelemetrySend).toHaveBeenCalledWith(
+          'tool_call',
+          expect.objectContaining({ parameters: '' }),
+        );
       });
 
       it("returns today's result when data app templates are off, even with a template", async () => {
         mocks.mockIsFeatureEnabled.mockImplementation(
           async (flag) => flag !== 'data-app-templates',
         );
-        const payload = await invokeForPayload('Sales Review', 'storytelling');
+        mocks.mockTelemetrySend.mockClear();
+        const payload = await invokeForPayload('Sales Review', 'report');
         expect(payload).not.toHaveProperty('template');
         expect(payload).not.toHaveProperty('availableTemplates');
         expect(existsSync(payload.filePath)).toBe(true);
+        expect(mocks.mockTelemetrySend).toHaveBeenCalledWith(
+          'tool_call',
+          expect.objectContaining({ parameters: '' }),
+        );
       });
     });
   });
