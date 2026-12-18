@@ -70,6 +70,7 @@ describe('show-worksheet-data', () => {
     expect(result.content).toEqual([
       { type: 'text', text: 'Sales · 0 rows x 0 columns. No rows returned for this worksheet.' },
     ]);
+    expect(JSON.stringify(result.content)).not.toContain('in the view');
     expect(result.structuredContent).toMatchObject({
       rowCount: 0,
       truncated: false,
@@ -97,6 +98,7 @@ describe('show-worksheet-data', () => {
 
   it.each([
     { count: 1, limit: 1, truncated: false, text: '1 row x 1 column' },
+    { count: 2, limit: 2, truncated: false, text: '2 rows x 1 column' },
     {
       count: 2,
       limit: 1,
@@ -140,7 +142,10 @@ describe('show-worksheet-data', () => {
         truncated,
         maxRows: limit,
       });
-      expect(JSON.stringify(result.content)).toContain(text);
+      expect(JSON.stringify(result.content)).not.toContain('in the view');
+      expect(result.content).toEqual([
+        { type: 'text', text: `Sales · ${text} · Amount. Call get-summary-data for values.` },
+      ]);
       expect(JSON.stringify(result)).not.toContain('private-cell');
     },
   );
@@ -183,7 +188,7 @@ describe('show-worksheet-data', () => {
           columns: ['Amount'],
           shape: '1 row x 1 column',
           truncated: false,
-          note: 'Rows are in the view. Call get-summary-data for values.',
+          note: 'Call get-summary-data for values.',
           rowCount: 1,
           maxRows: 20,
         });

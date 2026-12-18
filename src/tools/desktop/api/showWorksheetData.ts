@@ -5,8 +5,11 @@ import { z } from 'zod';
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { McpToolError, UnknownError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
+import type { ToolName } from '../../toolName.js';
 import { DesktopTool } from '../tool.js';
 import { columnName, fetchWorksheetSummaryData } from './summaryDataCore.js';
+
+const summaryTool: ToolName = 'get-summary-data';
 
 const paramsSchema = {
   worksheet: z.string().trim().min(1).describe('Worksheet name or ID.'),
@@ -38,7 +41,7 @@ export const getShowWorksheetDataTool = (
     name: 'show-worksheet-data',
     title: 'Show Worksheet Data',
     description:
-      'Show a refreshable worksheet summary in a chat view, ignoring selection. Returns only metadata. Use get-summary-data to read values.',
+      'Preview worksheet rows in chat on clients that support MCP Apps. Ignores selection and returns only metadata.',
     paramsSchema,
     annotations: {
       readOnlyHint: true,
@@ -82,7 +85,7 @@ export const getShowWorksheetDataTool = (
                   note:
                     rowCount === 0
                       ? 'No rows returned for this worksheet.'
-                      : 'Rows are in the view. Call get-summary-data for values.',
+                      : `Call ${summaryTool} for values.`,
                   shape: `${rowLabel(rowCount)} x ${columns.length} ${columns.length === 1 ? 'column' : 'columns'}`,
                 });
               },

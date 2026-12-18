@@ -1,12 +1,16 @@
 import { Client } from '@modelcontextprotocol/client';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
-import { InMemoryTransport } from '@modelcontextprotocol/server';
+import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 
+import { getDesktopConfig } from './config.desktop.js';
+import { TOOL_PROFILE_NAMES } from './desktop/episode-events.js';
+import { getExpertiseCorpusEntryCount } from './desktop/expertise/index.js';
 import { ExternalApiToolExecutor } from './desktop/externalApi/externalApiToolExecutor.js';
 import { startMockExternalApiServer } from './desktop/externalApi/mockExternalApiServer.js';
 import { SessionManager } from './desktop/session/sessionManager.js';
 import * as sessionResolution from './desktop/session/sessionResolution.js';
+import { buildCombinedInstructions } from './instructions.combined.js';
 import { DesktopMcpServer } from './server.desktop.js';
 
 vi.unmock('@modelcontextprotocol/server');
@@ -35,7 +39,19 @@ async function withClient(
   shared: boolean,
   check: (client: Client) => Promise<void>,
 ): Promise<void> {
-  const mcpServer = shared ? new DesktopMcpServer().mcpServer : undefined;
+  const config = getDesktopConfig();
+  const mcpServer = shared
+    ? new McpServer(
+        { name: 'combined-test', version: '1' },
+        {
+          instructions: buildCombinedInstructions({
+            sessionPinned: config.desktopSessionId !== undefined,
+            profile: config.toolProfile,
+            expertiseAvailable: getExpertiseCorpusEntryCount() > 0,
+          }),
+        },
+      )
+    : undefined;
   mcpServer?.registerTool('web-marker', { description: 'Web tool' }, () => ({ content: [] }));
   const server = new DesktopMcpServer({ mcpServer });
   const client = new Client({ name: 'worksheet-test', version: '1' });
@@ -51,44 +67,79 @@ async function withClient(
   }
 }
 
-describe.each([false, true])('Desktop MCP Apps (shared server = %s)', (shared) => {
+describe('Desktop MCP Apps', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
-  it('adds only the opt-in tool and its HTML resource', async () => {
-    vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', undefined);
-    vi.stubEnv('TOOL_PROFILE', shared ? 'combined-lean' : '');
-    const off = new Map<string, unknown>();
-    await withClient(shared, async (client) => {
-      for (const tool of (await client.listTools()).tools) off.set(tool.name, tool);
-      expect(off.has(name)).toBe(false);
-      expect(off.has('web-marker')).toBe(shared);
-      expect(off.has('get-summary-data')).toBe(true);
-      if (client.getServerCapabilities()?.resources) {
-        expect((await client.listResources()).resources.map((r) => r.uri)).not.toContain(uri);
-      }
-    });
-
-    vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
-    await withClient(shared, async (client) => {
-      const on = new Map((await client.listTools()).tools.map((tool) => [tool.name, tool]));
-      expect(on.get(name)?._meta).toEqual({
-        ui: { resourceUri: uri },
-        'ui/resourceUri': uri,
+  it.each([
+    { shared: false, profile: '' },
+    { shared: true, profile: 'combined-lean' },
+    { shared: true, profile: 'full' },
+  ])(
+    'limits worksheet previews to standalone Desktop (shared=$shared, profile=$profile)',
+    async ({ shared, profile }) => {
+      vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', undefined);
+      vi.stubEnv('TOOL_PROFILE', profile);
+      const off = new Map<string, unknown>();
+      let instructions: string | undefined;
+      await withClient(shared, async (client) => {
+        for (const tool of (await client.listTools()).tools) off.set(tool.name, tool);
+        instructions = client.getInstructions();
+        expect(instructions).toBeDefined();
+        expect(instructions).not.toContain(name);
+        expect(off.has(name)).toBe(false);
+        expect(off.has('web-marker')).toBe(shared);
+        expect(off.has('get-summary-data')).toBe(true);
+        if (client.getServerCapabilities()?.resources) {
+          expect((await client.listResources()).resources.map((r) => r.uri)).not.toContain(uri);
+        }
       });
-      on.delete(name);
-      expect(on).toEqual(off);
-      expect((await client.listResources()).resources).toContainEqual(
-        expect.objectContaining({ uri, mimeType: RESOURCE_MIME_TYPE }),
-      );
-      const { contents } = await client.readResource({ uri });
-      expect(contents).toEqual([
-        { uri, mimeType: RESOURCE_MIME_TYPE, text: '<html>Worksheet</html>' },
-      ]);
-    });
-  });
+
+      vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
+      await withClient(shared, async (client) => {
+        const on = new Map((await client.listTools()).tools.map((tool) => [tool.name, tool]));
+        if (shared) {
+          expect(on.has(name)).toBe(false);
+          expect(on).toEqual(off);
+          expect(client.getInstructions()).toBe(instructions);
+          if (client.getServerCapabilities()?.resources) {
+            const { resources } = await client.listResources();
+            expect(resources.filter((r) => r.uri.startsWith('ui://'))).toEqual([]);
+          }
+          return;
+        }
+        expect(client.getInstructions()?.match(/show-worksheet-data/g)).toEqual([name]);
+        expect(on.get(name)?._meta).toEqual({
+          ui: { resourceUri: uri },
+          'ui/resourceUri': uri,
+        });
+        on.delete(name);
+        expect(on).toEqual(off);
+        expect((await client.listResources()).resources).toContainEqual(
+          expect.objectContaining({ uri, mimeType: RESOURCE_MIME_TYPE }),
+        );
+        const { contents } = await client.readResource({ uri });
+        expect(contents).toEqual([
+          { uri, mimeType: RESOURCE_MIME_TYPE, text: '<html>Worksheet</html>' },
+        ]);
+      });
+    },
+  );
+
+  it.each([...TOOL_PROFILE_NAMES, '', 'bogus'])(
+    'names the preview in instructions only when it lists the tool (profile=%j)',
+    async (profile) => {
+      vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
+      vi.stubEnv('TOOL_PROFILE', profile);
+      await withClient(false, async (client) => {
+        const listed = (await client.listTools()).tools.some((tool) => tool.name === name);
+        expect(client.getInstructions()?.includes(name)).toBe(listed);
+        expect(listed).toBe(profile !== 'demo');
+      });
+    },
+  );
 
   it('keeps rows out of the launch result and resolves the same worksheet for the view', async () => {
     vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
@@ -111,7 +162,7 @@ describe.each([false, true])('Desktop MCP Apps (shared server = %s)', (shared) =
       const getExecutor = vi
         .spyOn(SessionManager.prototype, 'getExecutor')
         .mockResolvedValue(executor);
-      await withClient(shared, async (client) => {
+      await withClient(false, async (client) => {
         const launch = await client.callTool({
           name,
           arguments: { worksheet: 'Sales by Region', maxRows: 10 },
@@ -122,7 +173,7 @@ describe.each([false, true])('Desktop MCP Apps (shared server = %s)', (shared) =
           maxRows: 10,
           rowCount: 2,
           truncated: false,
-          note: 'Rows are in the view. Call get-summary-data for values.',
+          note: 'Call get-summary-data for values.',
           shape: '2 rows x 3 columns',
           columns: ['Region', 'Sales', 'Profit'],
         });

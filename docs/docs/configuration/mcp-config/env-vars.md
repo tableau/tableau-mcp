@@ -1217,7 +1217,8 @@ ceiling the call aborts and the agent is told Desktop stopped answering.
 ## `TABLEAU_DESKTOP_MCP_APPS`
 
 Set this variable to exactly `true` to enable `show-worksheet-data` and its worksheet preview. The
-default is off. The tool is available only in Desktop profiles that include `get-summary-data`.
+default is off. Only the standalone Desktop server offers this tool, and only in profiles that
+include `get-summary-data`. The combined server ignores this setting.
 
 In a client that supports MCP Apps, the preview reads summary rows from Desktop. **Refresh from
 Desktop** reads the same worksheet again. The launch result contains worksheet metadata. A direct

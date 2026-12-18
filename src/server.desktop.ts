@@ -11,6 +11,7 @@ import {
 
 import pkg from '../package.json';
 import { getDesktopConfig } from './config.desktop.js';
+import { WORKSHEET_PREVIEW_ROUTE } from './desktop/appInstructions.js';
 import {
   DATA_ROOT,
   getConfiguredExpertiseDir,
@@ -311,14 +312,17 @@ export class DesktopMcpServer extends Server {
   private expertiseCorpusChecked = false;
 
   constructor({ mcpServer, clientInfo }: { mcpServer?: McpServer; clientInfo?: ClientInfo } = {}) {
+    const config = getDesktopConfig();
     super({
       mcpServer,
       clientInfo,
       serverName,
       serverVersion,
       instructions: buildDesktopInstructions({
-        sessionPinned: getDesktopConfig().desktopSessionId !== undefined,
-        profile: getDesktopConfig().toolProfile,
+        sessionPinned: config.desktopSessionId !== undefined,
+        profile: config.toolProfile,
+        appRoutes:
+          mcpServer === undefined && config.desktopMcpApps ? [WORKSHEET_PREVIEW_ROUTE] : [],
         expertiseAvailable: getExpertiseCorpusEntryCount() > 0,
       }),
     });
@@ -408,6 +412,9 @@ export class DesktopMcpServer extends Server {
     const instructions = buildDesktopInstructions({
       sessionPinned: config.desktopSessionId !== undefined,
       profile: config.toolProfile,
+      appRoutes: tools.some((tool) => tool.name === 'show-worksheet-data')
+        ? [WORKSHEET_PREVIEW_ROUTE]
+        : [],
       expertiseAvailable: getExpertiseCorpusEntryCount() > 0,
     });
     await emitEpisodeEvent(config, {
@@ -445,7 +452,9 @@ export class DesktopMcpServer extends Server {
     );
 
     const profileTools =
-      config.desktopMcpApps && baseTools.some((tool) => tool.name === 'get-summary-data')
+      this.ownsMcpServer &&
+      config.desktopMcpApps &&
+      baseTools.some((tool) => tool.name === 'get-summary-data')
         ? [...baseTools, ...desktopAppToolFactories.map((factory) => factory(this))]
         : baseTools;
 
