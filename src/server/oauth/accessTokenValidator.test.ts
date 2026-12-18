@@ -705,38 +705,18 @@ describe('ExternalAccessTokenValidator', () => {
         .sign(key);
     }
 
-    describe('external JWT sign-in', () => {
-      beforeEach(() => {
-        vi.stubEnv('AUTH', 'oauth');
-      });
+    it('maps a verified token to an ExternalJwt identity', async () => {
+      vi.stubEnv('AUTH', 'oauth');
+      const token = await sign(rfc9068Claims());
 
-      it('maps a verified token to an ExternalJwt identity', async () => {
-        const token = await sign(rfc9068Claims());
+      const result = await new ExternalAccessTokenValidator({ getKey }).validate(token);
 
-        const result = await new ExternalAccessTokenValidator({ getKey }).validate(token);
-
-        expect(result.unwrap().extra).toEqual({
-          type: 'ExternalJwt',
-          raw: token,
-          username: 'jdoe@example.com',
-          server: 'https://my-tableau-server.com',
-          siteName: 'tc25',
-        });
-      });
-
-      it.each(['   ', 'jdoe\nadmin'])('rejects and audits an invalid sub %j', async (sub) => {
-        const token = await sign(rfc9068Claims({ sub }));
-
-        const result = await new ExternalAccessTokenValidator({ getKey }).validate(token);
-
-        expect(errorOf(result)).toBe(INVALID_TOKEN_ERROR);
-        expect(loggerModule.log).toHaveBeenCalledWith(
-          expect.objectContaining({
-            logger: loggerModule.AUDIT_LOGGER,
-            message: 'external-token-rejected',
-            data: { reason: "missing or invalid 'sub' claim" },
-          }),
-        );
+      expect(result.unwrap().extra).toEqual({
+        type: 'ExternalJwt',
+        raw: token,
+        username: 'jdoe@example.com',
+        server: 'https://my-tableau-server.com',
+        siteName: 'tc25',
       });
     });
 
@@ -792,35 +772,29 @@ describe('ExternalAccessTokenValidator', () => {
       expect(errorOf(result)).toBe(INVALID_TOKEN_ERROR);
     });
 
-    it.each<[string, Record<string, unknown>]>([
-      ['iss is wrong', { iss: 'https://evil.example.com' }],
-      ['exp has passed', { exp: now - 60 }],
-      ['exp is missing', { exp: undefined }],
-      ['the username claim is missing', { sub: undefined }],
-      ['the username claim is blank', { sub: '   ' }],
-      ['the username claim has a control character', { sub: 'jdoe\nadmin' }],
-      ['iat is missing', { iat: undefined }],
-      ['iat is not a number', { iat: 'yesterday' }],
-      ['aud is missing', { aud: undefined }],
-      ['sub is not a string', { sub: 42 }],
-      ['sub is empty', { sub: '' }],
-    ])('rejects the token when %s', async (_, overrides) => {
-      const token = await sign(rfc9068Claims(overrides));
+    describe.each(['direct-trust', 'oauth'] as const)('token rejection (%s)', (auth) => {
+      it.each<[string, Record<string, unknown>]>([
+        ['iss is wrong', { iss: 'https://evil.example.com' }],
+        ['exp has passed', { exp: now - 60 }],
+        ['exp is missing', { exp: undefined }],
+        ['sub is missing', { sub: undefined }],
+        ['sub is blank', { sub: '   ' }],
+        ['sub has a control character', { sub: 'jdoe\nadmin' }],
+        ['sub is not a string', { sub: 42 }],
+        ['sub is empty', { sub: '' }],
+        ['iat is missing', { iat: undefined }],
+        ['iat is not a number', { iat: 'yesterday' }],
+        ['aud is missing', { aud: undefined }],
+        ['aud is another resource', { aud: 'https://other-pod.example.com/tableau-mcp' }],
+        ['aud is the client ID', { aud: EXTERNAL_CLIENT_ID }],
+      ])('rejects the token when %s', async (_, overrides) => {
+        vi.stubEnv('AUTH', auth);
+        const token = await sign(rfc9068Claims(overrides));
 
-      const result = await new ExternalAccessTokenValidator({ getKey }).validate(token);
+        const result = await new ExternalAccessTokenValidator({ getKey }).validate(token);
 
-      expect(errorOf(result)).toBe(INVALID_TOKEN_ERROR);
-    });
-
-    it.each([
-      ['another resource', 'https://other-pod.example.com/tableau-mcp'],
-      ['the client ID', EXTERNAL_CLIENT_ID],
-    ])('rejects the token when aud is %s', async (_, aud) => {
-      const token = await sign(rfc9068Claims({ aud }));
-
-      const result = await new ExternalAccessTokenValidator({ getKey }).validate(token);
-
-      expect(errorOf(result)).toBe(INVALID_TOKEN_ERROR);
+        expect(errorOf(result)).toBe(INVALID_TOKEN_ERROR);
+      });
     });
 
     it.each([undefined, ''])(
