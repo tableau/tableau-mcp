@@ -2,8 +2,8 @@ import { CallToolResult } from '@modelcontextprotocol/server';
 
 import { datappNameSchema } from '../../../dataApps/dataAppName.js';
 import {
-  AvailableDataAppTemplate,
   dataAppTemplateParam,
+  dataAppTemplateTelemetry,
   gateDataAppTemplateParam,
   resolveDataAppTemplate,
 } from '../../../dataApps/dataAppTemplates.js';
@@ -25,10 +25,7 @@ const paramsSchema = {
   template: dataAppTemplateParam,
 };
 
-/** `availableTemplates` is set only when no template was given, so the model can pick one next time. */
-export type ScaffoldDataAppResult = DataAppWorkspaceResult & {
-  availableTemplates?: AvailableDataAppTemplate[];
-};
+export type ScaffoldDataAppResult = DataAppWorkspaceResult;
 
 export const getScaffoldDataAppTool = (
   server: WebMcpServer,
@@ -66,18 +63,18 @@ export const getScaffoldDataAppTool = (
               restApi.packagesMethods.getAllowedOrigins({ siteId: restApi.siteId }),
           });
 
-          const { template: chosenTemplate, availableTemplates } =
-            await resolveDataAppTemplate(template);
-          const workspace = await createDataAppWorkspace({
+          const chosenTemplate = await resolveDataAppTemplate(template);
+          return await createDataAppWorkspace({
             datappName,
             template: chosenTemplate,
             productVersion,
             allowedOrigins,
             config: extra.config,
           });
-          return workspace.map((result) => ({ ...result, availableTemplates }));
         },
         constrainSuccessResult: (result) => ({ type: 'success', result }),
+        // Closed template key and category tag (W-25277468), not free text.
+        getTelemetryExtras: (result) => dataAppTemplateTelemetry(result.template),
       });
     },
   });

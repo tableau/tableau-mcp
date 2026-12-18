@@ -1,58 +1,102 @@
 /**
- * Shared so Web and Desktop scaffold-data-app offer the same templates. Every template gets the
- * same workspace; the client's skills pick a format within the template (such as a deck) and build
- * it.
+ * Templates for Web `scaffold-data-app`. Desktop does not take this param: the data app skill only
+ * calls the Web scaffold, so Desktop can add the same param later from this list.
+ *
+ * Keys mirror the skill's template files. A new template needs a skill release and a server
+ * release.
+ *
+ * `key` is the template. `tag` is the category: `exploratory` (the viewer drives) or `storytelling`
+ * (the author drives). The tool param is the template the user chose, not the category.
  */
 
 import { z } from 'zod';
 
 import { getFeatureGate } from '../features/init.js';
 
-const DATA_APP_TEMPLATES = {
-  exploratory:
-    'The viewer drives. The app takes no position on the findings: it gives people the controls to ask their own questions and find their own answers, and they come back to it as the numbers change. Fits asks for a dashboard, monitoring or performance tracking, drill-down, or a what-if tool.',
-  storytelling:
-    'The author drives. The app has a point of view and walks an audience through findings in a set order, with the data as evidence. Fits asks for a deck, slides, a briefing, a report, or a scrolling story.',
+/** Category copy. The param description does not use these lines. */
+export const DATA_APP_TEMPLATE_TAG_LINES = {
+  exploratory: 'The viewer drives.',
+  storytelling: 'The author drives.',
 } as const;
 
-export type DataAppTemplate = keyof typeof DATA_APP_TEMPLATES;
+export const DATA_APP_TEMPLATES = [
+  {
+    key: 'general-dashboard',
+    tag: 'exploratory',
+    use: 'A dashboard for monitoring, performance tracking, or drill-down.',
+  },
+  {
+    key: 'what-if',
+    tag: 'exploratory',
+    use: 'A what-if tool.',
+  },
+  {
+    key: 'briefing-deck',
+    tag: 'storytelling',
+    use: 'A briefing told as a deck and slides.',
+  },
+  {
+    key: 'report',
+    tag: 'storytelling',
+    use: 'A report.',
+  },
+  {
+    key: 'scrollytelling',
+    tag: 'storytelling',
+    use: 'A scrolling story.',
+  },
+] as const satisfies ReadonlyArray<{
+  key: string;
+  tag: keyof typeof DATA_APP_TEMPLATE_TAG_LINES;
+  use: string;
+}>;
 
-export type AvailableDataAppTemplate = { template: DataAppTemplate; use: string };
+export type DataAppTemplate = (typeof DATA_APP_TEMPLATES)[number]['key'];
+export type DataAppTemplateTag = (typeof DATA_APP_TEMPLATES)[number]['tag'];
 
-const AVAILABLE_DATA_APP_TEMPLATES: AvailableDataAppTemplate[] = Object.entries(
-  DATA_APP_TEMPLATES,
-).map(([template, use]) => ({ template: template as DataAppTemplate, use }));
+const TEMPLATE_KEYS = DATA_APP_TEMPLATES.map((entry) => entry.key) as [
+  DataAppTemplate,
+  ...DataAppTemplate[],
+];
+
+const INVALID_TEMPLATE_ERROR = `template must be one of: ${TEMPLATE_KEYS.join(', ')}`;
 
 async function dataAppTemplatesOn(): Promise<boolean> {
   return await getFeatureGate().isFeatureEnabled('data-app-templates');
 }
 
-export type ResolvedDataAppTemplate = {
-  template?: DataAppTemplate;
-  availableTemplates?: AvailableDataAppTemplate[];
-};
-
 /**
- * The template to build from, or the templates to offer when none was picked. Ignores `requested`
+ * The chosen template, or undefined when none was given or templates are off. Ignores `requested`
  * when templates are off: a session's schema is built at registration, so it can outlive the gate.
  */
 export async function resolveDataAppTemplate(
   requested: DataAppTemplate | undefined,
-): Promise<ResolvedDataAppTemplate> {
+): Promise<DataAppTemplate | undefined> {
   if (!(await dataAppTemplatesOn())) {
-    return {};
+    return undefined;
   }
-  return requested ? { template: requested } : { availableTemplates: AVAILABLE_DATA_APP_TEMPLATES };
+  return requested;
 }
 
-/** Declare it in the tool's schema; {@link gateDataAppTemplateParam} removes it while templates are off. */
+/** Closed template key and its category tag for tool_call telemetry. Empty when none was chosen. */
+export function dataAppTemplateTelemetry(
+  template: DataAppTemplate | undefined,
+): Record<string, string> {
+  const entry = DATA_APP_TEMPLATES.find((item) => item.key === template);
+  return entry ? { template: entry.key, tag: entry.tag } : {};
+}
+
+const templateChoices = DATA_APP_TEMPLATES.map(({ key, use }) => `\`${key}\`: ${use}`).join(' ');
+
+/**
+ * Declare it in the tool's schema. {@link gateDataAppTemplateParam} removes it while templates
+ * are off.
+ */
 export const dataAppTemplateParam = z
-  .enum(Object.keys(DATA_APP_TEMPLATES) as [DataAppTemplate, ...DataAppTemplate[]])
+  .enum(TEMPLATE_KEYS, { error: INVALID_TEMPLATE_ERROR })
   .optional()
   .describe(
-    `Optional data app template, which says who drives the app. Pass the one that fits the request, then build the app from that template. Templates: ${AVAILABLE_DATA_APP_TEMPLATES.map(
-      ({ template, use }) => `\`${template}\`: ${use}`,
-    ).join(' ')}`,
+    `The template the user chose. It isn't a category, and clients may omit it. ${templateChoices}`,
   );
 
 /**
