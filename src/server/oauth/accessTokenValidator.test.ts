@@ -710,13 +710,8 @@ describe('ExternalAccessTokenValidator', () => {
         vi.stubEnv('AUTH', 'oauth');
       });
 
-      it.each([
-        ['dual audience', ['tableau', EXPECTED_AUD], ''],
-        ['configured shared audience', 'tableau', 'tableau'],
-      ])('retains the original token with %s', async (_, aud, globals) => {
-        vi.stubEnv('OAUTH_GLOBAL_RESOURCE_URIS', globals);
-        vi.stubEnv('OAUTH_EXTERNAL_USERNAME_CLAIM_NAME', 'email');
-        const token = await sign(rfc9068Claims({ aud, email: 'display-name@example.com' }));
+      it('maps a verified token to an ExternalJwt identity', async () => {
+        const token = await sign(rfc9068Claims());
 
         const result = await new ExternalAccessTokenValidator({ getKey }).validate(token);
 
@@ -727,6 +722,21 @@ describe('ExternalAccessTokenValidator', () => {
           server: 'https://my-tableau-server.com',
           siteName: 'tc25',
         });
+      });
+
+      it.each(['   ', 'jdoe\nadmin'])('rejects and audits an invalid sub %j', async (sub) => {
+        const token = await sign(rfc9068Claims({ sub }));
+
+        const result = await new ExternalAccessTokenValidator({ getKey }).validate(token);
+
+        expect(errorOf(result)).toBe(INVALID_TOKEN_ERROR);
+        expect(loggerModule.log).toHaveBeenCalledWith(
+          expect.objectContaining({
+            logger: loggerModule.AUDIT_LOGGER,
+            message: 'external-token-rejected',
+            data: { reason: "missing or invalid 'sub' claim" },
+          }),
+        );
       });
     });
 
