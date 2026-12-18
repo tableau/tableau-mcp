@@ -5285,15 +5285,18 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(result.structuredContent?.summary_rows_scope).toBeUndefined();
   });
 
-  it('omits truncated for exactly 20 source rows', async () => {
+  it.each([1, 2])('keeps 20 rows from %i layer(s) without truncation', async (timesEach) => {
     const mocks = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
     });
-    const rows = Array.from({ length: 20 }, (_, index) => [`Region ${index}`, index * 100]);
+    const rows = Array.from({ length: 20 }, (_, index) => {
+      const region = index % (20 / timesEach);
+      return [`Region ${region}`, region * 100];
+    });
     const getExecutor = summaryRowsExecutor(mocks, {
       columns: [
-        { name: 'Region', dataType: 'string' },
-        { name: 'Sales', dataType: 'real' },
+        { name: 'Region', dataType: 'cstring' },
+        { name: 'SUM(Sales)', dataType: 'real' },
       ],
       rows,
     });
@@ -5319,6 +5322,11 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(body.summary_rows_error).toBeUndefined();
     expect(body.truncated).toBeUndefined();
     expect(executor.getWorksheetSummaryData).toHaveBeenCalledTimes(1);
+    expect(executor.getWorksheetSummaryData).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ maxRows: 22 }),
+      expect.any(AbortSignal),
+    );
     expect(executor.exportWorksheetImage).not.toHaveBeenCalled();
   });
 

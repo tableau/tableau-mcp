@@ -445,11 +445,16 @@ describe('set-member-colors tool', () => {
       );
     });
 
-    it('keeps a not-found note, without refusing, when the read hit the row cap', async () => {
+    it('warns when the summary read reaches the row cap', async () => {
       const rows = Array.from({ length: 10000 }, (_, index) => [`R${index}`]);
-      const { result } = await run(
+      const { result, executor } = await run(
         { colors: [{ member: 'Mars', color: '#e15759' }] },
         { sheetXml: regionSheet, datasource: regionDoc(), summary: { columns: ['Region'], rows } },
+      );
+      expect(executor.getWorksheetSummaryData).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ maxRows: 10000 }),
+        expect.any(AbortSignal),
       );
       expect(result.isError).toBe(false);
       expect(body(result).message).toContain('Mars was not found in the first 10000 rows read');
