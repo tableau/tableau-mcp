@@ -37,7 +37,7 @@ describe('remarkVariables', () => {
       ],
     };
     apply(tree);
-    assert.equal(tree.children[0].children[0].value, 'open Tableau Studio workbook');
+    assert.equal(tree.children[0].children[0].value, 'open Tableau Desktop workbook');
   });
 
   it('rewrites inline code so backticks cannot leak a slug', () => {
@@ -46,7 +46,7 @@ describe('remarkVariables', () => {
       children: [{ type: 'inlineCode', value: '%product_name%' }],
     };
     apply(tree);
-    assert.equal(tree.children[0].value, 'Tableau Studio');
+    assert.equal(tree.children[0].value, 'Tableau Desktop');
   });
 
   it('rewrites fenced code', () => {
@@ -55,7 +55,7 @@ describe('remarkVariables', () => {
       children: [{ type: 'code', lang: 'text', value: 'Rebuild in %product_name% instead.' }],
     };
     apply(tree);
-    assert.equal(tree.children[0].value, 'Rebuild in Tableau Studio instead.');
+    assert.equal(tree.children[0].value, 'Rebuild in Tableau Desktop instead.');
   });
 
   it('rewrites link URLs', () => {
@@ -70,6 +70,6 @@ describe('remarkVariables', () => {
       ],
     };
     apply(tree);
-    assert.equal(tree.children[0].url, 'https://example.com/Tableau Studio');
+    assert.equal(tree.children[0].url, 'https://example.com/Tableau Desktop');
   });
 });

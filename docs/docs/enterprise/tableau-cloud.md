@@ -160,6 +160,7 @@ SITE_NAME=MySite
 OAUTH_ISSUER=https://sso.online.tableau.com
 OAUTH_RESOURCE_URI=https://tableau-mcp.superstore.com
 ADVERTISE_API_SCOPES=true
+ENABLE_SCOPE_GROUPINGS=true
 OAUTH_EMBEDDED_AUTHZ_SERVER=false
 
 ```
@@ -443,6 +444,7 @@ SITE_NAME=MySite
 OAUTH_ISSUER=https://sso.online.tableau.com
 OAUTH_RESOURCE_URI=https://tableau-mcp.superstore.com
 ADVERTISE_API_SCOPES=true
+ENABLE_SCOPE_GROUPINGS=true
 OAUTH_EMBEDDED_AUTHZ_SERVER=false
 
 AUTH=direct-trust

@@ -145,7 +145,7 @@ export type WorksheetSort = {
   clearSort?: boolean;
 };
 
-/** Serialized visualization types known to the captured External API contract. */
+/** Serialized visualization types known to the captured External Client API contract. */
 export const SHOW_ME_TYPES = [
   'text',
   'heat',
@@ -253,7 +253,9 @@ export function assertSafeRouteSegment(raw: string): void {
   let value = raw;
   for (let pass = 0; pass <= MAX_SEGMENT_DECODE_PASSES; pass++) {
     if (value === '.' || value === '..' || CONTROL_CHARACTERS.test(value)) {
-      throw new ExternalApiRouteError('Refused an unsafe path segment in an External API route.');
+      throw new ExternalApiRouteError(
+        'Refused an unsafe path segment in an External Client API route.',
+      );
     }
     let decoded: string;
     try {
@@ -271,7 +273,9 @@ function seg(raw: string): string {
   try {
     return encodeURIComponent(raw);
   } catch {
-    throw new ExternalApiRouteError('Refused a malformed path segment in an External API route.');
+    throw new ExternalApiRouteError(
+      'Refused a malformed path segment in an External Client API route.',
+    );
   }
 }
 
@@ -315,7 +319,9 @@ function canonicalDatasourceSegment(datasourceId: string): string {
   try {
     decoded = decodeURIComponent(datasourceId);
   } catch {
-    throw new ExternalApiRouteError('Refused a malformed datasource id in an External API route.');
+    throw new ExternalApiRouteError(
+      'Refused a malformed datasource id in an External Client API route.',
+    );
   }
   return seg(decoded);
 }

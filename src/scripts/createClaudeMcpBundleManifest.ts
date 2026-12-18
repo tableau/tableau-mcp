@@ -591,6 +591,14 @@ const envVars = {
     required: false,
     sensitive: false,
   },
+  ENABLE_SCOPE_GROUPINGS: {
+    includeInUserConfig: false,
+    type: 'boolean',
+    title: 'Enable Scope Groupings',
+    description: 'Advertise group API scopes in place of the individual API scopes they grant.',
+    required: false,
+    sensitive: false,
+  },
   OAUTH_DISABLE_SCOPES: {
     includeInUserConfig: false,
     type: 'boolean',
@@ -725,6 +733,15 @@ const envVars = {
     title: 'Enable insight-cards MCP tools',
     description:
       'Registers the datasource-context insight tools (generate-insight-cards). Disabled by default; set to "true" to enable them.',
+    required: false,
+    sensitive: false,
+  },
+  PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED: {
+    includeInUserConfig: false,
+    type: 'boolean',
+    title: 'Allow publish-workbook to embed published data source credentials',
+    description:
+      'Set to "true" to allow sites to use the embedPublishedDataSourceCredentials parameter of publish-workbook; a site administrator must also set it to "true" in the site\'s MCP settings. Viewers of a workbook published with it query its published data sources with the publisher\'s permissions. Disabled by default.',
     required: false,
     sensitive: false,
   },

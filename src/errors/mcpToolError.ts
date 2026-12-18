@@ -386,7 +386,7 @@ export class NoDesktopInstancesFoundError extends McpToolError {
         'No running Tableau Desktop instances found.',
         'Make sure:',
         '  1. Tableau Desktop is running',
-        `  2. External API access is turned on. ${EXTERNAL_API_ACCESS_HOW_TO_FIX}`,
+        `  2. External Client API access is turned on. ${EXTERNAL_API_ACCESS_HOW_TO_FIX}`,
         '  3. This Tableau Desktop version supports the External Client API',
         '  4. The External Client API discovery file exists in the expected location',
       ].join('\n'),

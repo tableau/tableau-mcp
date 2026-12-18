@@ -38,6 +38,42 @@ describe('OverridableConfig', () => {
     expect(config.disableMetadataApiRequests).toBe(true);
   });
 
+  describe('PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED', () => {
+    const key = 'PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED';
+
+    it.each([
+      { env: undefined, site: undefined, expected: false },
+      { env: 'true', site: undefined, expected: false },
+      { env: undefined, site: 'true', expected: false },
+      { env: 'false', site: 'true', expected: false },
+      { env: 'true', site: 'false', expected: false },
+      { env: 'true', site: 'TRUE', expected: false },
+      { env: 'true', site: 'true', expected: true },
+    ])('is $expected when the env is $env and the site is $site', ({ env, site, expected }) => {
+      if (env !== undefined) {
+        vi.stubEnv(key, env);
+      }
+      const config = new OverridableConfig(site === undefined ? {} : { [key]: site });
+      expect(config.publishEmbedPublishedDataSourceCredentialsEnabled).toBe(expected);
+    });
+
+    it('stays off when MCP site settings are disabled', () => {
+      vi.stubEnv(key, 'true');
+      vi.stubEnv('ENABLE_MCP_SITE_SETTINGS', 'false');
+
+      const config = new OverridableConfig({ [key]: 'true' });
+      expect(config.publishEmbedPublishedDataSourceCredentialsEnabled).toBe(false);
+    });
+
+    it('cannot be enabled by a request override', () => {
+      vi.stubEnv(key, 'true');
+
+      const config = new OverridableConfig({}, { [key]: 'true' });
+      expect(config.publishEmbedPublishedDataSourceCredentialsEnabled).toBe(false);
+      expect(requestOverridableVariables).not.toContain(key);
+    });
+  });
+
   describe('Tool filtering', () => {
     it('should set empty arrays for includeTools and excludeTools when not specified', () => {
       const config = new OverridableConfig({});
