@@ -5,7 +5,7 @@ import { ExternalApiToolExecutor } from '../../../desktop/externalApi/externalAp
 import { resolveItemByNameOrId } from '../../../desktop/externalApi/toolUtils.js';
 import { DataTable, WorksheetItem } from '../../../desktop/externalApi/types.js';
 import { ArgsValidationError, McpToolError } from '../../../errors/mcpToolError.js';
-import { capRows, rowsToRequest } from './rowCap.js';
+import { capRows, MAX_TOOL_ROWS, rowsToRequest } from './rowCap.js';
 
 export type SummaryDataRead = <T>(
   endpoint: string,
@@ -31,7 +31,11 @@ export const SUMMARY_DATA_READ_SCOPE = {
 
 export type SummaryDataReadScope = typeof SUMMARY_DATA_READ_SCOPE;
 
+export type RepeatedRows = { copiesDropped: number; timesEach: number } | { copiesKept: number };
+
 export type WorksheetSummaryData = {
+  repeatedRows?: RepeatedRows;
+  rereadCanRemove?: boolean;
   worksheet: WorksheetItem;
   columns: unknown[];
   rows: unknown[][];
@@ -52,12 +56,14 @@ export async function fetchWorksheetSummaryData({
   maxRows,
   columns,
   materializeEmpty = false,
+  dropRepeatedRows = false,
 }: {
   read: SummaryDataRead;
   worksheet: string | undefined;
   maxRows: number;
   columns?: string[];
   materializeEmpty?: boolean;
+  dropRepeatedRows?: boolean;
 }): Promise<Result<WorksheetSummaryData, WorksheetSummaryDataError>> {
   const worksheetsResult = await read(
     'worksheet list',
@@ -86,7 +92,8 @@ export async function fetchWorksheetSummaryData({
 
   // No columnsToIncludeByFieldName: it matches only a column-instance name, not a plain field
   // name, so it would silently no-op. Columns are projected from the returned data below instead.
-  const requestedRows = rowsToRequest(maxRows);
+  const readLimit = dropRepeatedRows ? 2 * maxRows : maxRows;
+  const requestedRows = rowsToRequest(readLimit);
   const querySummary = async (): Promise<Result<DataTable, McpToolError>> =>
     await read(
       'summary-data',
@@ -129,30 +136,103 @@ export async function fetchWorksheetSummaryData({
   }
 
   const returnedColumns = summaryResult.value.columns ?? [];
-  const { rows: returnedRows, truncated } = capRows(summaryResult.value, maxRows);
-  if (!columns || columns.length === 0) {
-    return Ok({
-      worksheet: resolvedWorksheet,
-      columns: returnedColumns,
-      rows: returnedRows,
-      truncated,
-      rowOrder: SUMMARY_ROW_ORDER,
-      readScope: SUMMARY_DATA_READ_SCOPE,
-    });
-  }
+  const response = capRows(summaryResult.value, readLimit);
+  const summary: WorksheetSummaryData = {
+    worksheet: resolvedWorksheet,
+    columns: returnedColumns,
+    // Projecting first could make different marks look identical.
+    ...(dropRepeatedRows
+      ? checkRepeatedRows(response, maxRows)
+      : { rows: response.rows, truncated: response.truncated }),
+    rowOrder: SUMMARY_ROW_ORDER,
+    readScope: SUMMARY_DATA_READ_SCOPE,
+  };
+  if (!columns || columns.length === 0) return Ok(summary);
 
   const projection = resolveColumnProjection(columns, returnedColumns);
   if (projection.isErr()) {
     return Err({ type: 'columns', error: projection.error });
   }
   return Ok({
-    worksheet: resolvedWorksheet,
+    ...summary,
     columns: projection.value.map((index) => returnedColumns[index]),
-    rows: returnedRows.map((row) => projection.value.map((index) => row[index])),
-    truncated,
-    rowOrder: SUMMARY_ROW_ORDER,
-    readScope: SUMMARY_DATA_READ_SCOPE,
+    rows: summary.rows.map((row) => projection.value.map((index) => row[index])),
   });
+}
+
+const AGGREGATE_HEADER =
+  /^(?:AGG|ATTR|SUM|AVG|MIN|MAX|MEDIAN|COUNT|COUNTD|CNT|CNTD|STDEV|STDEVP|VAR|VARP)\(.+\)$/i;
+
+// Other types (time, binary, table, unknown, or a new one) can arrive as null, so distinct marks
+// could look identical.
+const VALUE_TYPES = new Set([
+  'boolean',
+  'cstring',
+  'date',
+  'datetime',
+  'integer',
+  'real',
+  'spatial',
+  'tuple',
+]);
+
+function checkRepeatedRows(
+  response: ReturnType<typeof capRows>,
+  maxRows: number,
+): Pick<WorksheetSummaryData, 'rows' | 'truncated' | 'repeatedRows' | 'rereadCanRemove'> {
+  const distinct = new Map<string, { row: unknown[]; count: number }>();
+  let copiesKept = 0;
+  let maxCount = 0;
+  for (const [index, row] of response.rows.entries()) {
+    const key = JSON.stringify(row);
+    const entry = distinct.get(key);
+    if (entry) {
+      entry.count++;
+      maxCount = Math.max(maxCount, entry.count);
+      if (index < maxRows) copiesKept++;
+    } else {
+      distinct.set(key, { row, count: 1 });
+    }
+  }
+
+  const entries = [...distinct.values()];
+  const timesEach = entries[0]?.count ?? 0;
+  const columns = response.columns ?? [];
+  const layersComparable =
+    columns.some(({ name }) => AGGREGATE_HEADER.test(trimColumnName(name ?? ''))) &&
+    columns.every(({ dataType }) => VALUE_TYPES.has(dataType ?? '')) &&
+    entries.every(({ row }) => row.every(isPrimitive));
+  if (
+    response.truncated === false &&
+    layersComparable &&
+    timesEach >= 2 &&
+    entries.every(({ count }) => count === timesEach)
+  ) {
+    return {
+      rows: entries.map(({ row }) => row),
+      truncated: false,
+      rereadCanRemove: false,
+      repeatedRows: { timesEach, copiesDropped: response.rows.length - distinct.size },
+    };
+  }
+  const { rows, truncated } = capRows(response, maxRows);
+  return {
+    rows,
+    truncated,
+    // A read at the limit holds 2 * MAX_TOOL_ROWS rows, and each distinct row needs at least maxCount.
+    rereadCanRemove:
+      response.truncated === true &&
+      layersComparable &&
+      maxRows < MAX_TOOL_ROWS &&
+      maxCount * distinct.size <= 2 * MAX_TOOL_ROWS,
+    ...(copiesKept > 0 && { repeatedRows: { copiesKept } }),
+  };
+}
+
+function isPrimitive(cell: unknown): boolean {
+  return (
+    cell === null || typeof cell === 'string' || Number.isFinite(cell) || typeof cell === 'boolean'
+  );
 }
 
 function resolveColumnProjection(
@@ -202,13 +282,14 @@ function columnName(column: unknown): string {
   return typeof column.name === 'string' ? column.name : '';
 }
 
+function trimColumnName(name: string): string {
+  return name.trim().replace(/^\[|\]$/g, '');
+}
+
 function normalizeColumnName(name: string): string {
-  const trimmed = name.trim().replace(/^\[|\]$/g, '');
+  const trimmed = trimColumnName(name);
   const wrapped = trimmed.match(/^[A-Z][A-Z0-9_]*\((.*)\)$/i);
-  return (wrapped?.[1] ?? trimmed)
-    .trim()
-    .replace(/^\[|\]$/g, '')
-    .toLocaleLowerCase();
+  return trimColumnName(wrapped?.[1] ?? trimmed).toLocaleLowerCase();
 }
 
 function resolveWorksheet(

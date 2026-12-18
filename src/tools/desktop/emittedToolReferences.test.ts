@@ -84,6 +84,7 @@ const NON_TOOL_VOCABULARY = [
   'derivation-illegal',
   'do-nothing',
   'down-saved',
+  'dual-axis',
   'duplicate-slot-binding',
   'edit-group-action',
   'edit-parameter-action',
