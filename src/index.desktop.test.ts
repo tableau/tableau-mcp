@@ -13,11 +13,11 @@ const startupState = vi.hoisted(() => ({
   pruneOldLogs: vi.fn(async () => undefined),
 }));
 
-vi.mock('@modelcontextprotocol/sdk/server/stdio.js', () => ({
+vi.mock('@modelcontextprotocol/server/stdio', () => ({
   StdioServerTransport: vi.fn(),
 }));
 
-vi.mock('@modelcontextprotocol/sdk/types.js', () => ({
+vi.mock('@modelcontextprotocol/core', () => ({
   SetLevelRequestSchema: {},
 }));
 
@@ -33,6 +33,8 @@ vi.mock('./config.js', () => ({
     return {
       transport: 'http',
       server: 'https://tableau.example.com',
+      mutationTokenSecret: '',
+      mutationTokenSecretPrevious: '',
       oauth: { enabled: true },
       httpHost: startupState.httpHost,
       defaultNotificationLevel: 'info',
@@ -257,6 +259,8 @@ describe('desktop binary startup', () => {
     vi.mocked(getConfig).mockReturnValueOnce({
       transport: 'http',
       server: 'https://tableau.example.com',
+      mutationTokenSecret: '',
+      mutationTokenSecretPrevious: '',
       oauth: { enabled: true },
       defaultNotificationLevel: 'info',
       loggers: new Set(['fileLogger']),

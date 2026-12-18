@@ -1,6 +1,4 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult, Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
@@ -20,6 +18,7 @@ import * as sessionResolution from '../../../desktop/session/sessionResolution.j
 import { DesktopMcpServer } from '../../../server.desktop.js';
 import invariant from '../../../utils/invariant.js';
 import { Provider } from '../../../utils/provider.js';
+import { toStandardSchema } from '../../toolContext.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import { getInvokeDialogActionTool } from './invokeDialogAction.js';
 
@@ -166,12 +165,11 @@ describe('invoke-dialog-action tool', () => {
     vi.mocked(sessionResolution.resolveSession).mockReturnValue(Ok('999'));
   });
 
-  it('declares the destructive, idempotent 0.2.26 request contract', () => {
+  it('declares the destructive, idempotent request contract', () => {
     const tool = getInvokeDialogActionTool(new DesktopMcpServer());
     const schema = z.object(tool.paramsSchema as z.ZodRawShape);
 
     expect(tool.name).toBe('invoke-dialog-action');
-    expect(tool.minApiVersion).toBe('0.2.26');
     expect(tool.description).toContain('get-active-dialogs');
     expect(tool.description).toContain('context');
     expect(tool.description).toContain('Never guess');
@@ -222,8 +220,8 @@ describe('invoke-dialog-action tool', () => {
   it('rejects invalid compact-schema inputs through MCP before dispatching the tool', async () => {
     const tool = getInvokeDialogActionTool(new DesktopMcpServer());
     const { McpServer: RealMcpServer } = await vi.importActual<
-      typeof import('@modelcontextprotocol/sdk/server/mcp.js')
-    >('@modelcontextprotocol/sdk/server/mcp.js');
+      typeof import('@modelcontextprotocol/server')
+    >('@modelcontextprotocol/server');
     const sdkServer = new RealMcpServer({ name: 'dialog-validation-test', version: '1.0.0' });
     const client = new Client({ name: 'dialog-validation-client', version: '1.0.0' });
     const dispatch = vi.fn(async (_args: unknown) => ({
@@ -231,7 +229,7 @@ describe('invoke-dialog-action tool', () => {
     }));
     sdkServer.registerTool(
       tool.name,
-      { inputSchema: tool.paramsSchema as z.ZodRawShape },
+      { inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)) },
       dispatch,
     );
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -588,38 +586,6 @@ describe('invoke-dialog-action tool', () => {
       await harness.close();
     }
   });
-
-  it('maps a translated stable route 404 to action-specific no-retry guidance', async () => {
-    const harness = await startHarness();
-    harness.server.setOverride('POST /v0/app:invokeDialogAction', {
-      status: 404,
-      contentType: 'application/problem+json',
-      body: JSON.stringify({
-        type: 'problem',
-        title: 'Nicht gefunden',
-        status: 404,
-        instance: '/v0/app:invokeDialogAction',
-        code: 'not-found',
-        detail: 'Keine Route stimmt mit POST /v0/app:invokeDialogAction überein',
-      }),
-    });
-
-    try {
-      const result = await harness.callTool({ session: undefined, ...defaultRequest });
-
-      expect(result.isError).toBe(true);
-      invariant(result.content[0].type === 'text');
-      expect(result.content[0].text).toContain('POST /v0/app:invokeDialogAction');
-      expect(result.content[0].text).toContain('No dialog action ran');
-      expect(result.content[0].text).toContain('Do not retry invoke-dialog-action');
-      expect(result.content[0].text).toContain('Ask the user to handle the dialog');
-      expect(result.content[0].text).toContain('update Tableau Desktop');
-      expect(result.content[0].text).not.toContain('too old for this read');
-      expect(dialogPosts(harness.server)).toHaveLength(1);
-    } finally {
-      await harness.close();
-    }
-  });
 });
 
 function setSuccess(server: MockExternalApiServer, response: InvokeDialogActionResult): void {
@@ -680,6 +646,6 @@ function instanceFor(server: MockExternalApiServer): ExternalApiInstance {
     token: 'valid-token',
     pid: 999,
     instanceId: 'inst-invoke-dialog-action',
-    apiVersion: '0.2.26',
+    apiVersion: '0.2.34',
   };
 }

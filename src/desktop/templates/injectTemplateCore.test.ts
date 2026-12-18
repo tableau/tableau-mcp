@@ -6,7 +6,8 @@
 // these pin behavior — quote style, attribute order, multi-duplicate convergence — not
 // string mechanics.
 import type { SlotSpec } from '../binder/manifest-types.js';
-import { injectTemplate } from './injectTemplate.js';
+import { normalizeArray, parseXML } from '../metadata/parser.js';
+import { injectTemplate, type InsertPosition } from './injectTemplate.js';
 import {
   buildInjectedWorkbookXml,
   classifyWorksheetReplaceTarget,
@@ -288,6 +289,85 @@ describe('buildInjectedWorkbookXml — pre-existing duplicates converge in ONE a
     expect(result.xml).not.toContain('OLD');
     expect(result.xml).toContain('NEW');
     expect(result.xml.match(/<worksheet name="Sales">/g) ?? []).toHaveLength(1);
+  });
+});
+
+describe('buildInjectedWorkbookXml - sheet tab order', () => {
+  const workbookXml = [
+    '<workbook><worksheets>',
+    '<worksheet name="Z Overview"><table>OLD</table></worksheet>',
+    '<worksheet name="A &amp; B"><table>OLD</table></worksheet>',
+    '<worksheet name="N Trend"><table>OLD</table></worksheet>',
+    '</worksheets><dashboards><dashboard name="M Dashboard"/></dashboards>',
+    '<stories><story name="Story"/></stories><windows>',
+    '<window class="worksheet" name="Z Overview"/>',
+    '<window class="dashboard" name="M Dashboard"/>',
+    '<window class="worksheet" name="A &amp; B"/>',
+    '<window class="story" name="Story"/>',
+    '<window class="worksheet" name="N Trend"/>',
+    '</windows></workbook>',
+  ].join('');
+  const templateXml = [
+    '<workbook><worksheets><worksheet name="{{TITLE}}"><table>NEW</table></worksheet>',
+    '</worksheets><windows><window class="worksheet" name="{{TITLE}}"/></windows></workbook>',
+  ].join('');
+  const originalOrder = ['Z Overview', 'M Dashboard', 'A & B', 'Story', 'N Trend'];
+  const windowOrder = (xml: string): string[] =>
+    normalizeArray(parseXML(xml).workbook?.windows?.window).map((w) => w['@_name']);
+  const replace = (
+    title: string,
+    xml = workbookXml,
+    insertPosition?: InsertPosition,
+    relativeSheetName?: string,
+  ): string => {
+    const result = buildInjectedWorkbookXml({
+      workbookXml: xml,
+      templateXml,
+      title,
+      sheetType: 'worksheet',
+      applyNonce: 'tab-order-test',
+      insertPosition,
+      relativeSheetName,
+    });
+    if (!result.ok) throw new Error(result.issues.join('; '));
+    return result.xml;
+  };
+
+  it.each(['Z Overview', 'A & B', 'N Trend'])(
+    'preserves the tab position when replacing %s repeatedly',
+    (title) => {
+      const first = replace(title);
+      const second = replace(title, first);
+      expect(windowOrder(first)).toEqual(originalOrder);
+      expect(windowOrder(second)).toEqual(originalOrder);
+      const sheets = normalizeArray(parseXML(second).workbook?.worksheets?.worksheet);
+      const replaced = sheets.filter((sheet) => sheet['@_name'] === title);
+      expect(replaced).toHaveLength(1);
+      expect(replaced[0].table).toBe('NEW');
+    },
+  );
+
+  it('appends a new worksheet without changing existing tab order', () => {
+    expect(windowOrder(replace('New Sheet'))).toEqual([...originalOrder, 'New Sheet']);
+  });
+
+  it.each([
+    ['end', undefined, ['M Dashboard', 'A & B', 'Story', 'N Trend', 'Z Overview']],
+    ['before_sheet', 'Story', ['M Dashboard', 'A & B', 'Z Overview', 'Story', 'N Trend']],
+    ['after_sheet', 'M Dashboard', ['M Dashboard', 'Z Overview', 'A & B', 'Story', 'N Trend']],
+  ] as const)('honors explicit %s placement', (position, relative, expected) => {
+    expect(windowOrder(replace('Z Overview', workbookXml, position, relative))).toEqual(expected);
+  });
+
+  it('keeps the first matching tab position when converging duplicate worksheets', () => {
+    const windows = normalizeArray(
+      parseXML(replace('Sales', DUPLICATED_WORKBOOK_XML)).workbook?.windows?.window,
+    );
+    expect(windows.map((window) => [window['@_class'], window['@_name']])).toEqual([
+      ['worksheet', 'Keep'],
+      ['worksheet', 'Sales'],
+      ['dashboard', 'Sales'],
+    ]);
   });
 });
 

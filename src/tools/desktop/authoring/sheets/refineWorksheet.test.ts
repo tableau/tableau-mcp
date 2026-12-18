@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Err, Ok } from 'ts-results-es';
 import { z } from 'zod';
 
@@ -679,7 +679,7 @@ describe('refineWorksheetTool — mark_type', () => {
           severity: 'warning',
           source: 'used-field-validity',
           message: 'Field verification was unavailable.',
-          reason: 'unsupported-api',
+          reason: 'diagnostics-unavailable',
         },
       ],
     };
