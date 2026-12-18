@@ -324,10 +324,9 @@ export const ZERO_HIT_NEAREST_MATCHES_NOTE =
 // searches have 0.181–0.449 gaps. Keep the gate conservatively between those distributions.
 const CONFIDENT_TOP_HIT_SCORE_GAP = 0.15;
 const TOP_HIT_BODY_MAX_BYTES = 6_144;
-const TOP_HIT_BODY_TRUNCATION_MARKER = `\n\n[TRUNCATED: body exceeds ${TOP_HIT_BODY_MAX_BYTES}-byte cap]`;
 
 const MUST_READ_INSTRUCTION =
-  'snippet is not the module — read this URI before authoring; append #<section> from sections to read one section instead of the whole module';
+  'If topHitBody is absent, use read-expertise-resource on mustReadUri before authoring. Append #section from sections if one section contains all the guidance you need. Otherwise read the full module.';
 
 // Only the top hit carries `sections` — it is the module the agent is told to read, and the
 // list costs a few hundred bytes against a module that can run past 30,000.
@@ -349,22 +348,6 @@ function hasConfidentTopHit(hits: ExpertiseHit[]): boolean {
     hits.length === 1 ||
     (hits.length > 1 && hits[0].score - hits[1].score >= CONFIDENT_TOP_HIT_SCORE_GAP)
   );
-}
-
-function capTopHitBody(body: string): string {
-  if (Buffer.byteLength(body, 'utf8') <= TOP_HIT_BODY_MAX_BYTES) return body;
-
-  const prefixBudget =
-    TOP_HIT_BODY_MAX_BYTES - Buffer.byteLength(TOP_HIT_BODY_TRUNCATION_MARKER, 'utf8');
-  const prefix: string[] = [];
-  let prefixBytes = 0;
-  for (const character of body) {
-    const characterBytes = Buffer.byteLength(character, 'utf8');
-    if (prefixBytes + characterBytes > prefixBudget) break;
-    prefix.push(character);
-    prefixBytes += characterBytes;
-  }
-  return prefix.join('') + TOP_HIT_BODY_TRUNCATION_MARKER;
 }
 
 function ensureExpertiseBroadNearestFuse(): Fuse<ExpertiseDoc> {
@@ -550,7 +533,8 @@ export function searchExpertiseWithFallback(query: string, limit = 5): Expertise
   const hits = candidates.slice(0, resultLimit);
   if (hits.length > 0) {
     const body = hasConfidentTopHit(candidates) ? readExpertiseResource(hits[0].uri) : null;
-    return body === null ? { hits } : { hits, topHitBody: capTopHitBody(body) };
+    if (body === null || Buffer.byteLength(body, 'utf8') > TOP_HIT_BODY_MAX_BYTES) return { hits };
+    return { hits, topHitBody: body };
   }
 
   const q = (query ?? '').trim();

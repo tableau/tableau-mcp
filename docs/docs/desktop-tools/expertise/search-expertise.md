@@ -8,7 +8,7 @@ sidebar_position: 1
 <span className="toolAvailability">Available November 2026 and later.</span>
 {/* /availability */}
 
-Searches the authoring-guidance library by concept — chart choice, calculation patterns, workbook structure, and dashboard layout — and returns the closest modules as JSON. The library is the markdown under [`TABLEAU_EXPERTISE_DIR`](../../configuration/mcp-config/env-vars.md#tableau_expertise_dir). When the library is empty, the server does not register this tool. The search runs in-process, does not use a %product_name% session, and does not change the library. When the result includes `topHitBody`, that text is the top module and no follow-up read is needed, unless the text was shortened to the 6,144-byte cap described under `query`. Otherwise read the top hit's `mustReadUri` with [`read-expertise-resource`](./read-expertise-resource.md).
+Searches the authoring-guidance library for chart choice, calculation patterns, workbook structure, and dashboard layout, and returns the closest modules as JSON. The library is the markdown under [`TABLEAU_EXPERTISE_DIR`](../../configuration/mcp-config/env-vars.md#tableau_expertise_dir). When the library is empty, the server does not register this tool. The search runs in-process, does not use a %product_name% session, and does not change the library. When `topHitBody` is present, it contains the full top module. Otherwise, if the top hit has `mustReadUri`, call [`read-expertise-resource`](./read-expertise-resource.md) before authoring.
 
 ## APIs called
 
@@ -39,18 +39,16 @@ Hits are best first. Every hit has `uri`, `slug`, `title`, `score`, `snippet`, a
 The first hit also has:
 
 - `mustReadUri`, the same value as that hit's `uri`
-- `instruction`, the text `snippet is not the module — read this URI before authoring; append #<section> from sections to read one section instead of the whole module`
+- `instruction`, which explains when to read `mustReadUri` and how to request a section
 - `sections`, the slugs of that module's level-1 and level-2 headings (`#` and `##`), in document order. A heading slug is the heading text in lower case, with spaces turned into hyphens and with every character other than letters, digits, spaces, and hyphens removed, so `## When to Use` is `when-to-use`
 
 Later hits omit those three fields. Append `#` and one of `sections` when you call [`read-expertise-resource`](./read-expertise-resource.md) and you want one section instead of the whole module. A fragment can also name a deeper heading; `sections` lists only the first two levels.
 
 #### When the module text is included
 
-`topHitBody` is the top module's markdown. It is included when that hit is the only candidate, or when its score is at least 0.15 above the next candidate. The comparison still scores a runner-up when `limit` is 1, so asking for one hit cannot hide a close second. When `topHitBody` is present and was not shortened, you do not need to read that module again.
+`topHitBody` contains the full top module when the body is available, it fits within 6,144 UTF-8 bytes, and the top hit is the only candidate or scores at least 0.15 above the next candidate. The comparison still scores a runner-up when `limit` is 1.
 
-If the module is longer than 6,144 bytes, `topHitBody` is cut so the value stays within 6,144 bytes and ends with a blank line and `[TRUNCATED: body exceeds 6144-byte cap]`. Call [`read-expertise-resource`](./read-expertise-resource.md) on `mustReadUri` for the rest of a truncated module. That read is not subject to the 6,144-byte cap.
-
-When the top two candidates are closer than 0.15, `topHitBody` is omitted. Read `mustReadUri`.
+When any of those conditions fails, search omits `topHitBody`. If the top hit has `mustReadUri`, call [`read-expertise-resource`](./read-expertise-resource.md) before authoring. Use a section fragment when one section contains all the guidance you need. Read the full module when the change spans sections. Resource reads can exceed the inline limit.
 
 When nothing in the library scores as a hit, `hits` is empty. `nearestMatches` then holds the nearest modules, each with `match` set to `nearest`, and the result includes this `note`:
 
@@ -105,7 +103,7 @@ The tool returns this JSON as pretty-printed text. Every hit includes `score`, a
       "snippet": "Choose a chart from the analytical question.",
       "match": "keyword",
       "mustReadUri": "expertise://tableau/strategy/viz-design/chart-selection",
-      "instruction": "snippet is not the module — read this URI before authoring; append #<section> from sections to read one section instead of the whole module"
+      "instruction": "If topHitBody is absent, use read-expertise-resource on mustReadUri before authoring. Append #section from sections if one section contains all the guidance you need. Otherwise read the full module."
     },
     {
       "uri": "expertise://tableau/tactics/viz/marks-and-encodings",
@@ -133,7 +131,7 @@ When the library contains only this module, the top hit is confident and `topHit
       "snippet": "Use this for margin calculations.",
       "match": "keyword",
       "mustReadUri": "expertise://tableau/margin-calculation",
-      "instruction": "snippet is not the module — read this URI before authoring; append #<section> from sections to read one section instead of the whole module",
+      "instruction": "If topHitBody is absent, use read-expertise-resource on mustReadUri before authoring. Append #section from sections if one section contains all the guidance you need. Otherwise read the full module.",
       "sections": ["margin-calculation", "when-to-use"]
     }
   ],
@@ -156,7 +154,7 @@ Searching that same one-module library for `zzzznotfound` produces no keyword hi
       "snippet": "Use this for margin calculations.",
       "match": "nearest",
       "mustReadUri": "expertise://tableau/margin-calculation",
-      "instruction": "snippet is not the module — read this URI before authoring; append #<section> from sections to read one section instead of the whole module",
+      "instruction": "If topHitBody is absent, use read-expertise-resource on mustReadUri before authoring. Append #section from sections if one section contains all the guidance you need. Otherwise read the full module.",
       "sections": ["margin-calculation", "when-to-use"]
     }
   ],
