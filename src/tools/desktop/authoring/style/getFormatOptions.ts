@@ -3,7 +3,6 @@ import { Ok, Result } from 'ts-results-es';
 import { z } from 'zod';
 
 import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
-import { parseCanonicalColumnRef } from '../../../../desktop/metadata/field-resolver.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import { extractColorMaps } from '../../../../desktop/validation/colorMapReadback.js';
 import { decodedId } from '../../../../desktop/wrappers/readColorMapsBack.js';
@@ -23,7 +22,7 @@ import {
   type ToggleFormatControl,
 } from './formatWorksheets.js';
 import { readDataMembers } from './memberColorsData.js';
-import { attrOf, splitColumnRef } from './memberColorsSplice.js';
+import { attrOf } from './memberColorsSplice.js';
 import { resolveColorTarget } from './memberColorsTarget.js';
 
 const paramsSchema = {
@@ -137,7 +136,25 @@ export async function readWorksheetControls({
           datasourceReads,
           signal,
         });
-  return new Ok([...(showLabels === undefined ? [] : [showLabels]), ...colors, ...numberFormats]);
+  return new Ok(
+    [...(showLabels === undefined ? [] : [showLabels]), ...colors, ...numberFormats].map(
+      (control) => ({ ...control, id: sheetControlId(worksheetId, control.id) }),
+    ),
+  );
+}
+
+export function sheetControlId(worksheetId: string, controlId: string): string {
+  return `${encodeURIComponent(worksheetId)}/${controlId}`;
+}
+
+export function controlWorksheetId(controlId: string): string | undefined {
+  const separator = controlId.indexOf('/');
+  if (separator <= 0) return undefined;
+  try {
+    return decodeURIComponent(controlId.slice(0, separator));
+  } catch {
+    return undefined;
+  }
 }
 
 async function readMemberColorsControls({
@@ -158,36 +175,17 @@ async function readMemberColorsControls({
     .find((column) => column !== undefined);
   if (colorRef === undefined) return [];
 
-  const disabled = (disabledReason: string): ColorFormatControl[] => {
-    const { instance } = splitColumnRef(colorRef);
-    const label = parseCanonicalColumnRef(colorRef)?.localFieldName ?? instance;
-    return [
-      {
-        id: `memberColors:${instance}`,
-        kind: 'color',
-        textKey: 'memberColors',
-        label,
-        field: { id: colorRef, label },
-        target: { property: 'memberColors', field: instance },
-        value: null,
-        disabledReason,
-      },
-    ];
-  };
-
   const resolved = resolveColorTarget(worksheetXml);
-  if (!resolved.ok) return disabled(resolved.message);
+  if (!resolved.ok) return [];
   const { target } = resolved;
 
   datasourceReads.inventory ??= executor.listWorkbookDatasources(signal);
   const inventory = await datasourceReads.inventory;
-  if (inventory.isErr()) return disabled(new DesktopCommandExecutionError(inventory.error).message);
+  if (inventory.isErr()) return [];
   const datasourceId = (inventory.value.datasources ?? []).find(
     (item) => typeof item.id === 'string' && decodedId(item.id) === target.datasource,
   )?.id;
-  if (datasourceId === undefined) {
-    return disabled(`Datasource "${target.datasource}" is not in the workbook.`);
-  }
+  if (datasourceId === undefined) return [];
 
   const data =
     target.datatype === 'string'
@@ -198,7 +196,7 @@ async function readMemberColorsControls({
     executor.getDatasourceDocument(datasourceId, signal);
   datasourceReads.documents.set(datasourceId, documentRead);
   const document = await documentRead;
-  if (document.isErr()) return disabled(new DesktopCommandExecutionError(document.error).message);
+  if (document.isErr()) return [];
 
   const current =
     (extractColorMaps(document.value.xml, { winner: 'first' }) ?? []).find(

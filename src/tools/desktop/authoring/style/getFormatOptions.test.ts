@@ -7,7 +7,7 @@ import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
 import { TableauDesktopToolContext } from '../../toolContext.js';
 import { getMockRequestHandlerExtra } from '../../toolContext.mock.js';
-import { getGetFormatOptionsTool } from './getFormatOptions.js';
+import { controlWorksheetId, getGetFormatOptionsTool, sheetControlId } from './getFormatOptions.js';
 import { DATA_MAX_ROWS } from './memberColorsData.js';
 import {
   datasourceDoc,
@@ -56,7 +56,7 @@ describe('get-format-options tool', () => {
           worksheetName: 'Sales by Category',
           controls: [
             {
-              id: 'showLabels',
+              id: 'worksheet-1/showLabels',
               kind: 'toggle',
               label: 'Show mark labels',
               textKey: 'showLabels',
@@ -65,14 +65,14 @@ describe('get-format-options tool', () => {
               offLabel: 'Hide',
             },
             {
-              id: 'markColor',
+              id: 'worksheet-1/markColor',
               kind: 'color',
               label: 'Mark color',
               textKey: 'markColor',
               value: null,
             },
             {
-              id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]:kind',
+              id: 'worksheet-1/numberFormat:[Sample - Superstore].[sum:Sales:qk]:kind',
               kind: 'choice',
               label: 'Format',
               textKey: 'numberFormat_kind',
@@ -85,7 +85,7 @@ describe('get-format-options tool', () => {
               ],
             },
             {
-              id: 'numberFormat:[Sample - Superstore].[sum:Sales:qk]:decimals',
+              id: 'worksheet-1/numberFormat:[Sample - Superstore].[sum:Sales:qk]:decimals',
               kind: 'choice',
               label: 'Decimal places',
               textKey: 'numberFormat_decimals',
@@ -125,7 +125,7 @@ describe('get-format-options tool', () => {
         ['Technology', null],
         ['Retired', '#00ff00'],
       ].map(([member, value]) => ({
-        id: `memberColors:[none:Category:nk]:${member}`,
+        id: `ws-1/memberColors:[none:Category:nk]:${member}`,
         kind: 'color',
         label: member,
         textKey: 'memberColors',
@@ -168,10 +168,10 @@ describe('get-format-options tool', () => {
     });
 
     expect(controls(result).map(({ id }) => id)).toEqual([
-      'showLabels',
-      'continuousColors:[Sample - Superstore].[sum:Sales:qk]',
-      'numberFormat:[Sample - Superstore].[sum:Sales:qk]:kind',
-      'numberFormat:[Sample - Superstore].[sum:Sales:qk]:decimals',
+      'worksheet-1/showLabels',
+      'worksheet-1/continuousColors:[Sample - Superstore].[sum:Sales:qk]',
+      'worksheet-1/numberFormat:[Sample - Superstore].[sum:Sales:qk]:kind',
+      'worksheet-1/numberFormat:[Sample - Superstore].[sum:Sales:qk]:decimals',
     ]);
     expect(controls(result)[1]).toMatchObject({
       kind: 'continuousColors',
@@ -180,11 +180,10 @@ describe('get-format-options tool', () => {
       value: { palette: null, reversed: false },
     });
     expect(controls(result)[2].field).toEqual(SALES_FIELD);
-    expect(controls(result)[1]).not.toHaveProperty('disabledReason');
     expect(executor.listWorkbookDatasources).not.toHaveBeenCalled();
   });
 
-  it('returns a disabled colors control when the field on Color is unsupported', async () => {
+  it('offers no colors controls when the field on Color is unsupported', async () => {
     const { result, executor } = await callTool(['ws-1'], {
       sheetXml: worksheetXml({
         panes: ['[superstore].[io:Sub-Category Set:nk]'],
@@ -192,21 +191,11 @@ describe('get-format-options tool', () => {
       }),
     });
 
-    expect(memberColorControls(result)).toEqual([
-      {
-        id: 'memberColors:[io:Sub-Category Set:nk]',
-        kind: 'color',
-        label: 'Sub-Category Set',
-        textKey: 'memberColors',
-        field: { id: '[superstore].[io:Sub-Category Set:nk]', label: 'Sub-Category Set' },
-        value: null,
-        disabledReason: '"Sub-Category Set" is a set; colors can be set only on fields.',
-      },
-    ]);
+    expect(memberColorControls(result)).toEqual([]);
     expect(executor.getDatasourceDocument).not.toHaveBeenCalled();
   });
 
-  it('returns a disabled colors control when the datasource is not in the workbook', async () => {
+  it('offers no colors controls when the datasource is not in the workbook', async () => {
     const { result } = await callTool(['ws-1'], {
       sheetXml: worksheetXml(),
       executorOverrides: {
@@ -214,15 +203,10 @@ describe('get-format-options tool', () => {
       },
     });
 
-    expect(memberColorControls(result)).toEqual([
-      expect.objectContaining({
-        value: null,
-        disabledReason: 'Datasource "superstore" is not in the workbook.',
-      }),
-    ]);
+    expect(memberColorControls(result)).toEqual([]);
   });
 
-  it('returns a disabled colors control and keeps the other controls when the datasource read fails', async () => {
+  it('keeps the other controls when the datasource read fails', async () => {
     const { result } = await callTool(['ws-1'], {
       sheetXml: worksheetXml(),
       executorOverrides: {
@@ -235,14 +219,8 @@ describe('get-format-options tool', () => {
       },
     });
 
-    const sheetControls = controls(result);
-    expect(sheetControls.map(({ id }) => id)).toContain('showLabels');
-    expect(memberColorControls(result)).toEqual([
-      expect.objectContaining({
-        value: null,
-        disabledReason: expect.stringContaining('Read failed.'),
-      }),
-    ]);
+    expect(controls(result).map(({ id }) => id)).toContain('ws-1/showLabels');
+    expect(memberColorControls(result)).toEqual([]);
   });
 
   it('notes that only some members are shown when the data read hits the row limit', async () => {
@@ -275,6 +253,21 @@ describe('get-format-options tool', () => {
     expect(worksheets[1].controls.length).toBeGreaterThan(0);
     expect(executor.getWorksheetDocument).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('control ids', () => {
+  it.each(['ws-1', '{6B1F/2A}', 'Sales %'])('round-trip the worksheet id %s', (worksheetId) => {
+    expect(controlWorksheetId(sheetControlId(worksheetId, 'numberFormat:[a/b]:kind'))).toBe(
+      worksheetId,
+    );
+  });
+
+  it.each(['showLabels', '/showLabels', '%E0%A4%A/showLabels'])(
+    'have no worksheet in %s',
+    (controlId) => {
+      expect(controlWorksheetId(controlId)).toBeUndefined();
+    },
+  );
 });
 
 async function callTool(
