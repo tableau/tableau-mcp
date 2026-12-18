@@ -1,3 +1,16 @@
+import { resetSkillRegistry } from './skills/registry.js';
+import { fetchSkillFiles } from './skills/repository.js';
+vi.mock('./skills/repository.js', () => ({
+  fetchSkillFiles: vi.fn(async () => [
+    {
+      directoryName: 'fixture',
+      files: new Map([
+        ['SKILL.md', Buffer.from('---\nname: fixture\ndescription: Test skill\n---\n')],
+      ]),
+    },
+  ]),
+}));
+
 import { type CallToolResult, McpServer, type Tool as McpTool } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 
@@ -1041,6 +1054,39 @@ describe('DesktopMcpServer TOOL_PROFILE env wiring', () => {
       .mock.calls.map((call) => call[0]);
     for (const webOwnedOperation of ['open-publish-workbook-dialog', 'publish-workbook']) {
       expect(registeredNames).not.toContain(webOwnedOperation);
+    }
+  });
+
+  it('registers tools without starting a skills download', async () => {
+    resetSkillRegistry();
+    vi.mocked(fetchSkillFiles).mockClear();
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'skills-over-mcp',
+    );
+    const server = getServer();
+    await server.registerTools();
+    expect(server.mcpServer.registerTool).toHaveBeenCalled();
+    expect(fetchSkillFiles).not.toHaveBeenCalled();
+  });
+
+  it('keeps Desktop tools available when the skills repository fails', async () => {
+    resetSkillRegistry();
+    vi.mocked(fetchSkillFiles).mockRejectedValueOnce(new Error('Repository unavailable'));
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'skills-over-mcp',
+    );
+    const server = getServer();
+    try {
+      await expect(server.registerTools()).resolves.toBeUndefined();
+      expect(server.mcpServer.registerTool).toHaveBeenCalled();
+      const call = vi
+        .mocked(server.mcpServer.server.setRequestHandler)
+        .mock.calls.find(([method]) => method === 'skills/list');
+      expect(call).toBeDefined();
+      const handler = call![2] as (params: unknown) => Promise<unknown>;
+      await expect(handler({})).rejects.toThrow('Skills repository unavailable.');
+    } finally {
+      resetSkillRegistry();
     }
   });
 

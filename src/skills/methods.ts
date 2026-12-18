@@ -13,7 +13,10 @@ import {
 /**
  * Registers the skills request handlers on the given server, backed by the registry.
  */
-export function registerSkillMethodHandlers(mcp: McpServer, registry: SkillRegistry): void {
+export function registerSkillMethodHandlers(
+  mcp: McpServer,
+  getRegistry: () => Promise<SkillRegistry>,
+): void {
   mcp.server.setRequestHandler(
     'skills/list',
     { params: SkillsHandlerParamsSchema },
@@ -22,9 +25,16 @@ export function registerSkillMethodHandlers(mcp: McpServer, registry: SkillRegis
       if (!parsed.success) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Invalid skills/list params');
       }
+      const registry = await getRegistry();
       try {
         // resultType stays 'complete' per the skills spec, even for a partial page
-        return { resultType: 'complete', ...registry.list(parsed.data?.cursor) };
+        return {
+          resultType: 'complete',
+          // Public snapshot; do not introduce a separate client-side cache lifetime.
+          ttlMs: 0,
+          cacheScope: 'public',
+          ...registry.list(parsed.data?.cursor),
+        };
       } catch (error) {
         if (error instanceof InvalidSkillsCursorError) {
           throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Invalid cursor');
@@ -46,11 +56,12 @@ export function registerSkillMethodHandlers(mcp: McpServer, registry: SkillRegis
         );
       }
       const { uri } = parsed.data;
+      const registry = await getRegistry();
       const skill = registry.get(uri);
       if (!skill) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Skill ${uri} not found`);
       }
-      return { resultType: 'complete', skill };
+      return { resultType: 'complete', ttlMs: 0, cacheScope: 'public', skill };
     },
   );
 }
