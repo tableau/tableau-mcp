@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/client';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
-import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
+import { InMemoryTransport, McpServer, type Tool } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 
 import { getDesktopConfig } from './config.desktop.js';
@@ -11,7 +11,12 @@ import { startMockExternalApiServer } from './desktop/externalApi/mockExternalAp
 import { SessionManager } from './desktop/session/sessionManager.js';
 import * as sessionResolution from './desktop/session/sessionResolution.js';
 import { buildCombinedInstructions } from './instructions.combined.js';
-import { DesktopMcpServer } from './server.desktop.js';
+import {
+  DesktopMcpServer,
+  getDesktopToolListEntry,
+  getModelFacingToolEntry,
+} from './server.desktop.js';
+import { getRenameSheetTool } from './tools/desktop/api/renameSheet.js';
 
 vi.unmock('@modelcontextprotocol/server');
 vi.mock('./features/init.js', () => ({
@@ -34,6 +39,7 @@ vi.mock('fs/promises', async (original) => {
 
 const uri = 'ui://tableau/worksheet.html';
 const name = 'show-worksheet-data';
+const profiles = [...TOOL_PROFILE_NAMES, '', 'bogus'];
 
 async function withClient(
   shared: boolean,
@@ -75,23 +81,25 @@ describe('Desktop MCP Apps', () => {
 
   it.each([
     { shared: false, profile: '' },
-    { shared: true, profile: 'combined-lean' },
-    { shared: true, profile: 'full' },
+    ...profiles.map((profile) => ({ shared: true, profile })),
   ])(
     'limits worksheet previews to standalone Desktop (shared=$shared, profile=$profile)',
     async ({ shared, profile }) => {
       vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', undefined);
       vi.stubEnv('TOOL_PROFILE', profile);
-      const off = new Map<string, unknown>();
+      const off = new Map<string, Tool>();
       let instructions: string | undefined;
       await withClient(shared, async (client) => {
-        for (const tool of (await client.listTools()).tools) off.set(tool.name, tool);
+        for (const tool of (await client.listTools()).tools) {
+          expect(tool._meta?.ui, tool.name).toBeUndefined();
+          off.set(tool.name, tool);
+        }
         instructions = client.getInstructions();
         expect(instructions).toBeDefined();
         expect(instructions).not.toContain(name);
         expect(off.has(name)).toBe(false);
         expect(off.has('web-marker')).toBe(shared);
-        expect(off.has('get-summary-data')).toBe(true);
+        expect(off.has('get-summary-data')).toBe(profile !== 'demo');
         if (client.getServerCapabilities()?.resources) {
           expect((await client.listResources()).resources.map((r) => r.uri)).not.toContain(uri);
         }
@@ -115,8 +123,21 @@ describe('Desktop MCP Apps', () => {
           ui: { resourceUri: uri },
           'ui/resourceUri': uri,
         });
+        expect(on.get('rename-sheet')?._meta).toEqual({
+          'anthropic/alwaysLoad': true,
+          ui: { visibility: ['model'] },
+        });
         on.delete(name);
-        expect(on).toEqual(off);
+        expect(JSON.stringify([...on.values()].map(getModelFacingToolEntry))).toBe(
+          JSON.stringify([...off.values()].map(getModelFacingToolEntry)),
+        );
+        for (const [key, tool] of off) {
+          const expected =
+            tool.annotations?.readOnlyHint === true
+              ? tool
+              : { ...tool, _meta: { ...tool._meta, ui: { visibility: ['model'] } } };
+          expect(on.get(key), key).toEqual(expected);
+        }
         expect((await client.listResources()).resources).toContainEqual(
           expect.objectContaining({ uri, mimeType: RESOURCE_MIME_TYPE }),
         );
@@ -128,18 +149,41 @@ describe('Desktop MCP Apps', () => {
     },
   );
 
-  it.each([...TOOL_PROFILE_NAMES, '', 'bogus'])(
-    'names the preview in instructions only when it lists the tool (profile=%j)',
-    async (profile) => {
-      vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
-      vi.stubEnv('TOOL_PROFILE', profile);
-      await withClient(false, async (client) => {
-        const listed = (await client.listTools()).tools.some((tool) => tool.name === name);
-        expect(client.getInstructions()?.includes(name)).toBe(listed);
-        expect(listed).toBe(profile !== 'demo');
-      });
-    },
-  );
+  it.each(profiles)('allows views to call only read-only tools (profile=%j)', async (profile) => {
+    vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
+    vi.stubEnv('TOOL_PROFILE', profile);
+    const register = vi.spyOn(McpServer.prototype, 'registerTool');
+    await withClient(false, async (client) => {
+      const registered = new Map(register.mock.calls.map(([key, config]) => [key, config._meta]));
+      const { tools } = await client.listTools();
+      const listed = tools.some((tool) => tool.name === name);
+      if (listed) {
+        expect(
+          tools.find((tool) => tool.name === 'get-summary-data')?.annotations?.readOnlyHint,
+        ).toBe(true);
+      }
+      for (const tool of tools) {
+        expect(registered.has(tool.name), tool.name).toBe(true);
+        expect(registered.get(tool.name), tool.name).toEqual(tool._meta);
+        const ui = tool._meta?.ui as { visibility?: string[] } | undefined;
+        if (tool.annotations?.readOnlyHint === true) {
+          expect(ui?.visibility, tool.name).toBeUndefined();
+        } else {
+          expect(ui?.visibility, tool.name).toEqual(['model']);
+        }
+      }
+      expect(client.getInstructions()?.includes(name)).toBe(listed);
+      expect(listed).toBe(profile !== 'demo');
+    });
+  });
+
+  it('limits a tool with no readOnlyHint to the model', async () => {
+    const tool = getRenameSheetTool(new DesktopMcpServer());
+    Reflect.deleteProperty(tool.annotations, 'readOnlyHint');
+    const entry = await getDesktopToolListEntry(tool, true);
+    expect(entry.annotations?.readOnlyHint).toBeUndefined();
+    expect(entry._meta?.ui).toEqual({ visibility: ['model'] });
+  });
 
   it('keeps rows out of the launch result and resolves the same worksheet for the view', async () => {
     vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
