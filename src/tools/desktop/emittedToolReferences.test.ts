@@ -84,6 +84,7 @@ const NON_TOOL_VOCABULARY = [
   'derivation-illegal',
   'do-nothing',
   'down-saved',
+  'dual-axis',
   'duplicate-slot-binding',
   'edit-group-action',
   'edit-parameter-action',
@@ -178,7 +179,6 @@ const NON_TOOL_VOCABULARY = [
   'readback-verification',
   // Health-check repair-primitive codes, not tools the model can call.
   'required-slot-missing',
-  'row-level',
   'save-file',
   'selected-fields',
   'selection-clear-set-option',

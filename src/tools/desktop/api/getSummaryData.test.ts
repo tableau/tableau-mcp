@@ -15,13 +15,18 @@ import invariant from '../../../utils/invariant.js';
 import { Provider } from '../../../utils/provider.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import { getSummaryDataTool } from './getSummaryData.js';
-import { fetchWorksheetSummaryData, type SummaryDataRead } from './summaryDataCore.js';
+import {
+  fetchWorksheetSummaryData,
+  type SummaryDataRead,
+  type WorksheetSummaryData,
+} from './summaryDataCore.js';
 
 vi.mock('../../../desktop/session/sessionResolution.js');
 
 const resultSchema = z.object({
   worksheet: z.object({ id: z.string(), name: z.string() }),
   maxRows: z.number(),
+  truncated: z.boolean().nullable(),
   readScope: z.object({
     target: z.literal('worksheet'),
     ignoreSelection: z.literal(true),
@@ -32,6 +37,13 @@ const resultSchema = z.object({
     notUsableFor: z.literal('visual_sort_verification'),
   }),
   shape: z.string(),
+  repeatedRows: z
+    .union([
+      z.object({ copiesDropped: z.number(), timesEach: z.number() }),
+      z.object({ copiesKept: z.number() }),
+    ])
+    .optional(),
+  message: z.string().optional(),
   summaryData: z.object({
     columns: z.array(z.object({ name: z.string().optional(), dataType: z.string().optional() })),
     rows: z.array(z.array(z.unknown())),
@@ -47,11 +59,68 @@ type SummaryDataArgs = {
 };
 type SummaryDataHarness = {
   server: MockExternalApiServer;
+  executor: ExternalApiToolExecutor;
   callTool: (args: SummaryDataArgs) => Promise<CallToolResult>;
   close: () => Promise<void>;
 };
 
+const layerColumns: { name: string; dataType?: string }[] = [
+  ['Code', 'cstring'],
+  ['Year', 'integer'],
+  ['SUM(Amount)', 'real'],
+  ['Count', 'integer'],
+  ['Rate', 'real'],
+  ['Flag', 'boolean'],
+  ['Group', 'cstring'],
+].map(([name, dataType]) => ({ name, dataType }));
+const codes = Array.from({ length: 18 }, (_, i) => i);
+const years = [2001, 2002];
+const mark = (i: number, year: number): unknown[] => [
+  `C${i}`,
+  year,
+  i * 10,
+  i,
+  i / 10,
+  i % 2 === 0,
+  null,
+];
+const firstLayer = codes.flatMap((i) => years.map((year) => mark(i, year)));
+const secondLayer = years.flatMap((year) => codes.map((i) => mark(i, year)));
+const bothLayers = [...firstLayer, ...secondLayer];
+
+function serveRows(rows: unknown[][], columns = layerColumns) {
+  return (server: MockExternalApiServer): void => {
+    server.setOverride('GET /v0/workbook/worksheets/sheet-sales/summaryData', {
+      status: 200,
+      contentType: 'application/json',
+      get body() {
+        const limit = Number(server.requests.at(-1)?.searchParams.maxRows);
+        return JSON.stringify({ columns, rows: rows.slice(0, limit) });
+      },
+    });
+  };
+}
+
 describe('fetchWorksheetSummaryData', () => {
+  it('requests one extra row and keeps all 72 rows without repeat metadata by default', async () => {
+    const harness = await startHarness(serveRows(bothLayers));
+    try {
+      const result = await fetchWorksheetSummaryData({
+        read: async (_endpoint, run) =>
+          Ok((await run(harness.executor, new AbortController().signal)).unwrap()),
+        worksheet: 'sheet-sales',
+        maxRows: 200,
+      });
+      if (result.isErr()) throw result.error;
+      expect(harness.server.requests.at(-1)?.searchParams.maxRows).toBe('201');
+      expect(result.value.rows).toHaveLength(72);
+      expect(result.value.rows).toEqual(bothLayers);
+      expect(result.value).not.toHaveProperty('repeatedRows');
+    } finally {
+      await harness.close();
+    }
+  });
+
   it('preserves endpoint row order and labels it unspecified', async () => {
     const endpointRows = [
       ['Middle', 20],
@@ -222,6 +291,113 @@ describe('fetchWorksheetSummaryData', () => {
     expect(result.error.error.message).toContain('SUM(Sales), AGG(Sales)');
   });
 
+  describe('truncation flag', () => {
+    const rowsOf = (n: number): unknown[][] => Array.from({ length: n }, (_, i) => [i]);
+    // Fake API: holds `available` rows and clamps any request to `serverCap`.
+    const run = async ({
+      maxRows,
+      available,
+      columns,
+      serverCap = 10000,
+      apiColumns = [{ name: 'a' }],
+    }: {
+      maxRows: number;
+      available: number;
+      columns?: string[];
+      serverCap?: number;
+      apiColumns?: unknown[];
+    }): Promise<{ value: WorksheetSummaryData; requested: number | undefined }> => {
+      let requested: number | undefined;
+      const read = (async (endpoint: string, fn: (e: unknown, s: AbortSignal) => unknown) => {
+        if (endpoint === 'worksheet list') {
+          return Ok({ worksheets: [{ id: 's', name: 'S', hidden: false, datasources: ['d'] }] });
+        }
+        await fn(
+          {
+            getWorksheetSummaryData: (_id: string, q: { maxRows: number }) => {
+              requested = q.maxRows;
+              return Ok({});
+            },
+          },
+          new AbortController().signal,
+        );
+        return Ok({
+          columns: apiColumns,
+          rows: rowsOf(Math.min(available, requested ?? 0, serverCap)),
+        });
+      }) as SummaryDataRead;
+      const result = await fetchWorksheetSummaryData({
+        read,
+        worksheet: undefined,
+        maxRows,
+        columns,
+      });
+      if (result.isErr()) throw new Error('unexpected error');
+      return { value: result.value, requested };
+    };
+
+    it('requests one extra row and reports truncated when more rows exist', async () => {
+      const { value, requested } = await run({ maxRows: 5, available: 100 });
+      expect(requested).toBe(6);
+      expect(value.truncated).toBe(true);
+      expect(value.rows).toHaveLength(5);
+    });
+
+    it('reports truncated with a column projection', async () => {
+      const { value } = await run({ maxRows: 5, available: 100, columns: ['a'] });
+      expect(value.truncated).toBe(true);
+      expect(value.rows.length).toBe(5);
+    });
+
+    it('reports not truncated when exactly maxRows rows exist', async () => {
+      const { value } = await run({ maxRows: 5, available: 5 });
+      expect(value.truncated).toBe(false);
+      expect(value.rows.length).toBe(5);
+    });
+
+    it('reports not truncated with a column projection and fewer rows', async () => {
+      const { value } = await run({ maxRows: 5, available: 2, columns: ['a'] });
+      expect(value.truncated).toBe(false);
+      expect(value.rows.length).toBe(2);
+    });
+
+    it('reports unknown when maxRows reaches the API default cap and the cap is filled', async () => {
+      const { value, requested } = await run({ maxRows: 10000, available: 20000 });
+      expect(requested).toBe(10000);
+      expect(value.truncated).toBeNull();
+      expect(value.rows.length).toBe(10000);
+    });
+
+    it('reports unknown when maxRows is above the API default cap', async () => {
+      const { value } = await run({ maxRows: 15000, available: 20000 });
+      expect(value.truncated).toBeNull();
+      expect(value.rows.length).toBe(10000);
+    });
+
+    it('reports not truncated at the API cap when fewer rows come back', async () => {
+      const { value } = await run({ maxRows: 10000, available: 9999 });
+      expect(value.truncated).toBe(false);
+    });
+
+    it('reports unknown when columns exist but no rows come back', async () => {
+      const { value } = await run({ maxRows: 5, available: 0 });
+      expect(value.truncated).toBeNull();
+      expect(value.rows.length).toBe(0);
+    });
+
+    it('reports not truncated for an empty sheet with no columns', async () => {
+      const { value } = await run({ maxRows: 5, available: 0, apiColumns: [] });
+      expect(value.truncated).toBe(false);
+    });
+
+    // Documented limitation: a server cap at or below maxRows cuts rows without any signal.
+    it('reports false when a server cap lower than maxRows silently cuts rows', async () => {
+      const { value } = await run({ maxRows: 50, available: 100, serverCap: 20 });
+      expect(value.rows.length).toBe(20);
+      expect(value.truncated).toBe(false);
+    });
+  });
+
   describe('column names that contain parentheses', () => {
     async function project(
       columns: unknown[],
@@ -315,6 +491,351 @@ describe('getSummaryDataTool', () => {
     vi.mocked(sessionResolution.resolveSession).mockReturnValue(Ok('999'));
   });
 
+  describe('repeated rows', () => {
+    const marks = (count: number): unknown[][] =>
+      Array.from({ length: count }, (_, i) => mark(i, 2001));
+
+    async function readRows(
+      rows: unknown[][],
+      args: SummaryDataArgs = {},
+      columns = layerColumns,
+    ): Promise<z.infer<typeof resultSchema>> {
+      const harness = await startHarness(serveRows(rows, columns));
+      try {
+        const result = await harness.callTool({ worksheetName: 'sheet-sales', ...args });
+        expect(result.isError).toBe(false);
+        expect(result.structuredContent).toBeUndefined();
+        expect(parseJsonResult(result)).not.toHaveProperty('rereadCanRemove');
+        return parseResult(result);
+      } finally {
+        await harness.close();
+      }
+    }
+
+    it('returns the first occurrence of each full row across two differently ordered layers', async () => {
+      const body = await readRows(bothLayers);
+      expect(body.summaryData.rows).toEqual(firstLayer);
+      expect(body.shape).toBe('36 rows x 7 columns');
+      expect(body.truncated).toBe(false);
+      expect(body.repeatedRows).toEqual({ copiesDropped: 36, timesEach: 2 });
+      expect(body.message).toBe(
+        'Tableau returned every row exactly 2 times, usually one copy per mark layer (as on a dual-axis chart); the tool removed 36 copies.',
+      );
+    });
+
+    it('reads all three layers of 100 marks even when the first 200 rows look uniform', async () => {
+      const layer = marks(100);
+      const body = await readRows([...layer, ...layer, ...layer], { maxRows: 200 });
+      expect(body.summaryData.rows).toEqual(layer);
+      expect(body.repeatedRows).toEqual({ copiesDropped: 200, timesEach: 3 });
+      expect(body.truncated).toBe(false);
+    });
+
+    it('returns 150 marks from two full layers at the default limit', async () => {
+      const layer = marks(150);
+      const body = await readRows([...layer, ...layer]);
+      expect(body.summaryData.rows).toEqual(layer);
+      expect(body.repeatedRows).toEqual({ copiesDropped: 150, timesEach: 2 });
+      expect(body.truncated).toBe(false);
+    });
+
+    it('keeps the first copy of each row when copies sit next to each other', async () => {
+      const [a, b] = firstLayer;
+      const body = await readRows([a, a, b, b]);
+      expect(body.summaryData.rows).toEqual([a, b]);
+      expect(body.repeatedRows).toEqual({ copiesDropped: 2, timesEach: 2 });
+    });
+
+    it('keeps uniform repeats without an aggregation in any column name', async () => {
+      const columns = layerColumns.map((column) => ({
+        ...column,
+        name: column.name === 'SUM(Amount)' ? 'Amount' : column.name,
+      }));
+      const body = await readRows(bothLayers, {}, columns);
+      expect(body.summaryData.rows).toEqual(bothLayers);
+      expect(body.repeatedRows).toEqual({ copiesKept: 36 });
+      expect(body.truncated).toBe(false);
+    });
+
+    it.each(['YEAR(Order Date)', 'Sales(USD)', 'Running SUM(Sales)', 'SUM(Sales) x'])(
+      'keeps repeated records when %s is not an aggregation',
+      async (header) => {
+        const columns = [
+          { name: 'Order', dataType: 'cstring' },
+          { name: header, dataType: 'integer' },
+          { name: 'Amount', dataType: 'integer' },
+        ];
+        const records = [
+          ['A', 2020, 10],
+          ['B', 2021, 5],
+        ];
+        const rows = [...records, ...records];
+        const body = await readRows(rows, {}, columns);
+        expect(body.summaryData.rows).toEqual(rows);
+        expect(body.repeatedRows).toEqual({ copiesKept: 2 });
+      },
+    );
+
+    it.each([
+      'AGG(Profit Ratio)',
+      'ATTR(Region)',
+      ...[
+        'SUM',
+        'AVG',
+        'MIN',
+        'MAX',
+        'MEDIAN',
+        'COUNT',
+        'COUNTD',
+        'CNT',
+        'STDEV',
+        'STDEVP',
+        'VAR',
+        'VARP',
+      ].map((aggregation) => `${aggregation}(Value)`),
+      'cntd(Order)',
+      ' [SUM(Sales)] ',
+    ])('removes dual-axis copies when %s is the only aggregation', async (name) => {
+      const columns = [
+        { name: 'Code', dataType: 'cstring' },
+        { name, dataType: 'real' },
+      ];
+      const layer = [
+        ['A', 1],
+        ['B', 2],
+      ];
+      const body = await readRows([...layer, ...layer], {}, columns);
+      expect(body.summaryData.rows).toEqual(layer);
+      expect(body.repeatedRows).toEqual({ copiesDropped: 2, timesEach: 2 });
+    });
+
+    it.each([
+      { dataType: 'date', cells: ['2020-01-01', '2020-02-01'] },
+      { dataType: 'datetime', cells: ['2020-01-01 00:00:00', '2020-02-01 00:00:00'] },
+      { dataType: 'spatial', cells: ['a1f3', 'b2e4'] },
+      { dataType: 'tuple', cells: ['(1, 2)', '(3, 4)'] },
+    ])('removes dual-axis copies when a column is $dataType', async ({ dataType, cells }) => {
+      const columns = [
+        { name: 'Key', dataType },
+        { name: 'SUM(Sales)', dataType: 'real' },
+      ];
+      const layer = cells.map((cell, i) => [cell, i]);
+      const body = await readRows([...layer, ...layer], {}, columns);
+      expect(body.summaryData.rows).toEqual(layer);
+      expect(body.repeatedRows).toEqual({ copiesDropped: 2, timesEach: 2 });
+    });
+
+    it('reports a single copy removed for one mark on two layers', async () => {
+      const columns = [
+        { name: 'AGG(Profit Ratio)', dataType: 'real' },
+        { name: 'ATTR(Region)', dataType: 'cstring' },
+      ];
+      const row = [0.95, 'Central'];
+      const body = await readRows([row, row], {}, columns);
+      expect(body.summaryData.rows).toEqual([row]);
+      expect(body.repeatedRows).toEqual({ copiesDropped: 1, timesEach: 2 });
+      expect(body.message).toMatch(/the tool removed 1 copy\.$/);
+    });
+
+    it.each([{ cell: { value: 1 } }, { cell: [1] }])(
+      'keeps all rows with a nonprimitive cell $cell',
+      async ({ cell }) => {
+        const layer = [firstLayer[0], [cell, ...firstLayer[1].slice(1)]];
+        const rows = [...layer, ...layer];
+        const body = await readRows(rows);
+        expect(body.summaryData.rows).toEqual(rows);
+        expect(body.repeatedRows).toEqual({ copiesKept: 2 });
+      },
+    );
+
+    it.each(['binary', 'table', 'time', 'unknown'])(
+      'keeps repeated records when a %s column hides their differences',
+      async (dataType) => {
+        const columns = [
+          { name: 'Employee', dataType: 'cstring' },
+          { name: 'Start', dataType },
+          { name: 'CNT(Shifts)', dataType: 'integer' },
+        ];
+        const rows = [
+          ['A', null, 1],
+          ['A', null, 1],
+          ['B', null, 1],
+          ['B', null, 1],
+        ];
+        const body = await readRows(rows, {}, columns);
+        expect(body.summaryData.rows).toEqual(rows);
+        expect(body.repeatedRows).toEqual({ copiesKept: 2 });
+      },
+    );
+
+    it.each([
+      { label: 'no type', dataType: undefined },
+      { label: 'a type the tool does not list', dataType: 'geometry' },
+    ])('keeps repeated records when a column has $label', async ({ dataType }) => {
+      const columns = layerColumns.map((column) =>
+        column.name === 'Group' ? { name: column.name, dataType } : column,
+      );
+      const body = await readRows(bothLayers, {}, columns);
+      expect(body.summaryData.rows).toEqual(bothLayers);
+      expect(body.repeatedRows).toEqual({ copiesKept: 36 });
+    });
+
+    it('distinguishes numbers and null from their string representations', async () => {
+      const layer = [1, '1', null, 'null'].map((cell) => [cell, ...firstLayer[0].slice(1)]);
+      const body = await readRows([...layer, ...layer]);
+      expect(body.summaryData.rows).toEqual(layer);
+      expect(body.repeatedRows).toEqual({ copiesDropped: 4, timesEach: 2 });
+    });
+
+    it('keeps all ten rows and warns when only one row repeats', async () => {
+      const rows = [...firstLayer.slice(0, 9), firstLayer[0]];
+      const body = await readRows(rows);
+      expect(body.summaryData.rows).toEqual(rows);
+      expect(body.repeatedRows).toEqual({ copiesKept: 1 });
+      expect(body.message).toBe(
+        '1 of the returned rows repeats an earlier row exactly (compared across every column the sheet returned). Check why before adding a column up.',
+      );
+    });
+
+    it('keeps every row when all rows repeat but at different rates', async () => {
+      const [a, b] = firstLayer;
+      const rows = [a, b, a, b, b, b];
+      const body = await readRows(rows);
+      expect(body.summaryData.rows).toEqual(rows);
+      expect(body.repeatedRows).toEqual({ copiesKept: 4 });
+    });
+
+    it('keeps distinct marks with equal projected values', async () => {
+      const body = await readRows(firstLayer.slice(0, 2), { columns: ['Amount'] });
+      expect(body.summaryData.rows).toEqual([[0], [0]]);
+      expect(body).not.toHaveProperty('repeatedRows');
+      expect(body).not.toHaveProperty('message');
+    });
+
+    it('removes copies before projecting both layers', async () => {
+      const body = await readRows(bothLayers, { columns: ['Amount'] });
+      expect(body.summaryData.rows).toEqual(firstLayer.map((row) => [row[2]]));
+      expect(body.shape).toBe('36 rows x 1 columns');
+      expect(body.repeatedRows).toEqual({ copiesDropped: 36, timesEach: 2 });
+    });
+
+    it('reports no copies when the returned rows all belong to the first layer', async () => {
+      const body = await readRows([...marks(300), ...marks(300)], { maxRows: 200 });
+      expect(body.summaryData.rows).toEqual(marks(200));
+      expect(body.truncated).toBe(true);
+      expect(body).not.toHaveProperty('repeatedRows');
+      expect(body).not.toHaveProperty('message');
+    });
+
+    it('counts interleaved copies only within the returned rows', async () => {
+      const rows = marks(300).flatMap((row) => [row, row]);
+      const body = await readRows(rows);
+      expect(body.summaryData.rows).toEqual(rows.slice(0, 200));
+      expect(body.truncated).toBe(true);
+      expect(body.repeatedRows).toEqual({ copiesKept: 100 });
+      expect(body.message).toBe(
+        '100 of the returned rows repeat an earlier row exactly (compared across every column the sheet returned). Check why before adding a column up. Re-read with a larger maxRows (up to 1000); copies from extra mark layers are removed when the whole response fits.',
+      );
+    });
+
+    it.each([
+      {
+        reason: 'no aggregation column',
+        columns: layerColumns.map((column) => ({
+          ...column,
+          name: column.name === 'SUM(Amount)' ? 'Amount' : column.name,
+        })),
+        cell: null,
+      },
+      {
+        reason: 'a time column',
+        columns: layerColumns.map((column) =>
+          column.name === 'Group' ? { ...column, dataType: 'time' } : column,
+        ),
+        cell: null,
+      },
+      { reason: 'a nonprimitive cell', columns: layerColumns, cell: { value: 1 } },
+    ])(
+      'omits the re-read hint when a re-read cannot remove copies ($reason)',
+      async ({ columns, cell }) => {
+        const rows = marks(300)
+          .map((row) => [...row.slice(0, 6), cell])
+          .flatMap((row) => [row, row]);
+        const body = await readRows(rows, {}, columns);
+        expect(body.truncated).toBe(true);
+        expect(body.repeatedRows).toEqual({ copiesKept: 100 });
+        expect(body.message).toBe(
+          '100 of the returned rows repeat an earlier row exactly (compared across every column the sheet returned). Check why before adding a column up.',
+        );
+      },
+    );
+
+    it('keeps a uniform prefix when the extra row proves the response is cut off', async () => {
+      const rows = [...bothLayers, ...bothLayers, firstLayer[0]];
+      const body = await readRows(rows, { maxRows: 72 });
+      expect(body.truncated).toBe(true);
+      expect(body.summaryData.rows).toEqual(bothLayers);
+      expect(body.repeatedRows).toEqual({ copiesKept: 36 });
+    });
+
+    it('keeps the first 50 rows when the complete response has uneven counts', async () => {
+      const body = await readRows([...bothLayers, firstLayer[0]], { maxRows: 50 });
+      expect(body.summaryData.rows).toEqual(bothLayers.slice(0, 50));
+      expect(body.truncated).toBe(true);
+      expect(body.repeatedRows).toEqual({ copiesKept: 14 });
+      expect(body.message).toBe(
+        '14 of the returned rows repeat an earlier row exactly (compared across every column the sheet returned). Check why before adding a column up.',
+      );
+    });
+
+    it('omits the re-read hint at the maximum row limit even when the response is cut off', async () => {
+      const rows = marks(1001).flatMap((row) => [row, row]);
+      const body = await readRows(rows, { maxRows: 1000 });
+      expect(body.truncated).toBe(true);
+      expect(body.repeatedRows).toEqual({ copiesKept: 500 });
+      expect(body.message).toBe(
+        '500 of the returned rows repeat an earlier row exactly (compared across every column the sheet returned). Check why before adding a column up.',
+      );
+    });
+
+    it('omits the re-read hint when more than 1000 distinct rows were already read', async () => {
+      const rows = [...marks(50).flatMap((row) => [row, row]), ...marks(1800).slice(50)];
+      const body = await readRows(rows, { maxRows: 900 });
+      expect(body.truncated).toBe(true);
+      expect(body.summaryData.rows).toEqual(rows.slice(0, 900));
+      expect(body.repeatedRows).toEqual({ copiesKept: 50 });
+      expect(body.message).toBe(
+        '50 of the returned rows repeat an earlier row exactly (compared across every column the sheet returned). Check why before adding a column up.',
+      );
+    });
+
+    it('offers the re-read hint when exactly 1000 distinct rows with two copies each could fit', async () => {
+      const tail = marks(1000).slice(800);
+      const rows = [...marks(800).flatMap((row) => [row, row]), ...tail, ...tail];
+
+      const cut = await readRows(rows, { maxRows: 900 });
+      expect(cut.truncated).toBe(true);
+      expect(cut.repeatedRows).toEqual({ copiesKept: 450 });
+      expect(cut.message).toContain('Re-read with a larger maxRows (up to 1000)');
+
+      const reread = await readRows(rows, { maxRows: 1000 });
+      expect(reread.truncated).toBe(false);
+      expect(reread.repeatedRows).toEqual({ timesEach: 2, copiesDropped: 1000 });
+      expect(reread.summaryData.rows).toHaveLength(1000);
+    });
+
+    it('omits the re-read hint when rows already seen three times could not fit in a read at the limit', async () => {
+      const rows = [...marks(700), ...marks(700), ...marks(700)];
+      const body = await readRows(rows, { maxRows: 900 });
+      expect(body.truncated).toBe(true);
+      expect(body.summaryData.rows).toEqual(rows.slice(0, 900));
+      expect(body.repeatedRows).toEqual({ copiesKept: 200 });
+      expect(body.message).toBe(
+        '200 of the returned rows repeat an earlier row exactly (compared across every column the sheet returned). Check why before adding a column up.',
+      );
+    });
+  });
+
   it('describes the worksheet scope and dashboard-instance limitation', () => {
     const tool = getSummaryDataTool(new DesktopMcpServer());
 
@@ -323,7 +844,7 @@ describe('getSummaryDataTool', () => {
       'Read aggregated summary rows from a worksheet, ignoring selection (only fields on the view). These rows do not verify values shown by a worksheet instance in a dashboard.',
     );
     expect(tool.description).toContain('Cells are raw values');
-    expect(tool.description).toContain('no truncation flag');
+    expect(tool.description).toContain('truncated: true means more rows exist; null means unknown');
     expect(tool.paramsSchema).toMatchObject({
       session: expect.any(Object),
       worksheetName: expect.any(Object),
@@ -348,6 +869,9 @@ describe('getSummaryDataTool', () => {
       const body = parseResult(result);
       expect(body.worksheet).toEqual({ id: 'sheet-sales', name: 'Sales by Region' });
       expect(body.maxRows).toBe(50);
+      expect(body).not.toHaveProperty('repeatedRows');
+      expect(body).not.toHaveProperty('message');
+      expect(body.truncated).toBe(false);
       expect(body.rowOrder).toEqual({
         status: 'unspecified',
         usableFor: 'value_readback',
@@ -369,7 +893,7 @@ describe('getSummaryDataTool', () => {
       expect(summaryRequest?.path).toBe('/v0/workbook/worksheets/sheet-sales/summaryData');
       // Columns are projected from the returned data client-side, so no column filter is sent.
       expect(summaryRequest?.searchParams).toMatchObject({
-        maxRows: '50',
+        maxRows: '101',
         ignoreSelection: 'true',
       });
       expect(summaryRequest?.searchParams).not.toHaveProperty('columnsToIncludeByFieldName');
@@ -414,7 +938,7 @@ describe('getSummaryDataTool', () => {
       });
       const summaryRequest = harness.server.requests.at(-1) as any;
       expect(summaryRequest?.searchParams).toMatchObject({
-        maxRows: '200',
+        maxRows: '401',
         ignoreSelection: 'true',
       });
       expect(summaryRequest?.searchParams).not.toHaveProperty('columnsToIncludeByFieldName');
@@ -494,6 +1018,8 @@ describe('getSummaryDataTool', () => {
       const result = await harness.callTool({ worksheetName: 'Sales by Region' });
 
       expect(result.isError).toBe(false);
+      expect(parseJsonResult(result)).not.toHaveProperty('repeatedRows');
+      expect(parseJsonResult(result)).not.toHaveProperty('message');
       expect(parseResult(result)).toMatchObject({
         shape: '0 rows x 0 columns',
         summaryData: { columns: [], rows: [] },
@@ -707,7 +1233,7 @@ describe('getSummaryDataTool', () => {
       expect(parseResult(result).maxRows).toBe(1000);
 
       const summaryRequest = harness.server.requests.at(-1) as any;
-      expect(summaryRequest?.searchParams?.maxRows).toBe('1000');
+      expect(summaryRequest?.searchParams?.maxRows).toBe('2001');
     } finally {
       await harness.close();
     }
@@ -730,6 +1256,7 @@ async function startHarness(
 
   return {
     server,
+    executor,
     callTool: async (args: SummaryDataArgs) =>
       await callback(
         {
