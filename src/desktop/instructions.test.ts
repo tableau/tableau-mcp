@@ -559,7 +559,7 @@ describe('buildDesktopInstructions', () => {
     expect(buildDesktopInstructions({ ...options, appRoutes: [] })).toBe(off);
     const on = buildDesktopInstructions({ ...options, appRoutes: [WORKSHEET_PREVIEW_ROUTE] });
     const line =
-      'For requests to browse worksheet rows in chat, call show-worksheet-data; not for data-value questions.';
+      "For a request to show, see or open a worksheet's data or rows, call show-worksheet-data; not for data-value questions.";
     expect(on.split('\n\n').filter((entry) => entry.includes('show-worksheet-data'))).toEqual([
       line,
     ]);

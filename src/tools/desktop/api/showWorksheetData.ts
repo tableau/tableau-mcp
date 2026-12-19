@@ -47,7 +47,7 @@ export const getShowWorksheetDataTool = (
     name: 'show-worksheet-data',
     title: 'Show Worksheet Data',
     description:
-      'Preview worksheet rows in chat on clients that support MCP Apps. Ignores selection and returns only metadata.',
+      'Open a table of worksheet rows for the user in chat, on clients that support MCP Apps. Use for asks to show or see sheet data. You get the shape and column names, not cell values. Ignores selection.',
     paramsSchema,
     annotations: {
       readOnlyHint: true,

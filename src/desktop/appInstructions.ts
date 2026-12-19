@@ -4,7 +4,7 @@ import type { DesktopInstructionRoute } from './instructions.js';
 export const WORKSHEET_PREVIEW_ROUTE: DesktopInstructionRoute = {
   kind: 'route',
   id: 'worksheet-preview',
-  trigger: 'requests to browse worksheet rows in chat',
+  trigger: "a request to show, see or open a worksheet's data or rows",
   action: 'call show-worksheet-data; not for data-value questions.',
   toolSequence: ['show-worksheet-data'],
   stopConditions: ['not for data-value questions'],
