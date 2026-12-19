@@ -2,6 +2,7 @@ import type { CallToolResult } from '@modelcontextprotocol/server';
 import { Err, Ok } from 'ts-results-es';
 import { z } from 'zod';
 
+import { createCallDeadline } from '../../../desktop/callDeadline.js';
 import * as episodes from '../../../desktop/episode-events.js';
 import * as discovery from '../../../desktop/externalApi/discovery.js';
 import { makeExecutorMock } from '../../../desktop/externalApi/executor.mock.js';
@@ -35,6 +36,132 @@ describe('show-worksheet-data', () => {
     { name: 'SUM(Sales)', dataType: 'real' },
     { name: 'COUNT(Orders)', dataType: 'integer' },
   ];
+
+  describe('optional refinement', () => {
+    const xml = `<worksheet name="private-document"><table><view>
+      <datasource-dependencies datasource="ds">
+        <column-instance column="[Region]" name="[region]" derivation="None" type="nominal"/>
+        <column-instance column="[Sales]" name="[sales]" derivation="Sum" type="quantitative"/>
+      </datasource-dependencies></view><rows>[ds].[region]</rows></table></worksheet>`;
+
+    async function launch(
+      read: ReturnType<typeof vi.fn>,
+      served = true,
+      budgetMs = 5000,
+    ): Promise<CallToolResult> {
+      const executor = summaryExecutor({ columns, rows });
+      Object.assign(executor, { getWorksheetDocument: read });
+      vi.spyOn(sessionResolution, 'resolveSession').mockReturnValue(Ok('42'));
+      const deadline = createCallDeadline({ budgetMs });
+      const extra = {
+        ...getMockRequestHandlerExtra(),
+        deadline,
+        signal: deadline.signal,
+        getExecutor: async () => executor,
+      };
+      try {
+        if (served) {
+          vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
+          vi.stubEnv('TOOL_PROFILE', 'full');
+          vi.spyOn(discovery, 'discoverInstances').mockReturnValue([]);
+          await extra.server.registerTools();
+        }
+        const callback = await Provider.from(
+          getShowWorksheetDataTool(extra.server, () => '0234abcd').callback,
+        );
+        const result = await callback({ worksheet: 'Sales', maxRows: 3 }, extra);
+        expect(executor.listWorksheets).toHaveBeenCalledTimes(1);
+        expect(result.isError).toBeUndefined();
+        expect(result.structuredContent).toHaveProperty('rowCount', 3);
+        return result;
+      } finally {
+        deadline.dispose();
+      }
+    }
+
+    it('reads the resolved id with a bounded signal only when refine is served', async () => {
+      const read = vi.fn().mockResolvedValue(Ok({ xml }));
+      expect((await launch(read, false)).structuredContent).not.toHaveProperty('refine');
+      expect(read).not.toHaveBeenCalled();
+      const result = await launch(read);
+      expect(read).toHaveBeenCalledWith('w1', expect.any(AbortSignal));
+      expect(result.structuredContent).toHaveProperty('refine', {
+        id: '0234abcd',
+        target: { label: 'Region', ref: '[ds].[region]' },
+        sortBy: [{ label: 'SUM(Sales)', ref: '[ds].[sales]' }],
+        topN: { ok: true },
+      });
+      expect(result.content[0]).toMatchObject({
+        text: expect.stringContaining(
+          'Sort options for refine-worksheet (refine id 0234abcd): 1 SUM(Sales) ([ds].[sales]); target Region ([ds].[region]). Top 10: allowed.',
+        ),
+      });
+    });
+
+    it('reports an unavailable sort without dropping Top 10', async () => {
+      const result = await launch(
+        vi.fn().mockResolvedValue(Ok({ xml: xml.replace('[ds].[region]', '') })),
+      );
+      expect(result.content[0]).toMatchObject({
+        text: expect.stringContaining('Sort: not available on this sheet. Top 10: allowed.'),
+      });
+    });
+
+    it.each(['error', 'throw', 'malformed'])(
+      'drops %s without logging the document',
+      async (mode) => {
+        const logs = vi.spyOn(logger, 'log').mockImplementation(() => {});
+        const read = vi.fn().mockImplementation(async () => {
+          if (mode === 'throw') throw new Error(xml);
+          return mode === 'error'
+            ? Err({ message: xml })
+            : Ok({ xml: xml.replace('</table>', '') });
+        });
+        const result = await launch(read);
+        expect(read).toHaveBeenCalledOnce();
+        expect(result.structuredContent).not.toHaveProperty('refine');
+        expect(
+          JSON.stringify([result, logs.mock.calls], (_, value) =>
+            value instanceof Error ? value.message : value,
+          ),
+        ).not.toContain('private-document');
+      },
+    );
+
+    it('skips a document too large to parse inside the return margin', async () => {
+      const pad = (length: number): string =>
+        xml.replace('</worksheet>', `${' '.repeat(length - xml.length)}</worksheet>`);
+      const under = await launch(vi.fn().mockResolvedValue(Ok({ xml: pad(1_000_000) })));
+      expect(under.structuredContent).toHaveProperty('refine');
+      const over = await launch(vi.fn().mockResolvedValue(Ok({ xml: pad(1_000_001) })));
+      expect(over.structuredContent).not.toHaveProperty('refine');
+    });
+
+    it('skips the document when the call has too little time left', async () => {
+      const read = vi.fn().mockResolvedValue(Ok({ xml }));
+      expect((await launch(read)).structuredContent).toHaveProperty('refine');
+      read.mockClear();
+      expect((await launch(read, true, 100)).structuredContent).not.toHaveProperty('refine');
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('beats the outer deadline even if the document never resolves', async () => {
+      vi.useFakeTimers();
+      try {
+        const read = vi.fn().mockReturnValue(new Promise(() => {}));
+        const pending = launch(read);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(read).toHaveBeenCalledOnce();
+        await Promise.all([
+          expect(pending).resolves.not.toHaveProperty('structuredContent.refine'),
+          vi.advanceTimersByTimeAsync(5000),
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   const layer = Array.from({ length: 36 }, (_, i) => [
     `Region-${i % 12}`,
     2022 + Math.floor(i / 12),

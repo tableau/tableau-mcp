@@ -371,10 +371,19 @@ describe('Desktop MCP Apps', () => {
           rowCount: 2,
           truncated: false,
           note: 'Call get-summary-data for values.',
+          refine: {
+            id: expect.stringMatching(/^[0-9a-f]{8}$/),
+            sortBy: [],
+            topN: {
+              ok: false,
+              reason: 'could not identify a single categorical dimension to rank.',
+            },
+          },
           shape: '2 rows x 3 columns',
           columns: ['Region', 'Sales', 'Profit'],
         });
-        expect(JSON.stringify(launch)).not.toMatch(/West|East|1200/);
+        const { refine } = launch.structuredContent as { refine: { id: string } };
+        expect(JSON.stringify(launch).replaceAll(refine.id, '')).not.toMatch(/West|East|1200/);
         const result = await client.callTool({
           name: 'get-summary-data',
           arguments: { session: '999', worksheetName: 'sheet-sales', maxRows: 11 },
