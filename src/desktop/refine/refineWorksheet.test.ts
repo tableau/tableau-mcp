@@ -620,10 +620,191 @@ describe('planSortByField', () => {
     ).toMatchObject({ ok: true, using: sortByColumnRef });
   });
 
+  const parameters = `<datasource-dependencies datasource='Parameters'>
+        <column caption='Top N' datatype='integer' name='[Parameter 1]' param-domain-type='range' role='measure' type='quantitative' value='10'>
+          <calculation class='tableau' formula='10' />
+          <range granularity='1' max='50' min='1' />
+        </column>
+      </datasource-dependencies>`;
+  const emptyParameters = "<datasource-dependencies datasource='Parameters' />";
+  const afterData = (xml: string, block: string): string =>
+    xml.replace('</datasource-dependencies>', `$&\n      ${block}`);
+  const beforeData = (xml: string, block: string): string =>
+    xml.replace('<datasource-dependencies', `${block}\n      $&`);
+
+  it('names the datasource from the datasource list only when no Parameters block is present', () => {
+    const unnamed = BASE.replace(
+      "<datasource-dependencies datasource='Superstore'>",
+      '<datasource-dependencies>',
+    );
+    const sales = { targetField: 'Region', sortByField: 'Sales' };
+    expect(planSortByField(unnamed, sales)).toMatchObject({
+      ok: true,
+      using: '[Superstore].[sum:Sales:qk]',
+    });
+    expect(planSortByField(afterData(unnamed, parameters), sales)).toEqual({
+      ok: false,
+      reason: 'could not determine the worksheet datasource name.',
+    });
+  });
+
+  it('ignores a parameter caption matching the target column name', () => {
+    const picker = parameters.replace('[Parameter 1]', '[Region]').replace('Top N', 'Picker');
+    expect(
+      planSortByField(afterData(BASE, picker), { targetField: 'Picker', sortByField: 'Sales' }),
+    ).toEqual({
+      ok: false,
+      reason: 'unknown target field caption "Picker". Available target field captions: Region.',
+    });
+  });
+
+  it('ignores a sortByColumnRef from another datasource', () => {
+    expect(
+      planSortByFieldOnCategoricalAxis(afterData(BASE, parameters), {
+        sortByField: 'Top N',
+        sortByColumnRef: '[Parameters].[Parameter 1]',
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'unknown sort-by field caption "Top N". Available sort-by field captions: Sales.',
+    });
+  });
+
+  it('keeps a table calculation refusal over sortByColumnRef when calculations are enabled', () => {
+    expect(
+      planSortByFieldOnCategoricalAxis(
+        withCalc.replace('SUM([Sales])', 'RUNNING_SUM(SUM([Sales]))'),
+        {
+          sortByField: 'Availability',
+          sortByColumnRef: '[Superstore].[usr:Calculation_1:qk]',
+          allowAggregateCalc: true,
+        },
+      ),
+    ).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("This tool can't sort by a table calculation."),
+    });
+  });
+
+  const invalidDependencies = {
+    ok: false,
+    reason: 'expected exactly one datasource-dependencies block to resolve field captions.',
+  };
+
+  it('reads an entity-encoded Parameters name as Parameters', () => {
+    const encoded = "datasource='&#80;arameters'";
+    const sales = { targetField: 'Region', sortByField: 'Sales' };
+    expect(
+      planSortByField(
+        afterData(BASE, parameters.replace("datasource='Parameters'", encoded)),
+        sales,
+      ),
+    ).toMatchObject({ ok: true, using: '[Superstore].[sum:Sales:qk]' });
+    const dataNamedParameters = beforeData(BASE, parameters).replace(
+      "datasource='Superstore'",
+      encoded,
+    );
+    expect(planSortByField(dataNamedParameters, sales)).toEqual(invalidDependencies);
+  });
+
+  it('refuses a dependency block outside the sheet view', () => {
+    const xml = BASE.replace('<view><breakdown', `<view>${emptyParameters}<breakdown`);
+    expect(planSortByField(xml, { targetField: 'Region', sortByField: 'Sales' })).toEqual(
+      invalidDependencies,
+    );
+  });
+
+  const close = '</datasource-dependencies>';
+  const unsorted = BASE.replace(/\s*<computed-sort [^>]*\/>/, '');
+  const node =
+    "<computed-sort column='[Superstore].[none:Region:nk]' direction='ASC' using='[Superstore].[sum:Sales:qk]' />";
+
+  describe.each([
+    ['a comment', (text: string): string => `<!-- ${text} -->`],
+    ['CDATA', (text: string): string => `<![CDATA[${text}]]>`],
+    ['a processing instruction', (text: string): string => `<?probe ${text} ?>`],
+  ])('dependency markup inside %s', (_, hide) => {
+    it.each([
+      ['a closing tag in the data block', unsorted.replace(close, `${hide(close)}$&`)],
+      ['a Parameters block after the data block', afterData(unsorted, hide(emptyParameters))],
+      [
+        'a closing tag in a real Parameters block',
+        afterData(unsorted, parameters.replace(close, `${hide(close)}$&`)),
+      ],
+    ])('inserts after the last real block with %s', (_, xml) => {
+      const at = xml.lastIndexOf(close) + close.length;
+      expect(planSortByField(xml, { targetField: 'Region', sortByField: 'Sales' })).toMatchObject({
+        ok: true,
+        xml: `${xml.slice(0, at)}\n      ${node}${xml.slice(at)}`,
+      });
+    });
+  });
+
+  it('reads comment and CDATA openers inside a processing instruction as text', () => {
+    const sales = { targetField: 'Region', sortByField: 'Sales' };
+    const blend = afterData(
+      unsorted,
+      "<?probe <!-- ?><datasource-dependencies datasource='Other' /><!-- end -->",
+    );
+    expect(planSortByField(blend, sales)).toEqual(invalidDependencies);
+    const xml = unsorted.replace(close, `<?probe <![CDATA[ ?>$&<?probe ]]> ${close} ?>`);
+    const at = xml.indexOf(close) + close.length;
+    expect(planSortByField(xml, sales)).toMatchObject({
+      ok: true,
+      xml: `${xml.slice(0, at)}\n      ${node}${xml.slice(at)}`,
+    });
+  });
+
   describe.each(['Region', undefined])('sort captions with targetField=%s', (targetField) => {
     const opts = { targetField, allowAggregateCalc: true, sortByField: 'Availability' };
     const using = '[Superstore].[usr:Calculation_1:qk]';
     const available = 'Available sort-by field captions: Availability, Calculation_1, Sales.';
+
+    const sales = { targetField, sortByField: 'Sales' };
+    const bySales = {
+      ok: true,
+      column: '[Superstore].[none:Region:nk]',
+      using: '[Superstore].[sum:Sales:qk]',
+    };
+    it.each([
+      ['first', beforeData(BASE, parameters)],
+      ['last', afterData(BASE, parameters)],
+      ['self-closing and last', afterData(BASE, emptyParameters)],
+    ])('inserts after the last dependency with Parameters %s', (_, xml) => {
+      const unsorted = xml.replace(/\s*<computed-sort [^>]*\/>/, '');
+      expect(planSortByField(unsorted, sales)).toMatchObject({
+        ...bySales,
+        xml: xml.replace("direction='DESC'", "direction='ASC'"),
+      });
+    });
+
+    it.each([
+      ['first', beforeData(BASE, parameters)],
+      ['last', afterData(BASE, parameters)],
+    ])('replaces the sort in place with Parameters %s', (_, xml) => {
+      const sorted = xml.replace('<computed-sort', '<slices />\n      <computed-sort');
+      expect(planSortByField(sorted, sales)).toMatchObject({
+        ...bySales,
+        xml: sorted.replace("direction='DESC'", "direction='ASC'"),
+      });
+    });
+
+    it('ignores a parameter caption on a matching measure name', () => {
+      const slider = parameters.replace('[Parameter 1]', '[Sales]').replace('Top N', 'Slider');
+      const xml = afterData(BASE, slider);
+      expect(planSortByField(xml, { targetField, sortByField: 'Slider' })).toEqual({
+        ok: false,
+        reason: 'unknown sort-by field caption "Slider". Available sort-by field captions: Sales.',
+      });
+      expect(planSortByField(xml, sales)).toMatchObject(bySales);
+    });
+
+    it('sorts by a verified aggregate on a sheet with parameters', () => {
+      expect(planSortByField(beforeData(withCalc, parameters), opts)).toMatchObject({
+        ok: true,
+        using,
+      });
+    });
 
     it('sorts by an aggregate calculated field when enabled', () => {
       expect(planSortByField(withCalc, opts)).toMatchObject({ ok: true, using });
@@ -799,14 +980,16 @@ describe('planSortByField', () => {
     });
 
     const parameter = withFormula('SUM([Sales]) * [Parameters].[Rate]');
-    const withParametersBlock = parameter.replace(
-      '</view>',
-      `<datasource-dependencies datasource='Parameters'>
-         <column name='[Rate]' datatype='real' param-domain-type='any' role='measure' type='quantitative' value='1.5'>
-           <calculation class='tableau' formula='1.5' />
-         </column>
-       </datasource-dependencies></view>`,
+    const rate = parameters.replace('[Parameter 1]', '[Rate]');
+    it.each(['[Rate]', '[Parameters].[Rate]'])(
+      'cannot verify a calculation using %s from Parameters',
+      (ref) => {
+        expect(
+          planSortByField(beforeData(withFormula(`SUM([Sales]) * ${ref}`), rate), opts),
+        ).toEqual(unknownRefusal);
+      },
     );
+
     const cross = withFormula('SUM([Other].[Sales])');
     const twoDeps = cross.replace(
       '</view>',
@@ -831,13 +1014,13 @@ describe('planSortByField', () => {
     );
 
     it.each([
-      ['a parameter', withParametersBlock],
+      ['two datasources plus Parameters', beforeData(twoDeps, parameters)],
       ['a qualified field with two datasources', twoDeps],
     ])('explains the datasource guard for %s', (_, xml) => {
       expect(planSortByField(xml, opts)).toEqual({
         ok: false,
         reason:
-          '"Availability" is on this sheet, but this sheet uses fields from more than one data source (parameters count as one), so this tool can\'t sort it.',
+          '"Availability" is on this sheet, but this sheet uses fields from more than one data source, so this tool can\'t sort it.',
       });
     });
 
@@ -847,10 +1030,17 @@ describe('planSortByField', () => {
         reason: 'expected exactly one datasource-dependencies block to resolve field captions.',
       };
       expect(planSortByField(twoDeps, { ...opts, sortByField: 'Sales' })).toEqual(refusal);
+      expect(planSortByField(beforeData(twoDeps, parameters), sales)).toEqual(refusal);
       expect(planSortByField(twoDeps, { ...opts, allowAggregateCalc: false })).toEqual(refusal);
     });
 
     it.each([
+      [
+        'an instance in Parameters',
+        afterData(withCalc, parameters.replace('</datasource-dependencies>', `${SALES_CI}$&`)),
+      ],
+      ['two Parameters blocks', beforeData(afterData(withCalc, emptyParameters), parameters)],
+      ['only Parameters', withCalc.replace("datasource='Superstore'", "datasource='Parameters'")],
       ['no block', withCalc.replace(/<\/?datasource-dependencies[^>]*>/g, '')],
       [
         'two blocks for one data source',

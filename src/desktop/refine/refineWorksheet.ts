@@ -280,11 +280,10 @@ const CALC_KEYWORD =
 
 type CalcVerdict = 'ok' | 'table-calc' | 'unknown';
 
-function aggregateCalcPredicate(xml: string): (ci: ColumnInstance) => CalcVerdict {
-  const doc = parseXml(xml, true);
-  if (!doc) return () => 'unknown';
-  const instances = xpath.select('//datasource-dependencies/column-instance', doc) as Element[];
-  const columns = xpath.select('//datasource-dependencies/column', doc) as Element[];
+function aggregateCalcPredicate(block: Element | null): (ci: ColumnInstance) => CalcVerdict {
+  if (!block) return () => 'unknown';
+  const instances = xpath.select('./column-instance', block) as Element[];
+  const columns = xpath.select('./column', block) as Element[];
   const users = instances.filter((ci) => ci.getAttribute('derivation') === 'User');
   const userColumns = new Set(users.map((ci) => ci.getAttribute('column')));
   const tableCalcColumns = new Set(
@@ -427,13 +426,13 @@ function resolveCiByCaption(
   caption: string | undefined,
   kind: 'target field' | 'sort-by field',
   ds: string,
-  aggregateCalcXml?: string,
+  aggregateCalcXml?: () => Element | null,
 ): ColumnInstance | RefineRefusal {
   if (!caption?.trim()) return refuse(`${kind} caption is required.`);
 
   const calcVerdict =
-    aggregateCalcXml !== undefined && cis.some(isUserMeasure)
-      ? aggregateCalcPredicate(aggregateCalcXml)
+    aggregateCalcXml && cis.some(isUserMeasure)
+      ? aggregateCalcPredicate(aggregateCalcXml())
       : undefined;
   const candidates = cis.filter((ci) =>
     kind === 'target field' ? isDiscreteSortCi(ci) : isMeasureCi(ci) || calcVerdict?.(ci) === 'ok',
@@ -819,10 +818,87 @@ function stripSafeComputedSortForms(xml: string): string {
     .replace(/<computed-sort\b[^>]*?>\s*<\/computed-sort>/g, '');
 }
 
+interface SortDependencies {
+  ok: true;
+  ds: string;
+  xml: string;
+  index: number;
+  insertAt: number;
+}
+
+function sortDependencies(
+  xml: string,
+  opts: { allowAggregateCalc?: boolean; sortByField: string },
+): SortDependencies | RefineRefusal {
+  const invalid = refuse(
+    'expected exactly one datasource-dependencies block to resolve field captions.',
+  );
+  const data: Array<{ ds: string; xml: string; index: number }> = [];
+  let hasParameters = false;
+  let first = -1;
+  let insertAt = 0;
+  const close = '</datasource-dependencies>';
+  // Comments, CDATA and processing instructions hold no elements; blanking them keeps offsets valid.
+  const scan = xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g, (m) =>
+    ' '.repeat(m.length),
+  );
+  const starts = scan.matchAll(/<datasource-dependencies\b[^>]*>/g);
+  for (const [index, match] of Array.from(starts).entries()) {
+    const start = match.index;
+    if (start < insertAt) return invalid;
+    if (first < 0) first = start;
+    const tag = match[0];
+    insertAt = start + tag.length;
+    if (!tag.endsWith('/>')) {
+      const closing = scan.indexOf(close, insertAt);
+      if (closing < 0)
+        return refuse('the worksheet <view> has no <datasource-dependencies> anchor.');
+      insertAt = closing + close.length;
+    }
+    const block = scan.slice(start, insertAt);
+    const ds = attrVal(tag, 'datasource');
+    if (decodeXmlEntities(ds) === 'Parameters') {
+      if (hasParameters || /<column-instance\b/.test(block)) return invalid;
+      hasParameters = true;
+    } else {
+      data.push({ ds, xml: block, index });
+    }
+  }
+  if (first >= 0 && /<\/?view\b/.test(scan.slice(first, insertAt))) return invalid;
+
+  if (data.length !== 1) {
+    const sources = new Set(data.map(({ ds }) => ds).filter(Boolean));
+    if (opts.allowAggregateCalc && sources.size > 1) {
+      const matches = data.flatMap(({ ds, xml }) =>
+        parseColumnInstances(xml).filter(matchesCaption(opts.sortByField, parseColumns(xml), ds)),
+      );
+      if (matches.length && matches.every(isUserMeasure)) {
+        return refuse(
+          `"${opts.sortByField}" is on this sheet, but this sheet uses fields from more than one data source, so this tool can't sort it.`,
+        );
+      }
+    }
+    return invalid;
+  }
+  // The <datasources> fallback can name Parameters, so use it only on a sheet without one.
+  const ds = data[0].ds || (hasParameters ? '' : datasourceName(xml));
+  if (!ds) return refuse('could not determine the worksheet datasource name.');
+  return { ok: true, ...data[0], ds, insertAt };
+}
+
 function validateComputedSortShape(
   xml: string,
   opts: { allowAggregateCalc?: boolean; sortByField: string },
-): RefineRefusal | null {
+):
+  | RefineRefusal
+  | {
+      ok: true;
+      ds: string;
+      cis: ColumnInstance[];
+      columns: Map<string, ColumnDefinition>;
+      aggregateCalcXml?: () => Element | null;
+      insertAt: number;
+    } {
   const unsafeSortXml = stripSafeComputedSortForms(xml);
   const hasNestedSortEl = /<sort\b[^>]*\bclass=(?:'computed-sort'|"computed-sort")[^>]*>/.test(
     unsafeSortXml,
@@ -834,33 +910,22 @@ function validateComputedSortShape(
     );
   }
 
-  if ((xml.match(/<datasource-dependencies\b/g) ?? []).length !== 1) {
-    const sources = new Set(
-      Array.from(
-        xml.matchAll(/<datasource-dependencies\b[^>]*\bdatasource=(?:'([^']*)'|"([^"]*)")/g),
-        (m) => m[1] ?? m[2],
-      ),
-    );
-    if (opts.allowAggregateCalc && sources.size > 1) {
-      const cis = parseColumnInstances(xml);
-      const columns = parseColumns(xml);
-      const matches = cis.filter(matchesCaption(opts.sortByField, columns, datasourceName(xml)));
-      if (matches.length && matches.every(isUserMeasure)) {
-        return refuse(
-          `"${opts.sortByField}" is on this sheet, but this sheet uses fields from more than one data source (parameters count as one), so this tool can't sort it.`,
-        );
-      }
-    }
-    return refuse('expected exactly one datasource-dependencies block to resolve field captions.');
-  }
-  if (!/<\/datasource-dependencies>/.test(xml)) {
-    return refuse('the worksheet <view> has no <datasource-dependencies> anchor.');
-  }
-  return null;
+  const deps = sortDependencies(xml, opts);
+  if (!deps.ok) return deps;
+  const cis = parseColumnInstances(deps.xml);
+  const columns = parseColumns(deps.xml);
+  // Validate the full document, but only follow calculations inside the selected block.
+  const aggregateCalcXml = opts.allowAggregateCalc
+    ? () =>
+        parseXml(xml, true)?.getElementsByTagName('datasource-dependencies').item(deps.index) ??
+        null
+    : undefined;
+  return { ok: true, ds: deps.ds, cis, columns, aggregateCalcXml, insertAt: deps.insertAt };
 }
 
 function planComputedSortByRefs(
   xml: string,
+  insertAt: number,
   opts: { targetField: string; column: string; using: string; direction: SortDirection },
 ): SortByFieldPlan | RefineRefusal {
   const node = `<computed-sort column='${escapeXml(opts.column)}' direction='${opts.direction}' using='${escapeXml(opts.using)}' />`;
@@ -875,7 +940,7 @@ function planComputedSortByRefs(
   const out =
     targetSorts.length === 1
       ? xml.replace(targetSorts[0].tag, () => node)
-      : xml.replace(/<\/datasource-dependencies>/, (m) => `${m}\n      ${node}`);
+      : `${xml.slice(0, insertAt)}\n      ${node}${xml.slice(insertAt)}`;
   return { ok: true, xml: out, column: opts.column, using: opts.using, direction: opts.direction };
 }
 
@@ -964,14 +1029,9 @@ export function planSortByField(
     });
   }
 
-  const invalidShape = validateComputedSortShape(xml, opts);
-  if (invalidShape) return invalidShape;
-
-  const ds = datasourceName(xml);
-  if (!ds) return refuse('could not determine the worksheet datasource name.');
-
-  const cis = parseColumnInstances(xml);
-  const columns = parseColumns(xml);
+  const shape = validateComputedSortShape(xml, opts);
+  if (!shape.ok) return shape;
+  const { ds, cis, columns, aggregateCalcXml, insertAt } = shape;
   const target = resolveCiByCaption(cis, columns, opts.targetField, 'target field', ds);
   if (!('name' in target)) return target;
   const sortBy = resolveCiByCaption(
@@ -980,13 +1040,18 @@ export function planSortByField(
     opts.sortByField,
     'sort-by field',
     ds,
-    opts.allowAggregateCalc ? xml : undefined,
+    aggregateCalcXml,
   );
   if (!('name' in sortBy)) return sortBy;
 
   const column = qualifiedCiRef(ds, target.name);
   const using = qualifiedCiRef(ds, sortBy.name);
-  return planComputedSortByRefs(xml, { targetField: opts.targetField, column, using, direction });
+  return planComputedSortByRefs(xml, insertAt, {
+    targetField: opts.targetField,
+    column,
+    using,
+    direction,
+  });
 }
 
 /**
@@ -1010,13 +1075,9 @@ export function planSortByFieldOnCategoricalAxis(
     );
   }
 
-  const invalidShape = validateComputedSortShape(xml, opts);
-  if (invalidShape) return invalidShape;
-
-  const ds = datasourceName(xml);
-  if (!ds) return refuse('could not determine the worksheet datasource name.');
-
-  const cis = parseColumnInstances(xml);
+  const shape = validateComputedSortShape(xml, opts);
+  if (!shape.ok) return shape;
+  const { ds, cis, columns, aggregateCalcXml, insertAt } = shape;
   // The sortable "categorical axis" is a dimension CI placed ON A SHELF (rows/cols) — never a
   // filter-only dimension. A waterfall's anchor_category exclude-filter adds a nominal/None CI
   // that lives only inside <filter>; counting it as a second axis wrongly trips the ambiguity
@@ -1033,7 +1094,6 @@ export function planSortByFieldOnCategoricalAxis(
   const dims = cis.filter(isDiscreteSortCi);
   const rowDims = orderedShelfDims(rows, ds, dims);
   const colDims = orderedShelfDims(cols, ds, dims);
-  const columns = parseColumns(xml);
   if (rowDims.length === 0 && colDims.length === 0) {
     return refuse('could not identify a single categorical axis to sort.');
   }
@@ -1052,15 +1112,17 @@ export function planSortByFieldOnCategoricalAxis(
     opts.sortByField,
     'sort-by field',
     ds,
-    opts.allowAggregateCalc ? xml : undefined,
+    aggregateCalcXml,
   );
-  if (!('name' in sortBy) && !opts.sortByColumnRef) return sortBy;
-  const using = 'name' in sortBy ? qualifiedCiRef(ds, sortBy.name) : opts.sortByColumnRef!;
+  // With the opt-in on, this planner judges calculations itself, so its refusal stands.
+  const fallback = opts.allowAggregateCalc ? undefined : opts.sortByColumnRef;
+  if (!('name' in sortBy) && !fallback?.startsWith(qualifiedCiRef(ds, ''))) return sortBy;
+  const using = 'name' in sortBy ? qualifiedCiRef(ds, sortBy.name) : fallback!;
 
   const axisDims = rowDims.length > 0 ? rowDims : colDims;
   const target = axisDims[axisDims.length - 1];
   const targetField = fieldCaptionCandidates(target, columns)[0] ?? target.column;
-  return planComputedSortByRefs(xml, {
+  return planComputedSortByRefs(xml, insertAt, {
     targetField,
     column: qualifiedCiRef(ds, target.name),
     using,
