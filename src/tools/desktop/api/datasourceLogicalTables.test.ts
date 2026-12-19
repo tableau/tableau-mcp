@@ -96,7 +96,7 @@ describe('datasource logical table tools', () => {
         expect(dataRequest?.path).toBe(
           '/v0/workbook/datasources/wb-ds-superstore/logicalTables/lt-orders/data',
         );
-        expect(dataRequest?.searchParams).toEqual({ maxRows: '200' });
+        expect(dataRequest?.searchParams).toEqual({ maxRows: '201' });
       } finally {
         await harness.close();
       }
@@ -121,7 +121,7 @@ describe('datasource logical table tools', () => {
           '/v0/workbook/datasources/wb-ds-superstore/logicalTables/lt-returns/data',
         );
         expect(dataRequest?.searchParams).toEqual({
-          maxRows: '1000',
+          maxRows: '1001',
           columnsToIncludeByFieldName: expected,
         });
       } finally {

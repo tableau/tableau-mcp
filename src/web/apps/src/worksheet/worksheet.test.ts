@@ -10,10 +10,13 @@ import { getSummaryDataTool } from '../../../../tools/desktop/api/getSummaryData
 import { getShowWorksheetDataTool } from '../../../../tools/desktop/api/showWorksheetData.js';
 import { getMockRequestHandlerExtra } from '../../../../tools/desktop/toolContext.mock.js';
 import { Provider } from '../../../../utils/provider.js';
+import { WORKSHEET_PREVIEW_MAX_ROWS } from '../../../../utils/worksheetPreviewRows.js';
 
 const app = vi.hoisted(() => ({
   connect: vi.fn().mockResolvedValue(undefined),
   callServerTool: vi.fn(),
+  getHostCapabilities: vi.fn(),
+  updateModelContext: vi.fn(),
   ontoolresult: vi.fn<(result: CallToolResult) => void>(),
 }));
 vi.mock('@modelcontextprotocol/ext-apps', () => ({
@@ -22,13 +25,13 @@ vi.mock('@modelcontextprotocol/ext-apps', () => ({
   }),
 }));
 
-const worksheet = { id: 'sheet-42', name: 'Sales by region' };
+const worksheet = { id: '{A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D}', name: 'Sales by region' };
 const literal = '<b>West</b>';
 const summaryData = {
   columns: [
     { name: 'Region', dataType: 'string' },
-    { name: 'Profit', dataType: 'real' },
-    { name: 'Sales', dataType: 'real' },
+    { name: 'SUM(Profit)', dataType: 'real' },
+    { name: 'SUM(Sales)', dataType: 'real' },
   ],
   rows: [
     [literal, -50, 33697.43199999998],
@@ -39,8 +42,12 @@ const summaryData = {
 };
 const request = {
   name: 'get-summary-data',
-  arguments: { session: '123', worksheetName: worksheet.id, maxRows: 4 },
+  arguments: { session: '123', worksheetName: worksheet.id, maxRows: 3 },
 };
+const cap = WORKSHEET_PREVIEW_MAX_ROWS;
+const distinctRows = Array.from({ length: cap + 1 }, (_, i) => [`Region-${i}`, i, i * 2]);
+const ungrouped = (value: number): string =>
+  new Intl.NumberFormat(undefined, { useGrouping: false }).format(value);
 
 describe('worksheet view', () => {
   beforeEach(async () => {
@@ -49,13 +56,19 @@ describe('worksheet view', () => {
       ...new DOMParser().parseFromString(html, 'text/html').body.children,
     );
     vi.resetModules();
+    app.getHostCapabilities.mockReset().mockReturnValue({ updateModelContext: { text: {} } });
+    app.updateModelContext.mockReset().mockResolvedValue({});
     await import('./worksheet.js');
   });
 
-  async function show(data = summaryData): Promise<void> {
+  async function show(
+    data: { columns: { name?: string; dataType: string }[]; rows: unknown[][] } = summaryData,
+    maxRows = request.arguments.maxRows,
+    sheet = worksheet,
+  ): Promise<CallToolResult> {
     vi.spyOn(sessionResolution, 'resolveSession').mockReturnValue(Ok('123'));
     const executor = makeExecutorMock({
-      listWorksheets: vi.fn().mockResolvedValue(Ok({ worksheets: [worksheet] })),
+      listWorksheets: vi.fn().mockResolvedValue(Ok({ worksheets: [sheet] })),
       getWorksheetSummaryData: vi
         .fn()
         .mockImplementation(async (_id, { maxRows }) =>
@@ -67,13 +80,19 @@ describe('worksheet view', () => {
       getExecutor: vi.fn().mockResolvedValue(executor),
     };
     const callback = await Provider.from(getShowWorksheetDataTool(extra.server).callback);
-    const launch = await callback({ worksheet: worksheet.name, maxRows: 3 }, extra);
+    const launch = await callback({ worksheet: sheet.name, maxRows }, extra);
     const read = await Provider.from(getSummaryDataTool(extra.server).callback);
     app.callServerTool
       .mockReset()
       .mockImplementationOnce((input: typeof request) => read(input.arguments, extra));
     app.ontoolresult(launch);
+    const expected = {
+      ...request,
+      arguments: { ...request.arguments, worksheetName: sheet.id, maxRows },
+    };
+    expect(app.callServerTool.mock.calls).toEqual([[expected]]);
     await vi.waitFor(() => expect(document.querySelector('button')!.disabled).toBe(false));
+    return launch;
   }
 
   afterEach(() => {
@@ -81,15 +100,135 @@ describe('worksheet view', () => {
     document.body.replaceChildren();
   });
 
+  const preview = `The worksheet preview (session 123, worksheet id ${worksheet.id})`;
+  const limited = `${preview} shows the user 3 rows (the preview limit; the sheet may have more) and 3 columns. This update does not include their values.`;
+  const twoRows = `${preview} shows the user 2 rows and 3 columns. This update does not include their values.`;
+
+  function expectContext(...texts: string[]): void {
+    expect(app.updateModelContext.mock.calls).toEqual(
+      texts.map((text) => [{ content: [{ type: 'text', text }] }]),
+    );
+  }
+
+  it('reports only the visible counts and preview limit', async () => {
+    await show();
+    expectContext(limited);
+  });
+
+  it('reports the rows shown, not the columns or the row limit', async () => {
+    await show({ ...summaryData, rows: summaryData.rows.slice(0, 2) });
+    expectContext(twoRows);
+  });
+
+  it('reports an empty worksheet', async () => {
+    await show({ ...summaryData, rows: [] });
+    expectContext(`${preview} shows the user no rows: the worksheet returned none.`);
+  });
+
+  it.each([undefined, {}, { updateModelContext: {} }])(
+    'renders without sending context when text support is absent (%j)',
+    async (capabilities) => {
+      app.getHostCapabilities.mockReturnValue(capabilities);
+      await show();
+      expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
+      expect(app.updateModelContext).not.toHaveBeenCalled();
+    },
+  );
+
+  it('renders without sending context when capability lookup throws', async () => {
+    app.getHostCapabilities.mockImplementation(() => {
+      throw new Error();
+    });
+    await show();
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
+    expect(app.updateModelContext).not.toHaveBeenCalled();
+  });
+
+  it('keeps the preview when the context update throws', async () => {
+    app.updateModelContext.mockImplementation(() => {
+      throw new Error();
+    });
+    await show();
+    expectContext(limited);
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
+  });
+
+  it('handles a rejected context update without changing the preview', async () => {
+    app.updateModelContext.mockImplementation(() => {
+      const update = Promise.reject(new Error());
+      // The mock records rejections itself, so check that the view handles them too.
+      vi.spyOn(update, 'catch');
+      return update;
+    });
+    await show();
+    expectContext(limited);
+    expect(app.updateModelContext.mock.results[0].value.catch).toHaveBeenCalledOnce();
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(
+      '3 rows · 3 columns · Preview limit reached',
+    );
+  });
+
+  it('renders without sending context for a worksheet id that is not a GUID', async () => {
+    await show(summaryData, 3, { ...worksheet, id: 'sheet-42' });
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
+    expect(app.updateModelContext).not.toHaveBeenCalled();
+  });
+
+  async function relaunchDuringRead(): Promise<{
+    resolve: (result: CallToolResult) => void;
+    reject: (error: Error) => void;
+  }> {
+    await show();
+    let old: { resolve: (result: CallToolResult) => void; reject: (error: Error) => void };
+    app.callServerTool.mockReturnValueOnce(
+      new Promise<CallToolResult>((resolve, reject) => {
+        old = { resolve, reject };
+      }),
+    );
+    document.querySelector('button')!.click();
+    expect(app.callServerTool).toHaveBeenCalledTimes(2);
+    await show({ ...summaryData, rows: summaryData.rows.slice(0, 2) });
+    return old!;
+  }
+
+  it('sends no context for an older read that fails after a new launch', async () => {
+    const old = await relaunchDuringRead();
+    old.reject(new Error());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expectContext(limited, twoRows);
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(2);
+  });
+
+  it('sends no context for an older read that returns rows after a new launch', async () => {
+    const old = await relaunchDuringRead();
+    const rows = [['North', 1, 2]];
+    old.resolve({
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            worksheet,
+            truncated: false,
+            summaryData: { ...summaryData, rows },
+          }),
+        },
+      ],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expectContext(limited, twoRows);
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(2);
+  });
+
   it('pins both reads and clears stale rows and title if refresh fails', async () => {
     await show();
-    expect(app.callServerTool.mock.calls).toEqual([[request]]);
     expect(document.querySelector('h1')!.textContent).toBe(worksheet.name);
     app.callServerTool.mockResolvedValueOnce({ isError: true, content: [] });
     const button = document.querySelector('button')!;
     button.click();
     await vi.waitFor(() => expect(button.disabled).toBe(false));
     expect(app.callServerTool.mock.calls).toEqual([[request], [request]]);
+    expectContext(limited, `${preview} could not read the worksheet and shows the user no rows.`);
     expect(document.querySelector('table')).toBeNull();
     expect(document.querySelector('h1')!.textContent).toBe('Worksheet preview');
     expect(document.querySelector('[role="status"]')!.textContent).toContain(
@@ -105,10 +244,215 @@ describe('worksheet view', () => {
     expect(row.children[2].textContent).toBe(new Intl.NumberFormat().format(33697.43));
   });
 
+  it('bars only Availability and groups later measures while keeping years ungrouped', async () => {
+    await show({
+      columns: [
+        { name: 'Equipment Code', dataType: 'cstring' },
+        { name: 'Year', dataType: 'integer' },
+        { name: 'AGG(Availability)', dataType: 'real' },
+        { name: 'ATTR(Station Complex Name)', dataType: 'cstring' },
+        { name: 'MIN(Availability Change 2024 to 2025 pp)', dataType: 'real' },
+        { name: 'SUM(Downtime Hours)', dataType: 'real' },
+        { name: 'SUM(Total Outages)', dataType: 'integer' },
+      ],
+      rows: [
+        ['EL01', 2024, 0.95, 'Central', 2, 438, 12345],
+        ['EL01', 2025, 0.97, 'Central', 2, 262.8, 9876],
+      ],
+    });
+    const rows = document.querySelectorAll('tbody tr');
+    expect(rows).toHaveLength(2);
+    for (const [i, row] of rows.entries()) {
+      expect(row.querySelectorAll('.bar')).toHaveLength(1);
+      expect(row.children[2].querySelector('.bar')).not.toBeNull();
+      expect(row.children[1].textContent).toBe(ungrouped(2024 + i));
+      expect(row.children[1].className).toBe('number');
+    }
+    expect(rows[0].children[6].textContent).toBe(new Intl.NumberFormat().format(12345));
+  });
+
+  it('keeps years as plain labels when there are no aggregates', async () => {
+    await show({
+      columns: [
+        { name: 'Region', dataType: 'cstring' },
+        { name: 'Year', dataType: 'integer' },
+      ],
+      rows: [
+        ['West', 2024],
+        ['East', 2025],
+      ],
+    });
+    expect(document.querySelector('.measure, .track, .bar')).toBeNull();
+    expect(Array.from(document.querySelectorAll('td.number'), (cell) => cell.textContent)).toEqual([
+      ungrouped(2024),
+      ungrouped(2025),
+    ]);
+  });
+
+  it('skips numeric ATTR for bars and grouping before a count', async () => {
+    await show({
+      columns: [
+        { name: 'ATTR(Year)', dataType: 'integer' },
+        { name: 'CNT(ID)', dataType: 'integer' },
+      ],
+      rows: [[2024, 42]],
+    });
+    expect(document.querySelectorAll('.bar')).toHaveLength(1);
+    expect(document.querySelector('td:nth-child(2) .bar')).not.toBeNull();
+    expect(document.querySelector('td')!.textContent).toBe(ungrouped(2024));
+  });
+
+  it('renders an unnamed number as a plain label', async () => {
+    await show({ columns: [{ dataType: 'integer' }], rows: [[2024]] });
+    expect(document.querySelector('th')!.textContent).toBe('Column 1');
+    expect(document.querySelector('td')!.textContent).toBe(ungrouped(2024));
+    expect(document.querySelector('.bar')).toBeNull();
+  });
+
+  it('leaves plain Sales ungrouped and rounded without a bar', async () => {
+    await show({ columns: [{ name: 'Sales', dataType: 'real' }], rows: [[12345.678]] });
+    expect(document.querySelector('.bar')).toBeNull();
+    expect(document.querySelector('td')!.textContent).toBe(ungrouped(12345.68));
+  });
+
+  it('bars Availability after a datetime month', async () => {
+    await show({
+      columns: [
+        { name: 'MONTH(Month)', dataType: 'datetime' },
+        { name: 'AGG(Availability)', dataType: 'real' },
+      ],
+      rows: [['2025-01-01T00:00:00', 0.97]],
+    });
+    expect(document.querySelectorAll('.bar')).toHaveLength(1);
+    expect(document.querySelector('td:nth-child(2) .bar')).not.toBeNull();
+  });
+
   it('shows exactly three rows without a limit warning when all three fit', async () => {
     await show({ ...summaryData, rows: summaryData.rows.slice(0, 3) });
+    expectContext(
+      `${preview} shows the user 3 rows and 3 columns. This update does not include their values.`,
+    );
     expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
     expect(document.querySelector('[role="status"]')!.textContent).toBe('3 rows · 3 columns');
+  });
+
+  it('shows the full preview at the row limit and flags one more row', async () => {
+    const launch = await show({ ...summaryData, rows: distinctRows }, cap);
+    expect(launch.structuredContent).toMatchObject({ rowCount: cap, truncated: true });
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(cap);
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(
+      `${cap} rows · 3 columns · Preview limit reached`,
+    );
+  });
+
+  it('shows exactly the row limit without a warning when all rows fit', async () => {
+    const launch = await show({ ...summaryData, rows: distinctRows.slice(0, cap) }, cap);
+    expect(launch.structuredContent).toMatchObject({ rowCount: cap, truncated: false });
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(cap);
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(`${cap} rows · 3 columns`);
+  });
+
+  it('refuses a launch above the row limit without reading the worksheet', () => {
+    app.callServerTool.mockReset();
+    app.ontoolresult({
+      content: [],
+      structuredContent: { session: '123', worksheet, maxRows: cap + 1 },
+    });
+    expect(app.callServerTool).not.toHaveBeenCalled();
+    expect(app.updateModelContext).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(
+      'Could not open the preview. Run show-worksheet-data again.',
+    );
+  });
+
+  it('styles the preview as a bounded scroll box with a sticky header', async () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(join(__dirname, 'worksheet.css'), 'utf8');
+    document.body.append(style);
+    await show({ ...summaryData, rows: distinctRows }, cap);
+    const data = getComputedStyle(document.querySelector('#data')!);
+    expect(data.maxHeight).toBe('340px');
+    expect(data.overflow).toBe('auto');
+    const header = getComputedStyle(document.querySelector('th')!);
+    expect(header.position).toBe('sticky');
+    expect(header.top).toBe('0px');
+  });
+
+  it('reports one kept copy without adding it to the model update', async () => {
+    const [west, east, south] = summaryData.rows;
+    await show({ ...summaryData, rows: [west, east, west, south] });
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(
+      '3 rows · 3 columns · 1 row repeats an earlier row · Preview limit reached',
+    );
+    expectContext(limited);
+  });
+
+  it.each([
+    { copiesKept: '3' },
+    { copiesKept: -1 },
+    { copiesKept: 0 },
+    { copiesKept: 1.5 },
+    { copiesKept: 1, copiesDropped: 1 },
+    null,
+    'invalid',
+  ])('ignores malformed repeatedRows on refresh (%j)', async (repeatedRows) => {
+    await show(summaryData, 4);
+    app.callServerTool.mockResolvedValueOnce({
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({ worksheet, truncated: false, summaryData, repeatedRows }),
+        },
+      ],
+    });
+    const button = document.querySelector('button')!;
+    button.click();
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    expect(document.querySelector('[role="status"]')!.textContent).toBe('4 rows · 3 columns');
+  });
+
+  it.each([
+    {
+      sheet: 'two layers that fit',
+      marks: 36,
+      stack: (layer: unknown[][]) => [...layer, ...[...layer].reverse()],
+      maxRows: 50,
+      status: '36 rows · 7 columns',
+      truncated: false,
+    },
+    {
+      // 42 rows: more than the launch reads at maxRows 20, fewer than a read at 21 would get.
+      sheet: 'three layers just past the limit',
+      marks: 14,
+      stack: (layer: unknown[][]) => [...layer, ...layer, ...layer],
+      maxRows: 20,
+      status: '20 rows · 7 columns · 6 rows repeat an earlier row · Preview limit reached',
+      truncated: true,
+    },
+  ])('agrees with the launch count when refreshing $sheet', async (sheet) => {
+    const columns = [
+      { name: 'Region', dataType: 'cstring' },
+      { name: 'Year', dataType: 'integer' },
+      { name: 'AGG(Rate)', dataType: 'real' },
+      { name: 'SUM(Hours)', dataType: 'real' },
+      { name: 'Category', dataType: 'cstring' },
+      { name: 'SUM(Sales)', dataType: 'real' },
+      { name: 'COUNT(Orders)', dataType: 'integer' },
+    ];
+    const layer = Array.from({ length: sheet.marks }, (_, i) => [
+      `Region-${i % 12}`,
+      2022 + Math.floor(i / 12),
+      0.125 + i / 100,
+      300.5 + i,
+      'Furniture',
+      8400.75 + i,
+      600 + i,
+    ]);
+    const rows = sheet.stack(layer);
+    const launch = await show({ columns, rows }, sheet.maxRows);
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(sheet.status);
+    const shown = document.querySelectorAll('tbody tr').length;
+    expect(launch.structuredContent).toMatchObject({ rowCount: shown, truncated: sheet.truncated });
   });
 
   it('uses singular labels for a single row and column', async () => {

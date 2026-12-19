@@ -63,7 +63,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 
 ### `maxRows`
 
-Maximum number of rows to return. A positive integer. Defaults to `200`, and values above the cap are clamped to `1000` before the data is read. `Range: 1-1000`.
+Maximum number of rows to return. A positive integer. Defaults to `200`. The tool limits the result to at most `1000` rows and requests one extra row to detect truncation.
 
 #### Example
 
@@ -101,10 +101,14 @@ When a name cannot be qualified, the tool refuses before reading the data. The m
 
 ## Example result
 
+`maxRows` is the limit applied to the result. When `truncated` is `true`, more rows exist. A value of `null` means Desktop returned columns but could not count rows from the first column. A value of `false` assumes the default Desktop row limit. A lower server limit can silently cut rows.
+
 ### Underlying data for a resolved logical table (`worksheet: "Sales by Region"`, `logicalTable: "Orders"`, `maxRows: 50`)
 
 ```json
 {
+  "maxRows": 50,
+  "truncated": false,
   "columns": [
     { "name": "Region", "dataType": "string" },
     { "name": "Sales", "dataType": "real" },
