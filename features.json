@@ -18,5 +18,6 @@
   "mcp-wildcard-scope": true,
   "mcp-protocol-2026": false,
   "scope-groupings": false,
-  "tableau-agent-tools": false
+  "tableau-agent-tools": false,
+  "multi-target-querying": false
 }
