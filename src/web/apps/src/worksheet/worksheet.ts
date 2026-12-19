@@ -4,6 +4,7 @@ import { App } from '@modelcontextprotocol/ext-apps';
 
 import pkg from '../../../../../package.json';
 import { WORKSHEET_PREVIEW_MAX_ROWS } from '../../../../utils/worksheetPreviewRows.js';
+import { contextText, type PreviewShown } from './modelContext.js';
 
 type Target = { session: string; worksheetName: string; maxRows: number };
 type Summary = {
@@ -18,6 +19,17 @@ const status = document.querySelector('p')!;
 const data = document.querySelector<HTMLElement>('#data')!;
 const button = document.querySelector('button')!;
 let target: Target | undefined;
+
+function sendContext(current: Target, shown: PreviewShown): void {
+  const text = contextText(current.session, current.worksheetName, shown);
+  if (text === undefined) return;
+  try {
+    if (!app.getHostCapabilities()?.updateModelContext?.text) return;
+    void app.updateModelContext({ content: [{ type: 'text', text }] }).catch(() => undefined);
+  } catch {
+    // The SDK can also throw synchronously, for example in strict mode.
+  }
+}
 
 function format(v: unknown): string {
   return typeof v === 'number' && Number.isFinite(v)
@@ -104,18 +116,22 @@ async function refresh(current: Target): Promise<void> {
     if (!count) {
       status.textContent = 'No rows returned for this worksheet.';
       data.replaceChildren();
+      sendContext(current, { kind: 'empty' });
       return;
     }
     render({ columns: summaryData.columns, rows });
-    const limit = truncated === true ? ' · Preview limit reached' : '';
+    const limitReached = truncated === true;
+    const limit = limitReached ? ' · Preview limit reached' : '';
     const columns = summaryData.columns.length;
     status.textContent = `${count} ${count === 1 ? 'row' : 'rows'} · ${columns} ${columns === 1 ? 'column' : 'columns'}${limit}`;
+    sendContext(current, { kind: 'rows', rows: count, columns, limitReached });
   } catch {
     if (target !== current) return;
     data.replaceChildren();
     title.textContent = 'Worksheet preview';
     status.textContent =
       'Could not read this worksheet. If the sheet was deleted or Desktop restarted, ask to show the worksheet again.';
+    sendContext(current, { kind: 'failed' });
   } finally {
     if (target === current) button.disabled = false;
   }

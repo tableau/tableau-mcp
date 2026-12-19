@@ -15,6 +15,8 @@ import { WORKSHEET_PREVIEW_MAX_ROWS } from '../../../../utils/worksheetPreviewRo
 const app = vi.hoisted(() => ({
   connect: vi.fn().mockResolvedValue(undefined),
   callServerTool: vi.fn(),
+  getHostCapabilities: vi.fn(),
+  updateModelContext: vi.fn(),
   ontoolresult: vi.fn<(result: CallToolResult) => void>(),
 }));
 vi.mock('@modelcontextprotocol/ext-apps', () => ({
@@ -23,7 +25,7 @@ vi.mock('@modelcontextprotocol/ext-apps', () => ({
   }),
 }));
 
-const worksheet = { id: 'sheet-42', name: 'Sales by region' };
+const worksheet = { id: '{A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D}', name: 'Sales by region' };
 const literal = '<b>West</b>';
 const summaryData = {
   columns: [
@@ -52,16 +54,19 @@ describe('worksheet view', () => {
       ...new DOMParser().parseFromString(html, 'text/html').body.children,
     );
     vi.resetModules();
+    app.getHostCapabilities.mockReset().mockReturnValue({ updateModelContext: { text: {} } });
+    app.updateModelContext.mockReset().mockResolvedValue({});
     await import('./worksheet.js');
   });
 
   async function show(
     data: { columns: typeof summaryData.columns; rows: unknown[][] } = summaryData,
     maxRows = request.arguments.maxRows,
+    sheet = worksheet,
   ): Promise<CallToolResult> {
     vi.spyOn(sessionResolution, 'resolveSession').mockReturnValue(Ok('123'));
     const executor = makeExecutorMock({
-      listWorksheets: vi.fn().mockResolvedValue(Ok({ worksheets: [worksheet] })),
+      listWorksheets: vi.fn().mockResolvedValue(Ok({ worksheets: [sheet] })),
       getWorksheetSummaryData: vi
         .fn()
         .mockImplementation(async (_id, { maxRows }) =>
@@ -73,13 +78,16 @@ describe('worksheet view', () => {
       getExecutor: vi.fn().mockResolvedValue(executor),
     };
     const callback = await Provider.from(getShowWorksheetDataTool(extra.server).callback);
-    const launch = await callback({ worksheet: worksheet.name, maxRows }, extra);
+    const launch = await callback({ worksheet: sheet.name, maxRows }, extra);
     const read = await Provider.from(getSummaryDataTool(extra.server).callback);
     app.callServerTool
       .mockReset()
       .mockImplementationOnce((input: typeof request) => read(input.arguments, extra));
     app.ontoolresult(launch);
-    const expected = { ...request, arguments: { ...request.arguments, maxRows } };
+    const expected = {
+      ...request,
+      arguments: { ...request.arguments, worksheetName: sheet.id, maxRows },
+    };
     expect(app.callServerTool.mock.calls).toEqual([[expected]]);
     await vi.waitFor(() => expect(document.querySelector('button')!.disabled).toBe(false));
     return launch;
@@ -90,6 +98,126 @@ describe('worksheet view', () => {
     document.body.replaceChildren();
   });
 
+  const preview = `The worksheet preview (session 123, worksheet id ${worksheet.id})`;
+  const limited = `${preview} shows the user 3 rows (the preview limit; the sheet may have more) and 3 columns. Their values are not in this context.`;
+  const twoRows = `${preview} shows the user 2 rows and 3 columns. Their values are not in this context.`;
+
+  function expectContext(...texts: string[]): void {
+    expect(app.updateModelContext.mock.calls).toEqual(
+      texts.map((text) => [{ content: [{ type: 'text', text }] }]),
+    );
+  }
+
+  it('reports only the visible counts and preview limit', async () => {
+    await show();
+    expectContext(limited);
+  });
+
+  it('reports the rows shown, not the columns or the row limit', async () => {
+    await show({ ...summaryData, rows: summaryData.rows.slice(0, 2) });
+    expectContext(twoRows);
+  });
+
+  it('reports an empty worksheet', async () => {
+    await show({ ...summaryData, rows: [] });
+    expectContext(`${preview} shows the user no rows: the worksheet returned none.`);
+  });
+
+  it.each([undefined, {}, { updateModelContext: {} }])(
+    'renders without sending context when text support is absent (%j)',
+    async (capabilities) => {
+      app.getHostCapabilities.mockReturnValue(capabilities);
+      await show();
+      expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
+      expect(app.updateModelContext).not.toHaveBeenCalled();
+    },
+  );
+
+  it('renders without sending context when capability lookup throws', async () => {
+    app.getHostCapabilities.mockImplementation(() => {
+      throw new Error();
+    });
+    await show();
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
+    expect(app.updateModelContext).not.toHaveBeenCalled();
+  });
+
+  it('keeps the preview when the context update throws', async () => {
+    app.updateModelContext.mockImplementation(() => {
+      throw new Error();
+    });
+    await show();
+    expectContext(limited);
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
+  });
+
+  it('handles a rejected context update without changing the preview', async () => {
+    app.updateModelContext.mockImplementation(() => {
+      const update = Promise.reject(new Error());
+      // The mock records rejections itself, so check that the view handles them too.
+      vi.spyOn(update, 'catch');
+      return update;
+    });
+    await show();
+    expectContext(limited);
+    expect(app.updateModelContext.mock.results[0].value.catch).toHaveBeenCalledOnce();
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(
+      '3 rows · 3 columns · Preview limit reached',
+    );
+  });
+
+  it('renders without sending context for a worksheet id that is not a GUID', async () => {
+    await show(summaryData, 3, { ...worksheet, id: 'sheet-42' });
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
+    expect(app.updateModelContext).not.toHaveBeenCalled();
+  });
+
+  async function relaunchDuringRead(): Promise<{
+    resolve: (result: CallToolResult) => void;
+    reject: (error: Error) => void;
+  }> {
+    await show();
+    let old: { resolve: (result: CallToolResult) => void; reject: (error: Error) => void };
+    app.callServerTool.mockReturnValueOnce(
+      new Promise<CallToolResult>((resolve, reject) => {
+        old = { resolve, reject };
+      }),
+    );
+    document.querySelector('button')!.click();
+    expect(app.callServerTool).toHaveBeenCalledTimes(2);
+    await show({ ...summaryData, rows: summaryData.rows.slice(0, 2) });
+    return old!;
+  }
+
+  it('sends no context for an older read that fails after a new launch', async () => {
+    const old = await relaunchDuringRead();
+    old.reject(new Error());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expectContext(limited, twoRows);
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(2);
+  });
+
+  it('sends no context for an older read that returns rows after a new launch', async () => {
+    const old = await relaunchDuringRead();
+    const rows = [['North', 1, 2]];
+    old.resolve({
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            worksheet,
+            truncated: false,
+            summaryData: { ...summaryData, rows },
+          }),
+        },
+      ],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expectContext(limited, twoRows);
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(2);
+  });
+
   it('pins both reads and clears stale rows and title if refresh fails', async () => {
     await show();
     expect(document.querySelector('h1')!.textContent).toBe(worksheet.name);
@@ -98,6 +226,7 @@ describe('worksheet view', () => {
     button.click();
     await vi.waitFor(() => expect(button.disabled).toBe(false));
     expect(app.callServerTool.mock.calls).toEqual([[request], [request]]);
+    expectContext(limited, `${preview} could not read the worksheet and shows the user no rows.`);
     expect(document.querySelector('table')).toBeNull();
     expect(document.querySelector('h1')!.textContent).toBe('Worksheet preview');
     expect(document.querySelector('[role="status"]')!.textContent).toContain(
@@ -115,6 +244,9 @@ describe('worksheet view', () => {
 
   it('shows exactly three rows without a limit warning when all three fit', async () => {
     await show({ ...summaryData, rows: summaryData.rows.slice(0, 3) });
+    expectContext(
+      `${preview} shows the user 3 rows and 3 columns. Their values are not in this context.`,
+    );
     expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
     expect(document.querySelector('[role="status"]')!.textContent).toBe('3 rows · 3 columns');
   });
@@ -142,6 +274,7 @@ describe('worksheet view', () => {
       structuredContent: { session: '123', worksheet, maxRows: cap + 1 },
     });
     expect(app.callServerTool).not.toHaveBeenCalled();
+    expect(app.updateModelContext).not.toHaveBeenCalled();
     expect(document.querySelector('[role="status"]')!.textContent).toBe(
       'Could not open the preview. Run show-worksheet-data again.',
     );
