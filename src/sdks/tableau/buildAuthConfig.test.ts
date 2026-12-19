@@ -4,13 +4,13 @@ import { getMockRequestHandlerExtra } from '../../tools/web/toolContext.mock.js'
 import { buildAuthConfig } from './buildAuthConfig.js';
 
 describe('buildAuthConfig', () => {
-  it('uses the validated external JWT for OAuth sign-in', () => {
+  it('forwards the external JWT unchanged regardless of tool scopes', () => {
     const { config } = getMockRequestHandlerExtra();
     config.auth = 'oauth';
 
     const result = buildAuthConfig({
       config,
-      scopes: new Set(),
+      scopes: new Set(['tableau:content:read']),
       tableauAuthInfo: {
         type: 'ExternalJwt',
         raw: 'original-idp-jwt',

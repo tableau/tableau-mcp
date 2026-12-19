@@ -74,6 +74,11 @@ To set it up:
   The audience is then the only check that ties a token to this server, so do this only when every
   accepted audience is unique to this server.
 
+With `AUTH=oauth`, the MCP server forwards the original JWT signed by your IdP to Tableau. It
+cannot narrow the JWT's scopes for individual tool calls. Configure your IdP to grant only the
+MCP scopes and Tableau API scopes your tools need. The `tableau:mcp:*` wildcard covers MCP scopes
+only.
+
 :::info[Upgrading]
 
 The server now advertises `tableau:mcp:*` in place of the individual `tableau:mcp:…` scopes, so

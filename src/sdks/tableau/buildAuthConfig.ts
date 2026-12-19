@@ -68,6 +68,8 @@ export function buildAuthConfig({
 
     case 'oauth':
       if (tableauAuthInfo?.type === 'ExternalJwt') {
+        // The IdP has already signed the JWT. We cannot narrow its scopes
+        // per tool without invalidating the signature.
         return { type: 'jwt', jwt: tableauAuthInfo.raw, siteName: config.siteName };
       }
       return null;
