@@ -609,6 +609,41 @@ describe('planSortByField', () => {
       ${calcInstance}
       </datasource-dependencies>`,
   ).replace('</cols>', ' + [Superstore].[usr:Calculation_1:qk]</cols>');
+  const runningCalc = withCalc.replace('SUM([Sales])', 'RUNNING_SUM(SUM([Sales]))');
+  /** A worksheet cut out of a workbook loses the workbook's `xmlns:user` declaration. */
+  const sliced = (xml: string): string =>
+    xml
+      .replace(" xmlns:user='http://www.tableausoftware.com/xml/user'", '')
+      .replace('<table>', "<table user:ui-builder='true'>");
+  const userNs = "xmlns:user='http://www.tableausoftware.com/xml/user'";
+  const slicedVariants: Array<[string, (xml: string) => string]> = [
+    ['cut out of its workbook', sliced],
+    [
+      'cut out of its workbook, with the namespace on a child',
+      (xml) => sliced(xml).replace('<style />', `<style ${userNs} />`),
+    ],
+    [
+      'cut out of its workbook, with namespace text in a value',
+      (xml) => sliced(xml).replace('Sales by Region', 'Sales xmlns:user= Region'),
+    ],
+    [
+      'cut out of its workbook, after a comment',
+      (xml) => `<?xml version='1.0'?>\n<!-- <x/> -->\n${sliced(xml)}`,
+    ],
+    [
+      'cut out of its workbook, with a dotted user attribute',
+      (xml) => sliced(xml).replace('ui-builder', 'ui.builder'),
+    ],
+    ['cut out of its workbook, after a DOCTYPE', (xml) => `<!DOCTYPE worksheet>\n${sliced(xml)}`],
+    [
+      'cut out of its workbook, after a DOCTYPE with a bracket in a quoted entity',
+      (xml) => `<!DOCTYPE worksheet [<!ENTITY f '[Sales]'>]>\n${sliced(xml)}`,
+    ],
+    [
+      'cut out of its workbook, with a quoted namespace declaration inside a value',
+      (xml) => sliced(xml).replace("name='Sales by Region'", `name="Sales ${userNs} Region"`),
+    ],
+  ];
 
   it('keeps the schema sort reference when a worksheet calc shares its caption', () => {
     const sortByColumnRef = '[Superstore].[sum:Sales:qk]';
@@ -686,10 +721,258 @@ describe('planSortByField', () => {
     });
   });
 
+  describe('a sortByColumnRef fallback', () => {
+    const calcRef = '[Superstore].[usr:Calculation_1:qk]';
+    const fallback = (
+      xml: string,
+      sortByColumnRef: string,
+    ): ReturnType<typeof planSortByFieldOnCategoricalAxis> =>
+      planSortByFieldOnCategoricalAxis(xml, { sortByField: 'Availability', sortByColumnRef });
+    const userCalcRefusal = {
+      ok: false,
+      reason:
+        '"Availability" is on this sheet. This tool can\'t sort by a calculated field with derivation="User". Available sort-by field captions: Sales.',
+    };
+
+    it('sorts by a plain calculated field', () => {
+      expect(fallback(withCalc, calcRef)).toMatchObject({ ok: true, using: calcRef });
+      expect(fallback(sliced(withCalc), calcRef)).toMatchObject({ ok: true, using: calcRef });
+    });
+
+    const ownTableCalc = (ci: string): string =>
+      ci.replace(' />', "><table-calc ordering-type='Rows' type='PctTotal' /></column-instance>");
+    const pctSales = ownTableCalc(SALES_CI.replace("name='[", "name='[pcto:"));
+
+    it.each([
+      ['a calculated field whose formula is a table calculation', runningCalc, calcRef],
+      [
+        'a calculated field with its own quick table calculation',
+        withCalc.replace(calcInstance, ownTableCalc(calcInstance)),
+        calcRef,
+      ],
+      [
+        'a measure with its own quick table calculation',
+        withCalc.replace(SALES_CI, SALES_CI + pctSales),
+        '[Superstore].[pcto:sum:Sales:qk]',
+      ],
+      [
+        'a quick table calculation after an attribute holding "/>"',
+        withCalc.replace(
+          SALES_CI,
+          SALES_CI + pctSales.replace("'quantitative'>", "'quantitative' note='/>'>"),
+        ),
+        '[Superstore].[pcto:sum:Sales:qk]',
+      ],
+      [
+        'a table calculation read through spaced attributes',
+        runningCalc.replace("column='[Calculation_1]'", "column = '[Calculation_1]'"),
+        calcRef,
+      ],
+      [
+        'a table calculation declared twice',
+        runningCalc.replace(calcInstance, calcInstance + calcInstance),
+        calcRef,
+      ],
+      [
+        'a table calculation beside a second declaration with no formula',
+        runningCalc.replace(
+          calcInstance,
+          `<column datatype='real' name='[Calculation_1]' role='measure' type='quantitative' />${calcInstance}`,
+        ),
+        calcRef,
+      ],
+      ...slicedVariants.map(([where, cut]): [string, string, string] => [
+        `a table calculation in a worksheet ${where}`,
+        cut(runningCalc),
+        calcRef,
+      ]),
+      [
+        'a table calculation with derivation text inside another attribute',
+        runningCalc.replace(
+          calcInstance,
+          calcInstance.replace('column=', 'note="derivation = \'Sum\'" column='),
+        ),
+        calcRef,
+      ],
+      [
+        'a table calculation declared after a plain declaration of the same name',
+        runningCalc.replace(
+          calcInstance,
+          calcInstance.replace(
+            "column='[Calculation_1]' derivation='User'",
+            "column='[Sales]' derivation='Sum'",
+          ) + calcInstance,
+        ),
+        calcRef,
+      ],
+      [
+        'a measure declared twice, once with its own quick table calculation',
+        withCalc.replace(
+          SALES_CI,
+          SALES_CI + SALES_CI.replace("name='[", "name='[pcto:") + pctSales,
+        ),
+        '[Superstore].[pcto:sum:Sales:qk]',
+      ],
+    ])('refuses %s', (_, xml, ref) => {
+      expect(fallback(xml, ref)).toEqual({
+        ok: false,
+        reason:
+          '"Availability" is a table calculation. This tool can\'t sort by a table calculation.',
+      });
+    });
+
+    it.each([
+      ['plain', withCalc],
+      ['table', runningCalc],
+    ])('refuses a %s calculation on a sheet the strict parser rejects', (_, xml) => {
+      expect(fallback(xml.replace('<table>', "<table foo:x='1'>"), calcRef)).toEqual(
+        userCalcRefusal,
+      );
+    });
+
+    it('refuses a plain measure on a sheet the strict parser rejects', () => {
+      expect(
+        fallback(withCalc.replace('<table>', "<table foo:x='1'>"), '[Superstore].[sum:Sales:qk]'),
+      ).toEqual(userCalcRefusal);
+    });
+
+    it.each(['[Superstore].[none:Region:nk]', '[Superstore].[sum:Profit:qk]'])(
+      'refuses %s, which is not a measure declared on the sheet',
+      (sortByColumnRef) => {
+        expect(fallback(withCalc, sortByColumnRef)).toEqual(userCalcRefusal);
+      },
+    );
+  });
+
+  describe('one instance name declared twice', () => {
+    const pcto = SALES_CI.replace("name='[", "name='[pcto:");
+    const ownPct = pcto.replace(
+      ' />',
+      "><table-calc ordering-type='Rows' type='PctTotal' /></column-instance>",
+    );
+    it.each([
+      ['plain first', pcto + ownPct],
+      ['table calculation first', ownPct + pcto],
+      ['on another column', pcto.replace('[Sales]', '[Other]') + ownPct],
+    ])('refuses it when either declaration is a table calculation (%s)', (_, both) => {
+      const xml = BASE.replace(SALES_CI, SALES_CI + both);
+      for (const allowAggregateCalc of [false, true]) {
+        expect(
+          planSortByField(xml, {
+            targetField: 'Region',
+            sortByField: '[pcto:sum:Sales:qk]',
+            allowAggregateCalc,
+          }),
+        ).toMatchObject({ ok: false });
+      }
+      expect(planSortByField(xml, { targetField: 'Region', sortByField: 'Sales' })).toMatchObject({
+        ok: true,
+        using: '[Superstore].[sum:Sales:qk]',
+      });
+    });
+  });
+
+  describe('a field declaration the scan cannot read', () => {
+    const unreadable = {
+      ok: false,
+      reason:
+        "this sheet has a field declaration (<column-instance>) this tool can't read, so it won't change the sheet.",
+    };
+    const pcto = SALES_CI.replace("name='[", "name='[pcto:");
+    const ownPct = pcto.replace(
+      ' />',
+      "><table-calc ordering-type='Rows' type='PctTotal' /></column-instance>",
+    );
+    const PROFIT_CI =
+      "<column-instance column='[Profit]' derivation='Sum' name='[sum:Profit:qk]' pivot='key' type='quantitative' />";
+    const quoteInComment = `<!-- <column-instance note=' -->${PROFIT_CI}`;
+    const addDeclarations = (xml: string, decls: string): string =>
+      xml.replace('</datasource-dependencies>', `${decls}$&`);
+
+    it.each([
+      ['a bare attribute', pcto + ownPct.replace('<column-instance ', '<column-instance bare ')],
+      ['no name', SALES_CI.replace(" name='[sum:Sales:qk]'", '')],
+      ['an open tag that never ends', "<column-instance name='[x]' note='"],
+      ['a repeated attribute', pcto + ownPct.replace(" pivot='key'", " name='[x]' pivot='key'")],
+    ])('refuses to sort when a declaration has %s', (_, decls) => {
+      const xml = addDeclarations(withCalc, decls);
+      expect(
+        planSortByFieldOnCategoricalAxis(xml, {
+          sortByField: 'Availability',
+          sortByColumnRef: '[Superstore].[pcto:sum:Sales:qk]',
+        }),
+      ).toEqual(unreadable);
+      for (const allowAggregateCalc of [false, true]) {
+        expect(
+          planSortByField(xml, { targetField: 'Region', sortByField: 'Sales', allowAggregateCalc }),
+        ).toEqual(unreadable);
+      }
+    });
+
+    it.each([
+      ['a comment hides a declaration', quoteInComment],
+      [
+        'a bare attribute after a name hides a second measure',
+        "<column-instance name='[sum:Profit:qk]' bare column='[Profit]' derivation='Sum' pivot='key' type='quantitative' />",
+      ],
+    ])('refuses Top-N when %s', (_, decls) => {
+      expect(planTopN(addDeclarations(BASE, decls), { n: 5 })).toEqual(unreadable);
+    });
+
+    it('does not insert a sort when a comment hides a declaration', () => {
+      const unsorted = BASE.replace(/<computed-sort[^>]*\/>/, '');
+      expect(
+        planSortDirection(addDeclarations(unsorted, quoteInComment), { direction: 'DESC' }),
+      ).toEqual({
+        ok: false,
+        reason: 'no <computed-sort> present to change direction on.',
+      });
+    });
+
+    it('reads past a comment on the sort path, which blanks comments first', () => {
+      expect(
+        planSortByField(addDeclarations(BASE, quoteInComment), {
+          targetField: 'Region',
+          sortByField: 'Sales',
+        }),
+      ).toMatchObject({ ok: true, using: '[Superstore].[sum:Sales:qk]' });
+    });
+
+    it.each([
+      [
+        'open tags before an unclosed quote',
+        `${'<column-instance '.repeat(20000)}note='`,
+        unreadable,
+      ],
+      [
+        'unclosed instances',
+        "<column-instance name='[x]'><table-calc />".repeat(40000),
+        { ok: true, using: '[Superstore].[sum:Sales:qk]' },
+      ],
+    ])('reads a sheet with many %s in linear time', (_, junk, expected) => {
+      const xml = addDeclarations(BASE, junk);
+      const start = performance.now();
+      expect(planSortByField(xml, { targetField: 'Region', sortByField: 'Sales' })).toMatchObject(
+        expected,
+      );
+      expect(performance.now() - start).toBeLessThan(1000);
+    });
+  });
+
   const invalidDependencies = {
     ok: false,
     reason: 'expected exactly one datasource-dependencies block to resolve field captions.',
   };
+
+  it('resolves a caption holding ">"', () => {
+    const xml = BASE.replace(
+      SALES_COL,
+      SALES_COL.replace('<column ', "<column caption='Sales > Plan' "),
+    );
+    expect(
+      planSortByField(xml, { targetField: 'Region', sortByField: 'Sales > Plan' }),
+    ).toMatchObject({ ok: true, using: '[Superstore].[sum:Sales:qk]' });
+  });
 
   it('reads an entity-encoded Parameters name as Parameters', () => {
     const encoded = "datasource='&#80;arameters'";
@@ -766,6 +1049,14 @@ describe('planSortByField', () => {
       column: '[Superstore].[none:Region:nk]',
       using: '[Superstore].[sum:Sales:qk]',
     };
+    it.each(slicedVariants)('judges calculations in a worksheet %s', (_, cut) => {
+      expect(planSortByField(cut(withCalc), opts)).toMatchObject({ ok: true, using });
+      expect(planSortByField(cut(runningCalc), opts)).toEqual({
+        ok: false,
+        reason:
+          '"Availability" is on this sheet. This tool can\'t sort by a table calculation. Available sort-by field captions: Sales.',
+      });
+    });
     it.each([
       ['first', beforeData(BASE, parameters)],
       ['last', afterData(BASE, parameters)],
@@ -883,6 +1174,11 @@ describe('planSortByField', () => {
       expect(planSortByField(xml, opts)).toMatchObject({ ok: true, using });
     });
 
+    it('reads attributes with spaces around the equals sign', () => {
+      const spaced = withCalc.replace("column='[Calculation_1]'", "column = '[Calculation_1]'");
+      expect(planSortByField(spaced, opts)).toMatchObject({ ok: true, using });
+    });
+
     const tableCalcRefusal = {
       ok: false,
       reason:
@@ -968,6 +1264,13 @@ describe('planSortByField', () => {
         withReference('INDEX()').replace('[Other] + [Other]', '[Missing] + [Other]'),
       ],
       ['a referenced table calculation', withReference('WINDOW_SUM(SUM([Sales]))')],
+      [
+        'a second declaration that has its own quick table calculation',
+        withCalc.replace(
+          calcInstance,
+          calcInstance + calcInstance.replace(' />', '><table-calc /></column-instance>'),
+        ),
+      ],
       [
         'a referenced instance table calculation',
         withReference('SUM([Sales])').replace(
@@ -1231,7 +1534,91 @@ describe('planSortByField', () => {
       );
       expect(planSortByField(xml, { targetField, sortByField: 'SUM(Sales)' })).toEqual({
         ok: false,
-        reason: 'ambiguous sort-by field caption "SUM(Sales)" matched 2 fields.',
+        reason:
+          '"SUM(Sales)" doesn\'t match the aggregation on this sheet, which uses AVG(Sales). Available sort-by field captions: Sales.',
+      });
+    });
+
+    describe('a quick table calculation on the sheet', () => {
+      const quick = (ci: string): string =>
+        ci
+          .replace("name='[", "name='[pcto:")
+          .replace(' />', "><table-calc ordering-type='Rows' type='PctTotal' /></column-instance>");
+      const besideSum = BASE.replace(SALES_CI, SALES_CI + quick(SALES_CI)).replace(
+        '</cols>',
+        ' + [Superstore].[pcto:sum:Sales:qk]</cols>',
+      );
+      const onlyQuick = BASE.replace(SALES_CI, quick(SALES_CI)).replaceAll(
+        '[Superstore].[sum:Sales:qk]',
+        '[Superstore].[pcto:sum:Sales:qk]',
+      );
+      const besideCalc = withCalc
+        .replace(calcInstance, calcInstance + quick(calcInstance))
+        .replace('</cols>', ' + [Superstore].[pcto:usr:Calculation_1:qk]</cols>');
+      const tableCalc = (value: string, captions: string): { ok: false; reason: string } => ({
+        ok: false,
+        reason: `"${value}" is on this sheet. This tool can't sort by a table calculation. Available sort-by field captions: ${captions}.`,
+      });
+
+      it.each(['[pcto:sum:Sales:qk]', '[Superstore].[pcto:sum:Sales:qk]'])(
+        'refuses %s on a measure',
+        (sortByField) => {
+          expect(planSortByField(besideSum, { targetField, sortByField })).toEqual(
+            tableCalc(sortByField, 'Sales'),
+          );
+          expect(planSortByField(besideSum, { ...opts, sortByField })).toEqual(
+            tableCalc(sortByField, 'Sales'),
+          );
+        },
+      );
+
+      it.each(['Sales', '[sum:Sales:qk]'])('sorts by the plain measure for %s', (sortByField) => {
+        expect(planSortByField(besideSum, { targetField, sortByField })).toMatchObject(bySales);
+      });
+
+      it('refuses a measure whose only instance is one', () => {
+        expect(planSortByField(onlyQuick, sales)).toEqual(tableCalc('Sales', '(none)'));
+      });
+
+      it.each(['Availability', '[usr:Calculation_1:qk]'])(
+        'sorts by the plain calculated field for %s',
+        (sortByField) => {
+          expect(planSortByField(besideCalc, { ...opts, sortByField })).toMatchObject({
+            ok: true,
+            using,
+          });
+        },
+      );
+
+      it('refuses the quick table calculation on the calculated field', () => {
+        const sortByField = '[pcto:usr:Calculation_1:qk]';
+        expect(planSortByField(besideCalc, { ...opts, sortByField })).toEqual(
+          tableCalc(sortByField, 'Availability, Calculation_1, Sales'),
+        );
+      });
+
+      it('reads a closing tag with a space before the bracket', () => {
+        const spaced = (xml: string): string =>
+          xml.replaceAll('</column-instance>', '</column-instance >');
+        const sortByField = '[pcto:sum:Sales:qk]';
+        expect(planSortByField(spaced(besideSum), { targetField, sortByField })).toEqual(
+          tableCalc(sortByField, 'Sales'),
+        );
+        const plain = besideSum.replace(SALES_CI, SALES_CI.replace(' />', '></column-instance >'));
+        expect(
+          planSortByField(spaced(plain), { targetField, sortByField: '[sum:Sales:qk]' }),
+        ).toMatchObject(bySales);
+      });
+
+      it('reads a quick table calculation after an attribute holding "/>"', () => {
+        const noted = besideSum.replace(
+          "'quantitative'><table-calc",
+          "'quantitative' note='/>'><table-calc",
+        );
+        const sortByField = '[pcto:sum:Sales:qk]';
+        expect(planSortByField(noted, { targetField, sortByField })).toEqual(
+          tableCalc(sortByField, 'Sales'),
+        );
       });
     });
 
@@ -1296,8 +1683,13 @@ describe('planSortByField', () => {
   it.each(['Region', 'AGG(Sales)', 'SUM(Sales)', 'Missing Field'])(
     'falls back to sortByColumnRef when %s is refused',
     (sortByField) => {
+      // The binder declares the fallback field before it passes the ref.
+      const withProfit = BASE.replace(
+        SALES_CI,
+        SALES_CI + SALES_CI.replaceAll('Sales', 'Profit'),
+      ).replace(SALES_COL, SALES_COL + SALES_COL.replace('Sales', 'Profit'));
       expect(
-        planSortByFieldOnCategoricalAxis(BASE, {
+        planSortByFieldOnCategoricalAxis(withProfit, {
           sortByField,
           sortByColumnRef: '[Superstore].[sum:Profit:qk]',
           direction: 'DESC',

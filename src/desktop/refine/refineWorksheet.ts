@@ -179,47 +179,127 @@ function parseXml(xml: string, strict = false): Document | null {
   }
 }
 
-/** Read a single/double-quoted attribute value out of an element's attribute slice. */
-function attrVal(attrs: string, key: string): string {
-  const m = attrs.match(new RegExp(`\\b${key}=(?:'([^']*)'|"([^"]*)")`));
-  return m ? (m[1] ?? m[2] ?? '') : '';
+/** The index of the `>` that ends an open tag, scanning from `from`; -1 if it never ends. */
+function openTagEnd(xml: string, from: number): number {
+  let quote = '';
+  for (let i = from; i < xml.length; i++) {
+    const ch = xml[i];
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '>') {
+      return i;
+    }
+  }
+  return -1;
 }
 
-/** All `<column-instance>` declarations. `tableCalc` marks one with a `<table-calc>` child. */
-function parseColumnInstances(xml: string): ColumnInstance[] {
-  const out: ColumnInstance[] = [];
-  const re = /<column-instance\b([^>]*?)\/?>/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(xml)) !== null) {
-    const attrs = m[1];
-    const name = attrVal(attrs, 'name');
-    if (!name) continue;
-    const close = m[0].endsWith('/>') ? -1 : xml.indexOf('</column-instance>', re.lastIndex);
-    const body = close === -1 ? '' : xml.slice(re.lastIndex, close);
-    out.push({
-      name,
-      column: attrVal(attrs, 'column'),
-      derivation: attrVal(attrs, 'derivation'),
-      type: attrVal(attrs, 'type'),
-      tableCalc: /<table-calc\b/.test(body),
-    });
+interface OpenTag {
+  attrs: string;
+  end: number;
+  selfClosing: boolean;
+}
+
+/** Each `<tag …>` open tag in order, in one pass. The scan stops at an open tag that never ends. */
+function openTags(xml: string, tag: string): OpenTag[] {
+  const out: OpenTag[] = [];
+  const start = new RegExp(`<${tag}(?=[\\s/>])`, 'g');
+  while (start.test(xml)) {
+    const end = openTagEnd(xml, start.lastIndex);
+    if (end < 0) break;
+    const attrs = xml.slice(start.lastIndex, end);
+    out.push({ attrs, end: end + 1, selfClosing: attrs.endsWith('/') });
+    start.lastIndex = end + 1;
   }
   return out;
+}
+
+const ATTRIBUTE = /\s*(?:([^\s='"<>/]+)\s*=\s*(?:'([^']*)'|"([^"]*)")|\S)/gy;
+
+/** An attribute value from an open tag or its attribute text. Text inside a value is never an attribute. */
+function attrVal(attrs: string, key: string): string {
+  const tagName = attrs.match(/^\s*<[^\s/>]+/);
+  for (const m of attrs.slice(tagName ? tagName[0].length : 0).matchAll(ATTRIBUTE)) {
+    if (m[1] === undefined) break;
+    if (m[1] === key) return m[2] ?? m[3] ?? '';
+  }
+  return '';
+}
+
+/** Every attribute of an open tag's attribute text, or null when any of it isn't one `key='…'`/`key="…"`. */
+function readAttributes(attrs: string): Map<string, string> | null {
+  const out = new Map<string, string>();
+  for (const m of (attrs.endsWith('/') ? attrs.slice(0, -1) : attrs).matchAll(ATTRIBUTE)) {
+    if (m[1] === undefined || out.has(m[1])) return null;
+    out.set(m[1], m[2] ?? m[3] ?? '');
+  }
+  return out;
+}
+
+/** A worksheet cut out of its workbook loses the root's `xmlns:user` declaration, so declare it on the root. */
+function declareUserNamespace(xml: string): string {
+  const prolog = xml.match(
+    /^(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE(?:[^[\]>'"]|'[^']*'|"[^"]*"|\[(?:[^\]'"]|'[^']*'|"[^"]*")*\])*>)*/,
+  );
+  const rootName = /<[^\s/>!?]+/y;
+  rootName.lastIndex = prolog ? prolog[0].length : 0;
+  const root = xml.match(rootName);
+  if (!root) return xml;
+  const from = rootName.lastIndex;
+  const end = openTagEnd(xml, from);
+  if (end < 0 || attrVal(xml.slice(from, end), 'xmlns:user')) return xml;
+  return `${xml.slice(0, from)} xmlns:user='http://www.tableausoftware.com/xml/user'${xml.slice(from)}`;
+}
+
+const UNREADABLE_DECLARATION =
+  "this sheet has a field declaration (<column-instance>) this tool can't read, so it won't change the sheet.";
+
+/**
+ * All `<column-instance>` declarations, or null when any one can't be read (an open tag that
+ * never ends, swallows the next one, has no name, repeats an attribute, or holds text that
+ * isn't an attribute).
+ * `tableCalc` marks a name with a `<table-calc>` child in any declaration.
+ */
+function parseColumnInstances(xml: string): ColumnInstance[] | null {
+  const starts = (re: RegExp): number[] => Array.from(xml.matchAll(re), (m) => m.index ?? 0);
+  const closes = starts(/<\/column-instance\s*>/g);
+  const tableCalcs = starts(/<table-calc\b/g);
+  const tags = openTags(xml, 'column-instance');
+  if (tags.length !== starts(/<column-instance(?=[\s/>])/g).length) return null;
+  let close = 0;
+  let calc = 0;
+  const out: ColumnInstance[] = [];
+  for (const { attrs, end, selfClosing } of tags) {
+    while (close < closes.length && closes[close] < end) close++;
+    while (calc < tableCalcs.length && tableCalcs[calc] < end) calc++;
+    const read = readAttributes(attrs);
+    const name = read?.get('name');
+    if (!read || !name) return null;
+    out.push({
+      name,
+      column: read.get('column') ?? '',
+      derivation: read.get('derivation') ?? '',
+      type: read.get('type') ?? '',
+      // The body runs from the open tag to the next closing tag.
+      tableCalc:
+        !selfClosing &&
+        close < closes.length &&
+        calc < tableCalcs.length &&
+        tableCalcs[calc] < closes[close],
+    });
+  }
+  const tableCalcNames = new Set(out.filter((ci) => ci.tableCalc).map((ci) => ci.name));
+  return out.map((ci) => ({ ...ci, tableCalc: tableCalcNames.has(ci.name) }));
 }
 
 /** All field `<column>` declarations keyed by their internal field name. */
 function parseColumns(xml: string): Map<string, ColumnDefinition> {
   const out = new Map<string, ColumnDefinition>();
-  const re = /<column(?=[\s>/])([^>]*?)\/?>/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(xml)) !== null) {
-    const attrs = m[1];
+  for (const { attrs } of openTags(xml, 'column')) {
     const name = attrVal(attrs, 'name');
     if (!name) continue;
-    out.set(name, {
-      name,
-      caption: attrVal(attrs, 'caption'),
-    });
+    out.set(name, { name, caption: attrVal(attrs, 'caption') });
   }
   return out;
 }
@@ -305,9 +385,15 @@ function aggregateCalcPredicate(block: Element | null): (ci: ColumnInstance) => 
 
   function inspectColumn(name: string, seen: Set<string>): CalcVerdict {
     const matches = columns.filter((col) => col.getAttribute('name') === name);
-    if (matches.length !== 1) return 'unknown';
-    if (xpath.select1('.//table-calc', matches[0])) return 'table-calc';
-    const calculations = xpath.select('./calculation', matches[0]) as Element[];
+    const verdicts = matches.map((col) => inspectDeclaration(col, name, seen));
+    if (verdicts.includes('table-calc')) return 'table-calc';
+    // Two declarations of one name can't show which one Tableau reads.
+    return verdicts.length === 1 ? verdicts[0] : 'unknown';
+  }
+
+  function inspectDeclaration(col: Element, name: string, seen: Set<string>): CalcVerdict {
+    if (xpath.select1('.//table-calc', col)) return 'table-calc';
+    const calculations = xpath.select('./calculation', col) as Element[];
     if (!calculations.length) return userColumns.has(name) ? 'unknown' : 'ok';
 
     let verdict: CalcVerdict = calculations.length === 1 ? 'ok' : 'unknown';
@@ -353,15 +439,20 @@ function aggregateCalcPredicate(block: Element | null): (ci: ColumnInstance) => 
     const name = decodeXmlEntities(ci.name);
     const column = decodeXmlEntities(ci.column);
     const matches = instances.filter((instance) => instance.getAttribute('name') === name);
-    if (
-      matches.length !== 1 ||
-      matches[0].getAttribute('column') !== column ||
-      matches[0].getAttribute('derivation') !== ci.derivation ||
-      matches[0].getAttribute('type') !== ci.type
-    ) {
-      return 'unknown';
+    if (matches.some((instance) => xpath.select1('.//table-calc', instance))) return 'table-calc';
+    const exact =
+      matches.length === 1 &&
+      matches[0].getAttribute('column') === column &&
+      matches[0].getAttribute('derivation') === ci.derivation &&
+      matches[0].getAttribute('type') === ci.type;
+    // A quick table calc on another instance of this field leaves this instance plain.
+    if (exact) return inspectColumn(column, new Set([column]));
+    // Declarations that disagree prove nothing, but a table calc in any of them still counts.
+    const named = new Set([column, ...matches.map((instance) => instance.getAttribute('column'))]);
+    for (const col of named) {
+      if (col && inspectColumn(col, new Set([col])) === 'table-calc') return 'table-calc';
     }
-    return checkColumn(column, new Set());
+    return 'unknown';
   };
 }
 
@@ -435,7 +526,9 @@ function resolveCiByCaption(
       ? aggregateCalcPredicate(aggregateCalcXml())
       : undefined;
   const candidates = cis.filter((ci) =>
-    kind === 'target field' ? isDiscreteSortCi(ci) : isMeasureCi(ci) || calcVerdict?.(ci) === 'ok',
+    kind === 'target field'
+      ? isDiscreteSortCi(ci)
+      : (isMeasureCi(ci) && !ci.tableCalc) || calcVerdict?.(ci) === 'ok',
   );
   function refuseWithCaptions(reason: string): RefineRefusal {
     return refuse(
@@ -469,6 +562,9 @@ function resolveCiByCaption(
       return refuseWithCaptions(
         `${prefix} This tool can't sort by a calculated field with derivation="User".`,
       );
+    }
+    if (onSheet.every((ci) => ci.tableCalc)) {
+      return refuseWithCaptions(`${prefix} This tool can't sort by a table calculation.`);
     }
     return refuseWithCaptions(`${prefix} Pick a sort-by field from the available captions.`);
   }
@@ -620,6 +716,7 @@ export function planTopN(
   }
 
   const cis = parseColumnInstances(xml);
+  if (!cis) return refuse(UNREADABLE_DECLARATION);
   const unsupported = unsupportedConstruct(xml, cis);
   if (unsupported === 'calc') {
     return refuse(
@@ -721,7 +818,7 @@ function hasXmlSpecialChars(value: string): boolean {
 function planSortInsertion(xml: string, direction: SortDirection): SortPlan | null {
   const cis = parseColumnInstances(xml);
   // Out-of-envelope constructs (calc/set/param) or a table calc → do not guess.
-  if (unsupportedConstruct(xml, cis) !== null) return null;
+  if (!cis || unsupportedConstruct(xml, cis) !== null) return null;
   if (/<table-calc\b/.test(xml)) return null;
   // Dual-axis / layered marks show up as multiple panes; the simple bar has exactly one.
   if ((xml.match(/<pane\b/g) ?? []).length !== 1) return null;
@@ -870,7 +967,9 @@ function sortDependencies(
     const sources = new Set(data.map(({ ds }) => ds).filter(Boolean));
     if (opts.allowAggregateCalc && sources.size > 1) {
       const matches = data.flatMap(({ ds, xml }) =>
-        parseColumnInstances(xml).filter(matchesCaption(opts.sortByField, parseColumns(xml), ds)),
+        (parseColumnInstances(xml) ?? []).filter(
+          matchesCaption(opts.sortByField, parseColumns(xml), ds),
+        ),
       );
       if (matches.length && matches.every(isUserMeasure)) {
         return refuse(
@@ -897,6 +996,7 @@ function validateComputedSortShape(
       cis: ColumnInstance[];
       columns: Map<string, ColumnDefinition>;
       aggregateCalcXml?: () => Element | null;
+      calcBlock: () => Element | null;
       insertAt: number;
     } {
   const unsafeSortXml = stripSafeComputedSortForms(xml);
@@ -913,14 +1013,23 @@ function validateComputedSortShape(
   const deps = sortDependencies(xml, opts);
   if (!deps.ok) return deps;
   const cis = parseColumnInstances(deps.xml);
+  if (!cis) return refuse(UNREADABLE_DECLARATION);
   const columns = parseColumns(deps.xml);
   // Validate the full document, but only follow calculations inside the selected block.
-  const aggregateCalcXml = opts.allowAggregateCalc
-    ? () =>
-        parseXml(xml, true)?.getElementsByTagName('datasource-dependencies').item(deps.index) ??
-        null
-    : undefined;
-  return { ok: true, ds: deps.ds, cis, columns, aggregateCalcXml, insertAt: deps.insertAt };
+  const calcBlock = (): Element | null =>
+    parseXml(declareUserNamespace(xml), true)
+      ?.getElementsByTagName('datasource-dependencies')
+      .item(deps.index) ?? null;
+  const aggregateCalcXml = opts.allowAggregateCalc ? calcBlock : undefined;
+  return {
+    ok: true,
+    ds: deps.ds,
+    cis,
+    columns,
+    aggregateCalcXml,
+    calcBlock,
+    insertAt: deps.insertAt,
+  };
 }
 
 function planComputedSortByRefs(
@@ -1114,10 +1223,26 @@ export function planSortByFieldOnCategoricalAxis(
     ds,
     aggregateCalcXml,
   );
-  // With the opt-in on, this planner judges calculations itself, so its refusal stands.
-  const fallback = opts.allowAggregateCalc ? undefined : opts.sortByColumnRef;
-  if (!('name' in sortBy) && !fallback?.startsWith(qualifiedCiRef(ds, ''))) return sortBy;
-  const using = 'name' in sortBy ? qualifiedCiRef(ds, sortBy.name) : fallback!;
+  let using: string;
+  if ('name' in sortBy) {
+    using = qualifiedCiRef(ds, sortBy.name);
+  } else {
+    // With the opt-in on, this planner judges calculations itself, so its refusal stands.
+    const fallback = opts.allowAggregateCalc ? undefined : opts.sortByColumnRef;
+    const sameRef = fallback ? cis.filter((c) => qualifiedCiRef(ds, c.name) === fallback) : [];
+    const ci = sameRef[0];
+    if (!ci || !(isMeasureCi(ci) || isUserMeasure(ci))) return sortBy;
+    const block = shape.calcBlock();
+    // A sheet the strict parser rejects can't show what any of its declarations is.
+    if (!block) return sortBy;
+    const calcVerdict = aggregateCalcPredicate(block);
+    if (sameRef.some((c) => c.tableCalc || calcVerdict(c) === 'table-calc')) {
+      return refuse(
+        `${JSON.stringify(opts.sortByField)} is a table calculation. This tool can't sort by a table calculation.`,
+      );
+    }
+    using = fallback!;
+  }
 
   const axisDims = rowDims.length > 0 ? rowDims : colDims;
   const target = axisDims[axisDims.length - 1];
