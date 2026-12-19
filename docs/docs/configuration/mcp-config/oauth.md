@@ -44,10 +44,10 @@ For more information, please see the
 ## Use your own identity provider (self-hosted only)
 
 A self-hosted MCP server can accept access tokens from your own OAuth or OpenID Connect identity
-provider (IdP) instead of Tableau. The MCP server checks each token, reads the Tableau username from
-one claim, and signs in to Tableau as that user with [Direct Trust](authentication/direct-trust.md).
-This mode is not available for hosted Tableau MCP. It is an interim option for self-hosted
-deployments and may change or be removed in a later release.
+provider (IdP) instead of Tableau. The MCP server checks each token and reads the Tableau username
+from the [configured claim](#oauth_external_username_claim_name). This mode is not available for
+hosted Tableau MCP. It is an interim option for self-hosted deployments and may change or be removed
+in a later release.
 
 To set it up:
 
@@ -56,7 +56,10 @@ To set it up:
   `iss` are rejected.
 - Set [`OAUTH_EXTERNAL_DISCOVERY`](#oauth_external_discovery) to `true` (JWTs: access tokens or
   OpenID Connect ID tokens, with the keys read from your IdP's OpenID Connect discovery document).
-- Set [`AUTH`](#auth) to `direct-trust` with `{OAUTH_USERNAME}` in `JWT_SUB_CLAIM`.
+- Set [`AUTH`](#auth) to `oauth` if Tableau trusts the same external authorization server and
+  accepts the original JWT. Configure the same username claim on both servers. For
+  [Direct Trust](authentication/direct-trust.md), set `AUTH=direct-trust` with `{OAUTH_USERNAME}` in
+  `JWT_SUB_CLAIM`.
 - Have your IdP set the token's `aud` to this server's resource identifier: the
   [`OAUTH_RESOURCE_URI`](#oauth_resource_uri) origin with the `/tableau-mcp` path, or a value in
   [`OAUTH_GLOBAL_RESOURCE_URIS`](#oauth_global_resource_uris). Clients request it with the
@@ -71,6 +74,11 @@ To set it up:
   The audience is then the only check that ties a token to this server, so do this only when every
   accepted audience is unique to this server.
 
+With `AUTH=oauth`, the MCP server forwards the original JWT signed by your IdP to Tableau. It
+cannot narrow the JWT's scopes for individual tool calls. Configure your IdP to grant only the
+MCP scopes and Tableau API scopes your tools need. The `tableau:mcp:*` wildcard covers MCP scopes
+only.
+
 :::info[Upgrading]
 
 The server now advertises `tableau:mcp:*` in place of the individual `tableau:mcp:…` scopes, so
@@ -83,9 +91,10 @@ scopes keep working.
 
 :::warning
 
-Pick a [username claim](#oauth_external_username_claim_name) that never changes and that users can't
-edit, such as `sub` (the default). Avoid `email` or `preferred_username` unless your IdP guarantees
-them: whoever controls the claim value signs in to Tableau as that user.
+Pick a [username claim](#oauth_external_username_claim_name) that uniquely identifies each user,
+never changes, and cannot be edited by users. The default is `sub`. Use `email` or
+`preferred_username` only if your IdP guarantees these properties. Whoever controls the claim value
+signs in to Tableau as that user.
 
 :::
 
@@ -451,6 +460,9 @@ The name of the token claim to use as the Tableau username. The claim's value mu
 string, or a whole number from 0 to 9007199254740991, which is used as its decimal string. `sub`
 itself must be a non-empty string, so a number works only in a custom username claim. Surrounding
 spaces in the name are trimmed, and an empty name falls back to `sub`.
+
+With `AUTH=oauth`, use the same claim Tableau uses for sign-in. The MCP server forwards the original
+JWT unchanged. If Tableau requires a string, configure your IdP to issue the claim as a string.
 
 - Default: `sub`
 
