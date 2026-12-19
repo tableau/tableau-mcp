@@ -1,3 +1,4 @@
+import invariant from '../../../../utils/invariant.js';
 import { queryDatasourceToolDescription20253 } from './queryDescription.2025.3.js';
 import { queryDatasourceToolDescription20261 } from './queryDescription.2026.1.js';
 import { queryDatasourceToolDescription20263 } from './queryDescription.2026.3.js';
@@ -65,6 +66,63 @@ const EMBEDDED_DATASOURCE = [
   'also pass `workbookLuid`',
 ];
 
+// Keep the actionable part of each rule. Check the filter examples as data below.
+const QUERY_RULES = [
+  'Pass "query" as a JSON object, never as a string',
+  'Every "fields" entry with "calculation" needs "fieldCaption" set to a NEW name',
+  'ISNULL([X]) or NOT ISNULL([X])',
+  'SQL "IS NULL" / "IS NOT NULL" is a syntax error',
+  'SUM([Sales]) / MIN({FIXED [Region] : SUM([Sales])})',
+  'need "tableCalculation" with "tableCalcType": "CUSTOM"',
+  'One filter per field',
+  'Merge two CONDITIONs into one calculation',
+  'Drop nulls with a SET filter, "values": [null], "exclude": true, except on a field with a CONDITION or TOP filter',
+  'use one QUANTITATIVE_DATE range (YYYY-MM-DD)',
+  'On a datetime field filter {"calculation": "DATE([X])"}; a raw maxDate is midnight and drops that day',
+  'SET filters need at least one value; omit an empty one',
+  'sortDirection and sortPriority go on a field, not on "query"',
+  'Parameters go inside "query"; "limit" stays outside it',
+  'binSize works only on measure fields',
+];
+
+// 2026.1 text that 2026.3 drops or shortens to make room for its query rules, each because the
+// rules or another example in the description already state it.
+const TRIMMED_BY_QUERY_RULES: Array<[string, string]> = [
+  [
+    'Group continuous data into discrete ranges:\n```json\n{ "fieldCaption": "Sales", "binSize": 1000, "fieldAlias": "Sales Range" }\n```\n',
+    'Group continuous data into discrete ranges. See Bins below.\n',
+  ],
+  [
+    'See Table Calculations below.\n```json\n{\n  "fieldCaption": "Sales",\n  "function": "SUM",\n  "fieldAlias": "Sales Rank",\n  "tableCalculation": { "tableCalcType": "RANK", "dimensions": [{ "fieldCaption": "Category" }] }\n}\n```\n',
+    'See Table Calculations below.\n',
+  ],
+  [
+    'Keep dimension values whose aggregate meets a condition, e.g. customers with more than $1,000 in sales. Provide exactly one of `condition` or `calculation`:\n```json\n{\n  "field": { "fieldCaption": "Customer Name" },\n  "filterType": "CONDITION",\n  "condition": { "fieldCaption": "Sales", "function": "SUM", "comparison": ">", "value": 1000 }\n}\n```\n`comparison`',
+    'See Query rules for an example. Provide exactly one of `condition` or `calculation`. `comparison`',
+  ],
+  [
+    '- **CUSTOM** - Use with a `calculation` written with table calculation functions such as RANK, RUNNING_SUM, WINDOW_AVG, or LOOKUP, or to query',
+    '- **CUSTOM** - Use with a `calculation`, or to query',
+  ],
+  [
+    'With a `calculation`, set `tableCalcType` to CUSTOM, give the field a new `fieldCaption`, and omit `function`:',
+    'With a `calculation`, omit `function`:',
+  ],
+  ['- **A `calculation` requires CUSTOM** - Other types use `fieldCaption` and `function`\n', ''],
+  [
+    '- **Cannot override existing bin fields** - If a bin field already exists in the datasource, query it without binSize',
+    '- **Cannot override existing bin fields** - Query them without binSize',
+  ],
+  [
+    '- **Measure fields only** - Can only bin numeric/quantitative fields',
+    '- **Measure fields only**',
+  ],
+  [
+    'If a bin field already exists in the datasource (e.g., "Profit (bin)"), query it as a regular dimension field:',
+    'Query an existing bin field (e.g., "Profit (bin)") as a regular dimension field:',
+  ],
+];
+
 describe('query-datasource descriptions', () => {
   it.each(variants)('%s keeps the facts every server version needs', (_name, text) => {
     for (const fact of EVERY_VARIANT) expect(text).toContain(fact);
@@ -103,14 +161,58 @@ describe('query-datasource descriptions', () => {
     }
   });
 
-  it('2026.1 and 2026.3 differ only in the opening paragraph and the withNewSession version note', () => {
-    const body = (text: string): string => text.split('\n').slice(3).join('\n');
-    expect(body(queryDatasourceToolDescription20263)).toBe(
-      body(queryDatasourceToolDescription20261).replace(
-        ', and `withNewSession` (Tableau 2026.2 or later).',
-        ', `withNewSession`.',
-      ),
+  const start = queryDatasourceToolDescription20263.indexOf('## Query rules');
+  const end = queryDatasourceToolDescription20263.indexOf('\n\n', start);
+  const rules = queryDatasourceToolDescription20263.slice(start, end);
+
+  // Some clients show only the opening of a long tool description.
+  it('keeps the complete 2026.3 query rules within the first 2,000 characters', () => {
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    expect(end).toBeLessThanOrEqual(2_000);
+    for (const rule of QUERY_RULES) expect(rules).toContain(rule);
+  });
+
+  it('shows how to exclude nulls without adding a second filter on the CONDITION field', () => {
+    function filterAfter(instruction: string): unknown {
+      const json = rules
+        .split(instruction)[1]
+        ?.trimStart()
+        .match(/^\{.*\}/)?.[0];
+      invariant(json, `Expected a filter example after "${instruction}"`);
+      return JSON.parse(json);
+    }
+
+    expect(
+      filterAfter('Use a CONDITION filter with comparison and value INSIDE "condition":'),
+    ).toEqual({
+      field: { fieldCaption: 'Customer ID' },
+      filterType: 'CONDITION',
+      condition: { fieldCaption: 'Order ID', function: 'COUNTD', comparison: '>=', value: 10 },
+    });
+    expect(filterAfter('CONDITION and TOP keep a passing null member; drop it with')).toEqual({
+      field: { calculation: 'NOT ISNULL([Customer ID])' },
+      filterType: 'SET',
+      values: [true],
+      context: true,
+    });
+  });
+
+  it('2026.1 and 2026.3 differ only in the opening, the text the query rules replace, and the withNewSession version note', () => {
+    // The opening holds the 2026.3-only query rules and embedded datasource guidance.
+    const body = (text: string): string => {
+      const start = text.indexOf('\n## Error Prevention\n');
+      expect(start).toBeGreaterThan(-1);
+      return text.slice(start);
+    };
+    const expected = TRIMMED_BY_QUERY_RULES.reduce((text, [from, to]) => {
+      expect(text).toContain(from);
+      return text.replace(from, to);
+    }, body(queryDatasourceToolDescription20261)).replace(
+      ', and `withNewSession` (Tableau 2026.2 or later).',
+      ', `withNewSession`.',
     );
+    expect(body(queryDatasourceToolDescription20263)).toBe(expected);
   });
 
   // Claude Code cuts MCP tool descriptions longer than this when tool search is on.
@@ -125,7 +227,8 @@ describe('query-datasource descriptions', () => {
   it.each([
     ['2025.3', queryDatasourceToolDescription20253, 14_493],
     ['2026.1', queryDatasourceToolDescription20261, 14_712],
-    ['2026.3', queryDatasourceToolDescription20263, 15_530],
+    // Raised from 15_530 for the query rules block, net of the duplicates it replaced.
+    ['2026.3', queryDatasourceToolDescription20263, 16_377],
     ['default', queryDatasourceToolDescription, 8_089],
   ])('%s is pinned to its measured size', (_name, text, length) => {
     expect(text).toHaveLength(length);

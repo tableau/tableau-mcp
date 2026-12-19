@@ -685,12 +685,17 @@ export class WebMcpServer extends Server {
     tool: WebTool<any>,
     toolCallback: WebToolRegistrationCallback,
   ): Promise<void> => {
+    const schema = toStandardSchema(await Provider.from(tool.paramsSchema));
+    const inputSchema =
+      schema && tool.compactInputSchema && this.ownsMcpServer
+        ? tool.compactInputSchema(schema)
+        : schema;
     this.mcpServer.registerTool(
       tool.name,
       {
         title: await Provider.from(tool.title),
         description: await Provider.from(tool.description),
-        inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
+        inputSchema,
         annotations: await Provider.from(tool.annotations),
         _meta: await Provider.from(tool.meta),
       },
