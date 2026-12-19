@@ -11,20 +11,45 @@ import { getShowWorksheetDataTool } from '../../../../tools/desktop/api/showWork
 import { getMockRequestHandlerExtra } from '../../../../tools/desktop/toolContext.mock.js';
 import { Provider } from '../../../../utils/provider.js';
 import { WORKSHEET_PREVIEW_MAX_ROWS } from '../../../../utils/worksheetPreviewRows.js';
+import { WORKSHEET_VIEW_TOOLS } from '../../../../utils/worksheetViewTools.js';
 
-const app = vi.hoisted(() => ({
-  sendMessage: vi.fn(),
-  connect: vi.fn().mockResolvedValue(undefined),
-  callServerTool: vi.fn(),
-  getHostCapabilities: vi.fn(),
-  updateModelContext: vi.fn(),
-  ontoolresult: vi.fn<(result: CallToolResult) => void>(),
-}));
+// Each launch resets the mock, so keep a copy of the view's calls outside its history.
+const viewCalls = vi.hoisted(() => new Array<{ name: string }>());
+const app = vi.hoisted(() => {
+  const recorded = (
+    pick: (args: any[]) => { name: string } | undefined,
+  ): ReturnType<typeof vi.fn> =>
+    new Proxy(vi.fn(), {
+      apply(target, thisArg, args): unknown {
+        const params = pick(args);
+        if (params) viewCalls.push({ ...params, name: params.name });
+        return Reflect.apply(target, thisArg, args);
+      },
+    });
+  const rawToolCall = ([message]: any[]): { name: string } | undefined =>
+    message?.method === 'tools/call' ? (message.params ?? {}) : undefined;
+  return {
+    sendMessage: vi.fn(),
+    connect: vi.fn().mockResolvedValue(undefined),
+    callServerTool: recorded(([params]) => params ?? {}),
+    request: recorded(rawToolCall),
+    notification: recorded(rawToolCall),
+    getHostCapabilities: vi.fn(),
+    updateModelContext: vi.fn(),
+    ontoolresult: vi.fn<(result: CallToolResult) => void>(),
+  };
+});
 vi.mock('@modelcontextprotocol/ext-apps', () => ({
   App: vi.fn().mockImplementation(function () {
     return app;
   }),
 }));
+
+afterAll(() => {
+  for (const { name } of viewCalls) {
+    expect(WORKSHEET_VIEW_TOOLS).toContain(name);
+  }
+});
 
 const worksheet = { id: '{A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D}', name: 'Sales by region' };
 const literal = '<b>West</b>';
@@ -102,6 +127,7 @@ describe('worksheet view', () => {
       },
     };
     expect(app.callServerTool.mock.calls).toEqual([[expected]]);
+    expect(viewCalls.at(-1)).toEqual(expected);
     await vi.waitFor(() => expect(document.querySelector('button')!.disabled).toBe(false));
     return launch;
   }

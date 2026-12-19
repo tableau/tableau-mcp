@@ -5,6 +5,7 @@ import { App } from '@modelcontextprotocol/ext-apps';
 import pkg from '../../../../../package.json';
 import { aggregateFunction } from '../../../../utils/summaryColumnName.js';
 import { WORKSHEET_PREVIEW_MAX_ROWS } from '../../../../utils/worksheetPreviewRows.js';
+import type { WORKSHEET_VIEW_TOOLS } from '../../../../utils/worksheetViewTools.js';
 import { askModel, validLaunch } from './askModel.js';
 import { contextText, type PreviewShown } from './modelContext.js';
 
@@ -226,7 +227,7 @@ async function refresh(current: Target): Promise<void> {
   status.textContent = 'Reading from Desktop…';
   try {
     const result = await app.callServerTool({
-      name: 'get-summary-data',
+      name: 'get-summary-data' satisfies (typeof WORKSHEET_VIEW_TOOLS)[number],
       arguments: { ...current },
     });
     if (target !== current) return;
