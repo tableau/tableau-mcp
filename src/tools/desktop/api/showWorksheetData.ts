@@ -5,6 +5,10 @@ import { z } from 'zod';
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { McpToolError, UnknownError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
+import {
+  WORKSHEET_PREVIEW_DEFAULT_ROWS,
+  WORKSHEET_PREVIEW_MAX_ROWS,
+} from '../../../utils/worksheetPreviewRows.js';
 import type { ToolName } from '../../toolName.js';
 import { DesktopTool } from '../tool.js';
 import { columnName, fetchWorksheetSummaryData, repeatMessage } from './summaryDataCore.js';
@@ -18,9 +22,11 @@ const paramsSchema = {
     .number()
     .int()
     .min(1)
-    .max(50)
+    .max(WORKSHEET_PREVIEW_MAX_ROWS)
     .optional()
-    .describe('Rows to preview. Default 20, maximum 50.'),
+    .describe(
+      `Rows to preview. Default ${WORKSHEET_PREVIEW_DEFAULT_ROWS}, maximum ${WORKSHEET_PREVIEW_MAX_ROWS}.`,
+    ),
 };
 
 function rowLabel(count: number): string {
@@ -50,7 +56,7 @@ export const getShowWorksheetDataTool = (
       openWorldHint: false,
     },
     callback: async (args, extra): Promise<CallToolResult> => {
-      const { session, worksheet, maxRows = 20 } = args;
+      const { session, worksheet, maxRows = WORKSHEET_PREVIEW_DEFAULT_ROWS } = args;
       return await tool.logAndExecute({
         extra,
         args,

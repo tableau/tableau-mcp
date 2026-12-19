@@ -12,6 +12,7 @@ import * as sessionResolution from '../../../desktop/session/sessionResolution.j
 import { DesktopApiVersionTooOldError } from '../../../errors/mcpToolError.js';
 import * as logger from '../../../logging/logger.js';
 import { Provider } from '../../../utils/provider.js';
+import { WORKSHEET_PREVIEW_MAX_ROWS } from '../../../utils/worksheetPreviewRows.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import { getShowWorksheetDataTool } from './showWorksheetData.js';
 
@@ -80,11 +81,15 @@ describe('show-worksheet-data', () => {
       {},
       { worksheet: ' ' },
       { worksheet: 'Sales', maxRows: 0 },
-      { worksheet: 'Sales', maxRows: 51 },
+      { worksheet: 'Sales', maxRows: WORKSHEET_PREVIEW_MAX_ROWS + 1 },
     ]) {
       expect(schema.safeParse(input).success).toBe(false);
     }
     expect(schema.safeParse({ worksheet: 'Sales' }).success).toBe(true);
+    expect(
+      schema.safeParse({ worksheet: 'Sales', maxRows: WORKSHEET_PREVIEW_MAX_ROWS }).success,
+    ).toBe(true);
+    expect(schema.shape.maxRows.description).toBe('Rows to preview. Default 200, maximum 500.');
   });
 
   it('lists the available sheets on a bad name without reading cells', async () => {
@@ -334,7 +339,7 @@ describe('show-worksheet-data', () => {
           truncated: false,
           note: 'Call get-summary-data for values.',
           rowCount: 1,
-          maxRows: 20,
+          maxRows: 200,
         });
         expect(JSON.stringify(result.content)).toContain('Call get-summary-data for values');
       }

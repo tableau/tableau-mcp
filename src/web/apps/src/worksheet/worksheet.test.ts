@@ -10,6 +10,7 @@ import { getSummaryDataTool } from '../../../../tools/desktop/api/getSummaryData
 import { getShowWorksheetDataTool } from '../../../../tools/desktop/api/showWorksheetData.js';
 import { getMockRequestHandlerExtra } from '../../../../tools/desktop/toolContext.mock.js';
 import { Provider } from '../../../../utils/provider.js';
+import { WORKSHEET_PREVIEW_MAX_ROWS } from '../../../../utils/worksheetPreviewRows.js';
 
 const app = vi.hoisted(() => ({
   connect: vi.fn().mockResolvedValue(undefined),
@@ -41,6 +42,8 @@ const request = {
   name: 'get-summary-data',
   arguments: { session: '123', worksheetName: worksheet.id, maxRows: 3 },
 };
+const cap = WORKSHEET_PREVIEW_MAX_ROWS;
+const distinctRows = Array.from({ length: cap + 1 }, (_, i) => [`Region-${i}`, i, i * 2]);
 
 describe('worksheet view', () => {
   beforeEach(async () => {
@@ -52,7 +55,10 @@ describe('worksheet view', () => {
     await import('./worksheet.js');
   });
 
-  async function show(data = summaryData): Promise<void> {
+  async function show(
+    data: { columns: typeof summaryData.columns; rows: unknown[][] } = summaryData,
+    maxRows = request.arguments.maxRows,
+  ): Promise<CallToolResult> {
     vi.spyOn(sessionResolution, 'resolveSession').mockReturnValue(Ok('123'));
     const executor = makeExecutorMock({
       listWorksheets: vi.fn().mockResolvedValue(Ok({ worksheets: [worksheet] })),
@@ -67,13 +73,16 @@ describe('worksheet view', () => {
       getExecutor: vi.fn().mockResolvedValue(executor),
     };
     const callback = await Provider.from(getShowWorksheetDataTool(extra.server).callback);
-    const launch = await callback({ worksheet: worksheet.name, maxRows: 3 }, extra);
+    const launch = await callback({ worksheet: worksheet.name, maxRows }, extra);
     const read = await Provider.from(getSummaryDataTool(extra.server).callback);
     app.callServerTool
       .mockReset()
       .mockImplementationOnce((input: typeof request) => read(input.arguments, extra));
     app.ontoolresult(launch);
+    const expected = { ...request, arguments: { ...request.arguments, maxRows } };
+    expect(app.callServerTool.mock.calls).toEqual([[expected]]);
     await vi.waitFor(() => expect(document.querySelector('button')!.disabled).toBe(false));
+    return launch;
   }
 
   afterEach(() => {
@@ -83,7 +92,6 @@ describe('worksheet view', () => {
 
   it('pins both reads and clears stale rows and title if refresh fails', async () => {
     await show();
-    expect(app.callServerTool.mock.calls).toEqual([[request]]);
     expect(document.querySelector('h1')!.textContent).toBe(worksheet.name);
     app.callServerTool.mockResolvedValueOnce({ isError: true, content: [] });
     const button = document.querySelector('button')!;
@@ -109,6 +117,47 @@ describe('worksheet view', () => {
     await show({ ...summaryData, rows: summaryData.rows.slice(0, 3) });
     expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
     expect(document.querySelector('[role="status"]')!.textContent).toBe('3 rows · 3 columns');
+  });
+
+  it('shows the full preview at the row limit and flags one more row', async () => {
+    const launch = await show({ ...summaryData, rows: distinctRows }, cap);
+    expect(launch.structuredContent).toMatchObject({ rowCount: cap, truncated: true });
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(cap);
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(
+      `${cap} rows · 3 columns · Preview limit reached`,
+    );
+  });
+
+  it('shows exactly the row limit without a warning when all rows fit', async () => {
+    const launch = await show({ ...summaryData, rows: distinctRows.slice(0, cap) }, cap);
+    expect(launch.structuredContent).toMatchObject({ rowCount: cap, truncated: false });
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(cap);
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(`${cap} rows · 3 columns`);
+  });
+
+  it('refuses a launch above the row limit without reading the worksheet', () => {
+    app.callServerTool.mockReset();
+    app.ontoolresult({
+      content: [],
+      structuredContent: { session: '123', worksheet, maxRows: cap + 1 },
+    });
+    expect(app.callServerTool).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(
+      'Could not open the preview. Run show-worksheet-data again.',
+    );
+  });
+
+  it('styles the preview as a bounded scroll box with a sticky header', async () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(join(__dirname, 'worksheet.css'), 'utf8');
+    document.body.append(style);
+    await show({ ...summaryData, rows: distinctRows }, cap);
+    const data = getComputedStyle(document.querySelector('#data')!);
+    expect(data.maxHeight).toBe('340px');
+    expect(data.overflow).toBe('auto');
+    const header = getComputedStyle(document.querySelector('th')!);
+    expect(header.position).toBe('sticky');
+    expect(header.top).toBe('0px');
   });
 
   it.each([
@@ -149,29 +198,8 @@ describe('worksheet view', () => {
       600 + i,
     ]);
     const rows = sheet.stack(layer);
-    vi.spyOn(sessionResolution, 'resolveSession').mockReturnValue(Ok('123'));
-    const executor = makeExecutorMock({
-      listWorksheets: vi.fn().mockResolvedValue(Ok({ worksheets: [worksheet] })),
-      getWorksheetSummaryData: vi
-        .fn()
-        .mockImplementation(async (_id, { maxRows }) =>
-          Ok({ columns, rows: rows.slice(0, maxRows) }),
-        ),
-    });
-    const extra = {
-      ...getMockRequestHandlerExtra(),
-      getExecutor: vi.fn().mockResolvedValue(executor),
-    };
-    const callback = await Provider.from(getShowWorksheetDataTool(extra.server).callback);
-    const launch = await callback({ worksheet: worksheet.name, maxRows: sheet.maxRows }, extra);
-    const read = await Provider.from(getSummaryDataTool(extra.server).callback);
-    app.callServerTool
-      .mockReset()
-      .mockImplementationOnce((input: typeof request) => read(input.arguments, extra));
-    app.ontoolresult(launch);
-    await vi.waitFor(() =>
-      expect(document.querySelector('[role="status"]')!.textContent).toBe(sheet.status),
-    );
+    const launch = await show({ columns, rows }, sheet.maxRows);
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(sheet.status);
     const shown = document.querySelectorAll('tbody tr').length;
     expect(launch.structuredContent).toMatchObject({ rowCount: shown, truncated: sheet.truncated });
   });
