@@ -7,7 +7,7 @@ import { McpToolError, UnknownError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
 import type { ToolName } from '../../toolName.js';
 import { DesktopTool } from '../tool.js';
-import { columnName, fetchWorksheetSummaryData } from './summaryDataCore.js';
+import { columnName, fetchWorksheetSummaryData, repeatMessage } from './summaryDataCore.js';
 
 const summaryTool: ToolName = 'get-summary-data';
 
@@ -64,8 +64,9 @@ export const getShowWorksheetDataTool = (
                 const summary = await fetchWorksheetSummaryData({
                   read,
                   worksheet,
-                  maxRows: maxRows + 1,
+                  maxRows,
                   materializeEmpty: true,
+                  dropRepeatedRows: true,
                 });
                 if (summary.isErr()) {
                   return summary.error.type === 'request'
@@ -74,14 +75,16 @@ export const getShowWorksheetDataTool = (
                 }
                 const { id, name } = summary.value.worksheet;
                 const columns = summary.value.columns.map(columnName);
-                const rowCount = summary.value.rows.slice(0, maxRows).length;
+                const { rows, truncated, repeatedRows } = summary.value;
+                const rowCount = rows.length;
                 return Ok({
                   worksheet: { id, name },
                   session: resolvedSession,
                   maxRows,
                   columns,
                   rowCount,
-                  truncated: summary.value.rows.length > maxRows,
+                  truncated,
+                  ...(repeatedRows && { repeatedRows }),
                   note:
                     rowCount === 0
                       ? 'No rows returned for this worksheet.'
@@ -97,16 +100,19 @@ export const getShowWorksheetDataTool = (
         getSuccessResult: (metadata) => {
           const preview = metadata.truncated
             ? `first ${rowLabel(metadata.rowCount)} (preview limit; the sheet may have more)`
-            : metadata.shape;
+            : metadata.truncated === null
+              ? `${metadata.shape} (the sheet may have more)`
+              : metadata.shape;
           const summary = [metadata.worksheet.name, preview, metadata.columns.join(', ')]
             .filter(Boolean)
             .join(' · ');
+          const repeat = metadata.repeatedRows ? repeatMessage(metadata.repeatedRows, false) : '';
           return {
             structuredContent: metadata,
             content: [
               {
                 type: 'text',
-                text: `${summary}. ${metadata.note}`,
+                text: [`${summary}.`, repeat, metadata.note].filter(Boolean).join(' '),
               },
             ],
           };

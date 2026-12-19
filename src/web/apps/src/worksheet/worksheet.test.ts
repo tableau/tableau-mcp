@@ -39,7 +39,7 @@ const summaryData = {
 };
 const request = {
   name: 'get-summary-data',
-  arguments: { session: '123', worksheetName: worksheet.id, maxRows: 4 },
+  arguments: { session: '123', worksheetName: worksheet.id, maxRows: 3 },
 };
 
 describe('worksheet view', () => {
@@ -109,6 +109,71 @@ describe('worksheet view', () => {
     await show({ ...summaryData, rows: summaryData.rows.slice(0, 3) });
     expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
     expect(document.querySelector('[role="status"]')!.textContent).toBe('3 rows · 3 columns');
+  });
+
+  it.each([
+    {
+      sheet: 'two layers that fit',
+      marks: 36,
+      stack: (layer: unknown[][]) => [...layer, ...[...layer].reverse()],
+      maxRows: 50,
+      status: '36 rows · 7 columns',
+      truncated: false,
+    },
+    {
+      // 42 rows: more than the launch reads at maxRows 20, fewer than a read at 21 would get.
+      sheet: 'three layers just past the limit',
+      marks: 14,
+      stack: (layer: unknown[][]) => [...layer, ...layer, ...layer],
+      maxRows: 20,
+      status: '20 rows · 7 columns · Preview limit reached',
+      truncated: true,
+    },
+  ])('agrees with the launch count when refreshing $sheet', async (sheet) => {
+    const columns = [
+      { name: 'Region', dataType: 'cstring' },
+      { name: 'Year', dataType: 'integer' },
+      { name: 'AGG(Rate)', dataType: 'real' },
+      { name: 'SUM(Hours)', dataType: 'real' },
+      { name: 'Category', dataType: 'cstring' },
+      { name: 'SUM(Sales)', dataType: 'real' },
+      { name: 'COUNT(Orders)', dataType: 'integer' },
+    ];
+    const layer = Array.from({ length: sheet.marks }, (_, i) => [
+      `Region-${i % 12}`,
+      2022 + Math.floor(i / 12),
+      0.125 + i / 100,
+      300.5 + i,
+      'Furniture',
+      8400.75 + i,
+      600 + i,
+    ]);
+    const rows = sheet.stack(layer);
+    vi.spyOn(sessionResolution, 'resolveSession').mockReturnValue(Ok('123'));
+    const executor = makeExecutorMock({
+      listWorksheets: vi.fn().mockResolvedValue(Ok({ worksheets: [worksheet] })),
+      getWorksheetSummaryData: vi
+        .fn()
+        .mockImplementation(async (_id, { maxRows }) =>
+          Ok({ columns, rows: rows.slice(0, maxRows) }),
+        ),
+    });
+    const extra = {
+      ...getMockRequestHandlerExtra(),
+      getExecutor: vi.fn().mockResolvedValue(executor),
+    };
+    const callback = await Provider.from(getShowWorksheetDataTool(extra.server).callback);
+    const launch = await callback({ worksheet: worksheet.name, maxRows: sheet.maxRows }, extra);
+    const read = await Provider.from(getSummaryDataTool(extra.server).callback);
+    app.callServerTool
+      .mockReset()
+      .mockImplementationOnce((input: typeof request) => read(input.arguments, extra));
+    app.ontoolresult(launch);
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="status"]')!.textContent).toBe(sheet.status),
+    );
+    const shown = document.querySelectorAll('tbody tr').length;
+    expect(launch.structuredContent).toMatchObject({ rowCount: shown, truncated: sheet.truncated });
   });
 
   it('uses singular labels for a single row and column', async () => {

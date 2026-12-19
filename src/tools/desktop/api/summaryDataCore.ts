@@ -160,6 +160,20 @@ export async function fetchWorksheetSummaryData({
   });
 }
 
+export function repeatMessage(repeats: RepeatedRows, canReadMore: boolean): string {
+  if ('copiesDropped' in repeats) {
+    const { timesEach, copiesDropped } = repeats;
+    return `Tableau returned every row exactly ${timesEach} times, usually one copy per mark layer (as on a dual-axis chart); the tool removed ${copiesDropped} ${copiesDropped === 1 ? 'copy' : 'copies'}.`;
+  }
+
+  const { copiesKept } = repeats;
+  const message = `${copiesKept} of the returned rows ${copiesKept === 1 ? 'repeats' : 'repeat'} an earlier row exactly (compared across every column the sheet returned). Check why before adding a column up.`;
+  return canReadMore
+    ? message +
+        ` Re-read with a larger maxRows (up to ${MAX_TOOL_ROWS}); copies from extra mark layers are removed when the whole response fits.`
+    : message;
+}
+
 const AGGREGATE_HEADER =
   /^(?:AGG|ATTR|SUM|AVG|MIN|MAX|MEDIAN|COUNT|COUNTD|CNT|CNTD|STDEV|STDEVP|VAR|VARP)\(.+\)$/i;
 

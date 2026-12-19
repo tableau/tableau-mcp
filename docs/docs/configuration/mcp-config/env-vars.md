@@ -1221,8 +1221,11 @@ default is off. Only the standalone Desktop server offers this tool, and only in
 include `get-summary-data`. The combined server ignores this setting.
 
 In a client that supports MCP Apps, the preview reads summary rows from Desktop. **Refresh from
-Desktop** reads the same worksheet again. The launch result contains worksheet metadata. A direct
-call to `get-summary-data` returns the values.
+Desktop** reads the same worksheet again. The launch result contains worksheet metadata, and its row
+count matches the rows the preview shows. When a layered chart returns each row once per layer and
+the whole response fits in twice `maxRows`, each row counts once and `repeatedRows` says how many
+copies were removed. Otherwise `repeatedRows` says how many of the counted rows repeat an earlier
+one. A direct call to `get-summary-data` returns the values.
 
 With this setting enabled, every Desktop tool not marked as read-only is limited to the model. Hosts
 that follow the MCP Apps spec then let views call only the read-only tools; the server can't enforce
