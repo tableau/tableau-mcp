@@ -124,6 +124,18 @@ export class FeatureDisabledError extends McpToolError {
   }
 }
 
+// Thrown before an external-JWT sign-in to a server outside the configured allowlist. The URL is a
+// destination, not a credential, and naming it helps the model correct itself.
+export class ServerNotAllowedError extends McpToolError {
+  constructor(server: string) {
+    super({
+      type: 'server-not-allowed',
+      message: `The Tableau server ${server} is not in this MCP server's configured server list.`,
+      statusCode: 403,
+    });
+  }
+}
+
 // Thrown when query-datasource targets an embedded (workbook) datasource on a site where
 // workbook-datasource querying isn't enabled. This is the EXPECTED response on non-enabled sites
 // (opt-in per site), not a rare edge case, so the message names the site-admin opt-in. statusCode
