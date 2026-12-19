@@ -5,6 +5,7 @@ import { App } from '@modelcontextprotocol/ext-apps';
 import pkg from '../../../../../package.json';
 import { aggregateFunction } from '../../../../utils/summaryColumnName.js';
 import { WORKSHEET_PREVIEW_MAX_ROWS } from '../../../../utils/worksheetPreviewRows.js';
+import { askModel, validLaunch } from './askModel.js';
 import { contextText, type PreviewShown } from './modelContext.js';
 
 type Target = { session: string; worksheetName: string; maxRows: number };
@@ -19,8 +20,104 @@ const app = new App({ name: 'Tableau worksheet', version: pkg.version });
 const title = document.querySelector('h1')!;
 const status = document.querySelector('p')!;
 const data = document.querySelector<HTMLElement>('#data')!;
-const button = document.querySelector('button')!;
+const button = document.querySelector<HTMLButtonElement>('#refresh')!;
 let target: Target | undefined;
+
+const ask = document.querySelector<HTMLElement>('#ask')!;
+const unavailable = document.querySelector<HTMLElement>('#unavailable')!;
+const sortControls = document.querySelector<HTMLElement>('#sort-controls')!;
+const field = document.querySelector<HTMLSelectElement>('#field')!;
+const direction = document.querySelector<HTMLSelectElement>('#direction')!;
+const sort = document.querySelector<HTMLButtonElement>('#sort')!;
+const top = document.querySelector<HTMLButtonElement>('#top')!;
+const consent = document.querySelector<HTMLElement>('#consent')!;
+const sent = document.querySelector<HTMLElement>('#sent')!;
+
+type Refine = {
+  id: string;
+  target?: { ref: string };
+  sortBy: { label: string }[];
+  topN: { ok: boolean };
+};
+
+function updateConsent(): void {
+  const order = direction.value === 'desc' ? 'largest' : 'smallest';
+  consent.textContent =
+    field.selectedIndex < 0
+      ? ''
+      : `Asks chat: sort by ${field.options[field.selectedIndex].textContent}, ${order} first.`;
+}
+
+function resetRequests(): void {
+  ask.hidden = unavailable.hidden = sortControls.hidden = top.hidden = true;
+  field.replaceChildren();
+  direction.value = 'desc';
+  sort.disabled = top.disabled = false;
+  consent.textContent = sent.textContent = '';
+  sort.onclick = top.onclick = null;
+}
+
+function prepareRequests(current: Target, refine: Refine | undefined): void {
+  if (!refine) return;
+  const launch = {
+    session: current.session,
+    worksheetId: current.worksheetName,
+    refineId: refine.id,
+  };
+  if (!validLaunch(launch)) return;
+  const options = refine.sortBy;
+  const canSort =
+    !!refine.target &&
+    Array.isArray(options) &&
+    options.length > 0 &&
+    options.every((option) => typeof option?.label === 'string');
+  if (!canSort && refine.topN?.ok !== true) return;
+  if (canSort) {
+    sortControls.hidden = false;
+    options.forEach(({ label }, i) => field.add(new Option(label, String(i + 1))));
+    updateConsent();
+  }
+  top.hidden = refine.topN?.ok !== true;
+
+  async function send(kind: 'sort' | 'top'): Promise<void> {
+    if (target !== current || ask.hidden || (kind === 'sort' ? sortControls.hidden : top.hidden))
+      return;
+    const text = askModel(
+      launch,
+      kind === 'top'
+        ? { kind }
+        : { kind, option: Number(field.value), count: options.length, direction: direction.value },
+    );
+    if (!text) return;
+    sent.textContent = '';
+    sort.disabled = top.disabled = true;
+    try {
+      const reply = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
+      if (target !== current || !reply) return;
+      sent.textContent = reply.isError ? 'Not sent.' : 'Sent to chat.';
+      if (kind === 'top' && !reply.isError) top.hidden = true;
+    } catch {
+      // Without a reply, delivery is unknown.
+    } finally {
+      if (target === current) sort.disabled = top.disabled = false;
+    }
+  }
+  sort.onclick = () => void send('sort');
+  top.onclick = () => void send('top');
+}
+
+function showRequests(): void {
+  if (sortControls.hidden && top.hidden) return;
+  try {
+    ask.hidden = !app.getHostCapabilities()?.message?.text;
+    unavailable.hidden = !ask.hidden;
+  } catch {
+    ask.hidden = true;
+  }
+}
+
+field.addEventListener('change', updateConsent);
+direction.addEventListener('change', updateConsent);
 
 function sendContext(current: Target, shown: PreviewShown): void {
   const text = contextText(current.session, current.worksheetName, shown);
@@ -125,6 +222,7 @@ function repeatNote(repeatedRows: unknown): string {
 
 async function refresh(current: Target): Promise<void> {
   button.disabled = true;
+  ask.hidden = unavailable.hidden = true;
   status.textContent = 'Reading from Desktop…';
   try {
     const result = await app.callServerTool({
@@ -142,6 +240,7 @@ async function refresh(current: Target): Promise<void> {
     if (!count) {
       status.textContent = 'No rows returned for this worksheet.';
       data.replaceChildren();
+      showRequests();
       sendContext(current, { kind: 'empty' });
       return;
     }
@@ -150,6 +249,7 @@ async function refresh(current: Target): Promise<void> {
     const limit = limitReached ? ' · Preview limit reached' : '';
     const columns = summaryData.columns.length;
     status.textContent = `${count} ${count === 1 ? 'row' : 'rows'} · ${columns} ${columns === 1 ? 'column' : 'columns'}${repeatNote(repeatedRows)}${limit}`;
+    showRequests();
     sendContext(current, { kind: 'rows', rows: count, columns, limitReached });
   } catch {
     if (target !== current) return;
@@ -169,10 +269,14 @@ button.addEventListener('click', () => {
 
 app.ontoolresult = ({ isError, structuredContent }) => {
   target = undefined;
+  resetRequests();
   button.disabled = true;
   data.replaceChildren();
   title.textContent = 'Worksheet preview';
-  const { session, worksheet, maxRows } = (structuredContent ?? {}) as Record<string, unknown>;
+  const { session, worksheet, maxRows, refine } = (structuredContent ?? {}) as Record<
+    string,
+    unknown
+  >;
   if (
     isError ||
     typeof session !== 'string' ||
@@ -189,6 +293,7 @@ app.ontoolresult = ({ isError, structuredContent }) => {
     return;
   }
   target = { session, worksheetName: worksheet.id, maxRows };
+  prepareRequests(target, refine as Refine | undefined);
   void refresh(target);
 };
 

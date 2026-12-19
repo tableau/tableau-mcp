@@ -8,12 +8,21 @@ const GUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 // Desktop worksheet ids are GUIDs; anything else could be text from the workbook file.
 const WORKSHEET_ID = new RegExp(`^(?:\\{${GUID}\\}|${GUID})$`, 'i');
 
+export function validPreview(session: string, worksheetId: string): boolean {
+  return (
+    typeof session === 'string' &&
+    typeof worksheetId === 'string' &&
+    SESSION.test(session) &&
+    WORKSHEET_ID.test(worksheetId)
+  );
+}
+
 export function contextText(
   session: string,
   worksheetId: string,
   shown: PreviewShown,
 ): string | undefined {
-  if (!SESSION.test(session) || !WORKSHEET_ID.test(worksheetId)) return undefined;
+  if (!validPreview(session, worksheetId)) return undefined;
 
   const preview = `The worksheet preview (session ${session}, worksheet id ${worksheetId})`;
   if (shown.kind === 'failed')

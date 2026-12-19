@@ -13,6 +13,7 @@ const EXTRA_FILES = [
   // Binder blocker codes and bind explanations are built here and surfaced unchanged
   // through bind-template results.
   'src/desktop/binder/explicit-bind.ts',
+  'src/web/apps/src/worksheet/askModel.ts',
 ] as const;
 
 const CONDITIONAL_TOOLS = ['apply-workbook', 'apply-dashboard'] as const;

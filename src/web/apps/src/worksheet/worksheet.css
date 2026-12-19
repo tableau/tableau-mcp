@@ -137,3 +137,34 @@ tr:hover {
 .negative {
   background: var(--negative);
 }
+
+[hidden] {
+  display: none !important;
+}
+#ask,
+#sort-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+#ask,
+#sent:not(:empty) {
+  margin-bottom: 12px;
+}
+#sort-controls {
+  flex: 1 1 340px;
+  min-width: 0;
+}
+select {
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 9px;
+  font: inherit;
+}
+#consent {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
