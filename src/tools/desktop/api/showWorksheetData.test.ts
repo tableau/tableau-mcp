@@ -74,6 +74,12 @@ describe('show-worksheet-data', () => {
     return result;
   }
 
+  it('describes requests to show sheet data and excludes cell values from the response', () => {
+    const tool = getShowWorksheetDataTool(getMockRequestHandlerExtra().server);
+    expect(tool.description).toContain('show or see sheet data');
+    expect(tool.description).toContain('not cell values');
+  });
+
   it('requires a worksheet and bounds the number of rows', async () => {
     const tool = getShowWorksheetDataTool(getMockRequestHandlerExtra().server);
     const schema = z.object(await Provider.from(tool.paramsSchema));
