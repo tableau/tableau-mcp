@@ -7,6 +7,7 @@ import pkg from '../../../../../package.json';
 type Target = { session: string; worksheetName: string; maxRows: number };
 type Summary = {
   worksheet: { id: string; name: string };
+  truncated: boolean | null;
   summaryData: { columns: { name?: string; dataType?: string }[]; rows: unknown[][] };
 };
 
@@ -89,15 +90,15 @@ async function refresh(current: Target): Promise<void> {
   try {
     const result = await app.callServerTool({
       name: 'get-summary-data',
-      arguments: { ...current, maxRows: current.maxRows + 1 },
+      arguments: { ...current },
     });
     if (target !== current) return;
     const block = result.content[0];
     if (result.isError || block?.type !== 'text') throw new Error();
-    const { worksheet, summaryData } = JSON.parse(block.text) as Summary;
+    const { worksheet, truncated, summaryData } = JSON.parse(block.text) as Summary;
     if (worksheet.id !== current.worksheetName) throw new Error();
     title.textContent = worksheet.name;
-    const rows = summaryData.rows.slice(0, current.maxRows);
+    const { rows } = summaryData;
     const count = rows.length;
     if (!count) {
       status.textContent = 'No rows returned for this worksheet.';
@@ -105,7 +106,7 @@ async function refresh(current: Target): Promise<void> {
       return;
     }
     render({ columns: summaryData.columns, rows });
-    const limit = summaryData.rows.length > current.maxRows ? ' · Preview limit reached' : '';
+    const limit = truncated === true ? ' · Preview limit reached' : '';
     const columns = summaryData.columns.length;
     status.textContent = `${count} ${count === 1 ? 'row' : 'rows'} · ${columns} ${columns === 1 ? 'column' : 'columns'}${limit}`;
   } catch {
