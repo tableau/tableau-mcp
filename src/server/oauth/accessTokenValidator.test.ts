@@ -705,19 +705,33 @@ describe('ExternalAccessTokenValidator', () => {
         .sign(key);
     }
 
-    it('maps a verified token to an ExternalJwt identity', async () => {
+    it.each([
+      [undefined, 'jdoe@example.com'],
+      ['tableau_username', 'jdoe'],
+    ])('maps an ExternalJwt identity with username claim %s', async (claimName, username) => {
       vi.stubEnv('AUTH', 'oauth');
-      const token = await sign(rfc9068Claims());
+      vi.stubEnv('OAUTH_EXTERNAL_USERNAME_CLAIM_NAME', claimName);
+      const token = await sign(rfc9068Claims({ tableau_username: 'jdoe' }));
 
       const result = await new ExternalAccessTokenValidator({ getKey }).validate(token);
 
       expect(result.unwrap().extra).toEqual({
         type: 'ExternalJwt',
         raw: token,
-        username: 'jdoe@example.com',
+        username,
         server: 'https://my-tableau-server.com',
         siteName: 'tc25',
       });
+    });
+
+    it('rejects an ExternalJwt when the configured username claim is missing', async () => {
+      vi.stubEnv('AUTH', 'oauth');
+      vi.stubEnv('OAUTH_EXTERNAL_USERNAME_CLAIM_NAME', 'tableau_username');
+      const token = await sign(rfc9068Claims());
+
+      const result = await new ExternalAccessTokenValidator({ getKey }).validate(token);
+
+      expect(errorOf(result)).toBe(INVALID_TOKEN_ERROR);
     });
 
     it('maps a verified token to the legacy Direct Trust identity', async () => {
