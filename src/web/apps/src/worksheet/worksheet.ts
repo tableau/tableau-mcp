@@ -3,6 +3,7 @@ import './worksheet.css';
 import { App } from '@modelcontextprotocol/ext-apps';
 
 import pkg from '../../../../../package.json';
+import { aggregateFunction } from '../../../../utils/summaryColumnName.js';
 import { WORKSHEET_PREVIEW_MAX_ROWS } from '../../../../utils/worksheetPreviewRows.js';
 import { contextText, type PreviewShown } from './modelContext.js';
 
@@ -31,9 +32,15 @@ function sendContext(current: Target, shown: PreviewShown): void {
   }
 }
 
-function format(v: unknown): string {
+const measureFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const labelFormat = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 2,
+  useGrouping: false,
+});
+
+function format(v: unknown, isMeasure: boolean): string {
   return typeof v === 'number' && Number.isFinite(v)
-    ? v.toLocaleString(undefined, { maximumFractionDigits: 2 })
+    ? (isMeasure ? measureFormat : labelFormat).format(v)
     : String(v ?? '—');
 }
 
@@ -46,16 +53,20 @@ function render({ columns, rows }: Summary['summaryData']): void {
       ? /^(real|integer|int|double|float|number|decimal)$/i.test(dataType)
       : rows.some((row) => typeof row[index] === 'number'),
   );
-  const measure = numeric.indexOf(true);
-  const values = rows.map((row) => {
-    const value = row[measure];
+  const measures = columns.map(({ name }, index) => {
+    const aggregate = aggregateFunction(name ?? '');
+    return numeric[index] && aggregate !== undefined && aggregate !== 'ATTR';
+  });
+  const barColumn = measures.indexOf(true);
+  const barValues = barColumn === -1 ? [] : rows.map((row) => row[barColumn]);
+  const values = barValues.map((value) => {
     if (typeof value === 'number') return value;
     if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value)))
       return Number(value);
     return 0;
   });
   // Reserve equal label space so a shorter number cannot lengthen its bar.
-  const labelWidth = Math.max(...rows.map((row) => format(row[measure]).length));
+  const labelWidth = Math.max(0, ...barValues.map((value) => format(value, true).length));
   const low = Math.min(0, ...values);
   const range = Math.max(0, ...values) - low || 1;
   columns.forEach((column, index) => {
@@ -74,8 +85,8 @@ function render({ columns, rows }: Summary['summaryData']): void {
       const value = row[j];
       if (numeric[j]) cell.className = 'number';
       const label = document.createElement('span');
-      label.textContent = format(value);
-      if (j !== measure) {
+      label.textContent = format(value, measures[j]);
+      if (j !== barColumn) {
         cell.append(label);
         return;
       }

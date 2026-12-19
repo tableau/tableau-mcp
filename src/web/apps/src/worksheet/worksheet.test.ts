@@ -30,8 +30,8 @@ const literal = '<b>West</b>';
 const summaryData = {
   columns: [
     { name: 'Region', dataType: 'string' },
-    { name: 'Profit', dataType: 'real' },
-    { name: 'Sales', dataType: 'real' },
+    { name: 'SUM(Profit)', dataType: 'real' },
+    { name: 'SUM(Sales)', dataType: 'real' },
   ],
   rows: [
     [literal, -50, 33697.43199999998],
@@ -46,6 +46,8 @@ const request = {
 };
 const cap = WORKSHEET_PREVIEW_MAX_ROWS;
 const distinctRows = Array.from({ length: cap + 1 }, (_, i) => [`Region-${i}`, i, i * 2]);
+const ungrouped = (value: number): string =>
+  new Intl.NumberFormat(undefined, { useGrouping: false }).format(value);
 
 describe('worksheet view', () => {
   beforeEach(async () => {
@@ -60,7 +62,7 @@ describe('worksheet view', () => {
   });
 
   async function show(
-    data: { columns: typeof summaryData.columns; rows: unknown[][] } = summaryData,
+    data: { columns: { name?: string; dataType: string }[]; rows: unknown[][] } = summaryData,
     maxRows = request.arguments.maxRows,
     sheet = worksheet,
   ): Promise<CallToolResult> {
@@ -240,6 +242,89 @@ describe('worksheet view', () => {
     expect(row.querySelector('b')).toBeNull();
     expect(row.children[0].textContent).toBe(literal);
     expect(row.children[2].textContent).toBe(new Intl.NumberFormat().format(33697.43));
+  });
+
+  it('bars only Availability and groups later measures while keeping years ungrouped', async () => {
+    await show({
+      columns: [
+        { name: 'Equipment Code', dataType: 'cstring' },
+        { name: 'Year', dataType: 'integer' },
+        { name: 'AGG(Availability)', dataType: 'real' },
+        { name: 'ATTR(Station Complex Name)', dataType: 'cstring' },
+        { name: 'MIN(Availability Change 2024 to 2025 pp)', dataType: 'real' },
+        { name: 'SUM(Downtime Hours)', dataType: 'real' },
+        { name: 'SUM(Total Outages)', dataType: 'integer' },
+      ],
+      rows: [
+        ['EL01', 2024, 0.95, 'Central', 2, 438, 12345],
+        ['EL01', 2025, 0.97, 'Central', 2, 262.8, 9876],
+      ],
+    });
+    const rows = document.querySelectorAll('tbody tr');
+    expect(rows).toHaveLength(2);
+    for (const [i, row] of rows.entries()) {
+      expect(row.querySelectorAll('.bar')).toHaveLength(1);
+      expect(row.children[2].querySelector('.bar')).not.toBeNull();
+      expect(row.children[1].textContent).toBe(ungrouped(2024 + i));
+      expect(row.children[1].className).toBe('number');
+    }
+    expect(rows[0].children[6].textContent).toBe(new Intl.NumberFormat().format(12345));
+  });
+
+  it('keeps years as plain labels when there are no aggregates', async () => {
+    await show({
+      columns: [
+        { name: 'Region', dataType: 'cstring' },
+        { name: 'Year', dataType: 'integer' },
+      ],
+      rows: [
+        ['West', 2024],
+        ['East', 2025],
+      ],
+    });
+    expect(document.querySelector('.measure, .track, .bar')).toBeNull();
+    expect(Array.from(document.querySelectorAll('td.number'), (cell) => cell.textContent)).toEqual([
+      ungrouped(2024),
+      ungrouped(2025),
+    ]);
+  });
+
+  it('skips numeric ATTR for bars and grouping before a count', async () => {
+    await show({
+      columns: [
+        { name: 'ATTR(Year)', dataType: 'integer' },
+        { name: 'CNT(ID)', dataType: 'integer' },
+      ],
+      rows: [[2024, 42]],
+    });
+    expect(document.querySelectorAll('.bar')).toHaveLength(1);
+    expect(document.querySelector('td:nth-child(2) .bar')).not.toBeNull();
+    expect(document.querySelector('td')!.textContent).toBe(ungrouped(2024));
+  });
+
+  it('renders an unnamed number as a plain label', async () => {
+    await show({ columns: [{ dataType: 'integer' }], rows: [[2024]] });
+    expect(document.querySelector('th')!.textContent).toBe('Column 1');
+    expect(document.querySelector('td')!.textContent).toBe(ungrouped(2024));
+    expect(document.querySelector('.bar')).toBeNull();
+  });
+
+  it('leaves plain Sales ungrouped and rounded without a bar', async () => {
+    await show({ columns: [{ name: 'Sales', dataType: 'real' }], rows: [[12345.678]] });
+    expect(document.querySelector('.bar')).toBeNull();
+    expect(document.querySelector('td')!.textContent).toBe(ungrouped(12345.68));
+  });
+
+  it('bars Availability after a datetime month', async () => {
+    await show({
+      columns: [
+        { name: 'MONTH(Month)', dataType: 'datetime' },
+        { name: 'AGG(Availability)', dataType: 'real' },
+      ],
+      rows: [['2025-01-01T00:00:00', 0.97]],
+    });
+    expect(document.querySelectorAll('.bar')).toHaveLength(1);
+    expect(document.querySelector('td:nth-child(2) .bar')).not.toBeNull();
   });
 
   it('shows exactly three rows without a limit warning when all three fit', async () => {

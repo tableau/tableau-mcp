@@ -5,6 +5,7 @@ import { ExternalApiToolExecutor } from '../../../desktop/externalApi/externalAp
 import { resolveItemByNameOrId } from '../../../desktop/externalApi/toolUtils.js';
 import { DataTable, WorksheetItem } from '../../../desktop/externalApi/types.js';
 import { ArgsValidationError, McpToolError } from '../../../errors/mcpToolError.js';
+import { aggregateFunction, trimColumnName } from '../../../utils/summaryColumnName.js';
 import { capRows, MAX_TOOL_ROWS, rowsToRequest } from './rowCap.js';
 
 export type SummaryDataRead = <T>(
@@ -174,9 +175,6 @@ export function repeatMessage(repeats: RepeatedRows, canReadMore: boolean): stri
     : message;
 }
 
-const AGGREGATE_HEADER =
-  /^(?:AGG|ATTR|SUM|AVG|MIN|MAX|MEDIAN|COUNT|COUNTD|CNT|CNTD|STDEV|STDEVP|VAR|VARP)\(.+\)$/i;
-
 // Other types (time, binary, table, unknown, or a new one) can arrive as null, so distinct marks
 // could look identical.
 const VALUE_TYPES = new Set([
@@ -213,7 +211,7 @@ function checkRepeatedRows(
   const timesEach = entries[0]?.count ?? 0;
   const columns = response.columns ?? [];
   const layersComparable =
-    columns.some(({ name }) => AGGREGATE_HEADER.test(trimColumnName(name ?? ''))) &&
+    columns.some(({ name }) => aggregateFunction(name ?? '') !== undefined) &&
     columns.every(({ dataType }) => VALUE_TYPES.has(dataType ?? '')) &&
     entries.every(({ row }) => row.every(isPrimitive));
   if (
@@ -294,10 +292,6 @@ function resolveColumnProjection(
 export function columnName(column: unknown): string {
   if (typeof column !== 'object' || column === null || !('name' in column)) return '';
   return typeof column.name === 'string' ? column.name : '';
-}
-
-function trimColumnName(name: string): string {
-  return name.trim().replace(/^\[|\]$/g, '');
 }
 
 function normalizeColumnName(name: string): string {
