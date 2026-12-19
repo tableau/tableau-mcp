@@ -733,34 +733,27 @@ type Variant = { name: string; text: string; profile: string; sessionPinned: boo
 
 const variants = (profiles: readonly string[]): Variant[] =>
   profiles.flatMap((profile) =>
-    [false, true].flatMap((sessionPinned) => {
-      const desktop = buildDesktopInstructions({
-        sessionPinned,
-        profile,
-        expertiseAvailable: true,
-      });
-      return [
-        { name: 'standalone', text: desktop },
-        {
-          name: 'standalone with worksheet preview',
-          text: buildDesktopInstructions({
-            sessionPinned,
-            profile,
-            expertiseAvailable: true,
-            appRoutes: [WORKSHEET_PREVIEW_ROUTE],
-          }),
-        },
-        {
-          name: 'combined',
-          text: buildCombinedInstructions({ sessionPinned, profile, expertiseAvailable: true }),
-        },
-      ].map(({ name, text }) => ({
-        name: `${name} profile=${JSON.stringify(profile)} pinned=${sessionPinned}`,
-        text,
-        profile,
-        sessionPinned,
-      }));
-    }),
+    [false, true].flatMap((sessionPinned) =>
+      [false, true].flatMap((expertiseAvailable) => {
+        const options = { sessionPinned, profile, expertiseAvailable };
+        return [
+          { name: 'standalone', text: buildDesktopInstructions(options) },
+          {
+            name: 'standalone with worksheet preview',
+            text: buildDesktopInstructions({
+              ...options,
+              appRoutes: [WORKSHEET_PREVIEW_ROUTE],
+            }),
+          },
+          { name: 'combined', text: buildCombinedInstructions(options) },
+        ].map(({ name, text }) => ({
+          name: `${name} profile=${JSON.stringify(profile)} pinned=${sessionPinned} expertiseAvailable=${expertiseAvailable}`,
+          text,
+          profile,
+          sessionPinned,
+        }));
+      }),
+    ),
   );
 
 describe('instruction visibility under the Claude Code default cut', () => {

@@ -11,6 +11,7 @@ type Target = { session: string; worksheetName: string; maxRows: number };
 type Summary = {
   worksheet: { id: string; name: string };
   truncated: boolean | null;
+  repeatedRows?: unknown;
   summaryData: { columns: { name?: string; dataType?: string }[]; rows: unknown[][] };
 };
 
@@ -108,6 +109,20 @@ function render({ columns, rows }: Summary['summaryData']): void {
   data.replaceChildren(table);
 }
 
+function repeatNote(repeatedRows: unknown): string {
+  if (
+    !repeatedRows ||
+    typeof repeatedRows !== 'object' ||
+    !('copiesKept' in repeatedRows) ||
+    Object.keys(repeatedRows).length !== 1
+  ) {
+    return '';
+  }
+  const { copiesKept } = repeatedRows;
+  if (typeof copiesKept !== 'number' || !Number.isInteger(copiesKept) || copiesKept <= 0) return '';
+  return ` · ${copiesKept} ${copiesKept === 1 ? 'row repeats' : 'rows repeat'} an earlier row`;
+}
+
 async function refresh(current: Target): Promise<void> {
   button.disabled = true;
   status.textContent = 'Reading from Desktop…';
@@ -119,7 +134,7 @@ async function refresh(current: Target): Promise<void> {
     if (target !== current) return;
     const block = result.content[0];
     if (result.isError || block?.type !== 'text') throw new Error();
-    const { worksheet, truncated, summaryData } = JSON.parse(block.text) as Summary;
+    const { worksheet, truncated, summaryData, repeatedRows } = JSON.parse(block.text) as Summary;
     if (worksheet.id !== current.worksheetName) throw new Error();
     title.textContent = worksheet.name;
     const { rows } = summaryData;
@@ -134,7 +149,7 @@ async function refresh(current: Target): Promise<void> {
     const limitReached = truncated === true;
     const limit = limitReached ? ' · Preview limit reached' : '';
     const columns = summaryData.columns.length;
-    status.textContent = `${count} ${count === 1 ? 'row' : 'rows'} · ${columns} ${columns === 1 ? 'column' : 'columns'}${limit}`;
+    status.textContent = `${count} ${count === 1 ? 'row' : 'rows'} · ${columns} ${columns === 1 ? 'column' : 'columns'}${repeatNote(repeatedRows)}${limit}`;
     sendContext(current, { kind: 'rows', rows: count, columns, limitReached });
   } catch {
     if (target !== current) return;

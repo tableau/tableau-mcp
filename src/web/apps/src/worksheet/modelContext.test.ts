@@ -6,13 +6,13 @@ const preview = `The worksheet preview (session 123, worksheet id ${id})`;
 describe('worksheet preview context', () => {
   it('reports the visible counts when all rows fit', () => {
     expect(contextText('123', id, { kind: 'rows', rows: 2, columns: 3, limitReached: false })).toBe(
-      `${preview} shows the user 2 rows and 3 columns. Their values are not in this context.`,
+      `${preview} shows the user 2 rows and 3 columns. This update does not include their values.`,
     );
   });
 
   it('reports when the preview reaches its limit', () => {
     expect(contextText('123', id, { kind: 'rows', rows: 5, columns: 2, limitReached: true })).toBe(
-      `${preview} shows the user 5 rows (the preview limit; the sheet may have more) and 2 columns. Their values are not in this context.`,
+      `${preview} shows the user 5 rows (the preview limit; the sheet may have more) and 2 columns. This update does not include their values.`,
     );
   });
 
@@ -21,7 +21,7 @@ describe('worksheet preview context', () => {
     { rows: 3, columns: 1, counts: '3 rows and 1 column' },
   ])('uses singular labels in "$counts"', ({ rows, columns, counts }) => {
     expect(contextText('123', id, { kind: 'rows', rows, columns, limitReached: false })).toBe(
-      `${preview} shows the user ${counts}. Their values are not in this context.`,
+      `${preview} shows the user ${counts}. This update does not include their values.`,
     );
   });
 

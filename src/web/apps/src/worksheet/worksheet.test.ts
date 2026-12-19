@@ -101,8 +101,8 @@ describe('worksheet view', () => {
   });
 
   const preview = `The worksheet preview (session 123, worksheet id ${worksheet.id})`;
-  const limited = `${preview} shows the user 3 rows (the preview limit; the sheet may have more) and 3 columns. Their values are not in this context.`;
-  const twoRows = `${preview} shows the user 2 rows and 3 columns. Their values are not in this context.`;
+  const limited = `${preview} shows the user 3 rows (the preview limit; the sheet may have more) and 3 columns. This update does not include their values.`;
+  const twoRows = `${preview} shows the user 2 rows and 3 columns. This update does not include their values.`;
 
   function expectContext(...texts: string[]): void {
     expect(app.updateModelContext.mock.calls).toEqual(
@@ -330,7 +330,7 @@ describe('worksheet view', () => {
   it('shows exactly three rows without a limit warning when all three fit', async () => {
     await show({ ...summaryData, rows: summaryData.rows.slice(0, 3) });
     expectContext(
-      `${preview} shows the user 3 rows and 3 columns. Their values are not in this context.`,
+      `${preview} shows the user 3 rows and 3 columns. This update does not include their values.`,
     );
     expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
     expect(document.querySelector('[role="status"]')!.textContent).toBe('3 rows · 3 columns');
@@ -378,6 +378,39 @@ describe('worksheet view', () => {
     expect(header.top).toBe('0px');
   });
 
+  it('reports one kept copy without adding it to the model update', async () => {
+    const [west, east, south] = summaryData.rows;
+    await show({ ...summaryData, rows: [west, east, west, south] });
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(
+      '3 rows · 3 columns · 1 row repeats an earlier row · Preview limit reached',
+    );
+    expectContext(limited);
+  });
+
+  it.each([
+    { copiesKept: '3' },
+    { copiesKept: -1 },
+    { copiesKept: 0 },
+    { copiesKept: 1.5 },
+    { copiesKept: 1, copiesDropped: 1 },
+    null,
+    'invalid',
+  ])('ignores malformed repeatedRows on refresh (%j)', async (repeatedRows) => {
+    await show(summaryData, 4);
+    app.callServerTool.mockResolvedValueOnce({
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({ worksheet, truncated: false, summaryData, repeatedRows }),
+        },
+      ],
+    });
+    const button = document.querySelector('button')!;
+    button.click();
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    expect(document.querySelector('[role="status"]')!.textContent).toBe('4 rows · 3 columns');
+  });
+
   it.each([
     {
       sheet: 'two layers that fit',
@@ -393,7 +426,7 @@ describe('worksheet view', () => {
       marks: 14,
       stack: (layer: unknown[][]) => [...layer, ...layer, ...layer],
       maxRows: 20,
-      status: '20 rows · 7 columns · Preview limit reached',
+      status: '20 rows · 7 columns · 6 rows repeat an earlier row · Preview limit reached',
       truncated: true,
     },
   ])('agrees with the launch count when refreshing $sheet', async (sheet) => {

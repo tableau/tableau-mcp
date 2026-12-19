@@ -25,5 +25,5 @@ export function contextText(
   const rowCount = `${rows} ${rows === 1 ? 'row' : 'rows'}`;
   const limit = limitReached ? ' (the preview limit; the sheet may have more)' : '';
   const columnCount = `${columns} ${columns === 1 ? 'column' : 'columns'}`;
-  return `${preview} shows the user ${rowCount}${limit} and ${columnCount}. Their values are not in this context.`;
+  return `${preview} shows the user ${rowCount}${limit} and ${columnCount}. This update does not include their values.`;
 }
