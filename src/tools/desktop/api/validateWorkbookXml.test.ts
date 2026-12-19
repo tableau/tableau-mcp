@@ -151,6 +151,48 @@ describe('validateWorkbookXmlTool with External Client API transport', () => {
     });
   });
 
+  it('adds dashboard size warnings beside the server result without changing isError', async () => {
+    const executor = new ExternalApiToolExecutor({ discover: () => [instanceFor(server)] });
+    await executor.start();
+
+    const result = await getResult(
+      '<?xml version="1.0"?><workbook><worksheets/><dashboards>' +
+        "<dashboard name='Overview'><size maxwidth='1400' minheight='2400' minwidth='1400' sizing-mode='vscroll'/><zones/></dashboard>" +
+        '</dashboards></workbook>',
+      { session: '999', getExecutor: vi.fn<GetExecutor>().mockResolvedValue(executor) },
+    );
+
+    expect(result.isError).toBe(false);
+    expect(result.content).toHaveLength(2);
+    invariant(result.content[0].type === 'text');
+    expect(validationResultSchema.parse(JSON.parse(result.content[0].text))).toEqual({
+      isValid: true,
+      issues: [],
+    });
+    invariant(result.content[1].type === 'text');
+    expect(result.content[1].text).toContain('Dashboard size warning(s) (1):');
+    expect(result.content[1].text).toContain(
+      'Dashboard "Overview" has an invalid size <size minwidth="1400" maxwidth="1400" minheight="2400" sizing-mode="vscroll"/>',
+    );
+    expect(result.content[1].text).toContain(
+      'Applying repairs it to <size minheight="2400" maxheight="2400" sizing-mode="vscroll"/>.',
+    );
+  });
+
+  it('returns only the server result when every dashboard size is valid', async () => {
+    const executor = new ExternalApiToolExecutor({ discover: () => [instanceFor(server)] });
+    await executor.start();
+
+    const result = await getResult(
+      '<?xml version="1.0"?><workbook><worksheets/><dashboards>' +
+        "<dashboard name='Overview'><size minheight='800' maxheight='800' sizing-mode='vscroll'/><zones/></dashboard>" +
+        '</dashboards></workbook>',
+      { session: '999', getExecutor: vi.fn<GetExecutor>().mockResolvedValue(executor) },
+    );
+
+    expect(result.content).toHaveLength(1);
+  });
+
   it('keeps the local well-formed check as a preflight before calling the server', async () => {
     const executor = new ExternalApiToolExecutor({ discover: () => [instanceFor(server)] });
     await executor.start();

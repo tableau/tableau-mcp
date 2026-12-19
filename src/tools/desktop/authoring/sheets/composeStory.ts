@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { escapeXml } from '../../../../desktop/binder/escape.js';
 import { resolveItemByNameOrId } from '../../../../desktop/externalApi/toolUtils.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
+import { isDashboardSizeNormalization } from '../../../../desktop/validation/dashboardSize.js';
 import {
   introducedBlockingValidationIssues,
   runValidation,
@@ -131,7 +132,8 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
             points: resolvedPoints,
           });
           if (!composed.ok) return new ArgsValidationError(composed.message).toErr();
-          const alreadyMatches = storyMatches(source.value.xml, composed.xml);
+          const intendedXml = composed.xml;
+          const alreadyMatches = storyMatches(source.value.xml, intendedXml);
           if (!alreadyMatches && hasPopulatedStoryPoints(source.value.xml) && !replaceExisting) {
             return new ArgsValidationError(
               `Story "${resolvedStory.value.name}" already contains story points. Set replaceExisting only after an explicit rebuild/replace request.`,
@@ -149,7 +151,7 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
 
           const introduced = introducedBlockingValidationIssues(
             runValidation(source.value.xml, 'dashboard').issues,
-            runValidation(composed.xml, 'dashboard').issues,
+            runValidation(intendedXml, 'dashboard').issues,
           );
           if (introduced.length > 0) {
             return new ArgsValidationError(
@@ -157,6 +159,8 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
             ).toErr();
           }
 
+          let appliedXml = intendedXml;
+          let normalizations: string[] = [];
           if (!alreadyMatches) {
             const sourceHash = sourceSha256(source.value.xml);
             const applied = await withApplyLock(async () => {
@@ -209,12 +213,12 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
               }
               const result = await executor.applyStoryboardDocument(
                 resolvedStory.value.id,
-                composed.xml,
+                intendedXml,
                 extra.signal,
               );
               return result.isErr()
                 ? { kind: 'error' as const, error: result.error }
-                : { kind: 'applied' as const };
+                : { kind: 'applied' as const, sizeRepairs: result.value.sizeRepairs };
             });
             if (applied.kind === 'error') {
               return new DesktopCommandExecutionError(applied.error).toErr();
@@ -236,10 +240,15 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
               ).toErr();
             }
 
+            appliedXml = applied.sizeRepairs?.xml ?? intendedXml;
+            normalizations = (applied.sizeRepairs?.issues ?? [])
+              .filter(isDashboardSizeNormalization)
+              .map(({ message }) => message);
+            const expectedXml = appliedXml;
             const readback = await pollReadback({
               read: async () =>
                 await executor.getStoryboardDocument(resolvedStory.value.id, extra.signal),
-              settled: ({ xml }) => storyMatches(xml, composed.xml),
+              settled: ({ xml }) => storyMatches(xml, expectedXml),
               signal: extra.signal,
             });
             if (!readback.ok) return new DesktopCommandExecutionError(readback.error).toErr();
@@ -252,9 +261,10 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
 
           return new Ok({
             storyboard: resolvedStory.value.name,
-            size,
+            size: readFixedSize(appliedXml) ?? size,
             points: resolvedPoints,
             verified: true,
+            ...(normalizations.length > 0 && { normalizations }),
           });
         },
       });

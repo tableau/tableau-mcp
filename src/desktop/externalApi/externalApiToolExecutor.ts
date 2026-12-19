@@ -18,6 +18,10 @@ import {
   UNPINNED_NO_INSTANCE_HINT,
   unreachableInstanceMessage,
 } from '../session/unreachableInstance.js';
+import {
+  normalizeDashboardSizes,
+  type NormalizeDashboardSizesResult,
+} from '../validation/dashboardSize.js';
 import { runAlwaysBlockingValidation } from '../validation/registry.js';
 import {
   ApplyWorkbookDocumentOptions,
@@ -184,6 +188,14 @@ export type DesktopRpcTelemetryEvent = {
 type NoInstance = { type: 'no-instance'; pinnedPid?: number };
 type InstanceMismatch = { type: 'instance-mismatch'; expected: string; actual: string };
 type ExecutorOperationError = ExternalApiError | InstanceMismatch;
+
+function withSizeRepairs(
+  result: Result<ExecuteCommandResult, ExecuteCommandError>,
+  repair: NormalizeDashboardSizesResult,
+): Result<ExecuteCommandResult, ExecuteCommandError> {
+  if (result.isErr() || repair.issues.length === 0) return result;
+  return Ok({ ...result.value, sizeRepairs: { xml: repair.xml, issues: repair.issues } });
+}
 
 /**
  * The one executor for Tableau Desktop: every tool call reaches Desktop through the
@@ -737,11 +749,13 @@ export class ExternalApiToolExecutor {
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
   ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
-    return this.applyDocument(
-      (http) => http.postXmlEnvelope(EXTERNAL_API_ROUTES.workbookDocument, xml, signal),
+    const repair = normalizeDashboardSizes(xml);
+    const result = await this.applyDocument(
+      (http) => http.postXmlEnvelope(EXTERNAL_API_ROUTES.workbookDocument, repair.xml, signal),
       'apply-workbook-document',
       options,
     );
+    return withSizeRepairs(result, repair);
   }
 
   async applyDatasourceDocument(
@@ -774,7 +788,8 @@ export class ExternalApiToolExecutor {
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
   ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
-    const validation = runAlwaysBlockingValidation(xml, 'dashboard');
+    const repair = normalizeDashboardSizes(xml);
+    const validation = runAlwaysBlockingValidation(repair.xml, 'dashboard');
     if (!validation.valid) {
       return Err({
         type: 'command-failed',
@@ -787,11 +802,12 @@ export class ExternalApiToolExecutor {
         },
       });
     }
-    return this.applyDocument(
-      (http) => http.postXmlEnvelope(dashboardDocumentRoute(dashboardId), xml, signal),
+    const result = await this.applyDocument(
+      (http) => http.postXmlEnvelope(dashboardDocumentRoute(dashboardId), repair.xml, signal),
       'apply-dashboard-document',
       options,
     );
+    return withSizeRepairs(result, repair);
   }
 
   async applyStoryboardDocument(
@@ -800,11 +816,13 @@ export class ExternalApiToolExecutor {
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
   ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
-    return this.applyDocument(
-      (http) => http.postXmlEnvelope(storyboardDocumentRoute(storyboardId), xml, signal),
+    const repair = normalizeDashboardSizes(xml);
+    const result = await this.applyDocument(
+      (http) => http.postXmlEnvelope(storyboardDocumentRoute(storyboardId), repair.xml, signal),
       'apply-storyboard-document',
       options,
     );
+    return withSizeRepairs(result, repair);
   }
 
   async undo(signal: AbortSignal): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {

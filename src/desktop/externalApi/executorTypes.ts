@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { ValidationIssue } from '../validation/types.js';
 import type { ExternalApiToolExecutor } from './externalApiToolExecutor.js';
 import type { WorkbookDiagnostics } from './types.js';
 
@@ -63,4 +64,6 @@ export type ExecuteCommandResult = GetCommandStatusResponse & {
   warnings?: ExecuteCommandWarning[];
   diagnostics?: WorkbookDiagnostics;
   diagnosticsInvalid?: boolean;
+  /** Set when the apply sent a size-repaired document; `xml` is exactly what was sent. */
+  sizeRepairs?: { xml: string; issues: ValidationIssue[] };
 };
