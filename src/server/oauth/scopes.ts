@@ -708,6 +708,11 @@ const toolScopeMap: Record<
     mcp: ['tableau:mcp:tableau_agent:ask'],
     api: new Set(['tableau:views:embed_authoring', ...RESOURCE_ACCESS_CHECKER_REQUIRED_API_SCOPES]),
   },
+  // No Tableau REST API calls; reads TMCP config only. The list holds no secrets.
+  'list-servers': {
+    mcp: [],
+    api: new Set<TableauApiScope>(),
+  },
 };
 
 async function getEnabledToolNames(clientId?: string): Promise<Set<WebToolName>> {

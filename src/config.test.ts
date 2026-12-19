@@ -1,5 +1,10 @@
-import { Config } from './config.js';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+
+import { Config, isExternalJwtAuth } from './config.js';
 import * as logger from './logging/logger.js';
+import { resetServerListCacheForTests } from './serverList.js';
 import { stubDefaultEnvVars } from './testShared.js';
 import { milliseconds } from './utils/milliseconds.js';
 
@@ -1220,6 +1225,160 @@ describe('Config', () => {
         advertiseApiScopes: false,
       });
       expect(config.enableMcpSiteSettings).toBe(true);
+    });
+  });
+
+  describe('SERVER_LIST_PATH', () => {
+    let dir: string;
+
+    function stubExternalJwtEnvVars(): void {
+      vi.stubEnv('AUTH', 'oauth');
+      vi.stubEnv('OAUTH_ISSUER', 'https://idp.example.com');
+      vi.stubEnv('OAUTH_EMBEDDED_AUTHZ_SERVER', 'false');
+      vi.stubEnv('OAUTH_EXTERNAL_DISCOVERY', 'true');
+    }
+
+    function writeServerList(contents: string, name = 'servers.json'): string {
+      const path = join(dir, name);
+      writeFileSync(path, contents);
+      vi.stubEnv('SERVER_LIST_PATH', path);
+      return path;
+    }
+
+    const validList = JSON.stringify({
+      servers: [
+        { id: 'prod', url: 'HTTPS://My-Tableau-Server.com:443/', description: 'Production' },
+        { id: 'finance', url: 'https://finance.example.com' },
+      ],
+    });
+
+    beforeEach(() => {
+      resetServerListCacheForTests();
+      dir = mkdtempSync(join(tmpdir(), 'config-server-list-'));
+    });
+
+    afterEach(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('is null when unset', () => {
+      expect(new Config().serverList).toBeNull();
+
+      stubExternalJwtEnvVars();
+      expect(new Config().serverList).toBeNull();
+    });
+
+    it('loads a valid file that lists SERVER', () => {
+      stubExternalJwtEnvVars();
+      writeServerList(validList);
+
+      const config = new Config();
+      expect(config.serverList).toEqual({
+        servers: [
+          { id: 'prod', url: 'https://my-tableau-server.com', description: 'Production' },
+          { id: 'finance', url: 'https://finance.example.com' },
+        ],
+      });
+      expect(config.server).toBe('https://my-tableau-server.com');
+    });
+
+    const externalOAuthEnv = {
+      OAUTH_ISSUER: 'https://idp.example.com',
+      OAUTH_EMBEDDED_AUTHZ_SERVER: 'false',
+      OAUTH_EXTERNAL_DISCOVERY: 'true',
+    };
+
+    it.each<[string, Record<string, string>]>([
+      ['pat', { AUTH: 'pat' }],
+      [
+        'direct-trust with external OAuth',
+        {
+          ...externalOAuthEnv,
+          AUTH: 'direct-trust',
+          JWT_SUB_CLAIM: '{OAUTH_USERNAME}',
+          CONNECTED_APP_CLIENT_ID: 'c',
+          CONNECTED_APP_SECRET_ID: 's',
+          CONNECTED_APP_SECRET_VALUE: 'v',
+        },
+      ],
+      [
+        'Tableau OAuth',
+        {
+          AUTH: 'oauth',
+          OAUTH_ISSUER: 'https://idp.example.com',
+          OAUTH_EMBEDDED_AUTHZ_SERVER: 'false',
+        },
+      ],
+    ])('requires external JWT auth (rejects %s)', (_name, env) => {
+      for (const [key, value] of Object.entries(env)) {
+        vi.stubEnv(key, value);
+      }
+      writeServerList(validList);
+
+      expect(() => new Config()).toThrow(
+        'SERVER_LIST_PATH requires AUTH="oauth" with OAUTH_EXTERNAL_DISCOVERY="true"',
+      );
+    });
+
+    it('throws when the file does not exist', () => {
+      stubExternalJwtEnvVars();
+      const path = join(dir, 'missing.json');
+      vi.stubEnv('SERVER_LIST_PATH', path);
+
+      expect(() => new Config()).toThrow(
+        `SERVER_LIST_PATH points to a file that does not exist: ${path}`,
+      );
+    });
+
+    it('throws when the file cannot be read', () => {
+      stubExternalJwtEnvVars();
+      vi.stubEnv('SERVER_LIST_PATH', dir);
+
+      expect(() => new Config()).toThrow(`SERVER_LIST_PATH could not be read: ${dir} (EISDIR)`);
+    });
+
+    it('throws when the file is not valid JSON', () => {
+      stubExternalJwtEnvVars();
+      const path = writeServerList('{ not json');
+
+      expect(() => new Config()).toThrow(`SERVER_LIST_PATH is not valid JSON: ${path}`);
+    });
+
+    it('throws when the file violates the schema', () => {
+      stubExternalJwtEnvVars();
+      const path = writeServerList(JSON.stringify({ servers: [] }));
+
+      expect(() => new Config()).toThrow(
+        `SERVER_LIST_PATH is invalid: ${path} -- servers: must contain at least one server`,
+      );
+    });
+
+    it('throws when SERVER is not listed', () => {
+      stubExternalJwtEnvVars();
+      vi.stubEnv('SERVER', 'HTTPS://Other.example.com/');
+      const path = writeServerList(validList);
+
+      expect(() => new Config()).toThrow(
+        `SERVER (https://other.example.com) is not listed in SERVER_LIST_PATH (${path}). Add it to the file.`,
+      );
+    });
+
+    it('treats a blank value as unset', () => {
+      vi.stubEnv('SERVER_LIST_PATH', '  ');
+
+      expect(new Config().serverList).toBeNull();
+    });
+  });
+
+  describe('isExternalJwtAuth', () => {
+    it.each([
+      ['oauth', { discovery: true, usernameClaimName: 'sub' }, true],
+      ['oauth', null, false],
+      ['direct-trust', { discovery: true, usernameClaimName: 'sub' }, false],
+      ['pat', null, false],
+    ] as const)('auth=%s, external=%j → %s', (auth, external, expected) => {
+      const oauth = { ...new Config().oauth, external };
+      expect(isExternalJwtAuth({ auth, oauth })).toBe(expected);
     });
   });
 
