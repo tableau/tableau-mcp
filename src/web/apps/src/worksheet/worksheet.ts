@@ -3,6 +3,7 @@ import './worksheet.css';
 import { App } from '@modelcontextprotocol/ext-apps';
 
 import pkg from '../../../../../package.json';
+import { WORKSHEET_PREVIEW_MAX_ROWS } from '../../../../utils/worksheetPreviewRows.js';
 
 type Target = { session: string; worksheetName: string; maxRows: number };
 type Summary = {
@@ -140,7 +141,7 @@ app.ontoolresult = ({ isError, structuredContent }) => {
     typeof maxRows !== 'number' ||
     !Number.isInteger(maxRows) ||
     maxRows < 1 ||
-    maxRows > 50
+    maxRows > WORKSHEET_PREVIEW_MAX_ROWS
   ) {
     status.textContent = 'Could not open the preview. Run show-worksheet-data again.';
     return;
