@@ -117,6 +117,7 @@ interface ColumnInstance {
   column: string;
   derivation: string;
   type: string;
+  tableCalc: boolean;
 }
 
 interface ColumnDefinition {
@@ -170,9 +171,13 @@ export function planMarkType(
  * fails safe (returns false -> refusal). The function-form `errorHandler` matches
  * @xmldom/xmldom >=0.9, which rejects the legacy object form.
  */
-function parseXml(xml: string): Document | null {
+function parseXml(xml: string, strict = false): Document | null {
   try {
-    const parser = new DOMParser({ errorHandler: () => {} });
+    const parser = new DOMParser({
+      onError: () => {
+        if (strict) throw new Error('Invalid worksheet document.');
+      },
+    });
     const doc = parser.parseFromString(String(xml ?? '').trim(), 'text/xml') as unknown as Document;
     return doc ?? null;
   } catch {
@@ -186,7 +191,7 @@ function attrVal(attrs: string, key: string): string {
   return m ? (m[1] ?? m[2] ?? '') : '';
 }
 
-/** All `<column-instance>` declarations (open tag only — table-calc CIs may have children). */
+/** All `<column-instance>` declarations. `tableCalc` marks one with a `<table-calc>` child. */
 function parseColumnInstances(xml: string): ColumnInstance[] {
   const out: ColumnInstance[] = [];
   const re = /<column-instance\b([^>]*?)\/?>/g;
@@ -195,11 +200,14 @@ function parseColumnInstances(xml: string): ColumnInstance[] {
     const attrs = m[1];
     const name = attrVal(attrs, 'name');
     if (!name) continue;
+    const close = m[0].endsWith('/>') ? -1 : xml.indexOf('</column-instance>', re.lastIndex);
+    const body = close === -1 ? '' : xml.slice(re.lastIndex, close);
     out.push({
       name,
       column: attrVal(attrs, 'column'),
       derivation: attrVal(attrs, 'derivation'),
       type: attrVal(attrs, 'type'),
+      tableCalc: /<table-calc\b/.test(body),
     });
   }
   return out;
@@ -409,6 +417,36 @@ export function planTopN(
   }
 
   const cis = parseColumnInstances(xml);
+  const fields = topNFields(xml, cis);
+  if (!fields.ok) return fields;
+  const { rawDs, dimension, measure } = fields;
+
+  // Regex captures are still XML-escaped; decode so escapeXml below runs exactly once.
+  const ds = decodeXmlEntities(rawDs);
+  const dim = { ...dimension, name: decodeXmlEntities(dimension.name) };
+  const func = AGG_DERIVATIONS[measure.derivation];
+  const expression = `${func}(${decodeXmlEntities(measure.column)})`;
+  const direction: SortDirection = end === 'top' ? 'DESC' : 'ASC';
+  // Returned raw (used for the readback xpath + tool label); escaped only at insertion.
+  const filterColumn = `[${ds}].${dim.name}`;
+
+  const filterXml = buildTopNFilter({
+    filterColumn: escapeXml(filterColumn),
+    count: n,
+    // Desktop keeps the ordered-list head; ASC vs DESC selects bottom vs top members.
+    end: 'top',
+    direction,
+    expression: escapeXml(expression),
+    level: escapeXml(dim.name),
+  });
+  const out = insertFilterAndSlices(xml, filterXml, escapeXml(filterColumn));
+  return { ok: true, xml: out, filterColumn };
+}
+
+function topNFields(
+  xml: string,
+  cis: ColumnInstance[],
+): { ok: true; rawDs: string; dimension: ColumnInstance; measure: ColumnInstance } | RefineRefusal {
   const unsupported = unsupportedConstruct(xml, cis);
   if (unsupported === 'calc') {
     return refuse(
@@ -453,27 +491,7 @@ export function planTopN(
   const rawDs = datasourceName(xml);
   if (!rawDs) return refuse('could not determine the worksheet datasource name.');
 
-  // Regex captures are still XML-escaped; decode so escapeXml below runs exactly once.
-  const ds = decodeXmlEntities(rawDs);
-  const dim = { ...dims[0], name: decodeXmlEntities(dims[0].name) };
-  const measure = measures[0];
-  const func = AGG_DERIVATIONS[measure.derivation];
-  const expression = `${func}(${decodeXmlEntities(measure.column)})`;
-  const direction: SortDirection = end === 'top' ? 'DESC' : 'ASC';
-  // Returned raw (used for the readback xpath + tool label); escaped only at insertion.
-  const filterColumn = `[${ds}].${dim.name}`;
-
-  const filterXml = buildTopNFilter({
-    filterColumn: escapeXml(filterColumn),
-    count: n,
-    // Desktop keeps the ordered-list head; ASC vs DESC selects bottom vs top members.
-    end: 'top',
-    direction,
-    expression: escapeXml(expression),
-    level: escapeXml(dim.name),
-  });
-  const out = insertFilterAndSlices(xml, filterXml, escapeXml(filterColumn));
-  return { ok: true, xml: out, filterColumn };
+  return { ok: true, rawDs, dimension: dims[0], measure: measures[0] };
 }
 
 /** The text of a single shelf (`rows`/`cols`) — where placed (bound) pills appear DS-qualified. */
@@ -628,15 +646,17 @@ function validateComputedSortShape(xml: string): RefineRefusal | null {
   return null;
 }
 
+function sortsForTarget(xml: string, column: string): ComputedSortTarget[] {
+  const targetColumn = decodeXmlEntities(column);
+  return computedSortTargets(xml).filter((sort) => decodeXmlEntities(sort.column) === targetColumn);
+}
+
 function planComputedSortByRefs(
   xml: string,
   opts: { targetField: string; column: string; using: string; direction: SortDirection },
 ): SortByFieldPlan | RefineRefusal {
   const node = `<computed-sort column='${escapeXml(opts.column)}' direction='${opts.direction}' using='${escapeXml(opts.using)}' />`;
-  const targetColumn = decodeXmlEntities(opts.column);
-  const targetSorts = computedSortTargets(xml).filter(
-    (sort) => decodeXmlEntities(sort.column) === targetColumn,
-  );
+  const targetSorts = sortsForTarget(xml, opts.column);
   if (targetSorts.length > 1) {
     return refuse(`more than one <computed-sort> present for target field "${opts.targetField}".`);
   }
@@ -735,23 +755,9 @@ export function planSortByField(
 
   const cis = parseColumnInstances(xml);
   const columns = parseColumns(xml);
-  const target = resolveCiByCaption(
-    cis,
-    columns,
-    opts.targetField,
-    'target field',
-    isDiscreteSortCi,
-    ds,
-  );
+  const target = resolveCi(cis, columns, opts.targetField, 'target field', isDiscreteSortCi, ds);
   if (!('name' in target)) return target;
-  const sortBy = resolveCiByCaption(
-    cis,
-    columns,
-    opts.sortByField,
-    'sort-by field',
-    isMeasureCi,
-    ds,
-  );
+  const sortBy = resolveCi(cis, columns, opts.sortByField, 'sort-by field', isMeasureCi, ds);
   if (!('name' in sortBy)) return sortBy;
 
   const column = qualifiedCiRef(ds, target.name);
@@ -775,13 +781,36 @@ export function planSortByFieldOnCategoricalAxis(
     );
   }
 
+  const ds = datasourceName(xml);
+  const cis = parseColumnInstances(xml);
+  const columns = parseColumns(xml);
+  const target = categoricalTarget(xml, ds, cis, columns);
+  if (!('name' in target)) return target;
+
+  const sortBy = resolveCi(cis, columns, opts.sortByField, 'sort-by field', isMeasureCi, ds);
+  if (!('name' in sortBy) && !opts.sortByColumnRef) return sortBy;
+  const using = 'name' in sortBy ? qualifiedCiRef(ds, sortBy.name) : opts.sortByColumnRef!;
+
+  const targetField = fieldCaptionCandidates(target, columns)[0] ?? target.column;
+  return planComputedSortByRefs(xml, {
+    targetField,
+    column: qualifiedCiRef(ds, target.name),
+    using,
+    direction,
+  });
+}
+
+function categoricalTarget(
+  xml: string,
+  ds: string,
+  cis: ColumnInstance[],
+  columns: Map<string, ColumnDefinition>,
+): ColumnInstance | RefineRefusal {
   const invalidShape = validateComputedSortShape(xml);
   if (invalidShape) return invalidShape;
 
-  const ds = datasourceName(xml);
   if (!ds) return refuse('could not determine the worksheet datasource name.');
 
-  const cis = parseColumnInstances(xml);
   // The sortable "categorical axis" is a dimension CI placed ON A SHELF (rows/cols) — never a
   // filter-only dimension. A waterfall's anchor_category exclude-filter adds a nominal/None CI
   // that lives only inside <filter>; counting it as a second axis wrongly trips the ambiguity
@@ -798,7 +827,6 @@ export function planSortByFieldOnCategoricalAxis(
   const dims = cis.filter(isDiscreteSortCi);
   const rowDims = orderedShelfDims(rows, ds, dims);
   const colDims = orderedShelfDims(cols, ds, dims);
-  const columns = parseColumns(xml);
   if (rowDims.length === 0 && colDims.length === 0) {
     return refuse('could not identify a single categorical axis to sort.');
   }
@@ -811,26 +839,8 @@ export function planSortByFieldOnCategoricalAxis(
     );
   }
 
-  const sortBy = resolveCiByCaption(
-    cis,
-    columns,
-    opts.sortByField,
-    'sort-by field',
-    isMeasureCi,
-    ds,
-  );
-  if (!('name' in sortBy) && !opts.sortByColumnRef) return sortBy;
-  const using = 'name' in sortBy ? qualifiedCiRef(ds, sortBy.name) : opts.sortByColumnRef!;
-
   const axisDims = rowDims.length > 0 ? rowDims : colDims;
-  const target = axisDims[axisDims.length - 1];
-  const targetField = fieldCaptionCandidates(target, columns)[0] ?? target.column;
-  return planComputedSortByRefs(xml, {
-    targetField,
-    column: qualifiedCiRef(ds, target.name),
-    using,
-    direction,
-  });
+  return axisDims[axisDims.length - 1];
 }
 
 /**
@@ -911,4 +921,43 @@ export function appliedSortByFieldDirection(
   );
   if (sorts.length === 0) return null;
   return sorts[0].getAttribute('direction') ?? '';
+}
+
+function resolveCi(...args: Parameters<typeof resolveCiByCaption>): ColumnInstance | RefineRefusal {
+  const [cis, , field, , predicate, ds] = args;
+  // A logical ref is already decoded and can itself contain XML entity text.
+  const exact = cis.filter((ci) => predicate(ci) && ds && qualifiedCiRef(ds, ci.name) === field);
+  return exact.length === 1 ? exact[0] : resolveCiByCaption(...args);
+}
+
+type FieldOption = { label: string; ref: string };
+
+export function refineOptions(xml: string): {
+  sortBy: FieldOption[];
+  target?: FieldOption;
+  topN: { ok: true } | RefineRefusal;
+} {
+  if (parseXml(xml, true)?.documentElement?.nodeName !== 'worksheet')
+    throw new Error('Invalid worksheet document.');
+
+  const ds = datasourceName(xml);
+  const cis = parseColumnInstances(xml);
+  const columns = parseColumns(xml);
+  const label = (ci: ColumnInstance): string =>
+    decodeXmlEntities(fieldCaptionCandidates(ci, columns)[0] ?? ci.column);
+  const sortBy = cis
+    .filter((ci) => isMeasureCi(ci) && !ci.tableCalc)
+    .map((ci) => ({
+      label: `${AGG_DERIVATIONS[ci.derivation]}(${label(ci)})`,
+      ref: qualifiedCiRef(ds, ci.name),
+    }));
+  const axis = categoricalTarget(xml, ds, cis, columns);
+  const target =
+    'name' in axis ? { label: label(axis), ref: qualifiedCiRef(ds, axis.name) } : undefined;
+  const fields = topNFields(xml, cis);
+  return {
+    sortBy,
+    ...(target && sortsForTarget(xml, target.ref).length <= 1 && { target }),
+    topN: fields.ok ? { ok: true } : fields,
+  };
 }

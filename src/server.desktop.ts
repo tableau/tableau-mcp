@@ -364,6 +364,11 @@ export class DesktopMcpServer extends Server {
   private readonly sessionManager = new SessionManager();
   private expertiseCorpusChecked = false;
   private appClientSupportLogged = false;
+  private servedTools = new Set<DesktopToolName>();
+
+  isToolServed(name: DesktopToolName): boolean {
+    return this.servedTools.has(name);
+  }
 
   constructor({ mcpServer, clientInfo }: { mcpServer?: McpServer; clientInfo?: ClientInfo } = {}) {
     const config = getDesktopConfig();
@@ -422,6 +427,7 @@ export class DesktopMcpServer extends Server {
   registerTools = async (): Promise<void> => {
     const config = getDesktopConfig();
     const tools = await this._getToolsToRegister();
+    this.servedTools = new Set(tools.map((tool) => tool.name));
     const appsEnabled = this.ownsMcpServer && config.desktopMcpApps;
     const hasView = tools.some((tool) => tool.name === 'show-worksheet-data');
     if (appsEnabled) {

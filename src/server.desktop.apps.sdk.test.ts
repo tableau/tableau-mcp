@@ -1,4 +1,5 @@
 import { Client, type ClientCapabilities } from '@modelcontextprotocol/client';
+import { isToolVisibilityModelOnly } from '@modelcontextprotocol/ext-apps/app-bridge';
 import { EXTENSION_ID, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { InMemoryTransport, McpServer, type Tool } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
@@ -19,6 +20,7 @@ import {
 } from './server.desktop.js';
 import { getRenameSheetTool } from './tools/desktop/api/renameSheet.js';
 import { DesktopTool } from './tools/desktop/tool.js';
+import { WORKSHEET_VIEW_TOOLS } from './utils/worksheetViewTools.js';
 
 vi.unmock('@modelcontextprotocol/server');
 vi.mock('./features/init.js', () => ({
@@ -301,6 +303,31 @@ describe('Desktop MCP Apps', () => {
     },
   );
 
+  it.each(profiles)(
+    'lists read-only tools the worksheet view can call (profile=%j)',
+    async (profile) => {
+      vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
+      vi.stubEnv('TOOL_PROFILE', profile);
+      await withClient(
+        false,
+        async (client) => {
+          const { tools } = await client.listTools();
+          const listed = tools.some((tool) => tool.name === name);
+          if (profile === '') expect(listed).toBe(true);
+          if (!listed) return;
+
+          for (const toolName of WORKSHEET_VIEW_TOOLS) {
+            const tool = tools.find((entry) => entry.name === toolName);
+            assert.isDefined(tool, toolName);
+            expect(isToolVisibilityModelOnly(tool), toolName).toBe(false);
+            expect(tool.annotations?.readOnlyHint, toolName).toBe(true);
+          }
+        },
+        appCapabilities,
+      );
+    },
+  );
+
   it.each(profiles)('allows views to call only read-only tools (profile=%j)', async (profile) => {
     vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
     vi.stubEnv('TOOL_PROFILE', profile);
@@ -371,10 +398,19 @@ describe('Desktop MCP Apps', () => {
           rowCount: 2,
           truncated: false,
           note: 'Call get-summary-data for values.',
+          refine: {
+            id: expect.stringMatching(/^[0-9a-f]{8}$/),
+            sortBy: [],
+            topN: {
+              ok: false,
+              reason: 'could not identify a single categorical dimension to rank.',
+            },
+          },
           shape: '2 rows x 3 columns',
           columns: ['Region', 'Sales', 'Profit'],
         });
-        expect(JSON.stringify(launch)).not.toMatch(/West|East|1200/);
+        const { refine } = launch.structuredContent as { refine: { id: string } };
+        expect(JSON.stringify(launch).replaceAll(refine.id, '')).not.toMatch(/West|East|1200/);
         const result = await client.callTool({
           name: 'get-summary-data',
           arguments: { session: '999', worksheetName: 'sheet-sales', maxRows: 11 },

@@ -19,6 +19,7 @@ import {
   planSortByFieldOnCategoricalAxis,
   planSortDirection,
   planTopN,
+  refineOptions,
 } from './refineWorksheet.js';
 
 // A single-worksheet fragment shaped exactly like the sheet document endpoint returns:
@@ -1200,5 +1201,119 @@ describe('planTopN — pie template (known gap)', () => {
       ok: false,
       reason: 'more than one measure is present; the ranking measure is ambiguous.',
     });
+  });
+});
+
+describe('exact qualified sort references', () => {
+  const xml = withDeps(
+    REGION_CI +
+      "<column-instance column='[Literal]' derivation='Sum' name='[A&amp;amp;B]' type='quantitative' />" +
+      "<column-instance column='[Decoded]' derivation='Avg' name='[A&amp;B]' type='quantitative' />",
+  );
+
+  it.each([
+    ['[Superstore].[A&amp;B]', '[Literal]', 'Sum'],
+    ['[Superstore].[A&B]', '[Decoded]', 'Avg'],
+  ])(
+    'selects the instance named by %s without decoding twice',
+    (sortByField, column, derivation) => {
+      const plan = planSortByField(xml, { sortByField });
+      invariant(plan.ok);
+      expect(plan.using).toBe(sortByField);
+      const instances = parseXml(plan.xml)!.getElementsByTagName('column-instance');
+      const instance = Array.from(instances).find(
+        (ci) => '[Superstore].' + ci.getAttribute('name') === plan.using,
+      );
+      expect(instance?.getAttribute('column')).toBe(column);
+      expect(instance?.getAttribute('derivation')).toBe(derivation);
+    },
+  );
+
+  it('prefers an exact ref to the same text in another caption', () => {
+    const collision = xml.replace(
+      '<column-instance',
+      "<column name='[Literal]' caption='[Superstore].[A&amp;B]' /><column-instance",
+    );
+    const using = '[Superstore].[A&B]';
+    expect(planSortByField(collision, { targetField: 'Region', sortByField: using })).toMatchObject(
+      {
+        ok: true,
+        column: '[Superstore].[none:Region:nk]',
+        using,
+      },
+    );
+  });
+});
+
+describe('refineOptions', () => {
+  const multiple = withDeps(
+    REGION_CI + SALES_CI + SALES_CI.replace('Sum', 'Avg').replace('sum:', 'avg:'),
+  );
+  const layered = multiple.replace(
+    '</datasource-dependencies>',
+    "<column-instance column='[Orders]' derivation='Count' name='[cnt:Orders:qk]' type='quantitative' />" +
+      "<column-instance column='[Rate]' derivation='User' name='[usr:Rate:qk]' type='quantitative' />" +
+      "<column-instance column='[Sales]' derivation='Sum' name='[pct:Sales:qk]' type='quantitative'><table-calc type='PctTotal' /></column-instance>" +
+      '</datasource-dependencies>',
+  );
+  const dates = withDeps(
+    "<column-instance column='[Date]' derivation='Year' name='[yr:Date:ok]' type='ordinal' />" +
+      "<column-instance column='[Date]' derivation='Month' name='[mn:Date:ok]' type='ordinal' />" +
+      SALES_CI,
+  ).replace(
+    '<rows>[Superstore].[none:Region:nk]',
+    '<rows>[Superstore].[yr:Date:ok] / [Superstore].[mn:Date:ok]',
+  );
+  const crosstab = BASE.replace(
+    '</datasource-dependencies>',
+    LINE_ITEM_CI + '</datasource-dependencies>',
+  ).replace('<cols>[Superstore].[sum:Sales:qk]', '<cols>[Superstore].[none:line_item:nk]');
+
+  it('omits User and table calculations on a layered sheet', () => {
+    const options = refineOptions(layered);
+    expect(options.sortBy.map((option) => option.ref)).toEqual([
+      '[Superstore].[sum:Sales:qk]',
+      '[Superstore].[avg:Sales:qk]',
+      '[Superstore].[cnt:Orders:qk]',
+    ]);
+    expect(options.topN).toEqual({
+      ok: false,
+      reason: expect.stringContaining('calculated field'),
+    });
+  });
+
+  it('distinguishes aggregations of one field', () => {
+    expect(refineOptions(multiple).sortBy.map((option) => option.label)).toEqual([
+      'SUM(Sales)',
+      'AVG(Sales)',
+    ]);
+  });
+
+  it('selects the inner date part and refuses a crosstab', () => {
+    expect(refineOptions(dates).target?.ref).toBe('[Superstore].[mn:Date:ok]');
+    expect(refineOptions(crosstab).target).toBeUndefined();
+  });
+
+  it.each(
+    Object.entries({
+      base: BASE,
+      multiple,
+      layered,
+      dates,
+      crosstab,
+      noAxis: BASE.replace(/<rows>.*<\/rows>/, ''),
+      noAnchor: BASE.replace(/<\/?datasource-dependencies[^>]*>/g, ''),
+      noDatasource: BASE.replace(" datasource='Superstore'", '').replace(" name='Superstore'", ''),
+      duplicateSort: BASE.replace(/<computed-sort[^>]*\/>/, '$&$&'),
+    }),
+  )('matches both planners on %s', (_, xml) => {
+    const options = refineOptions(xml);
+    const top = planTopN(xml, { n: 10 });
+    expect(options.topN).toEqual(top.ok ? { ok: true } : top);
+    for (const { ref } of options.sortBy) {
+      const plan = planSortByField(xml, { sortByField: ref });
+      if (!options.target) expect(plan.ok).toBe(false);
+      else expect(plan).toMatchObject({ ok: true, column: options.target.ref, using: ref });
+    }
   });
 });

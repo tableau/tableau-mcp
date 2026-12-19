@@ -18,7 +18,7 @@
           </div>
           <h1 id="sheet">Worksheet preview</h1>
         </div>
-        <button type="button" disabled>
+        <button id="refresh" type="button" disabled>
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="M14 6a6 6 0 1 0 0 4M14 1.5V6H9.5" />
           </svg>
@@ -26,6 +26,20 @@
         </button>
       </header>
       <p role="status">Waiting for the worksheet…</p>
+      <div id="ask" hidden>
+        <div id="sort-controls" hidden>
+          <select id="field" aria-label="Sort worksheet by"></select>
+          <select id="direction" aria-label="Sort order">
+            <option value="desc">Largest first</option>
+            <option value="asc">Smallest first</option>
+          </select>
+          <button id="sort" type="button" aria-describedby="consent">Ask chat to sort</button>
+          <span id="consent" aria-live="polite"></span>
+        </div>
+        <button id="top" type="button" hidden>Ask chat for Top 10</button>
+      </div>
+      <p id="unavailable" hidden>This chat can't take requests from the preview.</p>
+      <div id="sent" role="status"></div>
       <div id="data" role="region" aria-labelledby="sheet" tabindex="0"></div>
       <footer>Worksheet summary · Ignores selections and dashboard context</footer>
     </main>
