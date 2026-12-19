@@ -112,11 +112,15 @@ const AGG_DERIVATIONS: Record<string, string> = {
   Attribute: 'ATTR',
 };
 
+/** Pill and summary-data labels that name an aggregation differently from the Top-N expression. */
+const PILL_AGGREGATIONS: Record<string, string> = { CNT: 'COUNT', CNTD: 'COUNTD' };
+
 interface ColumnInstance {
   name: string;
   column: string;
   derivation: string;
   type: string;
+  tableCalc: boolean;
 }
 
 interface ColumnDefinition {
@@ -186,7 +190,7 @@ function attrVal(attrs: string, key: string): string {
   return m ? (m[1] ?? m[2] ?? '') : '';
 }
 
-/** All `<column-instance>` declarations (open tag only — table-calc CIs may have children). */
+/** All `<column-instance>` declarations. `tableCalc` marks one with a `<table-calc>` child. */
 function parseColumnInstances(xml: string): ColumnInstance[] {
   const out: ColumnInstance[] = [];
   const re = /<column-instance\b([^>]*?)\/?>/g;
@@ -195,11 +199,14 @@ function parseColumnInstances(xml: string): ColumnInstance[] {
     const attrs = m[1];
     const name = attrVal(attrs, 'name');
     if (!name) continue;
+    const close = m[0].endsWith('/>') ? -1 : xml.indexOf('</column-instance>', re.lastIndex);
+    const body = close === -1 ? '' : xml.slice(re.lastIndex, close);
     out.push({
       name,
       column: attrVal(attrs, 'column'),
       derivation: attrVal(attrs, 'derivation'),
       type: attrVal(attrs, 'type'),
+      tableCalc: /<table-calc\b/.test(body),
     });
   }
   return out;
@@ -302,28 +309,109 @@ function resolveCiByCaption(
   predicate: (ci: ColumnInstance) => boolean,
   ds?: string,
 ): ColumnInstance | RefineRefusal {
-  const wanted = normalizeCaption(caption);
-  if (!wanted) return refuse(`${kind} caption is required.`);
+  if (!caption?.trim()) return refuse(`${kind} caption is required.`);
 
   const candidates = cis.filter(predicate);
-  const matches = candidates.filter((ci) =>
-    [...fieldCaptionCandidates(ci, columns), ci.name, ds ? `[${ds}].${ci.name}` : '']
+  function refuseWithCaptions(reason: string): RefineRefusal {
+    const available = candidates
+      .flatMap((ci) => fieldCaptionCandidates(ci, columns))
       .filter(Boolean)
-      .some((value) => normalizeCaption(value) === wanted),
-  );
-  if (matches.length === 1) return matches[0];
-
-  const available = candidates
-    .flatMap((ci) => fieldCaptionCandidates(ci, columns))
-    .filter(Boolean)
-    .sort()
-    .join(', ');
-  if (matches.length === 0) {
-    return refuse(
-      `unknown ${kind} caption "${caption}". Available ${kind} captions: ${available || '(none)'}.`,
-    );
+      .sort()
+      .join(', ');
+    return refuse(`${reason} Available ${kind} captions: ${available || '(none)'}.`);
   }
-  return refuse(`ambiguous ${kind} caption "${caption}" matched ${matches.length} fields.`);
+
+  const matchesValue =
+    (value: string) =>
+    (ci: ColumnInstance): boolean => {
+      const wanted = normalizeCaption(value);
+      return [...fieldCaptionCandidates(ci, columns), ci.name, ds ? `[${ds}].${ci.name}` : '']
+        .filter(Boolean)
+        .some((name) => normalizeCaption(name) === wanted);
+    };
+
+  function resolveExact(value: string): ColumnInstance | RefineRefusal | undefined {
+    const eligible = candidates.filter(matchesValue(value));
+    if (eligible.length === 1) return eligible[0];
+    if (eligible.length > 1) {
+      return refuse(`ambiguous ${kind} caption "${value}" matched ${eligible.length} fields.`);
+    }
+
+    const onSheet = cis.filter(matchesValue(value));
+    if (!onSheet.length) return undefined;
+    const prefix = `"${value}" is on this sheet.`;
+    if (kind === 'target field') {
+      return refuseWithCaptions(`${prefix} This tool can't use this field as the sort target.`);
+    }
+    if (onSheet.every((ci) => ci.derivation === 'User')) {
+      return refuseWithCaptions(
+        `${prefix} This tool can't sort by a calculated field with derivation="User".`,
+      );
+    }
+    return refuseWithCaptions(`${prefix} Pick a sort-by field from the available captions.`);
+  }
+
+  const exact = resolveExact(caption);
+  if (exact) return exact;
+  const unknown = refuseWithCaptions(`unknown ${kind} caption "${caption}".`);
+  if (kind !== 'sort-by field') return unknown;
+
+  // A wrapper or brackets can suggest a retry, but stripping them could silently select another field.
+  const trimmed = caption.trim();
+  const wrapper = trimmed.match(/^([a-z]+)\(([^()]+)\)$/i);
+  const aggregation = wrapper
+    ? (PILL_AGGREGATIONS[wrapper[1].toUpperCase()] ?? wrapper[1].toUpperCase())
+    : undefined;
+  if (
+    aggregation &&
+    aggregation !== 'AGG' &&
+    !Object.values(AGG_DERIVATIONS).includes(aggregation)
+  ) {
+    return unknown;
+  }
+
+  const inner = (wrapper ? wrapper[2] : trimmed).trim();
+  for (const value of new Set([inner, unbracket(inner).trim()])) {
+    if (!value || value === trimmed) continue;
+    // Hint only when retrying it selects this same plain instance.
+    const suggest = (
+      sortByField: string,
+      intended: ColumnInstance,
+      otherwise: RefineRefusal,
+    ): RefineRefusal =>
+      !intended.tableCalc && resolveExact(sortByField) === intended
+        ? refuseWithCaptions(`For ${caption}, use sortByField=${JSON.stringify(sortByField)}.`)
+        : otherwise;
+    if (aggregation) {
+      const sameAggregation = candidates
+        .filter(matchesValue(value))
+        .filter((ci) => AGG_DERIVATIONS[ci.derivation] === aggregation);
+      if (sameAggregation.length > 1) {
+        return refuse(
+          `ambiguous ${kind} caption "${caption}" matched ${sameAggregation.length} fields.`,
+        );
+      }
+      const shared = candidates.filter(matchesValue(value)).length;
+      if (sameAggregation.length === 1 && shared > 1) {
+        return suggest(
+          decodeXmlEntities(sameAggregation[0].name),
+          sameAggregation[0],
+          refuse(`ambiguous ${kind} caption "${caption}" matched ${shared} fields.`),
+        );
+      }
+    }
+    const match = resolveExact(value);
+    if (!match) continue;
+    if (!('name' in match)) return match;
+    if (aggregation && AGG_DERIVATIONS[match.derivation] !== aggregation) {
+      const used = `${AGG_DERIVATIONS[match.derivation]}(${fieldCaptionCandidates(match, columns)[0] ?? value})`;
+      return refuseWithCaptions(
+        `"${caption}" doesn't match the aggregation on this sheet, which uses ${used}.`,
+      );
+    }
+    return suggest(value, match, unknown);
+  }
+  return unknown;
 }
 
 /**

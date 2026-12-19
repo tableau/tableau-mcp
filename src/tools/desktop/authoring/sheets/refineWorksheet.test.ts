@@ -1612,6 +1612,30 @@ describe('refineWorksheetTool — refusals and errors', () => {
     expect(loadMock()).not.toHaveBeenCalled();
   });
 
+  it('returns the calculated sort key refusal unchanged without applying', async () => {
+    const source = SOURCE.replace(
+      '</datasource-dependencies>',
+      `<column caption='Availability' datatype='real' name='[Calculation_1]' role='measure' type='quantitative'>
+        <calculation class='tableau' formula='SUM([Up Hours]) / SUM([Total Hours]) &amp;gt; 0' />
+      </column>
+      <column-instance column='[Calculation_1]' derivation='User' name='[usr:Calculation_1:qk]' pivot='key' type='quantitative' />
+      </datasource-dependencies>`,
+    ).replace('</cols>', ' + [Superstore].[usr:Calculation_1:qk]</cols>');
+    setupMocks({ source });
+    const result = await getToolResult({
+      worksheetName: 'Sales by Region',
+      operation: 'sort_by_field',
+      sortByField: 'Availability',
+    });
+    expect(result.isError).toBe(false);
+    invariant(result.content[0].type === 'text');
+    const parsed = refusalSchema.parse(JSON.parse(result.content[0].text));
+    expect(parsed.reason).toBe(
+      '"Availability" is on this sheet. This tool can\'t sort by a calculated field with derivation="User". Available sort-by field captions: Sales.',
+    );
+    expect(loadMock()).not.toHaveBeenCalled();
+  });
+
   it('refuses an unknown sort_by_field caption and never applies', async () => {
     setupMocks({ source: SORT_BY_FIELD_SOURCE });
     const result = await getToolResult({

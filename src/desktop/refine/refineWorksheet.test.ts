@@ -599,6 +599,225 @@ describe('planSortByField', () => {
     expect(r.reason).toMatch(/nested/);
   });
 
+  describe.each(['Region', undefined])('sort captions with targetField=%s', (targetField) => {
+    const withCalc = BASE.replace(
+      '</datasource-dependencies>',
+      `<column caption='Availability' datatype='real' name='[Calculation_1]' role='measure' type='quantitative'>
+        <calculation class='tableau' formula='SUM([Sales])' />
+      </column>
+      <column-instance column='[Calculation_1]' derivation='User' name='[usr:Calculation_1:qk]' pivot='key' type='quantitative' />
+      </datasource-dependencies>`,
+    ).replace('</cols>', ' + [Superstore].[usr:Calculation_1:qk]</cols>');
+    const avgSales = SALES_CI.replace("derivation='Sum'", "derivation='Avg'").replace(
+      'sum:',
+      'avg:',
+    );
+
+    it.each([
+      ['Availability', 'Availability'],
+      ['AGG(Availability)', 'Availability'],
+      ['agg(availability)', 'availability'],
+    ])('explains why %s cannot be the sort key', (sortByField, caption) => {
+      expect(planSortByField(withCalc, { targetField, sortByField })).toEqual({
+        ok: false,
+        reason: `"${caption}" is on this sheet. This tool can't sort by a calculated field with derivation="User". Available sort-by field captions: Sales.`,
+      });
+    });
+
+    it('points a dimension to the available sort-by fields', () => {
+      expect(planSortByField(BASE, { targetField, sortByField: 'Region' })).toEqual({
+        ok: false,
+        reason:
+          '"Region" is on this sheet. Pick a sort-by field from the available captions. Available sort-by field captions: Sales.',
+      });
+    });
+
+    it.each([
+      ['AGG([Availability])', 'Availability'],
+      ['[Availability]', 'Availability'],
+    ])('explains why bracketed %s cannot be the sort key', (sortByField, caption) => {
+      expect(planSortByField(withCalc, { targetField, sortByField })).toEqual({
+        ok: false,
+        reason: `"${caption}" is on this sheet. This tool can't sort by a calculated field with derivation="User". Available sort-by field captions: Sales.`,
+      });
+    });
+
+    it.each(['SUM([Sales])', '[Sales]', 'sum( sales )'])(
+      'suggests a retry that resolves for %s',
+      (sortByField) => {
+        const r = planSortByField(BASE, { targetField, sortByField });
+        expect(r).toEqual({
+          ok: false,
+          reason: `For ${sortByField}, use sortByField="${sortByField === 'sum( sales )' ? 'sales' : 'Sales'}". Available sort-by field captions: Sales.`,
+        });
+        const retry = /sortByField="([^"]+)"/.exec(r.ok ? '' : r.reason)?.[1];
+        expect(planSortByField(BASE, { targetField, sortByField: retry ?? '' })).toMatchObject({
+          ok: true,
+          using: '[Superstore].[sum:Sales:qk]',
+        });
+      },
+    );
+
+    it('reads CNT and CNTD as the Count and CountD aggregations', () => {
+      const countSales = SALES_CI.replace("derivation='Sum'", "derivation='Count'");
+      const xml = BASE.replace(SALES_CI, countSales).replaceAll('sum:Sales', 'cnt:Sales');
+      expect(planSortByField(xml, { targetField, sortByField: 'CNT(Sales)' })).toEqual({
+        ok: false,
+        reason: 'For CNT(Sales), use sortByField="Sales". Available sort-by field captions: Sales.',
+      });
+      expect(planSortByField(BASE, { targetField, sortByField: 'CNTD(Sales)' })).toEqual({
+        ok: false,
+        reason:
+          '"CNTD(Sales)" doesn\'t match the aggregation on this sheet, which uses SUM(Sales). Available sort-by field captions: Sales.',
+      });
+    });
+
+    it('names the sheet aggregation when AGG wraps a plain measure', () => {
+      expect(planSortByField(BASE, { targetField, sortByField: 'AGG(Sales)' })).toEqual({
+        ok: false,
+        reason:
+          '"AGG(Sales)" doesn\'t match the aggregation on this sheet, which uses SUM(Sales). Available sort-by field captions: Sales.',
+      });
+    });
+
+    it('suggests a bare caption only for the same aggregation', () => {
+      expect(planSortByField(BASE, { targetField, sortByField: 'SUM(Sales)' })).toEqual({
+        ok: false,
+        reason: 'For SUM(Sales), use sortByField="Sales". Available sort-by field captions: Sales.',
+      });
+    });
+
+    it('refuses a different aggregation and names the one on the sheet', () => {
+      const xml = BASE.replace(SALES_CI, avgSales).replaceAll('sum:Sales', 'avg:Sales');
+      expect(planSortByField(xml, { targetField, sortByField: 'SUM(Sales)' })).toEqual({
+        ok: false,
+        reason:
+          '"SUM(Sales)" doesn\'t match the aggregation on this sheet, which uses AVG(Sales). Available sort-by field captions: Sales.',
+      });
+    });
+
+    it('points to the one instance with the asked aggregation when the caption is shared', () => {
+      const xml = BASE.replace(SALES_CI, SALES_CI + avgSales);
+      expect(planSortByField(xml, { targetField, sortByField: 'Sales' })).toEqual({
+        ok: false,
+        reason: 'ambiguous sort-by field caption "Sales" matched 2 fields.',
+      });
+      expect(planSortByField(xml, { targetField, sortByField: 'SUM(Sales)' })).toEqual({
+        ok: false,
+        reason:
+          'For SUM(Sales), use sortByField="[sum:Sales:qk]". Available sort-by field captions: Sales, Sales.',
+      });
+      expect(planSortByField(xml, { targetField, sortByField: '[sum:Sales:qk]' })).toMatchObject({
+        ok: true,
+        using: '[Superstore].[sum:Sales:qk]',
+      });
+    });
+
+    it('stays ambiguous when two instances share the asked aggregation', () => {
+      const xml = BASE.replace(
+        SALES_CI,
+        SALES_CI + SALES_CI.replace('sum:Sales:qk', 'sum:Sales:qk2'),
+      );
+      expect(planSortByField(xml, { targetField, sortByField: 'SUM(Sales)' })).toEqual({
+        ok: false,
+        reason: 'ambiguous sort-by field caption "SUM(Sales)" matched 2 fields.',
+      });
+    });
+
+    it('gives no hint toward a table-calc instance', () => {
+      const pcto = SALES_CI.replace('sum:Sales', 'pcto:sum:Sales').replace(
+        ' />',
+        "><table-calc ordering-type='Rows' type='PctTotal' /></column-instance>",
+      );
+      const xml = BASE.replace(SALES_CI, avgSales + pcto).replace(
+        '<cols>[Superstore].[sum:Sales:qk]</cols>',
+        '<cols>[Superstore].[avg:Sales:qk] + [Superstore].[pcto:sum:Sales:qk]</cols>',
+      );
+      expect(planSortByField(xml, { targetField, sortByField: 'SUM(Sales)' })).toEqual({
+        ok: false,
+        reason: 'ambiguous sort-by field caption "SUM(Sales)" matched 2 fields.',
+      });
+    });
+
+    it.each([
+      [
+        'a decoded name that matches another field',
+        (xml: string) =>
+          xml
+            .replace(
+              SALES_COL,
+              "<column caption='Sales' datatype='real' name='[P&amp;amp;L]' role='measure' type='quantitative' />" +
+                "<column caption='Costs' datatype='real' name='[P&amp;L]' role='measure' type='quantitative' />",
+            )
+            .replace(
+              SALES_CI,
+              SALES_CI.replaceAll('Sales', 'P&amp;amp;L') +
+                avgSales.replaceAll('Sales', 'P&amp;amp;L') +
+                SALES_CI.replaceAll('Sales', 'P&amp;L'),
+            )
+            .replaceAll('[Superstore].[sum:Sales:qk]', '[Superstore].[sum:P&amp;amp;L:qk]'),
+      ],
+      [
+        'a name that is also another field caption',
+        (xml: string) =>
+          xml
+            .replace(
+              SALES_COL,
+              SALES_COL +
+                "<column caption='[sum:Sales:qk]' datatype='real' name='[Profit]' role='measure' type='quantitative' />",
+            )
+            .replace(SALES_CI, SALES_CI + avgSales + SALES_CI.replaceAll('Sales', 'Profit')),
+      ],
+    ])('gives no hint when retrying it would not select the same field: %s', (_, edit) => {
+      expect(planSortByField(edit(BASE), { targetField, sortByField: 'SUM(Sales)' })).toEqual({
+        ok: false,
+        reason: 'ambiguous sort-by field caption "SUM(Sales)" matched 2 fields.',
+      });
+    });
+
+    it('resolves a literal aggregation-like caption before interpreting the wrapper', () => {
+      const xml = BASE.replace(SALES_COL, "<column caption='SUM(Sales)' name='[Revenue]' />")
+        .replaceAll('[Sales]', '[Revenue]')
+        .replaceAll('sum:Sales', 'sum:Revenue');
+      expect(planSortByField(xml, { targetField, sortByField: 'SUM(Sales)' })).toMatchObject({
+        ok: true,
+        using: '[Superstore].[sum:Revenue:qk]',
+      });
+    });
+
+    it.each(['YEAR(Order Date)', 'SUM(AVG(Sales))', 'Missing Field'])(
+      'keeps the unknown caption reason for %s',
+      (sortByField) => {
+        const xml = BASE.replace(REGION_COL, "<column caption='Order Date' name='[Region]' />");
+        expect(planSortByField(xml, { targetField, sortByField })).toEqual({
+          ok: false,
+          reason: `unknown sort-by field caption "${sortByField}". Available sort-by field captions: Sales.`,
+        });
+      },
+    );
+  });
+
+  it.each(['Region', 'AGG(Sales)', 'SUM(Sales)', 'Missing Field'])(
+    'falls back to sortByColumnRef when %s is refused',
+    (sortByField) => {
+      expect(
+        planSortByFieldOnCategoricalAxis(BASE, {
+          sortByField,
+          sortByColumnRef: '[Superstore].[sum:Profit:qk]',
+          direction: 'DESC',
+        }),
+      ).toMatchObject({ ok: true, using: '[Superstore].[sum:Profit:qk]' });
+    },
+  );
+
+  it('explains why a measure cannot be the sort target', () => {
+    expect(planSortByField(BASE, { targetField: 'Sales', sortByField: 'Sales' })).toEqual({
+      ok: false,
+      reason:
+        '"Sales" is on this sheet. This tool can\'t use this field as the sort target. Available target field captions: Region.',
+    });
+  });
+
   it('refuses an unknown target caption with a clear field message', () => {
     const r = planSortByField(WATERFALL, {
       targetField: 'Missing Field',
