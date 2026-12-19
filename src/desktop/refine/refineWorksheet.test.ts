@@ -599,15 +599,321 @@ describe('planSortByField', () => {
     expect(r.reason).toMatch(/nested/);
   });
 
-  describe.each(['Region', undefined])('sort captions with targetField=%s', (targetField) => {
-    const withCalc = BASE.replace(
-      '</datasource-dependencies>',
-      `<column caption='Availability' datatype='real' name='[Calculation_1]' role='measure' type='quantitative'>
+  const calcInstance =
+    "<column-instance column='[Calculation_1]' derivation='User' name='[usr:Calculation_1:qk]' pivot='key' type='quantitative' />";
+  const withCalc = BASE.replace(
+    '</datasource-dependencies>',
+    `<column caption='Availability' datatype='real' name='[Calculation_1]' role='measure' type='quantitative'>
         <calculation class='tableau' formula='SUM([Sales])' />
       </column>
-      <column-instance column='[Calculation_1]' derivation='User' name='[usr:Calculation_1:qk]' pivot='key' type='quantitative' />
+      ${calcInstance}
       </datasource-dependencies>`,
-    ).replace('</cols>', ' + [Superstore].[usr:Calculation_1:qk]</cols>');
+  ).replace('</cols>', ' + [Superstore].[usr:Calculation_1:qk]</cols>');
+
+  it('keeps the schema sort reference when a worksheet calc shares its caption', () => {
+    const sortByColumnRef = '[Superstore].[sum:Sales:qk]';
+    expect(
+      planSortByFieldOnCategoricalAxis(withCalc.replace('Availability', 'Revenue'), {
+        sortByField: 'Revenue',
+        sortByColumnRef,
+      }),
+    ).toMatchObject({ ok: true, using: sortByColumnRef });
+  });
+
+  describe.each(['Region', undefined])('sort captions with targetField=%s', (targetField) => {
+    const opts = { targetField, allowAggregateCalc: true, sortByField: 'Availability' };
+    const using = '[Superstore].[usr:Calculation_1:qk]';
+    const available = 'Available sort-by field captions: Availability, Calculation_1, Sales.';
+
+    it('sorts by an aggregate calculated field when enabled', () => {
+      expect(planSortByField(withCalc, opts)).toMatchObject({ ok: true, using });
+    });
+
+    it.each(['AGG(Availability)', 'agg(availability)', 'AGG([Availability])', '[Availability]'])(
+      'suggests the same aggregate calculated field for %s',
+      (sortByField) => {
+        const result = planSortByField(withCalc, { ...opts, sortByField });
+        const caption = sortByField === 'agg(availability)' ? 'availability' : 'Availability';
+        expect(result).toEqual({
+          ok: false,
+          reason: `For ${sortByField}, use sortByField="${caption}". ${available}`,
+        });
+        const retry = /sortByField="([^"]+)"/.exec(result.ok ? '' : result.reason)?.[1];
+        expect(planSortByField(withCalc, { ...opts, sortByField: retry ?? '' })).toMatchObject({
+          ok: true,
+          using,
+        });
+      },
+    );
+
+    it('names AGG when the requested aggregation differs', () => {
+      expect(planSortByField(withCalc, { ...opts, sortByField: 'SUM(Availability)' })).toEqual({
+        ok: false,
+        reason: `"SUM(Availability)" doesn't match the aggregation on this sheet, which uses AGG(Availability). ${available}`,
+      });
+    });
+
+    it('counts a shared calculated caption only when enabled', () => {
+      const xml = withCalc.replace('Availability', 'Sales');
+      expect(planSortByField(xml, { ...opts, sortByField: 'Sales' })).toEqual({
+        ok: false,
+        reason: 'ambiguous sort-by field caption "Sales" matched 2 fields.',
+      });
+      expect(planSortByField(xml, { targetField, sortByField: 'Sales' })).toMatchObject({
+        ok: true,
+        using: '[Superstore].[sum:Sales:qk]',
+      });
+      expect(planSortByField(xml, { ...opts, sortByField: 'AGG(Sales)' })).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('use sortByField="[usr:Calculation_1:qk]"'),
+      });
+    });
+
+    it('points a nominal calculated field to the available captions', () => {
+      const xml = withCalc
+        .replace(calcInstance, calcInstance.replace('quantitative', 'nominal'))
+        .replace(' + [Superstore].[usr:Calculation_1:qk]', '');
+      expect(planSortByField(xml, opts)).toEqual({
+        ok: false,
+        reason:
+          '"Availability" is on this sheet. Pick a sort-by field from the available captions. Available sort-by field captions: Sales.',
+      });
+    });
+
+    const withFormula = (formula: string): string =>
+      withCalc.replace('SUM([Sales])', formula.replaceAll("'", '&apos;'));
+    const withChild = withCalc.replace(
+      calcInstance,
+      calcInstance.replace(' />', '><table-calc /></column-instance>'),
+    );
+    const withReference = (formula: string): string =>
+      withFormula('[Other] + [Other]').replace(
+        '</datasource-dependencies>',
+        `<column name='[Other]'><calculation class='tableau' formula='${formula}' /></column></datasource-dependencies>`,
+      );
+
+    it('allows repeated references and ignores function names in strings and field names', () => {
+      const xml = withReference(
+        'IF MIN([INDEX(]) = &quot;[Unknown] FIRST()&quot; THEN SUM([Sales]) END',
+      ).replace(
+        '</datasource-dependencies>',
+        "<column name='[INDEX(]' /></datasource-dependencies>",
+      );
+      expect(planSortByField(xml, opts)).toMatchObject({ ok: true, using });
+    });
+
+    const tableCalcRefusal = {
+      ok: false,
+      reason:
+        '"Availability" is on this sheet. This tool can\'t sort by a table calculation. Available sort-by field captions: Sales.',
+    };
+    const unknownRefusal = {
+      ok: false,
+      reason:
+        "\"Availability\" is on this sheet. This tool can't confirm this calculated field isn't a table calculation, so it can't sort by it. Available sort-by field captions: Sales.",
+    };
+    const tableFunctions = `
+      FIRST INDEX LAST LOOKUP PREVIOUS_VALUE SIZE TOTAL
+      RANK RANK_DENSE RANK_MODIFIED RANK_PERCENTILE RANK_UNIQUE
+      RUNNING_AVG RUNNING_COUNT RUNNING_MAX RUNNING_MIN RUNNING_SUM
+      SCRIPT_BOOL SCRIPT_INT SCRIPT_REAL SCRIPT_STR
+      WINDOW_AVG WINDOW_CORR WINDOW_COUNT WINDOW_COVAR WINDOW_COVARP WINDOW_MEDIAN WINDOW_MAX
+      WINDOW_MIN WINDOW_PERCENTILE WINDOW_STDEV WINDOW_STDEVP WINDOW_SUM WINDOW_VAR WINDOW_VARP
+      MODEL_PERCENTILE MODEL_QUANTILE MODEL_EXTENSION_BOOL MODEL_EXTENSION_INT MODEL_EXTENSION_REAL MODEL_EXTENSION_STRING
+      model_quantile
+    `
+      .trim()
+      .split(/\s+/);
+
+    it.each(tableFunctions)('refuses %s as a table calculation', (name) => {
+      expect(planSortByField(withFormula(`${name}(SUM([Sales]))`), opts)).toEqual(tableCalcRefusal);
+    });
+
+    it.each([
+      ['IF and ELSE', withFormula('IF SUM([Sales]) > 0 THEN SUM([Sales]) ELSE 0 END')],
+      ['logical keywords', withFormula('IIF(SUM([Sales]) > 0 AND TRUE, 1, NULL)')],
+      ['a fixed expression', withFormula('SUM({FIXED [Region] : SUM([Sales])})')],
+      ['lowercase keywords', withFormula('case when SUM([Sales]) > 0 then 1 end')],
+      ['scientific notation', withFormula('SUM ([Sales]) * 1e3')],
+      ['a single-quoted RANK(', withFormula("IF MIN([Region]) = 'RANK(' THEN SUM([Sales]) END")],
+      ['a doubled single quote', withFormula("IF MIN([Region]) = 'it''s' THEN SUM([Sales]) END")],
+      ['an XML warning', withCalc.replace('Sales by Region', 'Sales � Region')],
+      ['a field reference alone', withFormula('[Sales]')],
+      [
+        'a doubled quote in a string',
+        withFormula('IF MIN([Region]) = "a""b" THEN SUM([Sales]) END'),
+      ],
+      ['decimal numbers', withFormula('SUM([Sales]) * 0.5 + .25 + 1.')],
+    ])('sorts with %s', (_, xml) => {
+      expect(planSortByField(xml, opts)).toMatchObject({ ok: true, using });
+    });
+
+    it.each(['&#x2028;', '&#x85;'])('ends a line comment at %s', (lineBreak) => {
+      const xml = withFormula(`MIN([Sales]) // c${lineBreak}+ RUNNING_SUM(SUM([Sales]))`);
+      expect(planSortByField(xml, opts)).toMatchObject({ ok: false });
+    });
+
+    const definition = "<calculation class='tableau' formula='SUM([Sales])' />";
+    const withDefinition = (body: string): string => withCalc.replace(definition, body);
+    const marker = "<table-calc ordering-type='Rows' />";
+    it.each([
+      ['an instance table calculation', withChild],
+      ['a nested instance marker', withChild.replace('<table-calc />', `<x>${marker}</x>`)],
+      ['a marker beside the calculation', withDefinition(definition + marker)],
+      [
+        'a backslash before a closing single quote',
+        withFormula("IF MIN([Region]) = '\\' THEN RUNNING_SUM(SUM([Sales])) END // \\''"),
+      ],
+      ['a spaced closing tag', withChild.replace('</column-instance>', '</column-instance >')],
+      [
+        'a column table calculation',
+        withCalc.replace("SUM([Sales])' />", "SUM([Sales])'><table-calc /></calculation>"),
+      ],
+      ['a formula call', withFormula('running_sum (SUM([Sales]))')],
+      ['a model call', withFormula('MODEL_QUANTILE(0.5, SUM([Sales]), COUNT([Region]))')],
+      [
+        'a backslash before a closing quote',
+        withFormula('IF MIN([Region]) = "\\" THEN RUNNING_SUM(SUM([Sales])) END // \\""'),
+      ],
+      [
+        'a referenced model without a class',
+        withReference('MODEL_PERCENTILE(SUM([Sales]), COUNT([Region]))').replace(
+          "class='tableau' formula='MODEL",
+          "formula='MODEL",
+        ),
+      ],
+      [
+        'an unknown dependency before a table calculation',
+        withReference('INDEX()').replace('[Other] + [Other]', '[Missing] + [Other]'),
+      ],
+      ['a referenced table calculation', withReference('WINDOW_SUM(SUM([Sales]))')],
+      [
+        'a referenced instance table calculation',
+        withReference('SUM([Sales])').replace(
+          '</datasource-dependencies>',
+          "<column-instance column='[Other]' name='[usr:Other:qk]' derivation='User' type='quantitative'><table-calc /></column-instance></datasource-dependencies>",
+        ),
+      ],
+    ])('refuses a table calculation with %s', (_, xml) => {
+      expect(planSortByField(xml, opts)).toEqual(tableCalcRefusal);
+    });
+
+    const parameter = withFormula('SUM([Sales]) * [Parameters].[Rate]');
+    const withParametersBlock = parameter.replace(
+      '</view>',
+      `<datasource-dependencies datasource='Parameters'>
+         <column name='[Rate]' datatype='real' param-domain-type='any' role='measure' type='quantitative' value='1.5'>
+           <calculation class='tableau' formula='1.5' />
+         </column>
+       </datasource-dependencies></view>`,
+    );
+    const cross = withFormula('SUM([Other].[Sales])');
+    const twoDeps = cross.replace(
+      '</view>',
+      "<datasource-dependencies datasource='Other' /></view>",
+    );
+    const otherInstance = calcInstance.replaceAll('Calculation_1', 'Other');
+    it('finds a table calculation beyond a cycle for both matching fields', () => {
+      const xml = withReference('[Calculation_1]')
+        .replace('[Other] + [Other]', '[Other] + [Rank]')
+        .replace("<column name='[Other]'", "<column caption='Availability' name='[Other]'")
+        .replace(
+          calcInstance,
+          `${calcInstance}${otherInstance}
+          <column name='[Rank]'><calculation class='tableau' formula='INDEX()' /></column>`,
+        );
+      expect(planSortByField(xml, opts)).toEqual(tableCalcRefusal);
+    });
+
+    const unsafeLeaf = withFormula('[Other]').replace(
+      calcInstance,
+      `${calcInstance}<column name='[Other]' />${otherInstance}`,
+    );
+
+    it.each([
+      ['a parameter', withParametersBlock],
+      ['a qualified field with two datasources', twoDeps],
+    ])('explains the datasource guard for %s', (_, xml) => {
+      expect(planSortByField(xml, opts)).toEqual({
+        ok: false,
+        reason:
+          '"Availability" is on this sheet, but this sheet uses fields from more than one data source (parameters count as one), so this tool can\'t sort it.',
+      });
+    });
+
+    it('keeps the datasource guard for plain sorts and when disabled', () => {
+      const refusal = {
+        ok: false,
+        reason: 'expected exactly one datasource-dependencies block to resolve field captions.',
+      };
+      expect(planSortByField(twoDeps, { ...opts, sortByField: 'Sales' })).toEqual(refusal);
+      expect(planSortByField(twoDeps, { ...opts, allowAggregateCalc: false })).toEqual(refusal);
+    });
+
+    it.each([
+      ['no block', withCalc.replace(/<\/?datasource-dependencies[^>]*>/g, '')],
+      [
+        'two blocks for one data source',
+        withCalc.replace('</view>', "<datasource-dependencies datasource='Superstore' /></view>"),
+      ],
+    ])('keeps the datasource guard text with %s', (_, xml) => {
+      expect(planSortByField(xml, opts)).toEqual({
+        ok: false,
+        reason: 'expected exactly one datasource-dependencies block to resolve field captions.',
+      });
+    });
+
+    it.each([
+      ['a missing calculation', withDefinition('')],
+      ['an empty formula', withFormula('')],
+      ['a blank formula', withFormula('  ')],
+      ['a comment', withFormula('// test')],
+      ['a block comment', withFormula(' /* test */ ')],
+      ['a group', withDefinition('<group />')],
+      ['a bin', withDefinition('<calculation class="bin" />')],
+      ['another class', withDefinition(definition.replace('tableau', 'bin'))],
+      ['two calculations', withDefinition(definition + definition)],
+      ['a referenced blank calculation', withReference('  ')],
+      [
+        'a referenced non-Tableau calculation',
+        withReference('SUM([Sales])').replace(definition, definition.replace('tableau', 'bin')),
+      ],
+      ['a referenced User field without a calculation', unsafeLeaf],
+      ['a qualified field', cross],
+      ['a parameter without a Parameters block', parameter],
+      ['an undeclared bare name', withFormula('Nowhere * 1')],
+      [
+        'a bare table calculation reference',
+        withReference('RUNNING_SUM(SUM([Sales]))')
+          .replace('[Other] + [Other]', 'Calc_RunningProfit * 1')
+          .replace('[Other]', '[Calc_RunningProfit]'),
+      ],
+      ['a qualified field whose names both exist', withFormula('SUM([Region].[Sales])')],
+      ['a comment inside a qualified field', withFormula('SUM([Region] /**/ . [Sales])')],
+      ['an unterminated block comment', withFormula('SUM([Sales]) /*')],
+      ['a full-width parenthesis', withFormula('RUNNING_SUM\uff08SUM([Sales])\uff09')],
+      [
+        'mixed matches for the caption',
+        withFormula('INDEX()').replace(
+          calcInstance,
+          `${calcInstance}<column caption='Availability' name='[Other]' />${otherInstance}`,
+        ),
+      ],
+      ['a cycle', withReference('[Calculation_1]')],
+      ['an undeclared field', withFormula('SUM([Missing])')],
+      [
+        'a duplicate column',
+        withCalc.replace(
+          '</datasource-dependencies>',
+          "<column caption='Availability' name='[Calculation_1]' /></datasource-dependencies>",
+        ),
+      ],
+      ['a duplicate instance', withCalc.replace(calcInstance, calcInstance + calcInstance)],
+      ['malformed XML', withCalc.replace('</worksheet>', '</wrong>')],
+    ])('reports an unverified calculation with %s', (_, xml) => {
+      expect(planSortByField(xml, opts)).toEqual(unknownRefusal);
+    });
+
     const avgSales = SALES_CI.replace("derivation='Sum'", "derivation='Avg'").replace(
       'sum:',
       'avg:',

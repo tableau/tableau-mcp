@@ -56,6 +56,17 @@ const SOURCE = `<worksheet name='Sales by Region' xmlns:user='http://www.tableau
   <simple-id uuid='00000000-0000-0000-0000-000000000001' />
 </worksheet>`;
 
+const calculatedSource = SOURCE.replace(
+  '</datasource-dependencies>',
+  `<column name='[Up Hours]' datatype='real' role='measure' type='quantitative' />
+      <column name='[Total Hours]' datatype='real' role='measure' type='quantitative' />
+      <column caption='Availability' datatype='real' name='[Calculation_1]' role='measure' type='quantitative'>
+        <calculation class='tableau' formula='SUM([Up Hours]) / SUM([Total Hours])' />
+      </column>
+      <column-instance column='[Calculation_1]' derivation='User' name='[usr:Calculation_1:qk]' pivot='key' type='quantitative' />
+      </datasource-dependencies>`,
+).replace('</cols>', ' + [Superstore].[usr:Calculation_1:qk]</cols>');
+
 const ROUND_STACKED_SOURCE = `<worksheet name='Profit by Category' xmlns:user='http://www.tableausoftware.com/xml/user'>
   <table>
     <view>
@@ -907,6 +918,24 @@ describe('refineWorksheetTool — sort_direction happy path', () => {
 describe('refineWorksheetTool — sort_by_field happy path', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('applies an aggregate sort once and confirms the key, target and direction on readback', async () => {
+    const { applied } = setupMocks({ source: calculatedSource });
+    const result = await getToolResult({
+      worksheetName: 'Sales by Region',
+      operation: 'sort_by_field',
+      sortByField: 'Availability',
+      direction: 'asc',
+    });
+    expect(result.isError).toBe(false);
+    invariant(result.content[0].type === 'text');
+    expect(successSchema.parse(JSON.parse(result.content[0].text)).refined).toBe(true);
+    expect(loadMock()).toHaveBeenCalledTimes(1);
+    expect(getMock()).toHaveBeenCalledTimes(2);
+    expect(applied()).toContain(
+      "<computed-sort column='[Superstore].[none:Region:nk]' direction='ASC' using='[Superstore].[usr:Calculation_1:qk]' />",
+    );
+  });
+
   it('applies a computed-sort by field caption and confirms column/using/direction on readback', async () => {
     const { applied } = setupMocks({ source: SORT_BY_FIELD_SOURCE });
     const result = await getToolResult({
@@ -1612,16 +1641,10 @@ describe('refineWorksheetTool — refusals and errors', () => {
     expect(loadMock()).not.toHaveBeenCalled();
   });
 
-  it('returns the calculated sort key refusal unchanged without applying', async () => {
-    const source = SOURCE.replace(
-      '</datasource-dependencies>',
-      `<column caption='Availability' datatype='real' name='[Calculation_1]' role='measure' type='quantitative'>
-        <calculation class='tableau' formula='SUM([Up Hours]) / SUM([Total Hours]) &amp;gt; 0' />
-      </column>
-      <column-instance column='[Calculation_1]' derivation='User' name='[usr:Calculation_1:qk]' pivot='key' type='quantitative' />
-      </datasource-dependencies>`,
-    ).replace('</cols>', ' + [Superstore].[usr:Calculation_1:qk]</cols>');
-    setupMocks({ source });
+  it('refuses a table calculation without applying', async () => {
+    setupMocks({
+      source: calculatedSource.replace('SUM([Up Hours])', 'RUNNING_SUM(SUM([Up Hours]))'),
+    });
     const result = await getToolResult({
       worksheetName: 'Sales by Region',
       operation: 'sort_by_field',
@@ -1630,9 +1653,7 @@ describe('refineWorksheetTool — refusals and errors', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const parsed = refusalSchema.parse(JSON.parse(result.content[0].text));
-    expect(parsed.reason).toBe(
-      '"Availability" is on this sheet. This tool can\'t sort by a calculated field with derivation="User". Available sort-by field captions: Sales.',
-    );
+    expect(parsed.reason).toContain("This tool can't sort by a table calculation.");
     expect(loadMock()).not.toHaveBeenCalled();
   });
 

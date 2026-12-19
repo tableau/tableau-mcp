@@ -19,7 +19,7 @@
  *     node at :24). Any richer shape keeps the no-sort refusal.
  *
  * Refusal, not repair: anything outside this tiny envelope (ambiguous dims/measures, n
- * outside 1..50, sets/params/rollups/user-derived column instances, an existing Top-N, a nested/multiple
+ * outside 1..50, sets/params/rollups, an existing Top-N, a nested/multiple
  * computed-sort, or an absent computed-sort on a shape richer than a simple bar) returns
  * `{ ok: false, reason }` so the caller can hand back to the standard authoring path
  * instead of entering whole-workbook XML surgery.
@@ -30,7 +30,7 @@
  * worksheet XML) are XML-escaped before insertion; only closed enums and an integer count
  * ever reach an attribute unescaped.
  */
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, onErrorStopParsing } from '@xmldom/xmldom';
 import * as xpath from 'xpath';
 
 import { escapeXml } from '../binder/escape.js';
@@ -168,15 +168,10 @@ export function planMarkType(
   return { ok: true, xml: xml.replace(markTag, () => patchedMark), markClass };
 }
 
-/**
- * Error-suppressing DOM parse. Malformed XML is surfaced by the apply path's preflight
- * validation, so here a parse failure simply yields `null` and the readback confirmation
- * fails safe (returns false -> refusal). The function-form `errorHandler` matches
- * @xmldom/xmldom >=0.9, which rejects the legacy object form.
- */
-function parseXml(xml: string): Document | null {
+// Readback tolerates recoverable errors, but a repaired tree could hide a sort key's dependencies.
+function parseXml(xml: string, strict = false): Document | null {
   try {
-    const parser = new DOMParser({ errorHandler: () => {} });
+    const parser = new DOMParser({ onError: strict ? onErrorStopParsing : () => {} });
     const doc = parser.parseFromString(String(xml ?? '').trim(), 'text/xml') as unknown as Document;
     return doc ?? null;
   } catch {
@@ -273,6 +268,108 @@ function isMeasureCi(ci: ColumnInstance): boolean {
   );
 }
 
+function isUserMeasure(ci: ColumnInstance): boolean {
+  return !isPseudoFieldCi(ci) && ci.type === 'quantitative' && ci.derivation === 'User';
+}
+
+const TABLE_CALC_CALL =
+  /\b(?:(?:RUNNING_|WINDOW_|RANK|SCRIPT_|MODEL_)\w*|LOOKUP|PREVIOUS_VALUE|INDEX|FIRST|LAST|SIZE|TOTAL)\s*\(/i;
+
+const CALC_KEYWORD =
+  /^(?:IF|THEN|ELSE|ELSEIF|END|CASE|WHEN|AND|OR|NOT|IN|TRUE|FALSE|NULL|FIXED|INCLUDE|EXCLUDE)$/i;
+
+type CalcVerdict = 'ok' | 'table-calc' | 'unknown';
+
+function aggregateCalcPredicate(xml: string): (ci: ColumnInstance) => CalcVerdict {
+  const doc = parseXml(xml, true);
+  if (!doc) return () => 'unknown';
+  const instances = xpath.select('//datasource-dependencies/column-instance', doc) as Element[];
+  const columns = xpath.select('//datasource-dependencies/column', doc) as Element[];
+  const users = instances.filter((ci) => ci.getAttribute('derivation') === 'User');
+  const userColumns = new Set(users.map((ci) => ci.getAttribute('column')));
+  const tableCalcColumns = new Set(
+    users.filter((ci) => xpath.select1('.//table-calc', ci)).map((ci) => ci.getAttribute('column')),
+  );
+  const proven = new Map<string, CalcVerdict>();
+
+  function checkColumn(name: string, seen: Set<string>): CalcVerdict {
+    if (tableCalcColumns.has(name)) return 'table-calc';
+    const cached = proven.get(name);
+    if (cached) return cached;
+    if (seen.has(name)) return 'unknown';
+    seen.add(name);
+    const verdict = inspectColumn(name, seen);
+    // A cycle can hide evidence that another traversal will find.
+    if (verdict !== 'unknown') proven.set(name, verdict);
+    return verdict;
+  }
+
+  function inspectColumn(name: string, seen: Set<string>): CalcVerdict {
+    const matches = columns.filter((col) => col.getAttribute('name') === name);
+    if (matches.length !== 1) return 'unknown';
+    if (xpath.select1('.//table-calc', matches[0])) return 'table-calc';
+    const calculations = xpath.select('./calculation', matches[0]) as Element[];
+    if (!calculations.length) return userColumns.has(name) ? 'unknown' : 'ok';
+
+    let verdict: CalcVerdict = calculations.length === 1 ? 'ok' : 'unknown';
+    const refs = new Set<string>();
+    for (const calc of calculations) {
+      const formula = calc.getAttribute('formula') ?? '';
+      // Tableau escapes a quote by doubling it; a backslash is a literal character.
+      const expression = formula.replace(
+        /"(?:[^"]|"")*"|'(?:[^']|'')*'|(\[(?:\]\]|[^\]])*\])(?:\s*\.\s*(\[(?:\]\]|[^\]])*\]))?|\/\/[^\r\n\v\f\u0085\u2028\u2029]*|\/\*[\s\S]*?\*\//g,
+        (token, field?: string, qualified?: string) => {
+          if (token.startsWith('/')) return ' ';
+          if (qualified) {
+            verdict = 'unknown';
+          } else if (field) {
+            refs.add(field);
+          }
+          return ' 0 ';
+        },
+      );
+      if (TABLE_CALC_CALL.test(expression)) return 'table-calc';
+      for (const [word] of expression.matchAll(/\b[A-Za-z_]\w*\b(?!\s*\()/g)) {
+        if (!CALC_KEYWORD.test(word)) verdict = 'unknown';
+      }
+      if (
+        calc.getAttribute('class') !== 'tableau' ||
+        !expression.trim() ||
+        /["'[\]]|\/\*|[^\t\n\r -~]/.test(expression) ||
+        /\./.test(expression.replace(/\d*\.\d+|\d+\.?/g, ' '))
+      ) {
+        verdict = 'unknown';
+      }
+    }
+    for (const ref of refs) {
+      const dependency = checkColumn(ref, seen);
+      if (dependency === 'table-calc') return 'table-calc';
+      if (dependency === 'unknown') verdict = 'unknown';
+    }
+    return verdict;
+  }
+
+  return (ci) => {
+    if (!isUserMeasure(ci)) return 'unknown';
+    const name = decodeXmlEntities(ci.name);
+    const column = decodeXmlEntities(ci.column);
+    const matches = instances.filter((instance) => instance.getAttribute('name') === name);
+    if (
+      matches.length !== 1 ||
+      matches[0].getAttribute('column') !== column ||
+      matches[0].getAttribute('derivation') !== ci.derivation ||
+      matches[0].getAttribute('type') !== ci.type
+    ) {
+      return 'unknown';
+    }
+    return checkColumn(column, new Set());
+  };
+}
+
+function sortAggregation(ci: ColumnInstance): string {
+  return ci.derivation === 'User' ? 'AGG' : AGG_DERIVATIONS[ci.derivation];
+}
+
 function unbracket(value: string): string {
   const m = value.match(/^\[(.*)\]$/);
   return m ? m[1] : value;
@@ -301,34 +398,54 @@ function fieldCaptionCandidates(
   ];
 }
 
+function matchesCaption(value: string, columns: Map<string, ColumnDefinition>, ds: string) {
+  const wanted = normalizeCaption(value);
+  return (ci: ColumnInstance): boolean =>
+    [...fieldCaptionCandidates(ci, columns), ci.name, ds ? `[${ds}].${ci.name}` : ''].some(
+      (name) => name && normalizeCaption(name) === wanted,
+    );
+}
+
+const UNKNOWN_CALC =
+  "This tool can't confirm this calculated field isn't a table calculation, so it can't sort by it.";
+
+function availableCaptions(
+  candidates: ColumnInstance[],
+  columns: Map<string, ColumnDefinition>,
+): string {
+  return (
+    candidates
+      .flatMap((ci) => fieldCaptionCandidates(ci, columns))
+      .sort()
+      .join(', ') || '(none)'
+  );
+}
+
 function resolveCiByCaption(
   cis: ColumnInstance[],
   columns: Map<string, ColumnDefinition>,
   caption: string | undefined,
   kind: 'target field' | 'sort-by field',
-  predicate: (ci: ColumnInstance) => boolean,
-  ds?: string,
+  ds: string,
+  aggregateCalcXml?: string,
 ): ColumnInstance | RefineRefusal {
   if (!caption?.trim()) return refuse(`${kind} caption is required.`);
 
-  const candidates = cis.filter(predicate);
+  const calcVerdict =
+    aggregateCalcXml !== undefined && cis.some(isUserMeasure)
+      ? aggregateCalcPredicate(aggregateCalcXml)
+      : undefined;
+  const candidates = cis.filter((ci) =>
+    kind === 'target field' ? isDiscreteSortCi(ci) : isMeasureCi(ci) || calcVerdict?.(ci) === 'ok',
+  );
   function refuseWithCaptions(reason: string): RefineRefusal {
-    const available = candidates
-      .flatMap((ci) => fieldCaptionCandidates(ci, columns))
-      .filter(Boolean)
-      .sort()
-      .join(', ');
-    return refuse(`${reason} Available ${kind} captions: ${available || '(none)'}.`);
+    return refuse(
+      `${reason} Available ${kind} captions: ${availableCaptions(candidates, columns)}.`,
+    );
   }
 
-  const matchesValue =
-    (value: string) =>
-    (ci: ColumnInstance): boolean => {
-      const wanted = normalizeCaption(value);
-      return [...fieldCaptionCandidates(ci, columns), ci.name, ds ? `[${ds}].${ci.name}` : '']
-        .filter(Boolean)
-        .some((name) => normalizeCaption(name) === wanted);
-    };
+  const matchesValue = (value: string): ((ci: ColumnInstance) => boolean) =>
+    matchesCaption(value, columns, ds);
 
   function resolveExact(value: string): ColumnInstance | RefineRefusal | undefined {
     const eligible = candidates.filter(matchesValue(value));
@@ -343,7 +460,13 @@ function resolveCiByCaption(
     if (kind === 'target field') {
       return refuseWithCaptions(`${prefix} This tool can't use this field as the sort target.`);
     }
-    if (onSheet.every((ci) => ci.derivation === 'User')) {
+    if (calcVerdict && onSheet.every(isUserMeasure)) {
+      const reason = onSheet.every((ci) => calcVerdict(ci) === 'table-calc')
+        ? "This tool can't sort by a table calculation."
+        : UNKNOWN_CALC;
+      return refuseWithCaptions(`${prefix} ${reason}`);
+    }
+    if (aggregateCalcXml === undefined && onSheet.every((ci) => ci.derivation === 'User')) {
       return refuseWithCaptions(
         `${prefix} This tool can't sort by a calculated field with derivation="User".`,
       );
@@ -373,19 +496,20 @@ function resolveCiByCaption(
   const inner = (wrapper ? wrapper[2] : trimmed).trim();
   for (const value of new Set([inner, unbracket(inner).trim()])) {
     if (!value || value === trimmed) continue;
-    // Hint only when retrying it selects this same plain instance.
+    // Hint only when retrying it selects this same instance.
     const suggest = (
       sortByField: string,
       intended: ColumnInstance,
       otherwise: RefineRefusal,
     ): RefineRefusal =>
-      !intended.tableCalc && resolveExact(sortByField) === intended
+      (intended.derivation === 'User' || !intended.tableCalc) &&
+      resolveExact(sortByField) === intended
         ? refuseWithCaptions(`For ${caption}, use sortByField=${JSON.stringify(sortByField)}.`)
         : otherwise;
     if (aggregation) {
       const sameAggregation = candidates
         .filter(matchesValue(value))
-        .filter((ci) => AGG_DERIVATIONS[ci.derivation] === aggregation);
+        .filter((ci) => sortAggregation(ci) === aggregation);
       if (sameAggregation.length > 1) {
         return refuse(
           `ambiguous ${kind} caption "${caption}" matched ${sameAggregation.length} fields.`,
@@ -403,8 +527,8 @@ function resolveCiByCaption(
     const match = resolveExact(value);
     if (!match) continue;
     if (!('name' in match)) return match;
-    if (aggregation && AGG_DERIVATIONS[match.derivation] !== aggregation) {
-      const used = `${AGG_DERIVATIONS[match.derivation]}(${fieldCaptionCandidates(match, columns)[0] ?? value})`;
+    if (aggregation && sortAggregation(match) !== aggregation) {
+      const used = `${sortAggregation(match)}(${fieldCaptionCandidates(match, columns)[0] ?? value})`;
       return refuseWithCaptions(
         `"${caption}" doesn't match the aggregation on this sheet, which uses ${used}.`,
       );
@@ -695,7 +819,10 @@ function stripSafeComputedSortForms(xml: string): string {
     .replace(/<computed-sort\b[^>]*?>\s*<\/computed-sort>/g, '');
 }
 
-function validateComputedSortShape(xml: string): RefineRefusal | null {
+function validateComputedSortShape(
+  xml: string,
+  opts: { allowAggregateCalc?: boolean; sortByField: string },
+): RefineRefusal | null {
   const unsafeSortXml = stripSafeComputedSortForms(xml);
   const hasNestedSortEl = /<sort\b[^>]*\bclass=(?:'computed-sort'|"computed-sort")[^>]*>/.test(
     unsafeSortXml,
@@ -708,6 +835,22 @@ function validateComputedSortShape(xml: string): RefineRefusal | null {
   }
 
   if ((xml.match(/<datasource-dependencies\b/g) ?? []).length !== 1) {
+    const sources = new Set(
+      Array.from(
+        xml.matchAll(/<datasource-dependencies\b[^>]*\bdatasource=(?:'([^']*)'|"([^"]*)")/g),
+        (m) => m[1] ?? m[2],
+      ),
+    );
+    if (opts.allowAggregateCalc && sources.size > 1) {
+      const cis = parseColumnInstances(xml);
+      const columns = parseColumns(xml);
+      const matches = cis.filter(matchesCaption(opts.sortByField, columns, datasourceName(xml)));
+      if (matches.length && matches.every(isUserMeasure)) {
+        return refuse(
+          `"${opts.sortByField}" is on this sheet, but this sheet uses fields from more than one data source (parameters count as one), so this tool can't sort it.`,
+        );
+      }
+    }
     return refuse('expected exactly one datasource-dependencies block to resolve field captions.');
   }
   if (!/<\/datasource-dependencies>/.test(xml)) {
@@ -791,7 +934,7 @@ export function planSortDirection(
 
 /**
  * Plan a computed sort for one dimension by one measure. Callers may pass captions,
- * CI instance names, or datasource-qualified CI refs.
+ * CI instance names, or datasource-qualified CI refs. Aggregate calculated keys require opt-in.
  *
  * `targetField` (the dimension whose axis gets sorted) is optional: when omitted, the
  * dimension is taken from planSortByFieldOnCategoricalAxis (innermost pill on one
@@ -799,7 +942,12 @@ export function planSortDirection(
  */
 export function planSortByField(
   xml: string,
-  opts: { targetField?: string; sortByField: string; direction?: SortDirection },
+  opts: {
+    targetField?: string;
+    sortByField: string;
+    direction?: SortDirection;
+    allowAggregateCalc?: boolean;
+  },
 ): SortByFieldPlan | RefineRefusal {
   const direction = opts.direction ?? 'ASC';
   if (direction !== 'ASC' && direction !== 'DESC') {
@@ -811,11 +959,12 @@ export function planSortByField(
   if (!opts.targetField || !opts.targetField.trim()) {
     return planSortByFieldOnCategoricalAxis(xml, {
       sortByField: opts.sortByField,
+      allowAggregateCalc: opts.allowAggregateCalc,
       direction,
     });
   }
 
-  const invalidShape = validateComputedSortShape(xml);
+  const invalidShape = validateComputedSortShape(xml, opts);
   if (invalidShape) return invalidShape;
 
   const ds = datasourceName(xml);
@@ -823,22 +972,15 @@ export function planSortByField(
 
   const cis = parseColumnInstances(xml);
   const columns = parseColumns(xml);
-  const target = resolveCiByCaption(
-    cis,
-    columns,
-    opts.targetField,
-    'target field',
-    isDiscreteSortCi,
-    ds,
-  );
+  const target = resolveCiByCaption(cis, columns, opts.targetField, 'target field', ds);
   if (!('name' in target)) return target;
   const sortBy = resolveCiByCaption(
     cis,
     columns,
     opts.sortByField,
     'sort-by field',
-    isMeasureCi,
     ds,
+    opts.allowAggregateCalc ? xml : undefined,
   );
   if (!('name' in sortBy)) return sortBy;
 
@@ -850,11 +992,16 @@ export function planSortByField(
 /**
  * Bind-template / omit-targetField sort: nested pills on one discrete shelf sort innermost
  * (Tableau axis-sort default). Dims on both rows and cols still refuse.
- * If the sort field is not already a worksheet CI, callers may pass its schema column_ref.
+ * Aggregate calculated keys require opt-in so they cannot shadow a binder schema column_ref.
  */
 export function planSortByFieldOnCategoricalAxis(
   xml: string,
-  opts: { sortByField: string; sortByColumnRef?: string; direction?: SortDirection },
+  opts: {
+    sortByField: string;
+    sortByColumnRef?: string;
+    direction?: SortDirection;
+    allowAggregateCalc?: boolean;
+  },
 ): SortByFieldPlan | RefineRefusal {
   const direction = opts.direction ?? 'ASC';
   if (direction !== 'ASC' && direction !== 'DESC') {
@@ -863,7 +1010,7 @@ export function planSortByFieldOnCategoricalAxis(
     );
   }
 
-  const invalidShape = validateComputedSortShape(xml);
+  const invalidShape = validateComputedSortShape(xml, opts);
   if (invalidShape) return invalidShape;
 
   const ds = datasourceName(xml);
@@ -904,8 +1051,8 @@ export function planSortByFieldOnCategoricalAxis(
     columns,
     opts.sortByField,
     'sort-by field',
-    isMeasureCi,
     ds,
+    opts.allowAggregateCalc ? xml : undefined,
   );
   if (!('name' in sortBy) && !opts.sortByColumnRef) return sortBy;
   const using = 'name' in sortBy ? qualifiedCiRef(ds, sortBy.name) : opts.sortByColumnRef!;

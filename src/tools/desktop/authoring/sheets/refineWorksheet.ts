@@ -441,6 +441,7 @@ export const getRefineWorksheetTool = (
                   ? 'ASC'
                   : undefined;
             const plan = planSortByField(sourceXml, {
+              allowAggregateCalc: true,
               targetField,
               sortByField: sortByField as string,
               direction: sortByDirection,
