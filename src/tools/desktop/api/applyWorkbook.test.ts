@@ -4,7 +4,10 @@ import { Err, Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import * as cachePathModule from '../../../desktop/cachePath.js';
-import { makeExecutorMock } from '../../../desktop/externalApi/executor.mock.js';
+import {
+  makeExecutorMock,
+  simulateSizeRepair,
+} from '../../../desktop/externalApi/executor.mock.js';
 import * as cacheFingerprintModule from '../../../desktop/wrappers/cacheFingerprint.js';
 import * as loadWorkbookXmlModule from '../../../desktop/wrappers/loadWorkbookXml.js';
 import { READBACK_POLL_INTERVAL_MS } from '../../../desktop/wrappers/pollReadback.js';
@@ -144,9 +147,14 @@ describe('applyWorkbookTool', () => {
       '<zones/></dashboard></dashboards></workbook>';
     const executor = makeExecutorMock({
       getWorkbookDocument: vi.fn().mockResolvedValue(Ok({ xml })),
-      applyWorkbookDocument: vi
-        .fn()
-        .mockResolvedValue(Ok({ command_id: 'cmd-1', status: 'completed', result: null })),
+      applyWorkbookDocument: vi.fn().mockImplementation(async (sent: string) =>
+        Ok({
+          command_id: 'cmd-1',
+          status: 'completed',
+          result: null,
+          sizeRepairs: simulateSizeRepair(sent).sizeRepairs,
+        }),
+      ),
     });
 
     try {
@@ -157,9 +165,6 @@ describe('applyWorkbookTool', () => {
       });
 
       expect(result.isError).toBe(false);
-      expect(vi.mocked(executor.applyWorkbookDocument).mock.calls[0]?.[0]).toContain(
-        '<size minheight="800" sizing-mode="vscroll" maxheight="800"/>',
-      );
       invariant(result.content[0].type === 'text');
       const body = JSON.parse(result.content[0].text);
       expect(body.message).toContain('NORMALIZED BEFORE APPLY');

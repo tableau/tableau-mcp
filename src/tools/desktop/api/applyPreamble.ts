@@ -144,7 +144,6 @@ export function dashboardSizeNormalizations(warnings: readonly unknown[] = []): 
   );
 }
 
-// The preflight count alone hides that the applied size differs from the sent one.
 function formatDashboardSizeNormalizations(normalizations: readonly string[]): string {
   if (normalizations.length === 0) return '';
   return `\n\nNORMALIZED BEFORE APPLY (the applied XML differs from the file):\n${normalizations.map((message) => `- ${message}`).join('\n')}`;

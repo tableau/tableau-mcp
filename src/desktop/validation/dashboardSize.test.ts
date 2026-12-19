@@ -1,15 +1,16 @@
 import { DOMParser } from '@xmldom/xmldom';
 
 import * as loggerModule from '../../logging/logger.js';
+import * as dashboardsModule from '../metadata/dashboards.js';
 import {
   DASHBOARD_SIZE_NORMALIZED_RULE_ID,
   type DashboardSize,
   dashboardSizePanelMode,
   dashboardSizeRequirement,
+  isDashboardSizeNormalization,
   isDashboardSizeValid,
   normalizeDashboardSizes,
   repairDashboardSize,
-  xpathLiteral,
 } from './dashboardSize.js';
 
 const REPORTED_SIZE =
@@ -154,16 +155,6 @@ describe('dashboardSizeRequirement', () => {
     ],
   ])('names the mode Desktop infers for %o', (overrides, requirement) => {
     expect(dashboardSizeRequirement(size(overrides))).toBe(requirement);
-  });
-});
-
-describe('xpathLiteral', () => {
-  it.each([
-    ['Sales', '"Sales"'],
-    ['Sales "Q1"', '\'Sales "Q1"\''],
-    ['It\'s "Q1"', 'concat("It\'s ", \'"\', "Q1", \'"\', "")'],
-  ])('quotes %s as %s', (value, literal) => {
-    expect(xpathLiteral(value)).toBe(literal);
   });
 });
 
@@ -354,6 +345,25 @@ describe('normalizeDashboardSizes', () => {
 
     expect(result.xml).toBe(input);
     expect(result.issues).toEqual([]);
+    expect(loggerModule.log).not.toHaveBeenCalled();
+  });
+
+  it('reports a size it cannot repair without changing it or logging a normalization', () => {
+    vi.spyOn(dashboardsModule, 'createValidSize').mockReturnValue({ '@_sizing-mode': 'vscroll' });
+    const input = workbook(dashboard("<size sizing-mode='vscroll'/>"));
+
+    const { xml, issues } = normalizeDashboardSizes(input);
+
+    expect(xml).toBe(input);
+    expect(issues).toEqual([
+      {
+        ruleId: 'dashboard-size-valid',
+        severity: 'warning',
+        message: expect.stringContaining('The apply cannot repair it automatically.'),
+        xpath: '//dashboard[@name="D"]/size',
+      },
+    ]);
+    expect(issues.some(isDashboardSizeNormalization)).toBe(false);
     expect(loggerModule.log).not.toHaveBeenCalled();
   });
 

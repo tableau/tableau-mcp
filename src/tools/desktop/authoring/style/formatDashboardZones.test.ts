@@ -5,6 +5,7 @@ import { CallToolResult } from '@modelcontextprotocol/server';
 import { DOMParser } from '@xmldom/xmldom';
 import { Err, Ok } from 'ts-results-es';
 
+import { simulateSizeRepair } from '../../../../desktop/externalApi/executor.mock.js';
 import {
   READBACK_POLL_INTERVAL_MS,
   READBACK_POLL_MAX_ATTEMPTS,
@@ -816,7 +817,7 @@ describe('format-dashboard-zones tool', () => {
     expect(result.isError).toBe(false);
     expect(applyDashboardDocument).toHaveBeenCalledTimes(1);
     expect(applyDashboardDocument.mock.calls[0]?.[1]).toContain(
-      '<size minheight="800" sizing-mode="vscroll" maxheight="800"/>',
+      "<size minheight='800' minwidth='1000' sizing-mode='vscroll' />",
     );
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toEqual({
@@ -1302,7 +1303,8 @@ async function callTool(
     });
   const applyDashboardDocument =
     options.executorFunctions?.applyDashboardDocument ??
-    vi.fn(async (_id: string, xml: string) => {
+    vi.fn(async (_id: string, sourceXml: string) => {
+      const { sentXml: xml, sizeRepairs } = simulateSizeRepair(sourceXml);
       applied = true;
       if (options.readback !== 'unsettled') {
         if (options.readbackXml !== undefined) {
@@ -1333,6 +1335,7 @@ async function callTool(
         command_id: 'apply-1',
         status: 'completed',
         result: null,
+        sizeRepairs,
         warnings:
           options.applyDocumentWarning === undefined
             ? []

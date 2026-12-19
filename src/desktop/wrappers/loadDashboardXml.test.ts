@@ -3,7 +3,7 @@ import { Err, Ok } from 'ts-results-es';
 
 import * as loggerModule from '../../logging/logger.js';
 import invariant from '../../utils/invariant.js';
-import { makeExecutorMock } from '../externalApi/executor.mock.js';
+import { makeExecutorMock, simulateSizeRepair } from '../externalApi/executor.mock.js';
 import { ExternalApiToolExecutor } from '../externalApi/executorTypes.js';
 import { normalizeArray, parseXML } from '../metadata/parser.js';
 import type { ParsedWindow } from '../metadata/types.js';
@@ -122,19 +122,25 @@ describe('loadDashboardXml (External Client API transport)', () => {
           ).find((node) => node.getAttribute('name') === id)!;
           return Ok({ xml: new XMLSerializer().serializeToString(node) });
         }),
-        applyDashboardDocument: vi.fn().mockImplementation(async (id: string, xml: string) => {
-          calls.push({ kind: 'apply', xml });
-          const doc = new DOMParser().parseFromString(liveXml, 'text/xml');
-          const node = Array.from(doc.getElementsByTagName('dashboard')).find(
-            (node) => node.getAttribute('name') === id,
-          )!;
-          node.parentNode!.replaceChild(
-            doc.importNode(new DOMParser().parseFromString(xml, 'text/xml').documentElement!, true),
-            node,
-          );
-          liveXml = new XMLSerializer().serializeToString(doc);
-          return Ok({ command_id: 'apply', status: 'completed', submitted_at: '' });
-        }),
+        applyDashboardDocument: vi
+          .fn()
+          .mockImplementation(async (id: string, sourceXml: string) => {
+            const { sentXml: xml, sizeRepairs } = simulateSizeRepair(sourceXml);
+            calls.push({ kind: 'apply', xml });
+            const doc = new DOMParser().parseFromString(liveXml, 'text/xml');
+            const node = Array.from(doc.getElementsByTagName('dashboard')).find(
+              (node) => node.getAttribute('name') === id,
+            )!;
+            node.parentNode!.replaceChild(
+              doc.importNode(
+                new DOMParser().parseFromString(xml, 'text/xml').documentElement!,
+                true,
+              ),
+              node,
+            );
+            liveXml = new XMLSerializer().serializeToString(doc);
+            return Ok({ command_id: 'apply', status: 'completed', submitted_at: '', sizeRepairs });
+          }),
       }),
       calls,
     };
@@ -1043,9 +1049,10 @@ describe('loadDashboardXml (External Client API transport)', () => {
         .fn()
         .mockResolvedValue(Ok({ storyboards: [{ id: 'sb-1', name: dashboardName }] })),
       getStoryboardDocument: vi.fn().mockResolvedValue(Ok({ xml: story('') })),
-      applyStoryboardDocument: vi
-        .fn()
-        .mockResolvedValue(Ok({ command_id: 'cmd-apply', status: 'completed', submitted_at: '' })),
+      applyStoryboardDocument: vi.fn().mockImplementation(async (_id: string, xml: string) => {
+        const { sizeRepairs } = simulateSizeRepair(xml);
+        return Ok({ command_id: 'cmd-apply', status: 'completed', submitted_at: '', sizeRepairs });
+      }),
     });
 
     const result = await loadStoryboardXml({
@@ -1058,9 +1065,6 @@ describe('loadDashboardXml (External Client API transport)', () => {
     });
 
     invariant(result.isOk());
-    expect(vi.mocked(executor.applyStoryboardDocument).mock.calls[0]?.[1]).toContain(
-      '<size sizing-mode="fixed" minwidth="1016" minheight="964" maxwidth="1016" maxheight="964"/>',
-    );
     expect(result.value.validationWarnings.map(({ message }) => message)).toEqual([
       expect.stringMatching(/^Storyboard "Sales Dashboard" had an invalid size/),
     ]);

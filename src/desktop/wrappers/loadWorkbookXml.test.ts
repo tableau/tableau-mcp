@@ -5,7 +5,7 @@ import { Err, Ok } from 'ts-results-es';
 
 import * as loggerModule from '../../logging/logger.js';
 import invariant from '../../utils/invariant.js';
-import { makeExecutorMock } from '../externalApi/executor.mock.js';
+import { makeExecutorMock, simulateSizeRepair } from '../externalApi/executor.mock.js';
 import { ExternalApiToolExecutor } from '../externalApi/executorTypes.js';
 import * as validationRegistry from '../validation/registry.js';
 import { sourceSha256 } from './cacheFingerprint.js';
@@ -44,9 +44,15 @@ describe('loadWorkbookXml (External Client API transport)', () => {
     const appliedXml: string[] = [];
     let liveXml = validXml;
     const applyWorkbookDocument = vi.fn(async (xml: string) => {
-      appliedXml.push(xml);
-      liveXml = xml;
-      return Ok({ command_id: 'cmd', status: 'completed' as const, submitted_at: '' });
+      const { sentXml, sizeRepairs } = simulateSizeRepair(xml);
+      appliedXml.push(sentXml);
+      liveXml = sentXml;
+      return Ok({
+        command_id: 'cmd',
+        status: 'completed' as const,
+        submitted_at: '',
+        sizeRepairs,
+      });
     });
     const getWorkbookDocument = vi.fn(async () =>
       Ok({ xml: liveXml, applicationVersion: undefined, xsdPayloadVersion: undefined }),

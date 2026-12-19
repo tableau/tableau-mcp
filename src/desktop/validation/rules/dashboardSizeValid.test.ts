@@ -1,4 +1,4 @@
-import { blockingValidationIssues, runValidation } from '../registry.js';
+import { runValidation } from '../registry.js';
 import { dashboardSizeValidRule } from './dashboardSizeValid.js';
 
 function dashboard(sizeXml: string, extra = ''): string {
@@ -83,7 +83,7 @@ describe('dashboardSizeValidRule', () => {
   });
 
   it.each(['dashboard', 'workbook'] as const)(
-    'runs in the %s context without blocking apply',
+    'is not part of the apply-path registry in the %s context',
     (context) => {
       const xml = dashboard("<size minheight='800' minwidth='1000' sizing-mode='vscroll'/>");
       const wrapped =
@@ -91,10 +91,7 @@ describe('dashboardSizeValidRule', () => {
 
       const { issues } = runValidation(wrapped, context);
 
-      expect(issues.map(({ ruleId }) => ruleId)).toContain('dashboard-size-valid');
-      expect(
-        blockingValidationIssues(issues).filter(({ ruleId }) => ruleId === 'dashboard-size-valid'),
-      ).toEqual([]);
+      expect(issues.map(({ ruleId }) => ruleId)).not.toContain('dashboard-size-valid');
     },
   );
 });

@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 import { resolveItemByNameOrId } from '../../../../desktop/externalApi/toolUtils.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
-import { normalizeDashboardSizes } from '../../../../desktop/validation/dashboardSize.js';
+import { isDashboardSizeNormalization } from '../../../../desktop/validation/dashboardSize.js';
 import { withApplyLock } from '../../../../desktop/wrappers/applyMutex.js';
 import { sourceSha256 } from '../../../../desktop/wrappers/cacheFingerprint.js';
 import { pollReadback } from '../../../../desktop/wrappers/pollReadback.js';
@@ -96,9 +96,8 @@ export const getFormatDashboardZonesTool = (
             zoneIds,
           });
           if (!formatted.ok) return new ArgsValidationError(formatted.message).toErr();
-          // Normalize here, not only in the executor, so readback compares against what was sent.
-          const sizeNormalization = normalizeDashboardSizes(formatted.xml);
-          const appliedXml = sizeNormalization.xml;
+          const sentXml = formatted.xml;
+          let normalizations: string[] = [];
 
           if (formatted.xml !== document.value.xml) {
             const sourceHash = sourceSha256(document.value.xml);
@@ -116,10 +115,14 @@ export const getFormatDashboardZonesTool = (
               }
               const result = await executor.applyDashboardDocument(
                 resolved.value.id,
-                appliedXml,
+                sentXml,
                 extra.signal,
               );
               if (result.isErr()) return { kind: 'error' as const, error: result.error };
+              const appliedXml = result.value.sizeRepairs?.xml ?? sentXml;
+              normalizations = (result.value.sizeRepairs?.issues ?? [])
+                .filter(isDashboardSizeNormalization)
+                .map(({ message }) => message);
               const warnings = result.value.warnings ?? [];
               if (warnings.length > 0) return { kind: 'warnings' as const, warnings };
 
@@ -165,11 +168,7 @@ export const getFormatDashboardZonesTool = (
             cornerRadius,
             zoneIds: formatted.targetZoneIds,
             verified: true,
-            // A no-op format sends nothing, so there is no repair to report.
-            ...(formatted.xml !== document.value.xml &&
-              sizeNormalization.issues.length > 0 && {
-                normalizations: sizeNormalization.issues.map(({ message }) => message),
-              }),
+            ...(normalizations.length > 0 && { normalizations }),
           });
         },
       });

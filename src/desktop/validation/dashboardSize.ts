@@ -20,6 +20,7 @@ import { Document, DOMParser, Element, XMLSerializer } from '@xmldom/xmldom';
 
 import { log } from '../../logging/logger.js';
 import { createValidSize } from '../metadata/dashboards.js';
+import { xpathLiteral } from './rules/xpathLiteral.js';
 import type { ValidationIssue } from './types.js';
 
 export const DASHBOARD_SIZE_NORMALIZED_RULE_ID = 'dashboard-size-normalized';
@@ -319,16 +320,6 @@ export function unknownSizingModeNote(size: Element): string {
     : ` Desktop reads the unknown sizing-mode=${JSON.stringify(rawMode)} as unspecified and infers the mode from the bounds.`;
 }
 
-/** An XPath 1.0 string literal; XPath has no escapes, so a value with both quotes needs concat(). */
-export function xpathLiteral(value: string): string {
-  if (!value.includes('"')) return `"${value}"`;
-  if (!value.includes("'")) return `'${value}'`;
-  return `concat(${value
-    .split('"')
-    .map((part) => `"${part}"`)
-    .join(", '\"', ")})`;
-}
-
 export function dashboardSizeXpath(dashboard: Element): string {
   return `//dashboard[@name=${xpathLiteral(dashboard.getAttribute('name') ?? '')}]/size`;
 }
@@ -382,7 +373,8 @@ export interface NormalizeDashboardSizesResult {
 /**
  * Repairs every invalid dashboard or storyboard `<size>` in a workbook or a bare fragment. Returns
  * the input unchanged when nothing needs repair or the XML does not parse, and reserializes only
- * when something changed. Idempotent.
+ * when something changed. Sizes that cannot be repaired are reported as `dashboard-size-valid`
+ * warnings. Idempotent.
  */
 export function normalizeDashboardSizes(xml: string): NormalizeDashboardSizesResult {
   if (!xml.includes('<dashboard')) return { xml, issues: [] };
@@ -393,13 +385,28 @@ export function normalizeDashboardSizes(xml: string): NormalizeDashboardSizesRes
     return { xml, issues: [] };
   }
   const issues: ValidationIssue[] = [];
+  let repairs = 0;
   for (const { size: element, label, dashboard } of dashboardSizeElements(doc)) {
     const note = unknownSizingModeNote(element);
     const before = readDashboardSize(element);
     if (before === undefined) continue;
     const after = repairDashboardSize(before);
-    if (after === undefined) continue;
+    if (after === undefined) {
+      if (!isDashboardSizeValid(before)) {
+        issues.push({
+          ruleId: 'dashboard-size-valid',
+          severity: 'warning',
+          message:
+            `${label} has an invalid size ${describeDashboardSize(before)}: ${dashboardSizeRequirement(before)}.${note} ` +
+            'Desktop raises error 6A063CF5 when its size panel refreshes. ' +
+            'The apply cannot repair it automatically.',
+          xpath: dashboardSizeXpath(dashboard),
+        });
+      }
+      continue;
+    }
     writeDashboardSize(element, before, after);
+    repairs++;
     issues.push({
       ruleId: DASHBOARD_SIZE_NORMALIZED_RULE_ID,
       severity: 'warning',
@@ -410,12 +417,12 @@ export function normalizeDashboardSizes(xml: string): NormalizeDashboardSizesRes
       suggestion: `Write ${describeDashboardSize(after)} in later edits so the size is applied as sent.`,
     });
   }
-  if (issues.length === 0) return { xml, issues };
+  if (repairs === 0) return { xml, issues };
   log({
     level: 'warning',
     message: 'Normalized invalid dashboard sizes before apply',
     logger: 'dashboardSize',
-    data: issues.map(({ message }) => message),
+    data: issues.filter(isDashboardSizeNormalization).map(({ message }) => message),
   });
   return { xml: new XMLSerializer().serializeToString(doc), issues };
 }

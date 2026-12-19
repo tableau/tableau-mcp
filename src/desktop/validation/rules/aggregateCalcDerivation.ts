@@ -3,6 +3,7 @@ import * as xpath from 'xpath';
 import { createCalculationAggregationResolver } from '../../formulaAggregation.js';
 import type { ValidationIssue, ValidationRule } from '../types.js';
 import { parseXml } from './parseXml.js';
+import { xpathLiteral } from './xpathLiteral.js';
 
 type DatasourceScopeKind = 'datasource' | 'datasource-dependencies';
 
@@ -20,15 +21,6 @@ function isNoneDerivation(ci: Element): boolean {
     return /\[?none:/i.test(ci.getAttribute('name') ?? '');
   }
   return false;
-}
-
-function xpathLiteral(value: string): string {
-  if (!value.includes('"')) return `"${value}"`;
-  if (!value.includes("'")) return `'${value}'`;
-  return `concat(${value
-    .split('"')
-    .map((part) => `"${part}"`)
-    .join(", '\"', ")})`;
 }
 
 function directColumns(element: Element): Element[] {

@@ -38,6 +38,7 @@ export type PerSheetApplyOutcome =
       documentWarnings: ExecuteCommandWarning[];
       diagnostics?: WorkbookDiagnostics;
       diagnosticsInvalid?: boolean;
+      sizeRepairs?: ExecuteCommandResult['sizeRepairs'];
     }
   | { type: 'dashboard-member-blank-transition'; dashboards: string[] }
   | 'sheet-absent'
@@ -221,6 +222,7 @@ export async function applyPreparedSheet({
     documentWarnings: applyResult.value.warnings ?? [],
     ...(applyResult.value.diagnostics ? { diagnostics: applyResult.value.diagnostics } : {}),
     ...(applyResult.value.diagnosticsInvalid ? { diagnosticsInvalid: true } : {}),
+    ...(applyResult.value.sizeRepairs ? { sizeRepairs: applyResult.value.sizeRepairs } : {}),
   });
 }
 

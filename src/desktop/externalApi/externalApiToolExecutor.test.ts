@@ -242,15 +242,18 @@ describe('ExternalApiToolExecutor', () => {
 
           expect(result.isOk()).toBe(true);
           expect(result.unwrap().warnings ?? []).toEqual([]);
+          const sentXml =
+            kind === 'workbook'
+              ? `<workbook><dashboards>${repaired}</dashboards></workbook>`
+              : repaired;
           const writes = server.requests.filter((request) => request.method === 'POST');
           expect(writes).toHaveLength(1);
-          expect(writes[0]).toMatchObject({
-            path,
-            body:
-              kind === 'workbook'
-                ? `<workbook><dashboards>${repaired}</dashboards></workbook>`
-                : repaired,
-          });
+          expect(writes[0]).toMatchObject({ path, body: sentXml });
+          const { sizeRepairs } = result.unwrap();
+          expect(sizeRepairs?.xml).toBe(sentXml);
+          expect(sizeRepairs?.issues.map(({ ruleId }) => ruleId)).toEqual([
+            'dashboard-size-normalized',
+          ]);
         },
       );
 
@@ -263,6 +266,36 @@ describe('ExternalApiToolExecutor', () => {
 
         expect(result.isOk()).toBe(true);
         expect(server.requests.filter((request) => request.method === 'POST')[0]?.body).toBe(xml);
+        expect(result.unwrap()).not.toHaveProperty('sizeRepairs');
+      });
+
+      it.each([
+        [
+          'dashboard',
+          (executor: ExternalApiToolExecutor, xml: string) =>
+            executor.applyDashboardDocument('dash-exec', xml, signal),
+        ],
+        [
+          'storyboard',
+          (executor: ExternalApiToolExecutor, xml: string) =>
+            executor.applyStoryboardDocument('story-qbr', xml, signal),
+        ],
+        [
+          'workbook',
+          (executor: ExternalApiToolExecutor, xml: string) =>
+            executor.applyWorkbookDocument(`<workbook>${xml}</workbook>`, signal),
+        ],
+      ])('omits sizeRepairs from a %s apply when no size needed repair', async (_kind, apply) => {
+        const executor = new ExternalApiToolExecutor({ discover: () => [instanceFor(server)] });
+        await executor.start();
+
+        const result = await apply(
+          executor,
+          "<dashboard name='D'><size minheight='800' maxheight='800' sizing-mode='vscroll'/></dashboard>",
+        );
+
+        expect(result.isOk()).toBe(true);
+        expect(result.unwrap()).not.toHaveProperty('sizeRepairs');
       });
     });
 

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { escapeXml } from '../../../../desktop/binder/escape.js';
 import { resolveItemByNameOrId } from '../../../../desktop/externalApi/toolUtils.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
-import { normalizeDashboardSizes } from '../../../../desktop/validation/dashboardSize.js';
+import { isDashboardSizeNormalization } from '../../../../desktop/validation/dashboardSize.js';
 import {
   introducedBlockingValidationIssues,
   runValidation,
@@ -132,9 +132,7 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
             points: resolvedPoints,
           });
           if (!composed.ok) return new ArgsValidationError(composed.message).toErr();
-          // Normalize here, not only in the executor, so readback compares against what is sent.
-          const sizeNormalization = normalizeDashboardSizes(composed.xml);
-          const intendedXml = sizeNormalization.xml;
+          const intendedXml = composed.xml;
           const alreadyMatches = storyMatches(source.value.xml, intendedXml);
           if (!alreadyMatches && hasPopulatedStoryPoints(source.value.xml) && !replaceExisting) {
             return new ArgsValidationError(
@@ -161,6 +159,8 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
             ).toErr();
           }
 
+          let appliedXml = intendedXml;
+          let normalizations: string[] = [];
           if (!alreadyMatches) {
             const sourceHash = sourceSha256(source.value.xml);
             const applied = await withApplyLock(async () => {
@@ -218,7 +218,7 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
               );
               return result.isErr()
                 ? { kind: 'error' as const, error: result.error }
-                : { kind: 'applied' as const };
+                : { kind: 'applied' as const, sizeRepairs: result.value.sizeRepairs };
             });
             if (applied.kind === 'error') {
               return new DesktopCommandExecutionError(applied.error).toErr();
@@ -240,10 +240,15 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
               ).toErr();
             }
 
+            appliedXml = applied.sizeRepairs?.xml ?? intendedXml;
+            normalizations = (applied.sizeRepairs?.issues ?? [])
+              .filter(isDashboardSizeNormalization)
+              .map(({ message }) => message);
+            const expectedXml = appliedXml;
             const readback = await pollReadback({
               read: async () =>
                 await executor.getStoryboardDocument(resolvedStory.value.id, extra.signal),
-              settled: ({ xml }) => storyMatches(xml, intendedXml),
+              settled: ({ xml }) => storyMatches(xml, expectedXml),
               signal: extra.signal,
             });
             if (!readback.ok) return new DesktopCommandExecutionError(readback.error).toErr();
@@ -256,13 +261,10 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
 
           return new Ok({
             storyboard: resolvedStory.value.name,
-            size: readFixedSize(intendedXml) ?? size,
+            size: readFixedSize(appliedXml) ?? size,
             points: resolvedPoints,
             verified: true,
-            ...(!alreadyMatches &&
-              sizeNormalization.issues.length > 0 && {
-                normalizations: sizeNormalization.issues.map(({ message }) => message),
-              }),
+            ...(normalizations.length > 0 && { normalizations }),
           });
         },
       });

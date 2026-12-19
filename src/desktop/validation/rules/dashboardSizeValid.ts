@@ -13,7 +13,7 @@ import {
 import type { ValidationIssue, ValidationRule } from '../types.js';
 import { parseXml } from './parseXml.js';
 
-// Warning, not error: the apply paths repair the size, so this only reports it before apply.
+// Used by validate-workbook-xml; apply paths report through normalizeDashboardSizes.
 export const dashboardSizeValidRule: ValidationRule = {
   id: 'dashboard-size-valid',
   description:
