@@ -37,7 +37,10 @@ import { registerSkills } from './skills/index.js';
 import { getClientDisplayName } from './telemetry/clientDisplayName.js';
 import { getRequestFields, toStandardSchema } from './tools/toolContext.js';
 import { getCurrentUserSiteRole } from './tools/web/adminGate.js';
-import { registerKnowledgeV2Tools } from './tools/web/knowledgeV2/knowledgeV2.js';
+import {
+  registerKnowledgeV2Tools,
+  REPLACED_KNOWLEDGE_V1_TOOLS,
+} from './tools/web/knowledgeV2/knowledgeV2.js';
 import {
   checkRegistrationConditions,
   getIndeterminateConditionWarning,
@@ -580,7 +583,7 @@ export class WebMcpServer extends Server {
     const toolsToRegister: typeof allTools = [];
     for (const tool of allTools) {
       if (await Provider.from(tool.disabled)) continue;
-      if (config.knowledgeV2Enabled && tool.registrationConditions.includes('RequiresKnowledge')) {
+      if (config.knowledgeV2Enabled && REPLACED_KNOWLEDGE_V1_TOOLS.has(tool.name)) {
         continue;
       }
       // Combined registers Desktop's scaffold-data-app on this same server. Standalone web keeps its own.

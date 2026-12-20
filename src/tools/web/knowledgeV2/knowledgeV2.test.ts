@@ -2,10 +2,12 @@ import { AxiosError, AxiosHeaders, AxiosResponse } from 'axios';
 
 import { WebMcpServer } from '../../../server.web.js';
 import { TableauAuthInfo } from '../../../server/oauth/schemas.js';
+import { isScopeGranted } from '../../../server/oauth/scopes.js';
 import {
   clearKnowledgeToolCache,
   isAllowedByMcpScopes,
   KnowledgeTool,
+  OFFERED_KNOWLEDGE_TOOLS,
   registerKnowledgeV2Tools,
 } from './knowledgeV2.js';
 
@@ -85,6 +87,19 @@ beforeEach(() => {
 });
 
 describe('registerKnowledgeV2Tools', () => {
+  it('registers every TK read tool this version offers', async () => {
+    mocks.listTools.mockResolvedValueOnce({
+      tools: [...OFFERED_KNOWLEDGE_TOOLS].map((name) => createTool(name)),
+      instructions: '',
+      version: 'v1',
+    });
+    const { server } = createServer();
+
+    const { toolNames } = await registerKnowledgeV2Tools(server, undefined, undefined);
+
+    expect(toolNames).toEqual([...OFFERED_KNOWLEDGE_TOOLS]);
+  });
+
   it('registers only the offered tools TK lists', async () => {
     const { server, registerTool } = createServer();
 
@@ -210,18 +225,26 @@ describe('isAllowedByMcpScopes', () => {
   const readTool = createTool('read');
   const writeTool = createTool('write', false);
 
-  it('allows every tool when the grant is unknown', () => {
-    expect(isAllowedByMcpScopes(writeTool, [], true)).toBe(true);
+  const optIns = { wildcard: true, groupings: false };
+  const grant =
+    (scopes: string[], grantOptIns = optIns) =>
+    (scope: string): boolean =>
+      isScopeGranted(scope, scopes, grantOptIns);
+
+  it('allows every tool when there is no grant to check', () => {
+    expect(isAllowedByMcpScopes(writeTool, undefined)).toBe(true);
   });
 
   it('allows only read tools for the read scope', () => {
-    const scopes = ['tableau:mcp:knowledge:read'];
-    expect(isAllowedByMcpScopes(readTool, scopes, true)).toBe(true);
-    expect(isAllowedByMcpScopes(writeTool, scopes, true)).toBe(false);
+    const isGranted = grant(['tableau:mcp:knowledge:read']);
+    expect(isAllowedByMcpScopes(readTool, isGranted)).toBe(true);
+    expect(isAllowedByMcpScopes(writeTool, isGranted)).toBe(false);
   });
 
   it('allows every tool for the MCP wildcard scope only when the wildcard is on', () => {
-    expect(isAllowedByMcpScopes(writeTool, ['tableau:mcp:*'], true)).toBe(true);
-    expect(isAllowedByMcpScopes(readTool, ['tableau:mcp:*'], false)).toBe(false);
+    expect(isAllowedByMcpScopes(writeTool, grant(['tableau:mcp:*']))).toBe(true);
+    expect(
+      isAllowedByMcpScopes(readTool, grant(['tableau:mcp:*'], { ...optIns, wildcard: false })),
+    ).toBe(false);
   });
 });

@@ -2168,7 +2168,7 @@ describe('server', () => {
       expect(registered).toEqual([]);
     });
 
-    it('registers no v1 Knowledge tools when KNOWLEDGE_V2_ENABLED=true', async () => {
+    it('keeps only the v1 write tool when KNOWLEDGE_V2_ENABLED=true', async () => {
       vi.stubEnv('KNOWLEDGE_V2_ENABLED', 'true');
       vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
       vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
@@ -2176,7 +2176,9 @@ describe('server', () => {
 
       const { registered } = await registerKnowledgeTools();
 
-      expect(registered.filter((name) => knowledgeToolNames.includes(name))).toEqual([]);
+      expect(registered.filter((name) => knowledgeToolNames.includes(name))).toEqual([
+        'manage-knowledge-context',
+      ]);
     });
 
     it('checks Knowledge availability when enabled by the environment with all feature flags disabled', async () => {

@@ -7,21 +7,39 @@ import {
 import { z } from 'zod';
 
 import { getConfig } from '../../../config.js';
-import { isMcpWildcardScopeEnabled } from '../../../features/mcpWildcardScope.js';
 import { log } from '../../../logging/logger.js';
 import { useRestApi } from '../../../restApiInstance.js';
 import { knowledgeToolSchema } from '../../../sdks/tableau/apis/knowledgeApi.js';
 import type { WebMcpServer } from '../../../server.web.js';
 import { getTableauAuthInfo } from '../../../server/oauth/getTableauAuthInfo.js';
 import { TableauAuthInfo } from '../../../server/oauth/schemas.js';
-import { isScopeGranted } from '../../../server/oauth/scopes.js';
+import { getScopeGrantChecker } from '../../../server/oauth/scopes.js';
 import { isAxiosError } from '../../../utils/axios.js';
 import { getRequestFields } from '../../toolContext.js';
 
 export type KnowledgeTool = z.infer<typeof knowledgeToolSchema>;
 
 // The one list MCP keeps: which TK tools it offers. TK owns each tool's description and schemas.
-export const OFFERED_KNOWLEDGE_TOOLS: ReadonlySet<string> = new Set(['get_node']);
+export const OFFERED_KNOWLEDGE_TOOLS: ReadonlySet<string> = new Set([
+  'calculated_field_duplications',
+  'get_lineage',
+  'get_node',
+  'get_node_impact',
+  'list_graphs',
+  'list_nodes',
+  'query_graph',
+  'search_edges',
+  'search_nodes',
+  'search_semantic_statements',
+  'search_sources',
+  'search_suggestions',
+]);
+
+// TK offers no write tool on MCP yet, so manage-knowledge-context stays.
+export const REPLACED_KNOWLEDGE_V1_TOOLS: ReadonlySet<string> = new Set([
+  'query-knowledge-context',
+  'inspect-knowledge-context',
+]);
 
 const READ_SCOPE = 'tableau:knowledge:read';
 const WRITE_SCOPE = 'tableau:knowledge:write';
@@ -55,17 +73,12 @@ function getCacheKey(
   ].join('|');
 }
 
-/** Whether the client's MCP scopes allow the tool; no scope grant means the grant is unknown, so all are allowed. */
+/** Whether the client's MCP scopes allow the tool; with no scope grant to check, all are allowed. */
 export function isAllowedByMcpScopes(
   tool: KnowledgeTool,
-  grantedScopes: ReadonlyArray<string> | undefined,
-  wildcardEnabled: boolean,
+  isGranted: ((scope: string) => boolean) | undefined,
 ): boolean {
-  if (!grantedScopes?.length) {
-    return true;
-  }
-  const scope = tool.annotations.readOnlyHint ? MCP_READ_SCOPE : MCP_WRITE_SCOPE;
-  return wildcardEnabled ? isScopeGranted(scope, grantedScopes) : grantedScopes.includes(scope);
+  return !isGranted || isGranted(tool.annotations.readOnlyHint ? MCP_READ_SCOPE : MCP_WRITE_SCOPE);
 }
 
 function warnOnUnsupportedTools(tools: KnowledgeTool[]): void {
@@ -171,12 +184,12 @@ export async function registerKnowledgeV2Tools(
 ): Promise<{ toolNames: string[]; instructions: string }> {
   const manifest = await getManifest(server, authInfo, grantedScopes);
   warnOnUnsupportedTools(manifest.tools);
-  const wildcardEnabled = await isMcpWildcardScopeEnabled();
-  const enforcedScopes = getConfig().oauth.enforceScopes ? grantedScopes : undefined;
+  const isGranted =
+    getConfig().oauth.enforceScopes && grantedScopes?.length
+      ? await getScopeGrantChecker(grantedScopes)
+      : undefined;
   const tools = manifest.tools.filter(
-    (tool) =>
-      OFFERED_KNOWLEDGE_TOOLS.has(tool.name) &&
-      isAllowedByMcpScopes(tool, enforcedScopes, wildcardEnabled),
+    (tool) => OFFERED_KNOWLEDGE_TOOLS.has(tool.name) && isAllowedByMcpScopes(tool, isGranted),
   );
   for (const tool of tools) {
     server.mcpServer.registerTool(
