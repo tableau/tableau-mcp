@@ -59,5 +59,10 @@ You might not see changes take immediate effect due to caching, see [`MCP_SITE_S
 - ### [`INCLUDE_WORKBOOK_IDS`](tool-scoping.md#include_workbook_ids)
 - ### [`MAX_RESULT_LIMIT`](env-vars.md#max_result_limit)
 - ### [`MAX_RESULT_LIMITS`](env-vars.md#max_result_limits)
+- ### [`PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED`](env-vars.md#publish_embed_published_datasource_credentials_enabled)
+
+  The site setting can only opt a site in: it has an effect only when the MCP server operator also
+  sets this environment variable to `true`. A request override can never set it.
+
 - ### [`STALE_CONTENT_MAX_ROWS`](env-vars.md#stale_content_max_rows)
 - ### [`STALE_CONTENT_MIN_AGE_DAYS`](env-vars.md#stale_content_min_age_days)

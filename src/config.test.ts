@@ -351,6 +351,16 @@ describe('Config', () => {
     expect(config.insightsToolsEnabled).toBe(true);
   });
 
+  it('should default enableScopeGroupings to false', () => {
+    expect(new Config().enableScopeGroupings).toBe(false);
+  });
+
+  it('should set enableScopeGroupings to true when ENABLE_SCOPE_GROUPINGS is "true"', () => {
+    vi.stubEnv('ENABLE_SCOPE_GROUPINGS', 'true');
+
+    expect(new Config().enableScopeGroupings).toBe(true);
+  });
+
   it.each([
     { value: undefined, expected: undefined },
     { value: '', expected: undefined },
@@ -407,6 +417,21 @@ describe('Config', () => {
       vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', value);
 
       expect(new Config().knowledgeWriteToolsEnabled).toBe(expected);
+    },
+  );
+
+  it.each([
+    { value: undefined, expected: undefined },
+    { value: '', expected: undefined },
+    { value: 'yes', expected: undefined },
+    { value: 'true', expected: true },
+    { value: 'false', expected: false },
+  ])(
+    'sets the tableau agent tools environment override only when TABLEAU_AGENT_TOOLS_ENABLED is true or false ($value)',
+    ({ value, expected }) => {
+      vi.stubEnv('TABLEAU_AGENT_TOOLS_ENABLED', value);
+
+      expect(new Config().tableauAgentToolsEnabled).toBe(expected);
     },
   );
 

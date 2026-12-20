@@ -1,7 +1,7 @@
 [
   {
     "date": "2026-11-01",
-    "summary": "Added Custom Theme tools for Tableau Studio: inspect and export a theme, then apply it to the open workbook with Preserve conflict handling, plus a Publish Workbook dialog launcher."
+    "summary": "Added Custom Theme tools for Tableau Desktop: inspect and export a theme, then apply it to the open workbook with Preserve conflict handling, plus a Publish Workbook dialog launcher."
   },
   {
     "date": "2026-11-01",
@@ -17,11 +17,11 @@
   },
   {
     "date": "2026-11-01",
-    "summary": "Added datasource apply and inspect tools, plus Dialogs and Tableau Agent groups: replace a datasource document in the open workbook, read datasource metadata or XML, list and invoke Studio dialogs, refresh automatic updates, and show or hide the Start Page."
+    "summary": "Added datasource apply and inspect tools, plus Dialogs and Tableau Agent groups: replace a datasource document in the open workbook, read datasource metadata or XML, list and invoke Tableau Desktop dialogs, refresh automatic updates, and show or hide the Start Page."
   },
   {
     "date": "2026-09-01",
-    "summary": "Added Desktop Tools — a new family of 57 tools for authoring directly in Tableau Studio, spanning 12 groups including Binder, Dashboards, Worksheets, and Data Sources."
+    "summary": "Added Desktop Tools — a new family of 57 tools for authoring directly in Tableau Desktop, spanning 12 groups including Binder, Dashboards, Worksheets, and Data Sources."
   },
   {
     "date": "2026-09-01",

@@ -30,11 +30,11 @@ Display name for the new data app. 1–100 characters.
 
 ### `worksheetId`
 
-Stable External API worksheet id. Stamped as `simple-id` for apply.
+Stable External Client API worksheet id. Stamped as `simple-id` for apply.
 
 ### `datasourceId`
 
-External API datasource id.
+External Client API datasource id.
 
 ## Optional arguments
 

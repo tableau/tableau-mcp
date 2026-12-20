@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   mockGetPersonalSpace: vi.fn(),
   mockDeleteObject: vi.fn(),
   mockTelemetrySend: vi.fn(),
+  mockQueryWorkbooksForSite: vi.fn(),
+  mockQueryWorkbookConnectionEmbedStates: vi.fn(),
   useRestApiCalls: [] as Array<{ jwtScopes: unknown }>,
   sessionEvents: [] as string[],
 }));
@@ -36,7 +38,11 @@ vi.mock('fs/promises', () => ({
 vi.mock('../../../restApiInstance.js', () => ({
   useRestApi: vi.fn().mockImplementation(async (opts) => {
     mocks.useRestApiCalls.push({ jwtScopes: opts.jwtScopes });
-    const session = opts.jwtScopes.includes('tableau:permissions:read') ? 'permissions' : 'publish';
+    const session = opts.jwtScopes.includes('tableau:permissions:read')
+      ? 'permissions'
+      : opts.jwtScopes.includes('tableau:content:read')
+        ? 'overwrite-check'
+        : 'publish';
     mocks.sessionEvents.push(`open:${session}`);
     if (session === 'permissions') {
       await mocks.mockPermissionsSignIn();
@@ -47,6 +53,8 @@ vi.mock('../../../restApiInstance.js', () => ({
           validateWorkbookAndUpload: mocks.mockValidateWorkbookAndUpload,
           publishWorkbook: mocks.mockPublishWorkbook,
           queryWorkbookPermissions: mocks.mockQueryWorkbookPermissions,
+          queryWorkbooksForSite: mocks.mockQueryWorkbooksForSite,
+          queryWorkbookConnectionEmbedStates: mocks.mockQueryWorkbookConnectionEmbedStates,
         },
         publishingMethods: {
           uploadFileInChunks: mocks.mockUploadFileInChunks,
@@ -74,6 +82,19 @@ vi.mock('../s3Client.js', async (importOriginal) => ({
 
 vi.mock('../../../features/init.js', () => ({
   getFeatureGate: vi.fn(() => ({ isFeatureEnabled: mocks.mockIsFeatureEnabled })),
+}));
+
+// No group ships yet, so the group tests run against a stand-in.
+vi.mock('../../../server/oauth/groupScopes.js', () => ({
+  GROUP_SCOPES: {
+    'tableau:test_group:all': [
+      'tableau:content:read',
+      'tableau:insight_definitions_metrics:read',
+      'tableau:insight_metrics:read',
+      'tableau:insights:read',
+      'tableau:permissions:read',
+    ],
+  },
 }));
 
 vi.mock('../../../telemetry/productTelemetry/telemetryForwarder.js', () => ({
@@ -132,6 +153,10 @@ describe('publishWorkbookTool', () => {
     mocks.mockIsFeatureEnabled.mockResolvedValue(false);
     // Benign default so project-publish tests that don't assert on permissions stay green.
     mocks.mockQueryWorkbookPermissions.mockResolvedValue([]);
+    mocks.mockQueryWorkbooksForSite.mockReset();
+    mocks.mockQueryWorkbooksForSite.mockResolvedValue({ pagination: {}, workbooks: [] });
+    mocks.mockQueryWorkbookConnectionEmbedStates.mockReset();
+    mocks.mockQueryWorkbookConnectionEmbedStates.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -332,6 +357,578 @@ describe('publishWorkbookTool', () => {
     expect(mocks.mockDeleteObject).toHaveBeenCalledExactlyOnceWith({
       ...STAGED_DELETE,
       key: STAGED_TWBX_KEY,
+    });
+  });
+
+  describe('embedPublishedDataSourceCredentials', () => {
+    const publishedDataSourceTwb =
+      "<workbook><datasources><datasource name='sqlproxy.1'>" +
+      "<connection class='sqlproxy' dbname='Superstore' server='tableau.example.com' />" +
+      '</datasource></datasources></workbook>';
+    const embedArgs = { ...validArgs, embedPublishedDataSourceCredentials: true };
+    const embedEnabled = { embedAllowedForSite: true };
+
+    function auditRecords(): unknown[] {
+      return vi
+        .mocked(loggerModule.log)
+        .mock.calls.map(([entry]) => entry)
+        .filter((entry) => entry.message === 'publish-embed-credentials-audit')
+        .map((entry) => ({ logger: entry.logger, ...(entry.data as object) }));
+    }
+
+    async function stagedTwbx(twb: string): Promise<Buffer> {
+      const { ZipArchive } = await import('archiver');
+      const archive = new ZipArchive();
+      const chunks: Buffer[] = [];
+      const done = new Promise<void>((resolve, reject) => {
+        archive.on('data', (chunk: Buffer) => chunks.push(chunk));
+        archive.on('end', () => resolve());
+        archive.on('error', reject);
+      });
+      archive.append(twb, { name: 'App.twb' });
+      void archive.finalize();
+      await done;
+      return Buffer.concat(chunks);
+    }
+
+    beforeEach(() => {
+      mocks.mockValidateWorkbookAndUpload.mockResolvedValue({
+        timestamp: '2026-06-10T14:32:18.456Z',
+        uploadId: 'validated-upload-id',
+      });
+      mocks.mockResolveStagedWorkbookUpload.mockResolvedValue({
+        fileName: 'source-superstore.twb',
+        bytes: Buffer.from(publishedDataSourceTwb),
+        stagedKey: STAGED_KEY,
+      });
+    });
+
+    it('is unset by default', async () => {
+      const tool = getPublishWorkbookTool(new WebMcpServer());
+      const paramsSchema = toStandardSchema(await Provider.from(tool.paramsSchema));
+
+      expect(paramsSchema.parse(validArgs).embedPublishedDataSourceCredentials).toBeUndefined();
+    });
+
+    it('is rejected before any REST session unless enabled for the site', async () => {
+      const result = await getToolResult(embedArgs);
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain(
+        'PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED=true',
+      );
+      expect(result.content[0].text).toContain("site's MCP settings");
+      expect(mocks.useRestApiCalls).toEqual([]);
+      expect(mocks.mockPublishWorkbook).not.toHaveBeenCalled();
+    });
+
+    it('asks Tableau to embed credentials for the published data source servers', async () => {
+      const result = await getToolResult(embedArgs, embedEnabled);
+
+      expect(result.isError).toBe(false);
+      invariant(result.content[0].type === 'text');
+      const response = JSON.parse(result.content[0].text);
+      expect(response.warnings).toEqual([]);
+      expect(response.embeddedCredentialsForServers).toEqual(['tableau.example.com']);
+      expect(mocks.mockPublishWorkbook).toHaveBeenCalledWith({
+        siteId: 'test-site-id',
+        uploadSessionId: 'validated-upload-id',
+        name: 'My New Workbook',
+        workbookType: 'twb',
+        projectId: 'target-project-id',
+        overwrite: false,
+        embedCredentialsForServers: ['tableau.example.com'],
+      });
+    });
+
+    it('records the embedding on the audit logger', async () => {
+      await getToolResult(embedArgs, embedEnabled);
+
+      expect(auditRecords()).toEqual([
+        expect.objectContaining({
+          logger: 'audit',
+          tool: 'publish-workbook',
+          actor: expect.objectContaining({ siteLuid: MOCK_SITE_LUID, userLuid: MOCK_USER_LUID }),
+          workbook: expect.objectContaining({ id: mockWorkbook.id, personalSpace: false }),
+          servers: ['tableau.example.com'],
+          result: 'completed',
+        }),
+      ]);
+    });
+
+    it('records a failed publish on the audit logger', async () => {
+      mocks.mockPublishWorkbook.mockRejectedValue(
+        tableauAxiosError(403, { error: { code: '403007', summary: 'Forbidden' } }),
+      );
+
+      const result = await getToolResult(embedArgs, embedEnabled);
+
+      expect(result.isError).toBe(true);
+      expect(auditRecords()).toEqual([
+        expect.objectContaining({ servers: ['tableau.example.com'], result: 'failed' }),
+      ]);
+    });
+
+    it('records an embedding that Tableau accepted even when the tool then reports an error', async () => {
+      mocks.mockGetPersonalSpace.mockResolvedValue({
+        luid: 'personal-space-luid',
+        ownerLuid: 'owner-luid',
+        readOnly: false,
+      });
+      // The publish lands in a project instead of the requested Personal Space.
+      mocks.mockPublishWorkbook.mockResolvedValue({
+        ...mockWorkbook,
+        project: { id: 'some-project-id', name: 'Some project' },
+        location: { id: 'some-project-id', type: 'Project' },
+      });
+
+      const result = await getToolResult(
+        {
+          workbookUploadId: validArgs.workbookUploadId,
+          name: validArgs.name,
+          embedPublishedDataSourceCredentials: true,
+        },
+        embedEnabled,
+      );
+
+      expect(result.isError).toBe(true);
+      expect(auditRecords()).toEqual([expect.objectContaining({ result: 'completed' })]);
+    });
+
+    it('records an unknown outcome when the publish request gets no Tableau response', async () => {
+      mocks.mockPublishWorkbook.mockRejectedValue(new Error('socket hang up'));
+
+      await getToolResult(embedArgs, embedEnabled);
+
+      expect(auditRecords()).toEqual([expect.objectContaining({ result: 'unknown' })]);
+    });
+
+    it('records the OAuth client in the audit actor', async () => {
+      const extra = getMockExtra(embedEnabled);
+      extra.authInfo = { token: 'test-token', clientId: 'agent-client', scopes: [] };
+      const callback = await Provider.from(getPublishWorkbookTool(new WebMcpServer()).callback);
+
+      await callback({ ...embedArgs, personalSpace: true, overwrite: false }, extra);
+
+      expect(auditRecords()).toEqual([
+        expect.objectContaining({ actor: expect.objectContaining({ clientId: 'agent-client' }) }),
+      ]);
+    });
+
+    it('embeds credentials for the root workbook of a TWBX file', async () => {
+      mocks.mockResolveStagedWorkbookUpload.mockResolvedValue({
+        fileName: 'source-superstore.twbx',
+        bytes: await stagedTwbx(publishedDataSourceTwb),
+        stagedKey: STAGED_TWBX_KEY,
+      });
+      mocks.mockUploadFileInChunks.mockResolvedValue('chunked-upload-session-id');
+
+      const result = await getToolResult(embedArgs, embedEnabled);
+
+      expect(result.isError).toBe(false);
+      expect(mocks.mockPublishWorkbook).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workbookType: 'twbx',
+          embedCredentialsForServers: ['tableau.example.com'],
+        }),
+      );
+    });
+
+    it('does not read the workbook or embed credentials unless asked', async () => {
+      await getToolResult(validArgs, embedEnabled);
+
+      expect(mocks.mockPublishWorkbook).toHaveBeenCalledWith(
+        expect.not.objectContaining({ embedCredentialsForServers: expect.anything() }),
+      );
+      expect(auditRecords()).toEqual([]);
+    });
+
+    it('publishes with a warning when the workbook has no published data sources', async () => {
+      mocks.mockResolveStagedWorkbookUpload.mockResolvedValue({
+        fileName: 'source-superstore.twb',
+        bytes: Buffer.from('<workbook source="new" />'),
+        stagedKey: STAGED_KEY,
+      });
+
+      const result = await getToolResult(embedArgs, embedEnabled);
+
+      expect(result.isError).toBe(false);
+      invariant(result.content[0].type === 'text');
+      const response = JSON.parse(result.content[0].text);
+      expect(response.status).toBe('published');
+      expect(response.embeddedCredentialsForServers).toEqual([]);
+      expect(response.warnings).toEqual([
+        expect.objectContaining({
+          severity: 'WARNING',
+          message: expect.stringContaining('no connections to published data sources'),
+        }),
+      ]);
+      expect(mocks.mockPublishWorkbook).toHaveBeenCalledWith(
+        expect.not.objectContaining({ embedCredentialsForServers: expect.anything() }),
+      );
+      expect(auditRecords()).toEqual([]);
+    });
+
+    it('warns about published data source connections without a server', async () => {
+      mocks.mockResolveStagedWorkbookUpload.mockResolvedValue({
+        fileName: 'source-superstore.twb',
+        bytes: Buffer.from("<workbook><connection class='sqlproxy' dbname='a' /></workbook>"),
+        stagedKey: STAGED_KEY,
+      });
+
+      const result = await getToolResult(embedArgs, embedEnabled);
+
+      invariant(result.content[0].type === 'text');
+      expect(JSON.parse(result.content[0].text).warnings).toEqual([
+        expect.objectContaining({ message: expect.stringContaining('have no server address') }),
+      ]);
+    });
+
+    it('fails before uploading when a TWBX workbook cannot be read', async () => {
+      mocks.mockResolveStagedWorkbookUpload.mockResolvedValue({
+        fileName: 'source-superstore.twbx',
+        bytes: Buffer.from('PK\x03\x04-fake-zip-bytes'),
+        stagedKey: STAGED_TWBX_KEY,
+      });
+
+      const result = await getToolResult(embedArgs, embedEnabled);
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('Could not read the workbook inside the TWBX file');
+      expect(mocks.mockUploadFileInChunks).not.toHaveBeenCalled();
+      expect(mocks.mockPublishWorkbook).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('overwriting a workbook that embeds published data source credentials', () => {
+    const overwriteArgs = { ...validArgs, overwrite: true };
+
+    function existingWorkbook({
+      embeds,
+      projectId = 'target-project-id',
+    }: {
+      embeds: boolean;
+      projectId?: string;
+    }): void {
+      mocks.mockQueryWorkbooksForSite.mockResolvedValue({
+        pagination: {},
+        workbooks: [{ ...mockWorkbook, id: 'existing-workbook-id', project: { id: projectId } }],
+      });
+      mocks.mockQueryWorkbookConnectionEmbedStates.mockResolvedValue([
+        { id: 'connection-1', type: 'sqlproxy', embedPassword: embeds },
+        { id: 'connection-2', type: 'textscan', embedPassword: false },
+      ]);
+    }
+
+    beforeEach(() => {
+      mocks.mockValidateWorkbookAndUpload.mockResolvedValue({
+        timestamp: '2026-06-10T14:32:18.456Z',
+        uploadId: 'validated-upload-id',
+      });
+    });
+
+    it('stops before uploading when the parameter is unset', async () => {
+      existingWorkbook({ embeds: true });
+
+      const result = await getToolResult(overwriteArgs);
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain(
+        "that this publish overwrites embeds an identity, possibly another user's",
+      );
+      expect(mocks.mockQueryWorkbooksForSite).toHaveBeenCalledWith({
+        siteId: 'test-site-id',
+        filter: 'name:eq:My New Workbook',
+        pageSize: 1000,
+      });
+      expect(mocks.mockQueryWorkbookConnectionEmbedStates).toHaveBeenCalledWith({
+        siteId: 'test-site-id',
+        workbookId: 'existing-workbook-id',
+      });
+      expect(mocks.mockValidateWorkbookAndUpload).not.toHaveBeenCalled();
+      expect(mocks.mockPublishWorkbook).not.toHaveBeenCalled();
+    });
+
+    it('checks in its own session that closes before the publish session opens', async () => {
+      existingWorkbook({ embeds: false });
+
+      await getToolResult(overwriteArgs);
+
+      expect(mocks.sessionEvents.slice(0, 3)).toEqual([
+        'open:overwrite-check',
+        'close:overwrite-check',
+        'open:publish',
+      ]);
+      expect(mocks.useRestApiCalls[0]).toEqual({
+        jwtScopes: ['tableau:content:read', 'tableau:projects:read'],
+      });
+    });
+
+    it('overwrites when the workbook does not embed', async () => {
+      existingWorkbook({ embeds: false });
+
+      const result = await getToolResult(overwriteArgs);
+
+      expect(result.isError).toBe(false);
+      expect(mocks.mockPublishWorkbook).toHaveBeenCalledWith(
+        expect.objectContaining({ overwrite: true }),
+      );
+    });
+
+    it.each([false, true])(
+      'overwrites without checking when the parameter is %s',
+      async (embedPublishedDataSourceCredentials) => {
+        existingWorkbook({ embeds: true });
+
+        const result = await getToolResult(
+          { ...overwriteArgs, embedPublishedDataSourceCredentials },
+          { embedAllowedForSite: true },
+        );
+
+        expect(result.isError).toBe(false);
+        expect(mocks.mockQueryWorkbooksForSite).not.toHaveBeenCalled();
+        expect(mocks.mockPublishWorkbook).toHaveBeenCalledWith(
+          expect.objectContaining({ overwrite: true }),
+        );
+      },
+    );
+
+    it('ignores a workbook with the same name in another project', async () => {
+      existingWorkbook({ embeds: true, projectId: 'other-project-id' });
+
+      const result = await getToolResult(overwriteArgs);
+
+      expect(result.isError).toBe(false);
+      expect(mocks.mockQueryWorkbookConnectionEmbedStates).not.toHaveBeenCalled();
+    });
+
+    it('matches the Personal Space workbook by location', async () => {
+      mocks.mockGetPersonalSpace.mockResolvedValue({
+        luid: 'personal-space-luid',
+        ownerLuid: 'owner-luid',
+        readOnly: false,
+      });
+      mocks.mockQueryWorkbooksForSite.mockResolvedValue({
+        pagination: {},
+        workbooks: [
+          {
+            ...mockWorkbook,
+            id: 'existing-workbook-id',
+            project: undefined,
+            location: { id: 'personal-space-luid', type: 'PersonalSpace' },
+          },
+        ],
+      });
+      mocks.mockQueryWorkbookConnectionEmbedStates.mockResolvedValue([
+        { id: 'connection-1', type: 'sqlproxy', embedPassword: true },
+      ]);
+
+      const result = await getToolResult({
+        workbookUploadId: validArgs.workbookUploadId,
+        name: validArgs.name,
+        overwrite: true,
+      });
+
+      expect(result.isError).toBe(true);
+      expect(mocks.mockQueryWorkbookConnectionEmbedStates).toHaveBeenCalledWith({
+        siteId: 'test-site-id',
+        workbookId: 'existing-workbook-id',
+      });
+    });
+
+    it('tells the agent to ask the user when the site allows embedding', async () => {
+      existingWorkbook({ embeds: true });
+
+      const result = await getToolResult(overwriteArgs, { embedAllowedForSite: true });
+
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('Ask the user which they want');
+      expect(result.content[0].text).toContain('Do not choose for the user.');
+    });
+
+    it('says the embedding cannot be kept when the site does not allow embedding', async () => {
+      existingWorkbook({ embeds: true });
+
+      const result = await getToolResult(overwriteArgs);
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('cannot embed an identity on this site');
+      expect(result.content[0].text).toContain('only if the user agrees to remove the embedding');
+      expect(result.content[0].text).not.toContain('to true to keep');
+      expect(mocks.mockPublishWorkbook).not.toHaveBeenCalled();
+    });
+
+    it('does not check when overwrite is false', async () => {
+      await getToolResult(validArgs);
+
+      expect(mocks.mockQueryWorkbooksForSite).not.toHaveBeenCalled();
+      expect(mocks.sessionEvents).not.toContain('open:overwrite-check');
+    });
+
+    it('names the missing optional scope and opens no session when it is withheld', async () => {
+      const extra = getMockExtra();
+      extra.config.oauth = { ...extra.config.oauth, enforceScopes: true, advertiseApiScopes: true };
+      extra.authInfo = { token: 'test-token', clientId: 'test-client', scopes: [] };
+      const callback = await Provider.from(getPublishWorkbookTool(new WebMcpServer()).callback);
+
+      const result = await callback({ ...validArgs, personalSpace: true, overwrite: true }, extra);
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain(
+        'because the optional tableau:content:read scope was not granted',
+      );
+      expect(mocks.sessionEvents).not.toContain('open:overwrite-check');
+      expect(mocks.mockPublishWorkbook).not.toHaveBeenCalled();
+    });
+
+    it('asks for an explicit choice when the lookup has more results than one page', async () => {
+      mocks.mockQueryWorkbooksForSite.mockResolvedValue({
+        pagination: { pageNumber: 1, pageSize: 1000, totalAvailable: 1001 },
+        workbooks: [{ ...mockWorkbook, project: { id: 'other-project-id' } }],
+      });
+
+      const result = await getToolResult(overwriteArgs);
+
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('Could not check whether the workbook');
+    });
+
+    it('asks for an explicit choice when a same-named workbook has no project', async () => {
+      mocks.mockQueryWorkbooksForSite.mockResolvedValue({
+        pagination: { pageNumber: 1, pageSize: 1000, totalAvailable: 1 },
+        workbooks: [{ ...mockWorkbook, project: undefined }],
+      });
+
+      const result = await getToolResult(overwriteArgs);
+
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('Could not check whether the workbook');
+    });
+
+    it('asks for an explicit choice when a published data source connection has no embed state', async () => {
+      existingWorkbook({ embeds: false });
+      mocks.mockQueryWorkbookConnectionEmbedStates.mockResolvedValue([
+        { id: 'connection-1', type: 'sqlproxy', embedPassword: undefined },
+      ]);
+
+      const result = await getToolResult(overwriteArgs);
+
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('Could not check whether the workbook');
+    });
+
+    it('ignores a same-named workbook in a Personal Space when publishing to a project', async () => {
+      mocks.mockQueryWorkbooksForSite.mockResolvedValue({
+        pagination: { pageNumber: 1, pageSize: 1000, totalAvailable: 1 },
+        workbooks: [
+          {
+            ...mockWorkbook,
+            id: 'someones-personal-copy',
+            project: undefined,
+            location: { id: 'someones-personal-space', type: 'PersonalSpace' },
+          },
+        ],
+      });
+
+      const result = await getToolResult(overwriteArgs);
+
+      expect(result.isError).toBe(false);
+      expect(mocks.mockQueryWorkbookConnectionEmbedStates).not.toHaveBeenCalled();
+      expect(mocks.mockPublishWorkbook).toHaveBeenCalled();
+    });
+
+    it('checks passthrough sessions instead of treating their scopes as withheld', async () => {
+      existingWorkbook({ embeds: true });
+      const extra = getMockExtra();
+      extra.config.oauth = { ...extra.config.oauth, enforceScopes: true, advertiseApiScopes: true };
+      extra.authInfo = { token: 'passthrough', clientId: 'passthrough', scopes: [] };
+      extra.tableauAuthInfo = {
+        type: 'Passthrough',
+        username: 'user',
+        userId: MOCK_USER_LUID,
+        server: 'https://my-tableau-server.com',
+        siteId: MOCK_SITE_LUID,
+        siteName: 'tc25',
+        raw: 'test-token',
+      };
+      const callback = await Provider.from(getPublishWorkbookTool(new WebMcpServer()).callback);
+
+      const result = await callback({ ...validArgs, personalSpace: true, overwrite: true }, extra);
+
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('that this publish overwrites embeds an identity');
+      expect(mocks.sessionEvents).toContain('open:overwrite-check');
+    });
+
+    it('lets the publish report a Personal Space that cannot be resolved', async () => {
+      mocks.mockGetPersonalSpace.mockRejectedValue(
+        tableauAxiosError(404, { error: { code: '404000', summary: 'Not Found' } }),
+      );
+
+      const result = await getToolResult({
+        workbookUploadId: validArgs.workbookUploadId,
+        name: validArgs.name,
+        overwrite: true,
+      });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).not.toContain('Could not check whether the workbook');
+      expect(mocks.mockQueryWorkbooksForSite).not.toHaveBeenCalled();
+      expect(mocks.mockPublishWorkbook).not.toHaveBeenCalled();
+    });
+
+    it('asks for an explicit choice when a connection has no type', async () => {
+      existingWorkbook({ embeds: false });
+      mocks.mockQueryWorkbookConnectionEmbedStates.mockResolvedValue([
+        { id: 'connection-1', type: undefined },
+      ]);
+
+      const result = await getToolResult(overwriteArgs);
+
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('Could not check whether the workbook');
+    });
+
+    it('removes an embedding with false even where embedding is not enabled', async () => {
+      existingWorkbook({ embeds: true });
+
+      const result = await getToolResult({
+        ...overwriteArgs,
+        embedPublishedDataSourceCredentials: false,
+      });
+
+      expect(result.isError).toBe(false);
+      expect(mocks.mockQueryWorkbooksForSite).not.toHaveBeenCalled();
+      expect(mocks.mockPublishWorkbook).toHaveBeenCalledWith(
+        expect.not.objectContaining({ embedCredentialsForServers: expect.anything() }),
+      );
+    });
+
+    it('asks for an explicit choice when the check fails', async () => {
+      mocks.mockQueryWorkbooksForSite.mockRejectedValue(new Error('403 Forbidden'));
+
+      const result = await getToolResult(overwriteArgs);
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('Could not check whether the workbook');
+      expect(mocks.mockPublishWorkbook).not.toHaveBeenCalled();
+    });
+
+    it('asks for an explicit choice for a name that a REST filter cannot express', async () => {
+      const result = await getToolResult({ ...overwriteArgs, name: 'Sales, East' });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('Could not check whether the workbook');
+      expect(result.content[0].text).toContain('because the workbook name contains a comma');
+      expect(mocks.mockQueryWorkbooksForSite).not.toHaveBeenCalled();
     });
   });
 
@@ -1087,7 +1684,13 @@ describe('publishWorkbookTool', () => {
       const callback = await Provider.from(getPublishWorkbookTool(new WebMcpServer()).callback);
 
       const result = await callback(
-        { ...validArgs, workbookFilePath: undefined, personalSpace: true, overwrite: false },
+        {
+          ...validArgs,
+          workbookFilePath: undefined,
+          personalSpace: true,
+          overwrite: false,
+          embedPublishedDataSourceCredentials: false,
+        },
         extra,
       );
 
@@ -1106,6 +1709,73 @@ describe('publishWorkbookTool', () => {
         expect(response.permissions).toBeUndefined();
         expect(response.permissionsNote).toContain('was not granted');
         expect(response).not.toHaveProperty('permissionsMessage');
+      }
+    },
+  );
+
+  it.each([
+    { groupings: true, expected: true },
+    { groupings: false, expected: false },
+  ])(
+    'counts a group scope as granting the optional scope when scope groupings are $groupings',
+    async ({ groupings, expected }) => {
+      vi.stubEnv('ENABLE_SCOPE_GROUPINGS', String(groupings));
+      mocks.mockValidateWorkbookAndUpload.mockResolvedValue({
+        timestamp: '2026-06-10T14:32:18.456Z',
+        uploadId: 'validated-upload-id',
+      });
+      const extra = getMockExtra();
+      extra.config.oauth = { ...extra.config.oauth, enforceScopes: true, advertiseApiScopes: true };
+      extra.authInfo = {
+        token: 'test-token',
+        clientId: 'test-client',
+        scopes: ['tableau:test_group:all'],
+      };
+      const callback = await Provider.from(getPublishWorkbookTool(new WebMcpServer()).callback);
+
+      const result = await callback(
+        { ...validArgs, workbookFilePath: undefined, personalSpace: true, overwrite: false },
+        extra,
+      );
+
+      expect(result.isError).toBe(false);
+      expect(mocks.mockQueryWorkbookPermissions).toHaveBeenCalledTimes(expected ? 1 : 0);
+    },
+  );
+
+  it.each([
+    { groupings: true, checks: true },
+    { groupings: false, checks: false },
+  ])(
+    'counts a group scope for the overwrite check when scope groupings are $groupings',
+    async ({ groupings, checks }) => {
+      vi.stubEnv('ENABLE_SCOPE_GROUPINGS', String(groupings));
+      mocks.mockValidateWorkbookAndUpload.mockResolvedValue({
+        timestamp: '2026-06-10T14:32:18.456Z',
+        uploadId: 'validated-upload-id',
+      });
+      const extra = getMockExtra();
+      extra.config.oauth = { ...extra.config.oauth, enforceScopes: true, advertiseApiScopes: true };
+      extra.authInfo = {
+        token: 'test-token',
+        clientId: 'test-client',
+        scopes: ['tableau:test_group:all'],
+      };
+      const callback = await Provider.from(getPublishWorkbookTool(new WebMcpServer()).callback);
+
+      const result = await callback(
+        { ...validArgs, workbookFilePath: undefined, personalSpace: true, overwrite: true },
+        extra,
+      );
+
+      expect(mocks.sessionEvents.includes('open:overwrite-check')).toBe(checks);
+      invariant(result.content[0].type === 'text');
+      if (checks) {
+        expect(result.isError).toBe(false);
+      } else {
+        expect(result.content[0].text).toContain(
+          'because the optional tableau:content:read scope was not granted',
+        );
       }
     },
   );
@@ -1312,6 +1982,7 @@ describe('publishWorkbookTool', () => {
         projectId: validArgs.projectId,
         personalSpace: true,
         overwrite: false,
+        embedPublishedDataSourceCredentials: false,
       },
       getMockRequestHandlerExtra(),
     );
@@ -1324,6 +1995,7 @@ describe('publishWorkbookTool', () => {
       projectId: validArgs.projectId,
       personalSpace: true,
       overwrite: false,
+      embedPublishedDataSourceCredentials: false,
     });
     expect(JSON.stringify(loggedArgs)).not.toContain('123e4567-e89b-42d3-a456-426614174000');
   });
@@ -1343,6 +2015,7 @@ async function getToolResult(
     projectId?: string;
     personalSpace?: boolean;
     overwrite?: boolean;
+    embedPublishedDataSourceCredentials?: boolean;
   },
   options: Parameters<typeof getMockExtra>[0] = {},
 ): Promise<CallToolResult> {
@@ -1356,6 +2029,7 @@ async function getToolResult(
       projectId: params.projectId,
       personalSpace: params.personalSpace ?? true,
       overwrite: params.overwrite ?? false,
+      embedPublishedDataSourceCredentials: params.embedPublishedDataSourceCredentials,
     },
     getMockExtra(options),
   );
@@ -1364,10 +2038,12 @@ async function getToolResult(
 function getMockExtra({
   boundedProjectIds = null,
   bucketS3Enabled = true,
+  embedAllowedForSite = false,
   extraOverrides = {},
 }: {
   boundedProjectIds?: Set<string> | null;
   bucketS3Enabled?: boolean;
+  embedAllowedForSite?: boolean;
   extraOverrides?: Parameters<typeof getMockRequestHandlerExtra>[0];
 } = {}): ReturnType<typeof getMockRequestHandlerExtra> {
   const extra = getMockRequestHandlerExtra(extraOverrides);
@@ -1381,6 +2057,7 @@ function getMockExtra({
         viewIds: null,
         tags: null,
       },
+      publishEmbedPublishedDataSourceCredentialsEnabled: embedAllowedForSite,
     }),
     config: {
       ...extra.config,

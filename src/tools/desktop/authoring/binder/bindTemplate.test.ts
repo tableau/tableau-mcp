@@ -78,7 +78,7 @@ vi.mock('../../../../desktop/templates/runtimeTemplateCatalog.js', async (import
 // ── Auto-apply / session-default seams ──────────────────────────────────
 // The auto-apply leg runs the REAL validated apply path (loadWorkbookXml → real
 // runValidation → executor dispatch) so a bind can never silently skip preflight;
-// only the boundaries are mocked. External API discovery is mocked for session-default
+// only the boundaries are mocked. External Client API discovery is mocked for session-default
 // resolution. The shared inject core is stubbed (its transform is proven by
 // injectTemplate's own suite) so these tests own only the bind-template wiring.
 vi.mock('../../../../desktop/externalApi/discovery.js');

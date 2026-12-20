@@ -124,7 +124,7 @@ export type AuthorActionArgs = {
   urlEncode?: boolean;
 };
 
-// Invokes author-action's callback directly against mocked External API calls
+// Invokes author-action's callback directly against mocked External Client API calls
 export async function getToolResult({
   args,
   initialXml = BASE_XML,
