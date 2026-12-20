@@ -63,8 +63,10 @@ import {
 import type { ParsedWorkbook, ParsedWorksheet } from '../../../../desktop/metadata/types.js';
 import {
   formulaFieldReferences,
+  insertFilterAndSlices,
   planSortByFieldOnCategoricalAxis,
   planTopN,
+  sheetViewScan,
   type SortDirection,
 } from '../../../../desktop/refine/refineWorksheet.js';
 import {
@@ -2202,23 +2204,6 @@ function workbookColumnReader(workbookXml: string): WorkbookColumnReader {
   };
 }
 
-/** Blanks comments, CDATA and processing instructions, keeping offsets into the original XML. */
-function maskXmlMarkup(xml: string): string {
-  return xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g, (m) =>
-    ' '.repeat(m.length),
-  );
-}
-
-/**
- * The masked sheet up to the end of its own view. Pane views come after it, and a declaration
- * or filter placed there would not belong to the sheet's view.
- */
-function sheetViewScan(xml: string): string {
-  const scan = maskXmlMarkup(xml);
-  const end = scan.search(/<\/view\s*>|<panes[\s/>]/);
-  return end < 0 ? scan : scan.slice(0, end);
-}
-
 /** An attribute's value as the refine planner's parser reads it, or '' when absent. */
 function parsedAttr(tag: string, key: string): string {
   return parsedXmlAttributeValue(attrValue(tag, key) ?? '');
@@ -2385,43 +2370,6 @@ function serializeFilterMember(value: string, datatype: string): string {
   if (datatype.trim().toLowerCase() !== 'string') return escapeXmlAttribute(value);
   const tableauString = `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
   return escapeXmlAttribute(tableauString);
-}
-
-/**
- * Insert a filter node AFTER the last </datasource-dependencies> in the sheet's own view (so
- * it precedes <slices>/<aggregation>, as Tableau orders them) and add the filtered CI to
- * <slices>, reusing the SAME ordering the refine planner uses (insertFilterAndSlices). Kept
- * local (that helper is not exported); creates or extends <slices> exactly as the top-N path
- * does. Returns null when that view has no dependency block to follow.
- */
-function insertFilterNodeAndSlice(
-  xml: string,
-  filterXml: string,
-  sliceColumn: string,
-): string | null {
-  const close = Array.from(sheetViewScan(xml).matchAll(/<\/datasource-dependencies\s*>/g)).at(-1);
-  if (!close) return null;
-  const at = close.index + close[0].length;
-  let out = `${xml.slice(0, at)}\n      ${filterXml}${xml.slice(at)}`;
-  const sliceEntry = `<column>${sliceColumn}</column>`;
-  if (/<slices\b[^>]*\/>/.test(out)) {
-    out = out.replace(/<slices\b[^>]*\/>/, () => `<slices>${sliceEntry}</slices>`);
-  } else if (/<slices>[\s\S]*?<\/slices>/.test(out)) {
-    // Guard against duplicates by the exact slice ENTRY, not the bare CI ref: the CI ref also
-    // appears in the filter node just inserted, so `includes(sliceColumn)` would wrongly skip
-    // a legitimate second slice (e.g. planTopN already added the product CI to <slices>).
-    if (!out.includes(sliceEntry)) {
-      out = out.replace(/<\/slices>/, () => `${sliceEntry}</slices>`);
-    }
-  } else if (/<aggregation\b/.test(out)) {
-    out = out.replace(
-      /(\s*)(<aggregation\b)/,
-      (_m, ws: string, agg: string) => `${ws}<slices>${sliceEntry}</slices>${ws}${agg}`,
-    );
-  } else {
-    out = out.replace(filterXml, () => `${filterXml}\n      <slices>${sliceEntry}</slices>`);
-  }
-  return out;
 }
 
 /** Splice a filter card into ONE worksheet-window body, creating the cards scaffold if absent. */
@@ -2602,7 +2550,11 @@ function applyProposalSplices({
         context: filter.context === true,
         values: filter.values,
       });
-      const placed = insertFilterNodeAndSlice(declared.xml, filterNode, declared.columnRef);
+      const placed = insertFilterAndSlices(
+        declared.xml,
+        filterNode,
+        escapeXmlAttribute(declared.columnRef),
+      );
       if (placed === null) {
         warnings.push(`filter splice skipped: no place for filter field "${filter.field}"`);
         continue;

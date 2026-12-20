@@ -1,5 +1,5 @@
 import { CallToolResult as SdkCallToolResult } from '@modelcontextprotocol/server';
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, onErrorStopParsing } from '@xmldom/xmldom';
 import { createHash } from 'crypto';
 import { Err, Ok } from 'ts-results-es';
 import type { Mock } from 'vitest';
@@ -6623,6 +6623,33 @@ describe('bindTemplateTool auto_apply gate', () => {
       const calcs = columns.filter((col) => col['@_name'] === '[Calculation_42]');
       expect(calcs).toHaveLength(1);
       expect(calcs[0].calculation?.['@_formula']).toBe(ratio);
+    });
+
+    const ampersandField = {
+      field: 'A&B',
+      filter: true,
+      extra: "<column name='[A&amp;B]' role='dimension' type='nominal' datatype='string' />",
+    };
+
+    it('escapes the filter column in slices', async () => {
+      const { sheetXml } = await bindField(ampersandField);
+      expect(sheetXml).toContain('<column>[Superstore].[none:A&amp;B:nk]</column>');
+      const worksheet = sheetXml.slice(0, sheetXml.indexOf('</worksheet>') + '</worksheet>'.length);
+      const doc = new DOMParser({ onError: onErrorStopParsing }).parseFromString(
+        worksheet,
+        'text/xml',
+      );
+      expect(doc.getElementsByTagName('slices')[0].textContent).toBe('[Superstore].[none:A&B:nk]');
+    });
+
+    it('deduplicates slice columns with equivalent XML entities', async () => {
+      const slices = '<slices><column>[Superstore].[none:A&#38;B:nk]</column></slices>';
+      const { sheetXml } = await bindField({
+        ...ampersandField,
+        sheet: ranking.replace('<aggregation', slices + '<aggregation'),
+      });
+      expect(sheetXml).toContain("column='[Superstore].[none:A&amp;B:nk]'");
+      expect(sheetXml).toContain(slices);
     });
 
     it('declares a filter in a target block whose close tag has a space', async () => {

@@ -261,6 +261,76 @@ describe('planTopN — happy path', () => {
   });
 });
 
+describe('planTopN — filter placement', () => {
+  const segment = '<column>[Superstore].[none:Segment:nk]</column>';
+  const region = '<column>[Superstore].[none:Region:nk]</column>';
+
+  it('places the filter after the data block when Parameters comes first', () => {
+    const xml = BASE.replace(
+      '<datasource-dependencies',
+      "<datasource-dependencies datasource='Parameters'></datasource-dependencies><datasource-dependencies",
+    );
+    const plan = planTopN(xml, { n: 5 });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.filterColumn).toBe('[Superstore].[none:Region:nk]');
+    expect(plan.xml.indexOf('<filter')).toBeGreaterThan(
+      plan.xml.lastIndexOf('</datasource-dependencies>'),
+    );
+  });
+
+  it('appends the ranked dimension to nonempty slices', () => {
+    const xml = BASE.replace('<aggregation', `<slices>${segment}</slices><aggregation`);
+    const plan = planTopN(xml, { n: 5 });
+    expect(plan.ok).toBe(true);
+    if (plan.ok) expect(plan.xml).toContain(`<slices>${segment}${region}</slices>`);
+  });
+
+  it('leaves commented and pane slices untouched', () => {
+    const xml = BASE.replace(
+      '<aggregation',
+      '<!-- <slices/> --><slices></slices><aggregation',
+    ).replace('<panes>', '<panes><slices/>');
+    const plan = planTopN(xml, { n: 5 });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.xml).toContain(`<!-- <slices/> --><slices>${region}</slices><aggregation`);
+    expect(plan.xml).toContain('<panes><slices/>');
+  });
+
+  it('finds an existing entry beside a column with a user attribute', () => {
+    const tagged = "<column user:note='x'>[Superstore].[none:Segment:nk]</column>";
+    const xml = BASE.replace('<aggregation', `<slices>${region}${tagged}</slices><aggregation`);
+    const plan = planTopN(xml, { n: 5 });
+    expect(plan.ok).toBe(true);
+    if (plan.ok) expect(plan.xml).toContain(`<slices>${region}${tagged}</slices>`);
+  });
+
+  it('extends slices with whitespace before the tag ends', () => {
+    const xml = BASE.replace('<aggregation', `<slices >${segment}</slices ><aggregation`);
+    const plan = planTopN(xml, { n: 5 });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.xml.match(/<slices\b/g)).toHaveLength(1);
+    expect(plan.xml).toContain(`<slices >${segment}${region}</slices >`);
+  });
+
+  it('refuses multiple data sources even when only one has rankable fields', () => {
+    const xml = BASE.replace(
+      '<datasource-dependencies',
+      `<datasource-dependencies datasource='Map'>
+        <column datatype='spatial' name='[Geometry]' role='measure' type='nominal' />
+        <column-instance column='[Geometry]' derivation='Collect' name='[clct:Geometry:nk]' pivot='key' type='nominal' />
+      </datasource-dependencies><datasource-dependencies`,
+    );
+    expect(planTopN(xml, { n: 5 })).toEqual({
+      ok: false,
+      reason:
+        "this sheet uses fields from more than one data source, so this tool can't add a Top-N filter.",
+    });
+  });
+});
+
 describe('planTopN — kill criteria (refuse with message)', () => {
   it.each([0, -2])('refuses n below 1 (%s)', (n) => {
     const r = planTopN(BASE, { n });

@@ -679,33 +679,58 @@ function buildTopNFilter(p: {
   );
 }
 
-/**
- * Insert the filter after </datasource-dependencies> and create/extend <slices> so the
- * filtered CI is listed. Order stays: dependencies -> filter -> (sort) -> slices -> aggregation.
- */
-function insertFilterAndSlices(xml: string, filterXml: string, sliceColumn: string): string {
-  let out = xml.replace(/<\/datasource-dependencies>/, (m) => `${m}\n      ${filterXml}`);
-  const sliceEntry = `<column>${sliceColumn}</column>`;
+function maskXmlMarkup(xml: string): string {
+  return xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g, (m) =>
+    ' '.repeat(m.length),
+  );
+}
 
-  if (/<slices\b[^>]*\/>/.test(out)) {
-    // Empty self-closing <slices/> -> expand with the one entry.
-    out = out.replace(/<slices\b[^>]*\/>/, () => `<slices>${sliceEntry}</slices>`);
-  } else if (/<slices>[\s\S]*?<\/slices>/.test(out)) {
-    // Existing <slices>...</slices> -> append the entry unless the CI is already listed.
-    if (!out.includes(sliceColumn)) {
-      out = out.replace(/<\/slices>/, () => `${sliceEntry}</slices>`);
+export function sheetViewScan(xml: string): string {
+  const scan = maskXmlMarkup(xml);
+  const end = scan.search(/<\/view\s*>|<panes[\s/>]/);
+  return end < 0 ? scan : scan.slice(0, end);
+}
+
+export function insertFilterAndSlices(
+  xml: string,
+  filterXml: string,
+  sliceEntryText: string,
+): string | null {
+  const scan = sheetViewScan(xml);
+  const close = Array.from(scan.matchAll(/<\/datasource-dependencies\s*>/g)).at(-1);
+  if (!close) return null;
+  const at = close.index + close[0].length;
+  const entry = `<column>${sliceEntryText}</column>`;
+  const slices = `<slices>${entry}</slices>`;
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+  const empty = /<slices\b[^>]*\/>/.exec(scan);
+  const full = /<slices\b[^>]*>[\s\S]*?(<\/slices\s*>)/.exec(scan);
+  const aggregation = scan.search(/<aggregation\b/);
+
+  if (empty) {
+    edits.push({ start: empty.index, end: empty.index + empty[0].length, text: slices });
+  } else if (full) {
+    const end = full.index + full[0].length;
+    const block = declareUserNamespace(xml.slice(full.index, end));
+    const columns = parseXml(block, true)?.getElementsByTagName('column');
+    const value = parseXml(entry, true)?.documentElement.textContent;
+    if (!Array.from(columns ?? []).some((column) => column.textContent === value)) {
+      const start = end - full[1].length;
+      edits.push({ start, end: start, text: entry });
     }
-  } else if (/<aggregation\b/.test(out)) {
-    // No slices node -> create one immediately before <aggregation>, matching its indent.
-    out = out.replace(
-      /(\s*)(<aggregation\b)/,
-      (_m, indent: string, agg: string) => `${indent}<slices>${sliceEntry}</slices>${indent}${agg}`,
-    );
+  } else if (aggregation >= 0) {
+    const indent = xml.slice(0, aggregation).match(/\s*$/)?.[0] ?? '';
+    edits.push({ start: aggregation, end: aggregation, text: slices + indent });
   } else {
-    // No aggregation anchor either -> place slices right after the filter.
-    out = out.replace(filterXml, () => `${filterXml}\n      <slices>${sliceEntry}</slices>`);
+    filterXml += `\n      ${slices}`;
   }
-  return out;
+
+  // At equal offsets, insert slices first so the filter lands before them.
+  edits.push({ start: at, end: at, text: `\n      ${filterXml}` });
+  for (const { start, end, text } of edits.sort((a, b) => b.start - a.start)) {
+    xml = xml.slice(0, start) + text + xml.slice(end);
+  }
+  return xml;
 }
 
 /**
@@ -762,17 +787,17 @@ export function planTopN(
       'a Top-N (function="end") filter already exists; refusing to patch an existing filter without risking <slices>/<aggregation> ordering.',
     );
   }
-  if (!/<\/datasource-dependencies>/.test(xml)) {
+  const sources = openTags(sheetViewScan(xml), 'datasource-dependencies')
+    .map(({ attrs }) => decodeXmlEntities(attrVal(attrs, 'datasource')))
+    .filter((name) => name !== 'Parameters');
+  if (sources.length > 1) {
     return refuse(
-      'the worksheet <view> has no <datasource-dependencies> anchor; cannot place the filter safely before <slices>/<aggregation>.',
+      "this sheet uses fields from more than one data source, so this tool can't add a Top-N filter.",
     );
   }
+  const ds = sources[0];
+  if (!ds) return refuse('could not determine the worksheet datasource name.');
 
-  const rawDs = datasourceName(xml);
-  if (!rawDs) return refuse('could not determine the worksheet datasource name.');
-
-  // Regex captures are still XML-escaped; decode so escapeXml below runs exactly once.
-  const ds = decodeXmlEntities(rawDs);
   const dim = { ...dims[0], name: decodeXmlEntities(dims[0].name) };
   const measure = measures[0];
   const func = AGG_DERIVATIONS[measure.derivation];
@@ -791,6 +816,11 @@ export function planTopN(
     level: escapeXml(dim.name),
   });
   const out = insertFilterAndSlices(xml, filterXml, escapeXml(filterColumn));
+  if (out === null) {
+    return refuse(
+      'the worksheet <view> has no <datasource-dependencies> anchor; cannot place the filter safely before <slices>/<aggregation>.',
+    );
+  }
   return { ok: true, xml: out, filterColumn };
 }
 
