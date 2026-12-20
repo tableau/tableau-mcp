@@ -32,6 +32,19 @@ export const pointerSegment = (value: string): string =>
 export const pointer = (parts: Array<string | number>): string =>
   parts.map((part) => '/' + pointerSegment(String(part))).join('');
 
+/** Create the per-report resolver that restores authoring aliases in compiled-document JSON Pointers. */
+export function createPreviewPathAliasResolver(
+  aliases: ReadonlyMap<string, string>,
+): (path: string) => string {
+  const ids = new Map([...aliases].map(([label, id]) => [id, label]));
+  return (path) =>
+    path.replace(
+      /\/(nodes|connections|dataConnections|flowNodeDisplaySettings)\/([^/]+)/gu,
+      (match, field: string, id: string) =>
+        ids.has(id) ? `/${field}/${pointerSegment(ids.get(id)!)}` : match,
+    );
+}
+
 export class PreviewInputError extends AuthoringError {
   constructor(readonly diagnostic: SchemaDiagnostic) {
     super('UNSAFE_PROJECT');
@@ -139,17 +152,13 @@ export function compactPreviewDiagnostics(
       };
     }),
   ];
-  const ids = new Map([...aliases].map(([label, id]) => [id, label]));
+  const resolveAliasedPath = createPreviewPathAliasResolver(aliases);
   const diagnostics: PreviewDiagnostic[] = [];
   for (let index = 0; index < MAX_PREVIEW_DIAGNOSTICS; index++) {
     for (const issues of sources) {
       const issue = issues[index];
       if (!issue || diagnostics.length === MAX_PREVIEW_DIAGNOSTICS) continue;
-      const path = issue.path.replace(
-        /\/(nodes|connections|dataConnections|flowNodeDisplaySettings)\/([^/]+)/gu,
-        (match, field: string, id: string) =>
-          ids.has(id) ? `/${field}/${pointerSegment(ids.get(id)!)}` : match,
-      );
+      const path = resolveAliasedPath(issue.path);
       diagnostics.push({
         ...issue,
         path: path.slice(0, MAX_PATH_LENGTH),

@@ -13,6 +13,22 @@ import { generateParams, generatePrepFlow } from './workflow.js';
 
 const MAX_COMPACT_ISSUES = 3;
 
+type GenerateResult = Awaited<ReturnType<typeof generatePrepFlow>>;
+type PerformanceResult = NonNullable<GenerateResult['performance']>;
+
+function performanceLine(performance: PerformanceResult): string {
+  const count = (report: PerformanceResult['before']): string =>
+    report.status === 'unavailable' ? 'unavailable' : String(report.findingCount);
+  const candidate = performance.candidate;
+  if (!candidate) {
+    return performance.before.status === 'unavailable'
+      ? 'Static performance analysis unavailable.'
+      : `Static performance findings: ${performance.before.findingCount}.`;
+  }
+  const blocked = candidate.valid ? '' : ` Candidate remains blocked (${candidate.errorCount}).`;
+  return `Static performance findings: ${count(performance.before)} before / ${count(candidate.after)} after candidate.${blocked}`;
+}
+
 function oneLine(value: string): string {
   return value.replace(
     /[\p{Cc}\p{Zl}\p{Zp}]/gu,
@@ -34,7 +50,7 @@ export const getGeneratePrepFlowTool = (server: WebMcpServer): WebTool<typeof ge
     name: 'generate-prep-flow',
     minRequiredRole: SiteRole.EXPLORER,
     description:
-      'Preview the current server-side Prep authoring JSON revision, then generate a new local TFL/TFLX. Preview returns a success line and previewSha256 in structuredContent, or up to three issue lines. Use responseFormat="detailed" for diagnostic codes and ranges. Generate requires that SHA256 for the unchanged document, format and target. Read compatibility notices. Opt-in stdio.',
+      'Preview the current server-side Prep authoring JSON revision, then generate a new local TFL/TFLX. Preview returns a success line and previewSha256 in structuredContent, or up to three issue lines. Opt in to advisory static performance findings and candidate-copy validation with the performance argument; candidates never mutate the document or become generation-eligible. Use responseFormat="detailed" for diagnostic codes and ranges. Generate requires that SHA256 for the unchanged document, format and target. Read compatibility notices. Opt-in stdio.',
     paramsSchema: generateParams,
     annotations: {
       title: 'Generate Prep Flow',
@@ -47,7 +63,19 @@ export const getGeneratePrepFlowTool = (server: WebMcpServer): WebTool<typeof ge
     callback: async (args, extra): Promise<CallToolResult> =>
       await tool.logAndExecute({
         extra,
-        args,
+        args: {
+          ...args,
+          performance:
+            typeof args.performance === 'object'
+              ? {
+                  ...args.performance,
+                  candidatePatchJson:
+                    args.performance.candidatePatchJson === undefined
+                      ? undefined
+                      : '[omitted from invocation logs]',
+                }
+              : args.performance,
+        },
         callback: async () => {
           try {
             return new Ok(await generatePrepFlow(args, extra));
@@ -61,9 +89,16 @@ export const getGeneratePrepFlowTool = (server: WebMcpServer): WebTool<typeof ge
           if (args.mode !== 'preview' || args.responseFormat === 'legacy')
             return { isError: false, content: [{ type: 'text', text: JSON.stringify(result) }] };
           if (result.valid) {
-            const { previewSha256, compatibility, requirementSummary } = result;
+            const { previewSha256, compatibility, requirementSummary, performance } = result;
             return {
-              content: [{ type: 'text', text: 'Prep preview passed.' }],
+              content: [
+                {
+                  type: 'text',
+                  text: performance
+                    ? `Prep preview passed. ${performanceLine(performance)}`
+                    : 'Prep preview passed.',
+                },
+              ],
               structuredContent: {
                 valid: true,
                 previewSha256,
@@ -71,10 +106,11 @@ export const getGeneratePrepFlowTool = (server: WebMcpServer): WebTool<typeof ge
                 requirementSummary,
                 revision: result.revision,
                 documentSha256: result.documentSha256,
+                ...(performance ? { performance } : {}),
               },
             };
           }
-          const { errorCount, diagnostics, canvasPalette } = result;
+          const { errorCount, diagnostics, canvasPalette, performance } = result;
           const state = { revision: result.revision, documentSha256: result.documentSha256 };
           if (args.responseFormat === 'detailed')
             return {
@@ -86,6 +122,7 @@ export const getGeneratePrepFlowTool = (server: WebMcpServer): WebTool<typeof ge
                     errorCount,
                     diagnostics,
                     canvasPalette,
+                    ...(performance ? { performance } : {}),
                     ...state,
                   }),
                 },
@@ -101,8 +138,22 @@ export const getGeneratePrepFlowTool = (server: WebMcpServer): WebTool<typeof ge
               ? `Prep preview failed (${issues.length} of ${count} shown).`
               : `Prep preview failed (${count}).`;
           return {
-            content: [{ type: 'text', text: [heading, ...issues].join('\n') }],
-            structuredContent: { valid: false, errorCount: count, ...state },
+            content: [
+              {
+                type: 'text',
+                text: [
+                  heading,
+                  ...issues,
+                  ...(performance ? [`${performanceLine(performance)} Advisory only.`] : []),
+                ].join('\n'),
+              },
+            ],
+            structuredContent: {
+              valid: false,
+              errorCount: count,
+              ...state,
+              ...(performance ? { performance } : {}),
+            },
           };
         },
       }),

@@ -8,6 +8,7 @@ import { ArgsValidationError } from '../../../errors/mcpToolError.js';
 import { getDirname } from '../../../utils/getDirname.js';
 import { flowCalculationDiagnosticSchema } from './flowCalculationDiagnostics.js';
 import { MAX_PREP_CALCULATION_DIAGNOSTICS } from './prepCalculationLanguage.js';
+import { prepPerformanceReportSchema } from './prepPerformanceDiagnostics.js';
 import {
   MAX_PREP_REQUIREMENT_DIAGNOSTICS,
   prepRequirementDiagnosticSchema,
@@ -66,6 +67,7 @@ const resultSchema = z.object({
     .max(MAX_PREP_CALCULATION_DIAGNOSTICS)
     .optional(),
   requirementSummary: prepRequirementSummarySchema.optional(),
+  performance: prepPerformanceReportSchema.optional(),
   requirementDiagnostics: z
     .array(prepRequirementDiagnosticSchema)
     .max(MAX_PREP_REQUIREMENT_DIAGNOSTICS)

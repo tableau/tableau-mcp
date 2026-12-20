@@ -182,6 +182,34 @@ describe('Node compact Prep authoring parity', () => {
       { code: 'SCHEMA_VALUE', path: '/flow/nodes/output/separator' },
     ]);
   });
+  it('returns opt-in static performance findings without changing preview validity', () => {
+    const { prepared, request } = prepare();
+    const codec = new CompactJson();
+    const authored = codec.load(prepared.document!);
+    object(object(object(authored.flow).nodes).calculate).expression = 'TRIM(TRIM([Region]))';
+    const document = codec.dump(authored);
+    const baseline = preview(request, document);
+    expect(baseline).toMatchObject({ valid: true });
+    expect(baseline.performance).toBeUndefined();
+
+    const analyzed = preview({ ...request, includePerformance: true }, document);
+    expect(analyzed).toMatchObject({
+      valid: true,
+      performance: {
+        status: 'completed',
+        findings: [
+          {
+            source: 'performance',
+            code: 'PREP_PERF_REPEATED_TRIM',
+            path: '/flow/nodes/calculate/expression',
+          },
+        ],
+      },
+    });
+    expect(analyzed.errorCount).toBeUndefined();
+    expect(analyzed.previewSha256).toMatch(/^[a-f0-9]{64}$/);
+  });
+
   it('preserves input-union date criteria in TFL and checks packaged CSV input unions', () => {
     const codec = new CompactJson();
     const filters: Obj[] = [

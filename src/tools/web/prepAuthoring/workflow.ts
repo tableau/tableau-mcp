@@ -19,15 +19,20 @@ import {
   unescapePointer,
 } from './authoringDocument.js';
 import { parseAuthoringJson } from './authoringJson.js';
-import { applyAuthoringPatch, PatchInputError } from './authoringPatch.js';
+import { applyAuthoringPatch, parseJsonPointer, PatchInputError } from './authoringPatch.js';
 import { prepCompatibility } from './compatibility.js';
 import { assertPrepAuthoringConfig, EngineResult, runPrepEngine } from './engineClient.js';
-import { jsonBytes } from './jsonRuntime.js';
+import { isObject, type Json, jsonBytes } from './jsonRuntime.js';
+import {
+  type PrepPerformanceReport,
+  simplifiedRepeatedTrim,
+} from './prepPerformanceDiagnostics.js';
 import {
   MAX_PREP_REQUIREMENTS_BYTES,
   parsePrepRequirements,
   PrepRequirementsInputError,
 } from './prepRequirementSchema.js';
+import type { PreviewDiagnostic } from './previewDiagnostics.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const sourceHandle = z
@@ -127,6 +132,31 @@ export const editParams = {
     ),
 };
 
+const performanceOptions = z.object({
+  candidatePatchJson: z
+    .string()
+    .min(2)
+    .max(256 * 1024)
+    .optional()
+    .describe(
+      'Optional JSON Patch to validate on a copy of the current authoring document. The current document is never changed and the copy is not registered for generation.',
+    ),
+  candidateExpectedRevision: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'Required with candidatePatchJson. The candidate is rejected when the server-side revision differs.',
+    ),
+  suggestFixes: z
+    .boolean()
+    .default(true)
+    .describe(
+      'When performance analysis finds a narrow safe rewrite, validate that rewrite on a copy before suggesting it.',
+    ),
+});
+
 export const generateParams = {
   sourceHandle,
   format: z.enum(['tfl', 'tflx']).describe('The exact target file format to preview/generate.'),
@@ -144,6 +174,12 @@ export const generateParams = {
     .default('compact')
     .describe(
       'Compact previews show a one-line success or up to three issue lines. Detailed previews return structured diagnostic details as JSON. Legacy returns the previous JSON response.',
+    ),
+  performance: z
+    .union([z.boolean(), performanceOptions])
+    .optional()
+    .describe(
+      'Opt in to advisory static performance findings in preview mode. Pass an object to validate a candidate patch copy or control revalidated fix suggestions. Findings never affect validity and contain no runtime estimates.',
     ),
   expectedPreviewSha256: hash
     .optional()
@@ -178,6 +214,124 @@ function previewKey(
   target: string,
 ): string {
   return `${previewSha256}:${documentSha256}:${format}:${target}`;
+}
+
+type PerformanceCandidateReport = {
+  origin: 'provided' | 'automatic';
+  revision: number;
+  documentSha256: string;
+  appliedOperations: number;
+  valid: boolean;
+  errorCount: number;
+  generationRegistered: false;
+  after: PrepPerformanceReport;
+  blockedDiagnostics: PreviewDiagnostic[];
+  requirementSummary?: EngineResult['requirementSummary'];
+  message: string;
+};
+
+type PerformanceResponse = {
+  before: PrepPerformanceReport;
+  candidate?: PerformanceCandidateReport;
+  suggestionUnavailableReason?: string;
+  suggestion?: {
+    kind: 'simplify-repeated-trim';
+    path: string;
+    operationsJson: string;
+    candidateDocumentSha256: string;
+    message: string;
+  };
+};
+
+function unavailablePerformance(reason: string): PrepPerformanceReport {
+  return {
+    status: 'unavailable',
+    findingCount: 0,
+    truncated: false,
+    findings: [],
+    unavailableReason: reason,
+  };
+}
+
+function enginePerformance(result: EngineResult): PrepPerformanceReport {
+  return (
+    result.performance ??
+    unavailablePerformance('The authoring engine did not return static performance analysis.')
+  );
+}
+
+function completePerformanceAnalysis(report: PrepPerformanceReport): boolean {
+  return (
+    report.status === 'completed' &&
+    !report.truncated &&
+    report.findingCount === report.findings.length
+  );
+}
+
+function repeatedTrimRemains(report: PrepPerformanceReport, path: string): boolean {
+  return report.findings.some(
+    (finding) => finding.code === 'PREP_PERF_REPEATED_TRIM' && finding.path === path,
+  );
+}
+
+function blockedPreviewDiagnostics(result: EngineResult): PreviewDiagnostic[] {
+  if (result.diagnostics) return result.diagnostics;
+  return (result.errors ?? []).slice(0, 8).map((message) => ({
+    source: 'schema' as const,
+    code: 'PREVIEW_VALIDATION',
+    path: '',
+    message: message.slice(0, 160),
+  }));
+}
+
+function readAuthoringValue(root: Json, path: string): Json | undefined {
+  let current = root;
+  for (const key of parseJsonPointer(path)) {
+    if (Array.isArray(current)) {
+      if (!/^(0|[1-9]\d*)$/u.test(key)) return undefined;
+      current = current[Number(key)];
+    } else if (isObject(current) && Object.hasOwn(current, key)) {
+      current = current[key];
+    } else {
+      return undefined;
+    }
+  }
+  return current;
+}
+
+const MAX_FINDING_PATH_LENGTH = 1024;
+
+function automaticTrimCandidate(
+  state: Prepared,
+  before: PrepPerformanceReport,
+): { document: string; operationCount: number; path: string; operationsJson: string } | undefined {
+  if (!completePerformanceAnalysis(before)) return undefined;
+  const root = parseStateDocument(state);
+  for (const finding of before.findings) {
+    if (finding.code !== 'PREP_PERF_REPEATED_TRIM') continue;
+    // A maximum-length finding may have been truncated; never turn it into a patch path.
+    if (finding.path.length >= MAX_FINDING_PATH_LENGTH) continue;
+    try {
+      const expression = readAuthoringValue(root, finding.path);
+      if (typeof expression !== 'string') continue;
+      const replacement = simplifiedRepeatedTrim(expression);
+      if (replacement === undefined) continue;
+      const operations = [
+        { op: 'test', path: finding.path, value: expression },
+        { op: 'replace', path: finding.path, value: replacement },
+      ];
+      const operationsJson = JSON.stringify(operations);
+      const patched = applyAuthoringPatch(state.document, operationsJson);
+      return {
+        document: patched.document,
+        operationCount: patched.operationCount,
+        path: finding.path,
+        operationsJson,
+      };
+    } catch (error) {
+      if (!(error instanceof PatchInputError)) throw error;
+    }
+  }
 }
 
 async function authorize(flowId: string, extra: TableauWebRequestHandlerExtra): Promise<void> {
@@ -407,9 +561,10 @@ async function generate(
   args: z.infer<z.ZodObject<typeof generateParams>>,
   extra: TableauWebRequestHandlerExtra,
 ): Promise<
-  EngineResult & {
+  Omit<EngineResult, 'performance'> & {
     compatibility?: ReturnType<typeof prepCompatibility>;
     message?: string;
+    performance?: PerformanceResponse;
     revision: number;
     documentSha256: string;
   }
@@ -420,19 +575,54 @@ async function generate(
   const state = stateFor(args.sourceHandle);
   await authorizeState(state, extra);
   const sha = state.documentSha256;
+  const performance: z.infer<typeof performanceOptions> | undefined =
+    args.performance === true
+      ? { suggestFixes: true }
+      : typeof args.performance === 'object'
+        ? args.performance
+        : undefined;
+  if (args.mode !== 'preview' && performance)
+    throw new ArgsValidationError('Static performance analysis is available only in preview mode.');
+  let providedCandidate: { document: string; operationCount: number } | undefined;
+  if (performance?.candidatePatchJson !== undefined) {
+    if (performance.candidateExpectedRevision === undefined)
+      throw new ArgsValidationError(
+        'A candidate patch requires candidateExpectedRevision for optimistic concurrency.',
+      );
+    if (performance.candidateExpectedRevision !== state.revision)
+      throw new ArgsValidationError(
+        `The authoring JSON is at revision ${state.revision}, not ${performance.candidateExpectedRevision}. Inspect it before validating a candidate.`,
+      );
+    try {
+      const patched = applyAuthoringPatch(state.document, performance.candidatePatchJson);
+      providedCandidate = {
+        document: patched.document,
+        operationCount: patched.operationCount,
+      };
+    } catch (error) {
+      if (error instanceof PatchInputError) throw new ArgsValidationError(error.message);
+      throw error;
+    }
+  } else if (performance?.candidateExpectedRevision !== undefined) {
+    throw new ArgsValidationError(
+      'candidateExpectedRevision is meaningful only with candidatePatchJson.',
+    );
+  }
   let request: Record<string, unknown>;
   if (args.mode === 'preview') {
-    if (state.attempts >= 10)
+    const attemptsNeeded = providedCandidate ? 2 : 1;
+    if (state.attempts + attemptsNeeded > 10)
       throw new ArgsValidationError(
         'This source has reached its preview limit. Prepare a fresh project.',
       );
-    state.attempts++;
+    state.attempts += attemptsNeeded;
     request = {
       operation: 'preview',
       previewId: randomUUID(),
       document: state.document,
       target: args.target,
       responseFormat: args.responseFormat === 'legacy' ? 'legacy' : 'compact',
+      ...(performance ? { includePerformance: true } : {}),
       ...(state.requirements ? { requirementsJson: state.requirements.json } : {}),
     };
   } else {
@@ -455,21 +645,30 @@ async function generate(
     { ...request, jobId: state.jobId, projectSha256: state.projectSha256, format: args.format },
     extra.signal,
   );
-  if (args.mode === 'preview' && result.valid && (!result.previewId || !result.previewSha256))
-    throw new ArgsValidationError('The engine did not return a complete validated preview.');
-  if (
-    args.mode === 'preview' &&
-    state.requirements &&
-    (result.valid || result.requirementSummary)
-  ) {
-    const report = result.requirementSummary;
-    if (
-      report?.total !== state.requirements.count ||
-      report.passed + report.failed + report.pending !== report.total ||
-      (result.valid && (report.failed || report.pending))
-    )
-      throw new ArgsValidationError('The engine did not confirm the prepared Prep requirements.');
-  }
+  const validatePreviewResult = (previewResult: EngineResult, expectedPreviewId: unknown): void => {
+    if (previewResult.valid) {
+      if (
+        !previewResult.previewId ||
+        !previewResult.previewSha256 ||
+        (previewResult.errorCount ?? 0) !== 0 ||
+        (previewResult.errors?.length ?? 0) !== 0 ||
+        (previewResult.diagnostics?.length ?? 0) !== 0
+      )
+        throw new ArgsValidationError('The engine did not return a complete validated preview.');
+      if (previewResult.previewId !== expectedPreviewId)
+        throw new ArgsValidationError('The engine did not confirm the requested preview.');
+    }
+    if (state.requirements && (previewResult.valid || previewResult.requirementSummary)) {
+      const report = previewResult.requirementSummary;
+      if (
+        report?.total !== state.requirements.count ||
+        report.passed + report.failed + report.pending !== report.total ||
+        (previewResult.valid && (report.failed || report.pending))
+      )
+        throw new ArgsValidationError('The engine did not confirm the prepared Prep requirements.');
+    }
+  };
+  if (args.mode === 'preview') validatePreviewResult(result, request.previewId);
   if (
     args.mode === 'generate' &&
     (!result.valid ||
@@ -485,8 +684,110 @@ async function generate(
     );
   if (result.requirementSummary) state.requirementSummary = result.requirementSummary;
   if (result.summary) state.summary = result.summary;
+  let performanceResponse: PerformanceResponse | undefined;
+  if (args.mode === 'preview' && performance) {
+    const before = enginePerformance(result);
+    const response: PerformanceResponse = { before };
+    performanceResponse = response;
+    let automatic:
+      | { document: string; operationCount: number; path: string; operationsJson: string }
+      | undefined;
+    try {
+      automatic =
+        !providedCandidate && performance.suggestFixes !== false && result.valid
+          ? automaticTrimCandidate(state, before)
+          : undefined;
+    } catch {
+      extra.signal.throwIfAborted();
+      response.suggestionUnavailableReason =
+        'Automatic rewrite validation could not be completed; the original preview remains usable.';
+    }
+    const candidate = providedCandidate
+      ? { ...providedCandidate, origin: 'provided' as const }
+      : automatic
+        ? { ...automatic, origin: 'automatic' as const }
+        : undefined;
+    const validateCandidate = async (
+      candidateCopy: NonNullable<typeof candidate>,
+    ): Promise<void> => {
+      const candidatePreviewId = randomUUID();
+      const candidateResult = await runPrepEngine(
+        config.prepAuthoring,
+        {
+          operation: 'preview',
+          previewId: candidatePreviewId,
+          document: candidateCopy.document,
+          target: args.target,
+          responseFormat: 'compact',
+          includePerformance: true,
+          ...(state.requirements ? { requirementsJson: state.requirements.json } : {}),
+          jobId: state.jobId,
+          projectSha256: state.projectSha256,
+          format: args.format,
+        },
+        extra.signal,
+      );
+      validatePreviewResult(candidateResult, candidatePreviewId);
+      const after = enginePerformance(candidateResult);
+      const valid = candidateResult.valid === true;
+      const blockedDiagnostics = valid ? [] : blockedPreviewDiagnostics(candidateResult);
+      const candidateSha256 = documentHash(candidateCopy.document);
+      response.candidate = {
+        origin: candidateCopy.origin,
+        revision: state.revision,
+        documentSha256: candidateSha256,
+        appliedOperations: candidateCopy.operationCount,
+        valid,
+        errorCount: valid ? 0 : (candidateResult.errorCount ?? blockedDiagnostics.length),
+        generationRegistered: false,
+        after,
+        blockedDiagnostics,
+        ...(candidateResult.requirementSummary
+          ? { requirementSummary: candidateResult.requirementSummary }
+          : {}),
+        message: valid
+          ? 'The candidate copy passed the same static validation and requirement checks; it was not registered for generation.'
+          : 'The candidate copy remains blocked by validation or requirement diagnostics; it was not registered for generation.',
+      };
+      if (candidateCopy.origin === 'automatic' && valid && automatic) {
+        if (completePerformanceAnalysis(after) && !repeatedTrimRemains(after, automatic.path)) {
+          response.suggestion = {
+            kind: 'simplify-repeated-trim',
+            path: automatic.path,
+            operationsJson: automatic.operationsJson,
+            candidateDocumentSha256: candidateSha256,
+            message:
+              'This narrow rewrite passed revalidation under the same requirements, target and format. Apply it explicitly with edit-prep-flow if wanted.',
+          };
+        } else {
+          response.suggestionUnavailableReason =
+            'Automatic rewrite validation did not confirm complete post-change performance analysis, so no patch is suggested.';
+        }
+      }
+    };
+    if (candidate && (candidate.origin === 'provided' || state.attempts < 10)) {
+      if (candidate.origin === 'automatic') state.attempts++;
+      if (candidate.origin === 'provided') {
+        await validateCandidate(candidate);
+      } else {
+        try {
+          await validateCandidate(candidate);
+        } catch {
+          extra.signal.throwIfAborted();
+          delete response.candidate;
+          delete response.suggestion;
+          response.suggestionUnavailableReason =
+            'Automatic rewrite validation could not be completed; the original preview remains usable.';
+        }
+      }
+    } else if (automatic) {
+      response.suggestionUnavailableReason =
+        'The bounded preview limit left no attempt for revalidating the automatic rewrite.';
+    }
+  }
+  const { performance: _enginePerformance, ...publicResult } = result;
   return {
-    ...result,
+    ...publicResult,
     revision: state.revision,
     documentSha256: sha,
     ...(result.valid && result.summary
@@ -496,6 +797,7 @@ async function generate(
             'Static native/authoring-JSON validation completed. Native execution and publication have not been verified.',
         }
       : {}),
+    ...(performanceResponse ? { performance: performanceResponse } : {}),
   };
 }
 

@@ -51,6 +51,26 @@ describe('isolated Node Prep worker protocol', () => {
     expect((await pending).valid).toBe(false);
     expect(worker.terminate).toHaveBeenCalledOnce();
   });
+  it('preserves bounded static performance reports in the worker result schema', async () => {
+    const pending = runPrepEngine(config, {}, new AbortController().signal, '/bundled/worker.cjs');
+    const performance = {
+      status: 'completed',
+      findingCount: 1,
+      truncated: false,
+      findings: [
+        {
+          source: 'performance',
+          code: 'PREP_PERF_REPEATED_TRIM',
+          path: '/flow/nodes/calculate/expression',
+          message: 'Nested TRIM calls are redundant in this expression.',
+          action: 'Simplify only in a revalidated candidate.',
+        },
+      ],
+    };
+    worker.emit('message', { ok: true, valid: true, performance });
+    expect((await pending).performance).toEqual(performance);
+  });
+
   it.each(['malformed', 'exit', 'oversize', 'stderr', 'error'] as const)(
     'rejects %s results without raw diagnostics',
     async (failure) => {

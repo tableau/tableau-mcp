@@ -49,8 +49,51 @@ vi.mock('../../../features/init.js', () => ({
 describe('source-bound compact JSON workflow', () => {
   let api: typeof import('./workflow.js');
   const flowId = '11111111-1111-4111-8111-111111111111';
-  const previewId = '22222222-2222-4222-8222-222222222222';
   const sha = 'b'.repeat(64);
+  const emptyPerformance = {
+    status: 'completed' as const,
+    findingCount: 0,
+    truncated: false,
+    findings: [],
+  };
+  const unavailablePerformanceReport = {
+    status: 'unavailable' as const,
+    findingCount: 0,
+    truncated: false,
+    findings: [],
+    unavailableReason: 'Static analysis unavailable.',
+  };
+  const trimFinding = {
+    source: 'performance' as const,
+    code: 'PREP_PERF_REPEATED_TRIM' as const,
+    path: '/flow/nodes/input/expression',
+    message: 'Nested TRIM calls are redundant in this expression.',
+    action: 'Simplify only in a revalidated candidate.',
+  };
+  const performanceWithTrim = {
+    ...emptyPerformance,
+    findingCount: 1,
+    findings: [trimFinding],
+  };
+  const matchingPreview =
+    (response: Record<string, unknown>) =>
+    async (_config: unknown, request: Record<string, unknown>) => ({
+      ok: true,
+      valid: true,
+      ...response,
+      previewId: request.previewId,
+    });
+  const mismatchedPreview =
+    (response: Record<string, unknown>) =>
+    async (_config: unknown, request: Record<string, unknown>) => {
+      const requested = String(request.previewId);
+      return {
+        ok: true,
+        valid: true,
+        ...response,
+        previewId: `${requested.slice(0, -1)}${requested.endsWith('0') ? '1' : '0'}`,
+      };
+    };
   const documentText =
     JSON.stringify({
       format: 'tableau-prep-flow/v1',
@@ -105,8 +148,22 @@ describe('source-bound compact JSON workflow', () => {
       document: documentText,
       format: 'tflx',
       target: 'cloud',
+      performance: undefined,
       ...overrides,
     });
+  const addRepeatedTrim = async (handle: string): Promise<void> => {
+    await api.editPrepFlow(
+      z.object(api.editParams).parse({
+        sourceHandle: handle,
+        node: 'input',
+        expectedRevision: 0,
+        operationsJson: JSON.stringify([
+          { op: 'add', path: '/expression', value: 'TRIM(TRIM([Region]))' },
+        ]),
+      }),
+      extra(),
+    );
+  };
 
   it('uses no Tableau request for new/local preparation and carries selected resources', async () => {
     await api.preparePrepEdit(
@@ -148,14 +205,15 @@ describe('source-bound compact JSON workflow', () => {
     await expect(
       api.generatePrepFlow(args(handle, { mode: 'generate', expectedPreviewSha256: sha }), extra()),
     ).rejects.toThrow('successful preview');
-    mocks.engine.mockResolvedValue({
-      ok: true,
-      valid: true,
-      previewId,
-      previewSha256: sha,
-      summary: { hasScriptSteps: true, hasInputUnion: false, hasFileInputs: false },
-    });
+    mocks.engine.mockImplementationOnce(
+      matchingPreview({
+        previewSha256: sha,
+        summary: { hasScriptSteps: true, hasInputUnion: false, hasFileInputs: false },
+      }),
+    );
     const preview = await api.generatePrepFlow(args(handle), extra());
+    const registeredPreviewId = String(mocks.engine.mock.lastCall?.[1].previewId);
+    expect(preview.previewId).toBe(registeredPreviewId);
     expect(preview.compatibility?.publicationReadiness).toBe('unsupported');
     expect(mocks.engine.mock.lastCall?.[1]).toMatchObject({
       operation: 'preview',
@@ -190,7 +248,7 @@ describe('source-bound compact JSON workflow', () => {
     mocks.engine.mockResolvedValue({
       ok: true,
       valid: true,
-      path: `.tableau-prep-mcp/${handle}/${previewId}/generated.tflx`,
+      path: `.tableau-prep-mcp/${handle}/${registeredPreviewId}/generated.tflx`,
       sha256: sha,
       summary: { hasScriptSteps: false, hasInputUnion: true, hasFileInputs: true },
     });
@@ -200,7 +258,7 @@ describe('source-bound compact JSON workflow', () => {
     );
     expect(mocks.engine.mock.calls.at(-1)?.[1]).toMatchObject({
       operation: 'generate',
-      previewId,
+      previewId: registeredPreviewId,
       previewSha256: sha,
     });
     expect(generated.compatibility?.notices.some((n) => n.code === 'CLOUD_FILE_REFRESH')).toBe(
@@ -238,17 +296,16 @@ describe('source-bound compact JSON workflow', () => {
       ),
     ).rejects.toThrow('successful preview');
 
-    mocks.engine.mockResolvedValueOnce({ ok: true, valid: true, previewId, previewSha256: sha });
+    mocks.engine.mockImplementationOnce(matchingPreview({ previewSha256: sha }));
     await expect(api.generatePrepFlow(args(prepared.sourceHandle), extra())).rejects.toThrow(
       'did not confirm the prepared Prep requirements',
     );
-    mocks.engine.mockResolvedValueOnce({
-      ok: true,
-      valid: true,
-      previewId,
-      previewSha256: sha,
-      requirementSummary: { total: 1, passed: 1, failed: 0, pending: 0 },
-    });
+    mocks.engine.mockImplementationOnce(
+      matchingPreview({
+        previewSha256: sha,
+        requirementSummary: { total: 1, passed: 1, failed: 0, pending: 0 },
+      }),
+    );
     await expect(api.generatePrepFlow(args(prepared.sourceHandle), extra())).resolves.toMatchObject(
       {
         valid: true,
@@ -286,7 +343,7 @@ describe('source-bound compact JSON workflow', () => {
   });
   it('previews the server-side document without accepting a client document argument', async () => {
     const handle = await prepare();
-    mocks.engine.mockResolvedValueOnce({ ok: true, valid: true, previewId, previewSha256: sha });
+    mocks.engine.mockImplementationOnce(matchingPreview({ previewSha256: sha }));
     await expect(api.generatePrepFlow(args(handle), extra())).resolves.toMatchObject({
       valid: true,
       previewSha256: sha,
@@ -295,11 +352,505 @@ describe('source-bound compact JSON workflow', () => {
       operation: 'preview',
       document: documentText,
     });
+    expect(mocks.engine.mock.lastCall?.[1]).not.toHaveProperty('includePerformance');
     expect(
       z.object(api.generateParams).safeParse({ ...args(handle), document: 'injected' }).success,
     ).toBe(true);
     expect(mocks.engine.mock.lastCall?.[1].document).toBe(documentText);
   });
+  it('revalidates a narrow TRIM simplification on a copy without mutating or registering it', async () => {
+    const handle = await prepare();
+    await api.editPrepFlow(
+      z.object(api.editParams).parse({
+        sourceHandle: handle,
+        node: 'input',
+        expectedRevision: 0,
+        operationsJson: JSON.stringify([
+          { op: 'add', path: '/expression', value: 'TRIM(TRIM([Region]))' },
+        ]),
+      }),
+      extra(),
+    );
+    const candidateSha = 'd'.repeat(64);
+    mocks.engine
+      .mockImplementationOnce(
+        matchingPreview({
+          previewSha256: sha,
+          performance: performanceWithTrim,
+        }),
+      )
+      .mockImplementationOnce(
+        matchingPreview({
+          previewSha256: candidateSha,
+          performance: emptyPerformance,
+        }),
+      );
+    const preview = await api.generatePrepFlow(args(handle, { performance: true }), extra());
+
+    expect(mocks.engine).toHaveBeenCalledTimes(3);
+    const baseRequest = mocks.engine.mock.calls[1][1];
+    const candidateRequest = mocks.engine.mock.calls[2][1];
+    expect(baseRequest).toMatchObject({
+      operation: 'preview',
+      includePerformance: true,
+      target: 'cloud',
+      format: 'tflx',
+    });
+    expect(candidateRequest).toMatchObject({
+      operation: 'preview',
+      includePerformance: true,
+      target: 'cloud',
+      format: 'tflx',
+    });
+    expect(String(baseRequest.document)).toContain('TRIM(TRIM([Region]))');
+    expect(String(candidateRequest.document)).toContain('TRIM([Region])');
+    expect(String(candidateRequest.document)).not.toContain('TRIM(TRIM([Region]))');
+    expect(preview.performance).toMatchObject({
+      before: { findingCount: 1 },
+      candidate: {
+        origin: 'automatic',
+        valid: true,
+        generationRegistered: false,
+        after: { findingCount: 0 },
+      },
+      suggestion: {
+        kind: 'simplify-repeated-trim',
+        path: '/flow/nodes/input/expression',
+      },
+    });
+
+    const inspected = await api.inspectPrepFlow(
+      z.object(api.inspectParams).parse({ sourceHandle: handle, view: 'node', node: 'input' }),
+      extra(),
+    );
+    expect(inspected.revision).toBe(1);
+    expect(String(inspected.nodeJson)).toContain('TRIM(TRIM([Region]))');
+    await expect(
+      api.generatePrepFlow(
+        args(handle, { mode: 'generate', expectedPreviewSha256: candidateSha }),
+        extra(),
+      ),
+    ).rejects.toThrow('current document, format and target');
+    expect(mocks.engine).toHaveBeenCalledTimes(3);
+
+    const registeredPreviewId = String(baseRequest.previewId);
+    mocks.engine.mockResolvedValueOnce({
+      ok: true,
+      valid: true,
+      path: `.tableau-prep-mcp/${handle}/${registeredPreviewId}/generated.tflx`,
+      sha256: sha,
+    });
+    await expect(
+      api.generatePrepFlow(args(handle, { mode: 'generate', expectedPreviewSha256: sha }), extra()),
+    ).resolves.toMatchObject({ valid: true, sha256: sha });
+  });
+
+  it('withholds an automatic TRIM suggestion when revalidation is blocked', async () => {
+    const handle = await prepare();
+    await api.editPrepFlow(
+      z.object(api.editParams).parse({
+        sourceHandle: handle,
+        node: 'input',
+        expectedRevision: 0,
+        operationsJson: JSON.stringify([
+          { op: 'add', path: '/expression', value: 'TRIM(TRIM([Region]))' },
+        ]),
+      }),
+      extra(),
+    );
+    const blocked = {
+      source: 'schema' as const,
+      code: 'SCHEMA_TYPE' as const,
+      path: '/flow/nodes/input/expression',
+      message: 'Expected a supported expression.',
+    };
+    mocks.engine
+      .mockImplementationOnce(
+        matchingPreview({
+          previewSha256: sha,
+          performance: performanceWithTrim,
+        }),
+      )
+      .mockResolvedValueOnce({
+        ok: true,
+        valid: false,
+        errorCount: 1,
+        diagnostics: [blocked],
+        performance: performanceWithTrim,
+      });
+    const preview = await api.generatePrepFlow(args(handle, { performance: true }), extra());
+
+    expect(mocks.engine).toHaveBeenCalledTimes(3);
+    expect(preview.performance?.candidate).toMatchObject({
+      origin: 'automatic',
+      valid: false,
+      errorCount: 1,
+      blockedDiagnostics: [blocked],
+    });
+    expect(preview.performance?.suggestion).toBeUndefined();
+  });
+
+  it('skips automatic rewrite validation when suggestFixes is false', async () => {
+    const handle = await prepare();
+    await api.editPrepFlow(
+      z.object(api.editParams).parse({
+        sourceHandle: handle,
+        node: 'input',
+        expectedRevision: 0,
+        operationsJson: JSON.stringify([
+          { op: 'add', path: '/expression', value: 'TRIM(TRIM([Region]))' },
+        ]),
+      }),
+      extra(),
+    );
+    mocks.engine.mockImplementationOnce(
+      matchingPreview({
+        previewSha256: sha,
+        performance: performanceWithTrim,
+      }),
+    );
+    const preview = await api.generatePrepFlow(
+      args(handle, { performance: { suggestFixes: false } }),
+      extra(),
+    );
+
+    expect(mocks.engine).toHaveBeenCalledTimes(2);
+    expect(preview.performance?.before.findingCount).toBe(1);
+    expect(preview.performance?.candidate).toBeUndefined();
+    expect(preview.performance?.suggestion).toBeUndefined();
+  });
+
+  it.each([
+    ['truncated', { ...performanceWithTrim, findingCount: 9, truncated: true }],
+    ['unavailable', unavailablePerformanceReport],
+  ])(
+    'does not validate an automatic rewrite when original analysis is %s',
+    async (_label, report) => {
+      const handle = await prepare();
+      await addRepeatedTrim(handle);
+      mocks.engine.mockImplementationOnce(
+        matchingPreview({ previewSha256: sha, performance: report }),
+      );
+      const preview = await api.generatePrepFlow(args(handle, { performance: true }), extra());
+
+      expect(mocks.engine).toHaveBeenCalledTimes(2);
+      expect(preview.performance?.candidate).toBeUndefined();
+      expect(preview.performance?.suggestion).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ['truncated', { ...emptyPerformance, findingCount: 9, truncated: true }],
+    ['unavailable', unavailablePerformanceReport],
+    ['still reporting the same path', performanceWithTrim],
+    ['internally inconsistent', { ...emptyPerformance, findingCount: 1 }],
+  ])(
+    'withholds an automatic suggestion when revalidation analysis is %s',
+    async (_label, report) => {
+      const handle = await prepare();
+      await addRepeatedTrim(handle);
+      mocks.engine
+        .mockImplementationOnce(
+          matchingPreview({ previewSha256: sha, performance: performanceWithTrim }),
+        )
+        .mockImplementationOnce(
+          matchingPreview({ previewSha256: 'd'.repeat(64), performance: report }),
+        );
+      const preview = await api.generatePrepFlow(args(handle, { performance: true }), extra());
+
+      expect(mocks.engine).toHaveBeenCalledTimes(3);
+      expect(preview.performance?.candidate).toMatchObject({ origin: 'automatic', valid: true });
+      expect(preview.performance?.suggestion).toBeUndefined();
+      expect(preview.performance?.suggestionUnavailableReason).toBe(
+        'Automatic rewrite validation did not confirm complete post-change performance analysis, so no patch is suggested.',
+      );
+    },
+  );
+
+  it('allows an automatic suggestion when only another path still has repeated TRIM', async () => {
+    const handle = await prepare();
+    await api.editPrepFlow(
+      z.object(api.editParams).parse({
+        sourceHandle: handle,
+        node: 'input',
+        expectedRevision: 0,
+        operationsJson: JSON.stringify([
+          { op: 'add', path: '/expression', value: 'TRIM(TRIM([Region]))' },
+          { op: 'add', path: '/otherExpression', value: 'TRIM(TRIM([Other]))' },
+        ]),
+      }),
+      extra(),
+    );
+    const otherTrimFinding = {
+      ...trimFinding,
+      path: '/flow/nodes/input/otherExpression',
+    };
+    mocks.engine
+      .mockImplementationOnce(
+        matchingPreview({
+          previewSha256: sha,
+          performance: {
+            ...emptyPerformance,
+            findingCount: 2,
+            findings: [trimFinding, otherTrimFinding],
+          },
+        }),
+      )
+      .mockImplementationOnce(
+        matchingPreview({
+          previewSha256: 'd'.repeat(64),
+          performance: {
+            ...emptyPerformance,
+            findingCount: 1,
+            findings: [otherTrimFinding],
+          },
+        }),
+      );
+    const preview = await api.generatePrepFlow(args(handle, { performance: true }), extra());
+
+    expect(preview.performance?.suggestion).toMatchObject({
+      kind: 'simplify-repeated-trim',
+      path: '/flow/nodes/input/expression',
+    });
+  });
+
+  it('does not patch a potentially truncated performance path', async () => {
+    const handle = await prepare();
+    const node = 'a'.repeat(1007);
+    await api.editPrepFlow(
+      z.object(api.editParams).parse({
+        sourceHandle: handle,
+        expectedRevision: 0,
+        operationsJson: JSON.stringify([
+          {
+            op: 'add',
+            path: `/flow/nodes/${node}`,
+            value: {
+              nodeType: '.v1.LoadCsv',
+              name: 'Long',
+              expr: 'TRIM(TRIM([Region]))',
+            },
+          },
+        ]),
+      }),
+      extra(),
+    );
+    const truncatedPath = `/flow/nodes/${node}/expr`;
+    expect(truncatedPath).toHaveLength(1024);
+    mocks.engine.mockImplementationOnce(
+      matchingPreview({
+        previewSha256: sha,
+        performance: {
+          ...emptyPerformance,
+          findingCount: 1,
+          findings: [{ ...trimFinding, path: truncatedPath }],
+        },
+      }),
+    );
+    const preview = await api.generatePrepFlow(args(handle, { performance: true }), extra());
+
+    expect(mocks.engine).toHaveBeenCalledTimes(2);
+    expect(preview.performance?.candidate).toBeUndefined();
+    expect(preview.performance?.suggestion).toBeUndefined();
+  });
+
+  it('does not register a valid preview with a mismatched preview ID', async () => {
+    const handle = await prepare();
+    mocks.engine.mockImplementationOnce(mismatchedPreview({ previewSha256: sha }));
+    await expect(api.generatePrepFlow(args(handle), extra())).rejects.toThrow('requested preview');
+    await expect(
+      api.generatePrepFlow(args(handle, { mode: 'generate', expectedPreviewSha256: sha }), extra()),
+    ).rejects.toThrow('successful preview');
+    expect(mocks.engine).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['returns a mismatched preview ID', 'mismatch'],
+    ['fails', 'failure'],
+    ['reports a contradictory success', 'contradictory'],
+  ] as const)(
+    'keeps the original preview usable when automatic validation %s',
+    async (_label, outcome) => {
+      const handle = await prepare();
+      await addRepeatedTrim(handle);
+      const candidateSha = 'd'.repeat(64);
+      const candidateValidation =
+        outcome === 'failure'
+          ? async () => {
+              throw new Error('private worker detail');
+            }
+          : outcome === 'contradictory'
+            ? matchingPreview({
+                previewSha256: candidateSha,
+                performance: emptyPerformance,
+                errorCount: 1,
+              })
+            : mismatchedPreview({ previewSha256: candidateSha, performance: emptyPerformance });
+      mocks.engine
+        .mockImplementationOnce(
+          matchingPreview({ previewSha256: sha, performance: performanceWithTrim }),
+        )
+        .mockImplementationOnce(candidateValidation);
+      const preview = await api.generatePrepFlow(args(handle, { performance: true }), extra());
+
+      expect(mocks.engine).toHaveBeenCalledTimes(3);
+      expect(preview).toMatchObject({ valid: true, previewSha256: sha });
+      expect(preview.performance?.candidate).toBeUndefined();
+      expect(preview.performance?.suggestion).toBeUndefined();
+      expect(preview.performance?.suggestionUnavailableReason).toBe(
+        'Automatic rewrite validation could not be completed; the original preview remains usable.',
+      );
+      expect(preview.performance?.suggestionUnavailableReason).not.toContain(
+        'private worker detail',
+      );
+      await expect(
+        api.generatePrepFlow(
+          args(handle, { mode: 'generate', expectedPreviewSha256: candidateSha }),
+          extra(),
+        ),
+      ).rejects.toThrow('current document, format and target');
+      expect(mocks.engine).toHaveBeenCalledTimes(3);
+
+      const registeredPreviewId = String(preview.previewId);
+      mocks.engine.mockResolvedValueOnce({
+        ok: true,
+        valid: true,
+        path: `.tableau-prep-mcp/${handle}/${registeredPreviewId}/generated.tflx`,
+        sha256: sha,
+      });
+      await expect(
+        api.generatePrepFlow(
+          args(handle, { mode: 'generate', expectedPreviewSha256: sha }),
+          extra(),
+        ),
+      ).resolves.toMatchObject({ valid: true, sha256: sha });
+    },
+  );
+
+  it('propagates abort during automatic rewrite validation', async () => {
+    const handle = await prepare();
+    await addRepeatedTrim(handle);
+    const controller = new AbortController();
+    const abortError = new Error('operation aborted');
+    mocks.engine
+      .mockImplementationOnce(
+        matchingPreview({ previewSha256: sha, performance: performanceWithTrim }),
+      )
+      .mockImplementationOnce(async () => {
+        controller.abort(abortError);
+        throw new Error('private worker detail');
+      });
+
+    await expect(
+      api.generatePrepFlow(
+        args(handle, { performance: true }),
+        getMockRequestHandlerExtra({ signal: controller.signal }),
+      ),
+    ).rejects.toBe(abortError);
+  });
+
+  it('validates a revision-checked candidate patch under identical settings and reports blocked diagnostics', async () => {
+    const requirementsJson = JSON.stringify({
+      output: { assert: 'node', step: 'Output', checks: [{ path: '/name', op: 'exists' }] },
+    });
+    const { sourceHandle: handle } = await api.preparePrepEdit(
+      z.object(api.prepareParams).parse({ source: { type: 'new' }, requirementsJson }),
+      extra(),
+    );
+    const blocked = {
+      source: 'requirement' as const,
+      code: 'REQUIREMENT_FAILED' as const,
+      path: '/flow/nodes/output/name',
+      message: 'Match the required value.',
+      requirementId: 'output',
+    };
+    const candidateAfter = { ...emptyPerformance, findingCount: 0 };
+    mocks.engine
+      .mockImplementationOnce(
+        matchingPreview({
+          previewSha256: sha,
+          requirementSummary: { total: 1, passed: 1, failed: 0, pending: 0 },
+          performance: emptyPerformance,
+        }),
+      )
+      .mockResolvedValueOnce({
+        ok: true,
+        valid: false,
+        errorCount: 1,
+        diagnostics: [blocked],
+        requirementSummary: { total: 1, passed: 0, failed: 1, pending: 0 },
+        performance: candidateAfter,
+      });
+    const result = await api.generatePrepFlow(
+      args(handle, {
+        performance: {
+          candidatePatchJson: JSON.stringify([
+            { op: 'replace', path: '/flow/nodes/input/name', value: 'Candidate input' },
+          ]),
+          candidateExpectedRevision: 0,
+          suggestFixes: true,
+        },
+      }),
+      extra(),
+    );
+
+    expect(result.performance?.before).toEqual(emptyPerformance);
+    expect(result.performance?.candidate).toMatchObject({
+      origin: 'provided',
+      valid: false,
+      errorCount: 1,
+      generationRegistered: false,
+      after: candidateAfter,
+      blockedDiagnostics: [blocked],
+      requirementSummary: { total: 1, passed: 0, failed: 1, pending: 0 },
+    });
+    const candidateRequest = mocks.engine.mock.calls[2][1];
+    expect(candidateRequest).toMatchObject({
+      operation: 'preview',
+      includePerformance: true,
+      target: 'cloud',
+      format: 'tflx',
+      requirementsJson,
+    });
+    expect(String(candidateRequest.document)).toContain('Candidate input');
+    const current = await api.inspectPrepFlow(
+      z.object(api.inspectParams).parse({ sourceHandle: handle, view: 'node', node: 'input' }),
+      extra(),
+    );
+    expect(current.revision).toBe(0);
+    expect(String(current.nodeJson)).toContain('"name":"Input"');
+  });
+
+  it('rejects static performance analysis outside preview mode before another worker call', async () => {
+    const handle = await prepare();
+    await expect(
+      api.generatePrepFlow(
+        args(handle, { mode: 'generate', performance: true, expectedPreviewSha256: sha }),
+        extra(),
+      ),
+    ).rejects.toThrow('only in preview mode');
+    expect(mocks.engine).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a candidate patch against a stale revision before another preview', async () => {
+    const handle = await prepare();
+    await expect(
+      api.generatePrepFlow(
+        args(handle, {
+          performance: {
+            candidatePatchJson: JSON.stringify([
+              { op: 'replace', path: '/flow/nodes/input/name', value: 'Candidate input' },
+            ]),
+            candidateExpectedRevision: 99,
+            suggestFixes: true,
+          },
+        }),
+        extra(),
+      ),
+    ).rejects.toThrow('revision 0, not 99');
+    expect(mocks.engine).toHaveBeenCalledOnce();
+  });
+
   it('checks the published boundary again before processing a saved handle', async () => {
     const handle = await prepare({ type: 'published', flowId });
     mocks.allowed.mockResolvedValue({ allowed: false, message: 'boundary changed' });
@@ -327,7 +878,7 @@ describe('source-bound compact JSON workflow', () => {
   });
   it('expires handles and bounds even identical preview attempts', async () => {
     const handle = await prepare();
-    mocks.engine.mockResolvedValue({ ok: true, valid: true, previewId, previewSha256: sha });
+    mocks.engine.mockImplementation(matchingPreview({ previewSha256: sha }));
     for (let i = 0; i < 10; i++) await api.generatePrepFlow(args(handle), extra());
     await expect(api.generatePrepFlow(args(handle), extra())).rejects.toThrow('preview limit');
     const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31 * 60 * 1000);
@@ -461,29 +1012,89 @@ describe('source-bound compact JSON workflow', () => {
       ),
     ).rejects.toThrow('does not exist');
   });
+  it('includes opt-in performance findings in compact success output', async () => {
+    const handle = await prepare();
+    const { getGeneratePrepFlowTool: getGenerate } = await import('./generatePrepFlow.js');
+    const callback = await Provider.from(getGenerate(new WebMcpServer()).callback);
+    mocks.engine.mockImplementationOnce(
+      matchingPreview({
+        previewSha256: sha,
+        performance: performanceWithTrim,
+      }),
+    );
+    const preview = await callback(
+      {
+        ...args(handle, { performance: true }),
+        performance: true,
+        expectedPreviewSha256: undefined,
+      },
+      extra(),
+    );
+    expect(preview.content).toEqual([
+      { type: 'text', text: 'Prep preview passed. Static performance findings: 1.' },
+    ]);
+    expect(preview.structuredContent).toMatchObject({
+      valid: true,
+      performance: { before: { findingCount: 1, findings: [trimFinding] } },
+    });
+  });
+
+  it('redacts candidate patch content from generate invocation arguments', async () => {
+    const { getGeneratePrepFlowTool: getGenerate } = await import('./generatePrepFlow.js');
+    const tool = getGenerate(new WebMcpServer());
+    const spy = vi.spyOn(tool, 'logAndExecute').mockResolvedValue({ content: [] });
+    const callback = await Provider.from(tool.callback);
+    await callback(
+      {
+        ...args(flowId, {
+          performance: {
+            candidatePatchJson: 'PRIVATE_CANDIDATE_PATCH',
+            candidateExpectedRevision: 0,
+            suggestFixes: false,
+          },
+        }),
+        performance: {
+          candidatePatchJson: 'PRIVATE_CANDIDATE_PATCH',
+          candidateExpectedRevision: 0,
+          suggestFixes: false,
+        },
+        expectedPreviewSha256: undefined,
+      },
+      extra(),
+    );
+    expect(spy.mock.calls[0][0].args.performance).toMatchObject({
+      candidatePatchJson: '[omitted from invocation logs]',
+      candidateExpectedRevision: 0,
+    });
+  });
+
   it('displays one success line and passes the compact preview hash through to generation', async () => {
     const handle = await prepare();
     const { getGeneratePrepFlowTool: getGenerate } = await import('./generatePrepFlow.js');
     const callback = await Provider.from(getGenerate(new WebMcpServer()).callback);
-    mocks.engine.mockResolvedValueOnce({
-      ok: true,
-      valid: true,
-      previewId,
-      previewSha256: sha,
-      summary: { hasScriptSteps: false, hasFileInputs: false, hasInputUnion: false },
-    });
-    const preview = await callback({ ...args(handle), expectedPreviewSha256: undefined }, extra());
+    mocks.engine.mockImplementationOnce(
+      matchingPreview({
+        previewSha256: sha,
+        summary: { hasScriptSteps: false, hasFileInputs: false, hasInputUnion: false },
+      }),
+    );
+    const preview = await callback(
+      { ...args(handle), performance: undefined, expectedPreviewSha256: undefined },
+      extra(),
+    );
     expect(preview.content).toEqual([{ type: 'text', text: 'Prep preview passed.' }]);
     expect(preview.structuredContent).toMatchObject({ valid: true, previewSha256: sha });
+    const registeredPreviewId = String(mocks.engine.mock.lastCall?.[1].previewId);
     mocks.engine.mockResolvedValueOnce({
       ok: true,
       valid: true,
-      path: `.tableau-prep-mcp/${handle}/${previewId}/generated.tflx`,
+      path: `.tableau-prep-mcp/${handle}/${registeredPreviewId}/generated.tflx`,
       sha256: sha,
     });
     const result = await callback(
       {
         ...args(handle, { mode: 'generate' }),
+        performance: undefined,
         expectedPreviewSha256: String(preview.structuredContent?.previewSha256),
       },
       extra(),
@@ -503,7 +1114,10 @@ describe('source-bound compact JSON workflow', () => {
     ];
     const compact = { valid: false, errorCount: 1, diagnostics };
     mocks.engine.mockResolvedValueOnce({ ok: true, ...compact });
-    const error = await callback({ ...args(handle), expectedPreviewSha256: undefined }, extra());
+    const error = await callback(
+      { ...args(handle), performance: undefined, expectedPreviewSha256: undefined },
+      extra(),
+    );
     expect(error.content).toEqual([
       { type: 'text', text: 'Prep preview failed (1).\n/defaults — Expected boolean.' },
     ]);
@@ -517,7 +1131,11 @@ describe('source-bound compact JSON workflow', () => {
 
     mocks.engine.mockResolvedValueOnce({ ok: true, ...compact });
     const detailed = await callback(
-      { ...args(handle, { responseFormat: 'detailed' }), expectedPreviewSha256: undefined },
+      {
+        ...args(handle, { responseFormat: 'detailed' }),
+        performance: undefined,
+        expectedPreviewSha256: undefined,
+      },
       extra(),
     );
     const detailedText = detailed.content[0];
@@ -535,7 +1153,11 @@ describe('source-bound compact JSON workflow', () => {
     const legacy = { ok: true, valid: false, errorCount: 1, errors: ['$.defaults'] };
     mocks.engine.mockResolvedValueOnce(legacy);
     const legacyResult = await callback(
-      { ...args(handle, { responseFormat: 'legacy' }), expectedPreviewSha256: undefined },
+      {
+        ...args(handle, { responseFormat: 'legacy' }),
+        performance: undefined,
+        expectedPreviewSha256: undefined,
+      },
       extra(),
     );
     const legacyText = legacyResult.content[0];
@@ -587,7 +1209,10 @@ describe('source-bound compact JSON workflow', () => {
         },
       ],
     });
-    const error = await callback({ ...args(handle), expectedPreviewSha256: undefined }, extra());
+    const error = await callback(
+      { ...args(handle), performance: undefined, expectedPreviewSha256: undefined },
+      extra(),
+    );
     expect(error.content).toEqual([
       {
         type: 'text',

@@ -93,6 +93,149 @@ Use `responseFormat="detailed"` for a JSON list of up to eight diagnostics with 
 requirement IDs, bypass routes, and canvas palette guidance when applicable. Use
 `responseFormat="legacy"` for clients that expect the original JSON response.
 
+### Advisory static performance findings
+
+The optional analyzer is a review aid for reducing unnecessary processing before generation.
+Tableau's public guidance motivates that general design goal:
+
+- The input-step guidance in [Optimize Flow Performance](https://help.tableau.com/current/prep/en-us/prep_optimize_performance.htm#optimize-the-input-step-early):
+  "Dropping unnecessary fields early prevents Tableau Prep from spending memory and processing
+  power downstream."
+- The input-filtering guidance in [Configure your Data Set](https://help.tableau.com/current/prep/en-us/prep_configure_dastaset.htm#apply-filters-to-fields-in-the-input-step):
+  "Apply filters in the input step to reduce the amount of data that you ingest from your data
+  sources."
+- The memory-limit guidance in [Troubleshoot Tableau Prep Builder](https://help.tableau.com/current/prep/en-us/prep_troubleshoot.htm#common-tableau-prep-errors):
+  "Try removing unused fields, applying filters, moving filters or aggregations before a join to
+  shrink the table."
+
+Those citations do not define the MCP heuristics. The heuristic codes, thresholds and candidate
+workflow are implementation-specific review aids and should not be read as Tableau recommendations
+or performance measurements.
+
+Preview does not analyze performance by default. The `performance` argument is available only in
+preview mode. Pass `true` for advisory findings with the default fix-suggestion behavior; omit it
+or pass `false` for no analysis. A baseline call is:
+
+```json
+{
+  "sourceHandle": "3f8a5d42-91b7-4f1e-8d33-cd65f2d14a9e",
+  "format": "tflx",
+  "target": "cloud",
+  "mode": "preview",
+  "responseFormat": "compact",
+  "performance": true
+}
+```
+
+Replace the example handle with the UUID returned by `prepare-prep-flow-edit`. Pass an object
+instead of `true` to control fix suggestions or validate one optional revision-pinned candidate
+patch. This example assumes an authoring node key `calculate` with an expression at
+`/flow/nodes/calculate/expression`; inspect the document and use the actual absolute path, current
+value and revision for your flow:
+
+```json
+{
+  "sourceHandle": "3f8a5d42-91b7-4f1e-8d33-cd65f2d14a9e",
+  "format": "tflx",
+  "target": "cloud",
+  "mode": "preview",
+  "responseFormat": "compact",
+  "performance": {
+    "candidatePatchJson": "[{\"op\":\"test\",\"path\":\"/flow/nodes/calculate/expression\",\"value\":\"TRIM(TRIM([Region]))\"},{\"op\":\"replace\",\"path\":\"/flow/nodes/calculate/expression\",\"value\":\"TRIM([Region])\"}]",
+    "candidateExpectedRevision": 3
+  }
+}
+```
+
+#### Findings and heuristic limits
+
+The analyzer inspects only the compiled authoring structure and saved expressions. It does not
+read input rows, run the flow, inspect database statistics, measure elapsed time or memory, or
+estimate runtime or cardinality. A finding is a prompt to review a shape; it does not prove that
+the shape is slow, that an equivalent earlier operation exists, or that moving it preserves the
+result. Validate any real change and test the generated flow separately in Tableau.
+
+In compact previews, read the performance response at `structuredContent.performance`; the
+baseline report is its `before` member. `status` is `completed` or `unavailable`. A report also
+contains `findingCount`, `truncated`, `findings` and, when needed, `unavailableReason`. At most
+eight findings are returned; `truncated=true` means additional findings were counted but omitted.
+Each finding has `source="performance"`, a code, an aliased path, a concise message and action,
+with up to four related paths when available. Analysis is unavailable when the dataflow is cyclic
+or unresolved, when it exceeds the 250-step static analysis bound, or when static analysis cannot
+complete. Such a failure is reported in the advisory report and does not change preview validity.
+Performance findings never change `valid` or generation eligibility.
+
+The static themes are:
+
+- Branching and connections: duplicate processing on parallel branches; shared outputs, where
+  branches from one step reach different sets of multiple outputs; reunion of branches from the
+  same upstream step in a union; and cross-connection joins.
+- Row and field volume: join cardinality risk; row-expanding pivots or New Rows steps; broad
+  input-union discovery; external script steps; and filters or late column selection (Keep
+  Only/Remove Columns) downstream of resource-intensive processing.
+- Expressions and aggregation: regular expressions, grouping/ordering calculations and repeated
+  `TRIM`; repeated grouping in consecutive aggregates with the same grouping fields and functions;
+  and stateful aggregates using `COUNTD` or `MEDIAN`, which can retain per-group state.
+
+#### Candidate copies, review and applying
+
+`candidatePatchJson` is a string containing the patch array, not a nested JSON array. It uses the
+same bounded JSON Patch operations as `edit-prep-flow`, but its paths are absolute document paths
+because there is no candidate node context.
+
+`candidateExpectedRevision` is required with the patch and must match the revision returned by
+the latest prepare, inspect or edit response. Supplying the revision without a patch is also
+rejected. A stale revision or malformed patch is rejected before previewing.
+
+The patch is applied only to a copy. That copy is previewed under the same requirements, target
+and format, but the current document and revision are never changed and the candidate preview is
+never registered for generation. With a supplied candidate, no separate automatic rewrite is
+considered, regardless of `suggestFixes`.
+
+The response reports `performance.before` and `performance.candidate.after`. The candidate report
+also includes its origin (`provided` or `automatic`), pinned revision, document hash, applied
+operation count, validity, error count, explanatory message, `generationRegistered=false`,
+bounded `blockedDiagnostics` (empty when valid), and its requirement summary when available. A
+candidate that fails validation does not invalidate the baseline preview, and even a valid
+candidate cannot be generated. Continue to use the successful baseline preview fingerprint for
+the unchanged document, or explicitly apply a reviewed patch and preview the new revision before
+generation.
+
+When no candidate patch is supplied, `suggestFixes` defaults to `true`. In that mode the only
+automatic rewrite considered is the narrow whole-expression simplification of
+`TRIM(TRIM([field]))` to `TRIM([field])`. It is suggested only when the baseline is valid and
+its analysis is complete and untruncated, the rewritten copy passes the same validation and
+requirement checks, and complete untruncated post-change analysis no longer reports repeated
+`TRIM` at that path. The suggestion includes kind `simplify-repeated-trim`, path, explicit
+`operationsJson` patch, `candidateDocumentSha256` and message. Nothing is applied automatically.
+To accept it, send that patch to `edit-prep-flow` without `node` (preferably with
+`expectedRevision`), then run and review a fresh baseline preview. To reject it, ignore the
+suggestion. Set `suggestFixes` to `false` to skip this extra validation.
+Candidate patch content is omitted from invocation logs.
+
+#### Prep Alloy failures and pending results
+
+Prep Alloy requirements are separate correctness checks, not advisory performance heuristics. A
+failed requirement is a determined mismatch. A pending requirement means the evaluator could not
+establish pass or fail from the saved static structure, for example because evidence was
+unreadable, unresolved or ambiguous; it is not a pass. Either state counts as a preview error,
+makes the baseline `valid=false`, and blocks generation. The advisory `performance.before` report
+can still be present. In a candidate copy, either state makes `candidate.valid=false` and is
+represented in the candidate requirement summary and bounded diagnostics. Automatic rewrite
+validation is considered only after a valid baseline. A supplied candidate is still validated
+independently under the same requirements when the baseline is blocked, but it remains ineligible
+for generation.
+
+#### Preview quota
+
+Each source handle permits at most 10 preview attempts. The baseline portion consumes one
+attempt, whether it passes or fails. A supplied candidate adds one reserved attempt, so that
+request requires and reserves two attempts in total. Validation of an automatic rewrite consumes
+one additional attempt only when it is attempted; if the remaining quota is insufficient, the
+baseline response remains usable and `suggestionUnavailableReason` explains why no rewrite was
+validated. Repeated identical previews still count. Revision-mismatch and malformed-candidate
+rejections occur before attempts are consumed. When the limit is reached, prepare a fresh project.
+
 The native artifact is returned as a workspace-relative path plus byte count/SHA256. It is a new
 local file; no source is overwritten and nothing is published or run. Prepare and preview create
 private local files and are annotated as non-destructive writes. Calculation checks are read-only.

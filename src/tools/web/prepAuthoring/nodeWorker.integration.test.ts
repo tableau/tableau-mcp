@@ -105,6 +105,51 @@ describe('real bundled Node worker authoring integration', () => {
     });
     expect(compact.previewId).toBeUndefined();
   });
+  it('returns opt-in static performance findings across the real worker boundary', async () => {
+    const config = { enabled: true, workspace };
+    const base = { jobId: randomUUID(), format: 'tflx' };
+    const prepared = await runPrepEngine(
+      config,
+      { ...base, operation: 'prepare', source: { type: 'new' } },
+      signal(),
+      worker,
+    );
+    const document = prepared.document!.replace('[Sales] * 1.1', 'TRIM(TRIM([Region]))');
+    const request = {
+      ...base,
+      operation: 'preview',
+      projectSha256: prepared.projectSha256,
+      document,
+    };
+    const baseline = await runPrepEngine(
+      config,
+      { ...request, previewId: randomUUID() },
+      signal(),
+      worker,
+    );
+    expect(baseline.valid).toBe(true);
+    expect(baseline.performance).toBeUndefined();
+
+    const analyzed = await runPrepEngine(
+      config,
+      { ...request, previewId: randomUUID(), includePerformance: true },
+      signal(),
+      worker,
+    );
+    expect(analyzed).toMatchObject({
+      valid: true,
+      performance: {
+        status: 'completed',
+        findings: [
+          {
+            source: 'performance',
+            code: 'PREP_PERF_REPEATED_TRIM',
+            path: '/flow/nodes/calculate/expression',
+          },
+        ],
+      },
+    });
+  });
   it.each(['tfl', 'tflx'] as const)(
     'requires valid formulas and Prep Alloy requirements before generating the checked %s candidate',
     async (format) => {

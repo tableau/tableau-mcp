@@ -21,6 +21,10 @@ import { knownEntries, summary } from './metadata.js';
 import { readNativeArchive } from './nativeArchive.js';
 import type { CalculationValueType } from './prepCalculationFunctions.js';
 import { outputNameParameterIds, prepParameterScope } from './prepParameterBindings.js';
+import {
+  analyzePrepPerformance,
+  type PrepPerformanceReport,
+} from './prepPerformanceDiagnostics.js';
 import { PrepRequirementGraph } from './prepRequirementGraph.js';
 import { evaluatePrepRequirements } from './prepRequirements.js';
 import { parsePrepRequirements, PrepRequirementsInputError } from './prepRequirementSchema.js';
@@ -204,6 +208,11 @@ function runOperation(request: Record<string, unknown>): EngineResult {
       ...colorErrors,
       ...additionalSchemaIssues.map(({ code, message }) => `${code}: ${message}`),
     ];
+    const performance =
+      request.includePerformance === true
+        ? advisoryPerformance(compiled.document, loadGraph, compiled.aliases)
+        : undefined;
+    const performanceResult = performance ? { performance } : {};
     let requirements: ReturnType<typeof evaluatePrepRequirements> | undefined;
     if (request.requirementsJson !== undefined) {
       if (typeof request.requirementsJson !== 'string')
@@ -249,6 +258,7 @@ function runOperation(request: Record<string, unknown>): EngineResult {
         ok: true,
         valid: false,
         ...result,
+        ...performanceResult,
         ...(result.diagnostics.some(({ code }) => code.startsWith('CANVAS_COLOR_'))
           ? { canvasPalette: [...nativeCanvasColors] }
           : {}),
@@ -269,6 +279,7 @@ function runOperation(request: Record<string, unknown>): EngineResult {
           .map((error) => error.slice(0, 256)),
         ...(calculations.count ? { calculationDiagnostics: calculations.diagnostics } : {}),
         ...requirementResult,
+        ...performanceResult,
         canvasPalette: [...nativeCanvasColors],
         nativeExecutionVerified: false,
       };
@@ -295,6 +306,7 @@ function runOperation(request: Record<string, unknown>): EngineResult {
       nodeCount: Object.keys(object(object(compiled.document.flow).nodes)).length,
       attachmentCount: compiled.files.size,
       ...requirementResult,
+      ...performanceResult,
       summary: receipt.summary,
       nativeExecutionVerified: false,
     };
@@ -327,6 +339,25 @@ function runOperation(request: Record<string, unknown>): EngineResult {
     };
   }
   throw new AuthoringError();
+}
+
+function advisoryPerformance(
+  document: Obj,
+  loadGraph: () => PrepRequirementGraph,
+  aliases: ReadonlyMap<string, string>,
+): PrepPerformanceReport {
+  // Advisory analysis must not turn an otherwise reviewable preview into a worker failure.
+  try {
+    return analyzePrepPerformance(document, loadGraph(), aliases);
+  } catch {
+    return {
+      status: 'unavailable',
+      findingCount: 0,
+      truncated: false,
+      findings: [],
+      unavailableReason: 'Static performance analysis could not complete for this document.',
+    };
+  }
 }
 
 function cloudInputFilterIssues(document: Obj): SchemaDiagnostic[] {
