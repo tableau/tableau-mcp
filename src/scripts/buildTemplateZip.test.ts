@@ -4,7 +4,12 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildTemplateZip, copyFileAtomically, TEMPLATE_ZIP_FILENAME } from './buildTemplateZip.js';
+import {
+  buildTemplateZip,
+  copyFileAtomically,
+  LEGACY_TEMPLATE_ZIP_FILENAME,
+  TEMPLATE_ZIP_FILENAME,
+} from './buildTemplateZip.js';
 
 const EOCD_SIGNATURE = 0x06054b50;
 
@@ -19,6 +24,9 @@ describe('buildTemplateZip', () => {
       join(tmp, 'src/templates/Data App Name'),
       { recursive: true },
     );
+    cpSync(resolve(originalCwd, 'src/templates/legacy'), join(tmp, 'src/templates/legacy'), {
+      recursive: true,
+    });
     process.chdir(tmp);
   });
 
@@ -29,7 +37,7 @@ describe('buildTemplateZip', () => {
   });
 
   it('never exposes a missing or partial zip to concurrent readers', async () => {
-    const zipPath = await buildTemplateZip();
+    const zipPath = await buildTemplateZip('sdk');
     const finalSize = (await readFile(zipPath)).length;
 
     let building = true;
@@ -47,7 +55,7 @@ describe('buildTemplateZip', () => {
       }
     })();
 
-    await Promise.all(Array.from({ length: 8 }, () => buildTemplateZip())).finally(() => {
+    await Promise.all(Array.from({ length: 8 }, () => buildTemplateZip('sdk'))).finally(() => {
       building = false;
     });
     await reader;
@@ -58,35 +66,38 @@ describe('buildTemplateZip', () => {
   it('produces identical bytes for the same template tree at different times', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
-    const zipPath = await buildTemplateZip();
+    const zipPath = await buildTemplateZip('sdk');
     const first = await readFile(zipPath);
 
     vi.setSystemTime(new Date('2026-01-01T00:00:05Z'));
-    await buildTemplateZip();
+    await buildTemplateZip('sdk');
     const second = await readFile(zipPath);
 
     expect(second.equals(first)).toBe(true);
   });
 
   it('leaves no temp files in the templates dir', async () => {
-    await buildTemplateZip();
+    await buildTemplateZip('sdk');
+    await buildTemplateZip('legacy');
     expect(readdirSync(join(tmp, 'src/templates')).sort()).toEqual([
       'Data App Name',
+      LEGACY_TEMPLATE_ZIP_FILENAME,
       TEMPLATE_ZIP_FILENAME,
+      'legacy',
     ]);
   });
 
   it('rejects and leaves no temp files when the template tree is missing', async () => {
     rmSync(join(tmp, 'src/templates/Data App Name'), { recursive: true });
     for (let i = 0; i < 10; i++) {
-      await expect(buildTemplateZip()).rejects.toThrow();
+      await expect(buildTemplateZip(i % 2 ? 'legacy' : 'sdk')).rejects.toThrow();
     }
     await new Promise((r) => setTimeout(r, 100));
-    expect(readdirSync(join(tmp, 'src/templates'))).toEqual([]);
+    expect(readdirSync(join(tmp, 'src/templates'))).toEqual(['legacy']);
   });
 
   it('copyFileAtomically copies the file and leaves no temp files', async () => {
-    const src = await buildTemplateZip();
+    const src = await buildTemplateZip('sdk');
     const destDir = join(tmp, 'dest');
     const dest = join(destDir, TEMPLATE_ZIP_FILENAME);
     await mkdir(destDir);

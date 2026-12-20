@@ -189,7 +189,7 @@ describe('getScaffoldDataAppTool', () => {
 
   describe('callback', () => {
     beforeAll(async () => {
-      await buildTemplateZip();
+      await buildTemplateZip('sdk');
     });
 
     it('scaffolds a workspace and returns a success result with allowed origins', async () => {

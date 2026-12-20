@@ -211,6 +211,20 @@ describe('Config', () => {
     expect(config.tableauServerVersionCheckIntervalInHours).toBe(2);
   });
 
+  it('defaults dataAppTemplate to auto', () => {
+    expect(new Config().dataAppTemplate).toBe('auto');
+  });
+
+  it('reads DATA_APP_TEMPLATE case-insensitively', () => {
+    vi.stubEnv('DATA_APP_TEMPLATE', ' Legacy ');
+    expect(new Config().dataAppTemplate).toBe('legacy');
+  });
+
+  it('rejects an unknown DATA_APP_TEMPLATE', () => {
+    vi.stubEnv('DATA_APP_TEMPLATE', 'old');
+    expect(() => new Config()).toThrow('DATA_APP_TEMPLATE');
+  });
+
   it('should set passthroughAuthUserSessionCheckIntervalInMinutes to default when not specified', () => {
     const config = new Config();
     expect(config.passthroughAuthUserSessionCheckIntervalInMinutes).toBe(10);

@@ -81,6 +81,7 @@ describe('createDataAppWorkspace inside a SEA', () => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
     stubDefaultEnvVars();
+    vi.stubEnv('DATA_APP_TEMPLATE', 'sdk');
     s3ForTesting.resetS3Bundle();
     exportedForTesting.resetSeaTemplatePath();
     mocks.hideDiskZip = true;
@@ -223,6 +224,7 @@ describe('createDataAppWorkspace inside a SEA', () => {
 describe('createDataAppWorkspace outside a SEA with no zip on disk', () => {
   beforeEach(() => {
     stubDefaultEnvVars();
+    vi.stubEnv('DATA_APP_TEMPLATE', 'sdk');
     exportedForTesting.resetSeaTemplatePath();
     mocks.hideDiskZip = true;
     _setSeaApiForTest(null);

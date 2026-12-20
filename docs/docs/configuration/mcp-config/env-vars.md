@@ -387,6 +387,21 @@ variable.
 
 <hr />
 
+## `DATA_APP_TEMPLATE`
+
+Which starter template `scaffold-data-app` serves. The tool reports the one it chose in its
+result's `template` field.
+
+- Default: `auto`
+- Possible values:
+  - `auto` - `sdk` when the Tableau version supports the data app SDK (development builds always
+    do), otherwise `legacy`
+  - `sdk` - the starter that includes the data app library
+  - `legacy` - the starter without the library, whose `app.js` queries through the Extensions API
+    directly
+
+<hr />
+
 ## `TELEMETRY_PROVIDER`
 
 The telemetry provider to use for metrics collection.

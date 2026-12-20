@@ -20,6 +20,7 @@ import {
   SessionStoreConfig,
 } from './sessionStore/types.js';
 import { isTelemetryProvider, providerConfigSchema, TelemetryConfig } from './telemetry/types.js';
+import { DataAppTemplateSetting } from './tools/web/scaffoldDataApp/dataAppVersion.js';
 import { isTransport } from './transports.js';
 import invariant from './utils/invariant.js';
 import { milliseconds } from './utils/milliseconds.js';
@@ -65,6 +66,7 @@ export class Config extends BaseConfig {
   datasourceCredentials: string;
   disableSessionManagement: boolean;
   tableauServerVersionCheckIntervalInHours: number;
+  dataAppTemplate: DataAppTemplateSetting;
   passthroughAuthUserSessionCheckIntervalInMinutes: number;
   mcpSiteSettingsCheckIntervalInMinutes: number;
   enableMcpSiteSettings: boolean;
@@ -147,6 +149,7 @@ export class Config extends BaseConfig {
       DATASOURCE_CREDENTIALS: datasourceCredentials,
       DISABLE_SESSION_MANAGEMENT: disableSessionManagement,
       TABLEAU_SERVER_VERSION_CHECK_INTERVAL_IN_HOURS: tableauServerVersionCheckIntervalInHours,
+      DATA_APP_TEMPLATE: dataAppTemplate,
       PASSTHROUGH_AUTH_USER_SESSION_CHECK_INTERVAL_IN_MINUTES:
         passthroughAuthUserSessionCheckIntervalInMinutes,
       MCP_SITE_SETTINGS_CHECK_INTERVAL_IN_MINUTES: mcpSiteSettingsCheckIntervalInMinutes,
@@ -222,6 +225,7 @@ export class Config extends BaseConfig {
         maxValue: 24 * 7, // 7 days
       },
     );
+    this.dataAppTemplate = parseDataAppTemplateSetting(dataAppTemplate);
 
     this.passthroughAuthUserSessionCheckIntervalInMinutes = parseNumber(
       passthroughAuthUserSessionCheckIntervalInMinutes,
@@ -591,6 +595,16 @@ export class Config extends BaseConfig {
     this.uatKeyId = uatKeyId ?? '';
     this.jwtAdditionalPayload = jwtAdditionalPayload || '{}';
   }
+}
+
+function parseDataAppTemplateSetting(value: string | undefined): DataAppTemplateSetting {
+  const trimmed = value?.trim().toLowerCase() || 'auto';
+  if (trimmed === 'auto' || trimmed === 'sdk' || trimmed === 'legacy') {
+    return trimmed;
+  }
+  throw new Error(
+    `The environment variable DATA_APP_TEMPLATE must be "auto", "sdk" or "legacy": ${value}`,
+  );
 }
 
 function parseOptionalBoolean(value: string | undefined): boolean | undefined {

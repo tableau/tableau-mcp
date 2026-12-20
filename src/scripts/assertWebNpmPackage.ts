@@ -29,6 +29,7 @@ const expectedBuildFiles = [
   'build/telemetry/telemetryProvider.d.ts',
   'build/telemetry/tracing.js',
   'build/telemetry/tracing.js.map',
+  'build/templates/data-app-legacy-template.zip',
   'build/templates/data-app-template.zip',
   'build/web/apps/dist/hitl-confirm.html',
   'build/web/apps/dist/mcp-app.html',

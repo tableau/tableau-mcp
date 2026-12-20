@@ -1,5 +1,6 @@
 {
-  "manifestVersion": "0.5",
+  "manifestVersion": "0.6",
+  "sdkVersion": "0.2.0",
   "datasources": [],
   "state": {},
   "queries": []

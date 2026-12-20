@@ -1,8 +1,11 @@
 /**
- * Regenerates the static, un-substituted `scaffold-data-app` template zip from the committed
+ * Regenerates the static, un-substituted `scaffold-data-app` template zips from the committed
  * template tree (`src/templates/Data App Name/`). Both local (stdio) and S3 output modes serve
- * this same zip verbatim; it is never committed and is always rebuilt so it can't drift from the
+ * these zips verbatim; they are never committed and are always rebuilt so they can't drift from the
  * template tree.
+ *
+ * The `sdk` zip is the tree as-is. The `legacy` zip, for servers without data app SDK support, is
+ * the same tree minus the SDK files, with the files under `src/templates/legacy/` laid over it.
  *
  * Uses the pure-Node `archiver` library rather than shelling out to the `zip` CLI so the build
  * (and the `pretest` hook that invokes this) works identically on Windows, macOS and Linux with no
@@ -11,11 +14,35 @@
 
 import { ZipArchive } from 'archiver';
 import { randomUUID } from 'crypto';
-import { createWriteStream, statSync, WriteStream } from 'fs';
+import { createWriteStream, readdirSync, statSync, WriteStream } from 'fs';
 import { copyFile, rename, rm } from 'fs/promises';
-import { dirname, join, resolve } from 'path';
+import { dirname, join, posix, relative, resolve, sep } from 'path';
+
+export type DataAppTemplate = 'sdk' | 'legacy';
+
+export const DATA_APP_TEMPLATES: readonly DataAppTemplate[] = ['sdk', 'legacy'];
 
 export const TEMPLATE_ZIP_FILENAME = 'data-app-template.zip';
+export const LEGACY_TEMPLATE_ZIP_FILENAME = 'data-app-legacy-template.zip';
+
+export function templateZipFilename(template: DataAppTemplate): string {
+  return template === 'legacy' ? LEGACY_TEMPLATE_ZIP_FILENAME : TEMPLATE_ZIP_FILENAME;
+}
+
+const ROOT_NAME = 'Data App Name';
+const LEGACY_OVERLAY_DIR = 'legacy';
+const SDK_ONLY_FILES: ReadonlySet<string> = new Set([
+  'Packages/TODO-MANIFEST-ID/content/app-manifest.json',
+  'Packages/TODO-MANIFEST-ID/content/libs/data-app.js',
+  'Packages/TODO-MANIFEST-ID/content/libs/data-app-tableau.js',
+]);
+
+function listFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join(posix.sep))
+    .sort();
+}
 
 // Temp name ends in `.zip` so the existing gitignore rule covers any leftover.
 function tempZipPath(finalPath: string): string {
@@ -49,14 +76,17 @@ async function discardTempFile(tempPath: string, output?: WriteStream): Promise<
   }
 }
 
-export async function buildTemplateZip(): Promise<string> {
+export async function buildTemplateZip(template: DataAppTemplate): Promise<string> {
   const templatesDir = resolve(process.cwd(), 'src/templates');
-  const zipPath = resolve(templatesDir, TEMPLATE_ZIP_FILENAME);
+  const zipPath = resolve(templatesDir, templateZipFilename(template));
 
-  const rootDir = resolve(templatesDir, 'Data App Name');
+  const rootDir = resolve(templatesDir, ROOT_NAME);
+  const overlayDir = resolve(templatesDir, LEGACY_OVERLAY_DIR, ROOT_NAME);
   const tempPath = tempZipPath(zipPath);
   // Read before opening the output so a missing template tree throws before any temp file exists.
   const rootMtime = statSync(rootDir).mtime;
+  const overlayFiles = template === 'legacy' ? listFiles(overlayDir) : [];
+  const skipped = new Set(template === 'legacy' ? [...SDK_ONLY_FILES, ...overlayFiles] : []);
   let output: WriteStream | undefined;
 
   try {
@@ -79,8 +109,11 @@ export async function buildTemplateZip(): Promise<string> {
       // `zip -rX` emits an explicit entry for the top-level `Data App Name/` directory itself;
       // archiver's directory() only emits the descendants, so add the root entry to match exactly.
       // The pinned date keeps the zip byte-identical across builds (archiver defaults to now).
-      archive.append(Buffer.alloc(0), { name: 'Data App Name/', date: rootMtime });
-      archive.directory(rootDir, 'Data App Name');
+      archive.append(Buffer.alloc(0), { name: `${ROOT_NAME}/`, date: rootMtime });
+      archive.directory(rootDir, ROOT_NAME, (entry) => (skipped.has(entry.name) ? false : entry));
+      for (const file of overlayFiles) {
+        archive.file(join(overlayDir, file), { name: `${ROOT_NAME}/${file}` });
+      }
       void archive.finalize();
     });
     await rename(tempPath, zipPath);
@@ -94,6 +127,10 @@ export async function buildTemplateZip(): Promise<string> {
 
 // @ts-expect-error - import.meta is not allowed in CommonJS output, this script is run with tsx as ESM
 if (import.meta.url === `file://${process.argv[1]}`) {
-  // eslint-disable-next-line no-console
-  buildTemplateZip().then((path) => console.log(`✅ Built ${path}`));
+  void (async () => {
+    for (const template of DATA_APP_TEMPLATES) {
+      // eslint-disable-next-line no-console
+      console.log(`✅ Built ${await buildTemplateZip(template)}`);
+    }
+  })();
 }

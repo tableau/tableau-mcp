@@ -6,7 +6,11 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { getConfig } from '../../../config.js';
-import { buildTemplateZip, TEMPLATE_ZIP_FILENAME } from '../../../scripts/buildTemplateZip.js';
+import {
+  buildTemplateZip,
+  LEGACY_TEMPLATE_ZIP_FILENAME,
+  TEMPLATE_ZIP_FILENAME,
+} from '../../../scripts/buildTemplateZip.js';
 import { stubDefaultEnvVars } from '../../../testShared.js';
 import invariant from '../../../utils/invariant.js';
 import { exportedForTesting } from '../s3Client.js';
@@ -40,6 +44,7 @@ describe('createDataAppWorkspace', () => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
     stubDefaultEnvVars();
+    vi.stubEnv('DATA_APP_TEMPLATE', 'sdk');
     exportedForTesting.resetS3Bundle();
     // clearAllMocks clears call history but not implementations, so reset send/getSignedUrl to a
     // clean success each test — otherwise a rejection stubbed in one test leaks into the next.
@@ -53,7 +58,7 @@ describe('createDataAppWorkspace', () => {
 
   describe('disk output (S3 not configured)', () => {
     beforeAll(async () => {
-      await buildTemplateZip();
+      await buildTemplateZip('sdk');
     });
 
     it('preserves Desktop compatibility metadata in the finalized workbook', async () => {
@@ -205,9 +210,9 @@ describe('createDataAppWorkspace', () => {
         expect(finalizedTrex).not.toContain('TODO');
 
         // Vendored Extensions API library copied byte-for-byte (large binary).
-        const libPath = join(pkgDir, 'content', 'src', 'tableau.extensions.1.latest.min.js');
+        const libPath = join(pkgDir, 'content', 'libs', 'tableau.extensions.1.latest.min.js');
         expect(existsSync(libPath)).toBe(true);
-        expect(statSync(libPath).size).toBe(309665);
+        expect(statSync(libPath).size).toBe(312599);
 
         // Starter app.js left untouched with its authoring marker.
         const appJs = await readFile(join(pkgDir, 'content', 'src', 'app.js'), 'utf8');
@@ -229,10 +234,99 @@ describe('createDataAppWorkspace', () => {
     });
   });
 
+  describe('template selection', () => {
+    beforeAll(async () => {
+      await buildTemplateZip('sdk');
+      await buildTemplateZip('legacy');
+    });
+
+    const contentEntries = (zipPath: string): string[] =>
+      execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' })
+        .split('\n')
+        .filter((entry) => entry.includes('/content/') && !entry.endsWith('/'))
+        .map((entry) => entry.slice(entry.indexOf('/content/') + '/content/'.length))
+        .sort();
+
+    it.each([
+      ['auto', { value: '2026.3.2', build: '20263.26.1027.1340' }, 'legacy'],
+      ['auto', { value: '0.0.0', build: 'main.0.0000.0000' }, 'sdk'],
+      ['legacy', { value: '0.0.0', build: 'main.0.0000.0000' }, 'legacy'],
+      ['sdk', { value: '2026.3.2', build: '20263.26.1027.1340' }, 'sdk'],
+    ] as const)(
+      'DATA_APP_TEMPLATE=%s on %o serves the %s zip',
+      async (setting, version, expected) => {
+        vi.stubEnv('DATA_APP_TEMPLATE', setting);
+        const result = await createDataAppWorkspace({
+          datappName: 'Sales Demo',
+          allowedOrigins: [],
+          productVersion: version,
+          config: getConfig(),
+        });
+
+        invariant(result.isOk(), result.isErr() ? result.error.message : '');
+        expect(result.value.template).toBe(expected);
+        invariant(result.value.filePath);
+        expect(
+          result.value.filePath.endsWith(
+            expected === 'legacy' ? LEGACY_TEMPLATE_ZIP_FILENAME : TEMPLATE_ZIP_FILENAME,
+          ),
+        ).toBe(true);
+      },
+    );
+
+    it('the sdk zip keeps vendored libraries in libs/ and the app code in src/', async () => {
+      vi.stubEnv('DATA_APP_TEMPLATE', 'sdk');
+      const result = await createDataAppWorkspace({
+        datappName: 'Sales Demo',
+        allowedOrigins: [],
+        productVersion: { value: '0.0.0', build: 'main.0.0000.0000' },
+        config: getConfig(),
+      });
+
+      invariant(result.isOk(), result.isErr() ? result.error.message : '');
+      invariant(result.value.filePath);
+      expect(contentEntries(result.value.filePath)).toEqual([
+        'app-manifest.json',
+        'index.html',
+        'libs/data-app-tableau.js',
+        'libs/data-app.js',
+        'libs/tableau.extensions.1.latest.min.js',
+        'src/app.js',
+        'src/styles.css',
+      ]);
+    });
+
+    it('the legacy zip drops the data app library and loads app.js as a classic script', async () => {
+      vi.stubEnv('DATA_APP_TEMPLATE', 'legacy');
+      const result = await createDataAppWorkspace({
+        datappName: 'Sales Demo',
+        allowedOrigins: [],
+        productVersion,
+        config: getConfig(),
+      });
+
+      invariant(result.isOk(), result.isErr() ? result.error.message : '');
+      invariant(result.value.filePath);
+      expect(contentEntries(result.value.filePath)).toEqual([
+        'index.html',
+        'libs/tableau.extensions.1.latest.min.js',
+        'src/app.js',
+        'src/styles.css',
+      ]);
+      const indexHtml = execFileSync(
+        'unzip',
+        ['-p', result.value.filePath, 'Data App Name/Packages/TODO-MANIFEST-ID/content/index.html'],
+        { encoding: 'utf8' },
+      );
+      expect(indexHtml).toContain('<script src="src/app.js"></script>');
+      expect(indexHtml).not.toContain('type="module"');
+    });
+  });
+
   describe('S3 output (MCP_S3_BUCKET configured)', () => {
     // S3 mode now uploads the same on-disk build artifact local mode serves, so the zip must exist.
     beforeAll(async () => {
-      await buildTemplateZip();
+      await buildTemplateZip('sdk');
     });
 
     beforeEach(() => {

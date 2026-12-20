@@ -18,6 +18,7 @@ export const ALWAYS_EMBEDDED_FILES: readonly string[] = [
   'web/apps/dist/mcp-app.html',
   'web/apps/dist/hitl-confirm.html',
   'templates/data-app-template.zip',
+  'templates/data-app-legacy-template.zip',
 ];
 
 async function walkFiles(dir: string): Promise<string[]> {

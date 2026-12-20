@@ -27,6 +27,7 @@ tableau-mcp.mcpb
 src/web/apps/dist/
 
 src/templates/data-app-template.zip
+src/templates/data-app-legacy-template.zip
 
 # Playwright
 /test-results/

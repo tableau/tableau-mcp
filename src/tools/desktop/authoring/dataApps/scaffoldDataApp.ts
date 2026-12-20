@@ -83,7 +83,7 @@ async function packageDirFromZip(zipPath: string): Promise<string | undefined> {
 // SEA asset of the same name). The exploded source tree is only present in a checkout.
 export async function resolveTemplatePackageDir(): Promise<string | undefined> {
   try {
-    const zipPath = await resolveDataAppTemplateZipPath();
+    const zipPath = await resolveDataAppTemplateZipPath('sdk');
     if (zipPath) {
       const fromZip = await packageDirFromZip(zipPath);
       if (fromZip) {

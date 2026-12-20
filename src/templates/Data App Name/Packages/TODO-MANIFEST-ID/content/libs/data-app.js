@@ -1,4 +1,4 @@
-/* data app library prototype -- core */
+/* @tableau/data-app 0.2.0 -- core (manifest 0.6) */
 var __defProp = Object.defineProperty;
 var __typeError = (msg) => {
   throw TypeError(msg);
@@ -462,8 +462,9 @@ function toExpansion(result) {
 // src/manifest.ts
 var NUMERIC = ["INTEGER", "REAL"];
 var DATES = ["DATE", "DATETIME"];
+var SDK_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 var UNDO_VALUES = ["step", "context", "none"];
-var MANIFEST_VERSION = "0.5";
+var MANIFEST_VERSION = "0.6";
 function checkManifestVersion(version, supported = MANIFEST_VERSION) {
   const parsed = typeof version === "string" ? /^(\d+)\.(\d+)$/.exec(version) : null;
   if (!parsed) throw invalid(`manifestVersion must be a "major.minor" string, got ${JSON.stringify(version)}`);
@@ -473,12 +474,18 @@ function checkManifestVersion(version, supported = MANIFEST_VERSION) {
   if (gap > 0) throw invalid(`manifestVersion ${version} needs a newer data-app library (this one reads ${supported})`);
   if (gap < 0) throw invalid(`manifestVersion ${version} is no longer supported (this library reads ${supported})`);
 }
+function checkSdkVersion(version) {
+  if (typeof version !== "string" || !SDK_VERSION.test(version)) {
+    throw invalid(`sdkVersion must be a version string like "1.2.3", got ${JSON.stringify(version)}`);
+  }
+}
 function invalid(reason) {
   return new DataAppError("INVALID_MANIFEST", reason, { reason });
 }
 function checkManifest(value, dialect, options = {}) {
   if (!isObject(value)) throw invalid("manifest must be a JSON object");
   checkManifestVersion(value.manifestVersion);
+  checkSdkVersion(value.sdkVersion);
   const manifest = value;
   const datasourceIds = new Set((manifest.datasources ?? []).map((d) => d.id));
   const queryIds = /* @__PURE__ */ new Set();
@@ -1049,6 +1056,7 @@ var defaultInspector = (context) => {
     }
     const run = context.lastRun(queryId);
     fact("Last run", run ? runSummary(run) : "not run by a subscription yet");
+    if (run?.sent) fact("Sent as", run.sent === "named" ? "named query" : "expanded query");
     try {
       const result = app.query(queryId).explain();
       if (result.state.used.length > 0) fact("State read", result.state.used.join(", "));
@@ -1574,7 +1582,7 @@ var QueryEngine = class {
     const { promise, release, served, requestId } = __privateMethod(this, _QueryEngine_instances, cached_fn).call(this, queryId, toExpansion(detail), detail.values, call);
     run.served(served, requestId);
     promise.then(
-      (result) => run.finish(result.emptyResult === true ? "empty" : "ok", result.data.length),
+      (result) => finishWithResult(run, result),
       (error) => run.finish("error", void 0, error)
     );
     if (!signal) return promise.then(ownCopy).finally(release);
@@ -1783,7 +1791,22 @@ execute_fn = async function(queryId, expansion, values, call, signal) {
     ...call.view !== void 0 && { view: call.view }
   };
   try {
-    return await provider.query({ queryId, datasource, query: expansion.query, options: { ...expansion.options, ...call.queryOptions }, attribution, signal });
+    const stateDeclarations = {};
+    for (const key of Object.keys(values)) {
+      const declaration = manifest.state?.[key];
+      if (declaration) stateDeclarations[key] = declaration;
+    }
+    return await provider.query({
+      queryId,
+      datasource,
+      query: expansion.query,
+      options: { ...expansion.options, ...call.queryOptions },
+      state: values,
+      stateDeclarations,
+      ...call.queryOptions !== void 0 && Object.keys(call.queryOptions).length > 0 && { callOptions: call.queryOptions },
+      attribution,
+      signal
+    });
   } catch (error) {
     if (signal.aborted || error instanceof DataAppError) throw error;
     const message = error instanceof Error ? error.message : String(error);
@@ -1878,7 +1901,7 @@ runChanged_fn = async function(subscription, changed, revision, trigger, preview
     for (const e of fresh) {
       const result = results[executions.indexOf(e)];
       e.done = true;
-      e.run.finish(result.emptyResult === true ? "empty" : "ok", result.data.length);
+      finishWithResult(e.run, result);
     }
   } catch (error) {
     if (!rendering && !isCurrent()) {
@@ -1913,6 +1936,10 @@ function setStatus(subscription, status) {
   } catch (error) {
     console.error(`[data-app] onStatus for ${subscription.label} failed`, error);
   }
+}
+function finishWithResult(run, result) {
+  run.sent(result.via);
+  run.finish(result.emptyResult === true ? "empty" : "ok", result.data.length);
 }
 function ownCopy(result) {
   return { ...result, data: [...result.data] };
@@ -2081,7 +2108,6 @@ var STATE_CHANGED_INTERVAL_MS = 100;
 function connectHost(app, host, hooks) {
   const reporter = new StateReporter(app, host, hooks.now);
   host.onRequest((request) => handleHostRequest(app, request, hooks));
-  reporter.notify();
   return reporter;
 }
 async function handleHostRequest(app, request, hooks) {
@@ -2264,8 +2290,8 @@ var StateStore = class {
     __privateSet(this, _maxLogEntries, options.maxLogEntries ?? 1e3);
     __privateSet(this, _maxLogAgeMs, options.maxLogAgeMs ?? 15 * 60 * 1e3);
     __privateSet(this, _values, sanitizeState(manifest, options.initial?.state));
-    __privateSet(this, _revision, options.initial?.revision ?? 0);
-    __privateSet(this, _logBase, __privateGet(this, _revision));
+    __privateSet(this, _revision, 0);
+    __privateSet(this, _logBase, 0);
   }
   /** Connects domain subscriptions and the domain check on writes. @internal */
   useDomains(domains) {
@@ -2810,8 +2836,12 @@ var Telemetry = class {
     let renderStart;
     let served = "none";
     let requestId;
+    let sent;
     let finished = false;
     return {
+      sent: (via) => {
+        sent = via;
+      },
       served: (how, id) => {
         served = how;
         requestId = id;
@@ -2837,6 +2867,7 @@ var Telemetry = class {
           ...caller.key !== void 0 && { key: caller.key },
           served,
           ...requestId !== void 0 && { requestId },
+          ...sent !== void 0 && { sent },
           queryMs: (renderStart ?? at) - start,
           ...renderStart !== void 0 && { renderMs: at - renderStart },
           outcome,
@@ -3072,8 +3103,12 @@ onCommit_fn = function(event) {
   __privateGet(this, _engine5).onCommit(Object.keys(event.net));
   __privateGet(this, _bridge)?.notify(event.source);
 };
+
+// src/version.ts
+var LIBRARY_VERSION = "0.2.0";
 export {
   DataAppError,
+  LIBRARY_VERSION,
   MANIFEST_VERSION,
   VIEW_ATTRIBUTE,
   behaviorOf,

@@ -37,7 +37,7 @@ vi.mock('fs', async (importOriginal) => {
 
 describe('resolveTemplatePackageDir', () => {
   beforeAll(async () => {
-    await buildTemplateZip();
+    await buildTemplateZip('sdk');
   });
 
   beforeEach(() => {
@@ -64,7 +64,7 @@ describe('resolveTemplatePackageDir', () => {
   });
 
   it('reads the package from the SEA template asset when the zip is not on disk', async () => {
-    const zipPath = await resolveDataAppTemplateZipPath();
+    const zipPath = await resolveDataAppTemplateZipPath('sdk');
     expect(zipPath).toBeTruthy();
     const zipBytes = await readFile(zipPath!);
     await resetTemplatePackageCache();

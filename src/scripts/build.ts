@@ -7,7 +7,12 @@ import { resolve } from 'path';
 import { build as viteBuild } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
-import { buildTemplateZip, copyFileAtomically, TEMPLATE_ZIP_FILENAME } from './buildTemplateZip.js';
+import {
+  buildTemplateZip,
+  copyFileAtomically,
+  DATA_APP_TEMPLATES,
+  templateZipFilename,
+} from './buildTemplateZip.js';
 import { findDesktopSources } from './desktopSources.js';
 import { GlobalIdentifierName, globalIdentifiers } from './globalIdentifiers.js';
 import { isVariant, variants } from './variants.js';
@@ -143,14 +148,16 @@ const checkNoDesktopSources = variant === 'default';
   // an asset bundled next to index.js (same idiom as features.json). Rebuild the zip fresh from the
   // committed template tree so it can't drift, then ship only that one file — the raw tree is no
   // longer read directly at runtime.
-  console.log('🏗️ Building scaffold-data-app template zip...');
-  await buildTemplateZip();
+  console.log('🏗️ Building scaffold-data-app template zips...');
   await mkdir(resolve(process.cwd(), 'build', 'templates'), { recursive: true });
-  await copyFileAtomically(
-    resolve(process.cwd(), 'src/templates', TEMPLATE_ZIP_FILENAME),
-    resolve(process.cwd(), 'build', 'templates', TEMPLATE_ZIP_FILENAME),
-  );
-  console.log('✅ template zip built and copied successfully');
+  for (const template of DATA_APP_TEMPLATES) {
+    await buildTemplateZip(template);
+    await copyFileAtomically(
+      resolve(process.cwd(), 'src/templates', templateZipFilename(template)),
+      resolve(process.cwd(), 'build', 'templates', templateZipFilename(template)),
+    );
+  }
+  console.log('✅ template zips built and copied successfully');
 
   console.log('🏗️ Building MCP Apps...');
   try {

@@ -37,6 +37,9 @@ describe('buildAssetsMap', () => {
         'templates/data-app-template.zip': expect.stringMatching(
           /[\\/]build[\\/]templates[\\/]data-app-template\.zip$/,
         ),
+        'templates/data-app-legacy-template.zip': expect.stringMatching(
+          /[\\/]build[\\/]templates[\\/]data-app-legacy-template\.zip$/,
+        ),
         [MANIFEST_KEY]: manifestPath,
       }),
     );
