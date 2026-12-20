@@ -38,7 +38,7 @@ import { getClientDisplayName } from './telemetry/clientDisplayName.js';
 import { getRequestFields, toStandardSchema } from './tools/toolContext.js';
 import { getCurrentUserSiteRole } from './tools/web/adminGate.js';
 import {
-  registerKnowledgeV2Tools,
+  getKnowledgeV2Tools,
   REPLACED_KNOWLEDGE_V1_TOOLS,
 } from './tools/web/knowledgeV2/knowledgeV2.js';
 import {
@@ -391,12 +391,28 @@ export class WebMcpServer extends Server {
     grantedScopes?: ReadonlyArray<string>,
   ): Promise<void> => {
     try {
-      const { toolNames, instructions } = await registerKnowledgeV2Tools(
+      const config = getConfig();
+      const { includeTools, excludeTools } = await getConfigWithOverrides({
+        restApiArgs: {
+          server: this,
+          tableauAuthInfo,
+          config,
+          signal: AbortSignal.timeout(config.maxRequestTimeoutMs),
+          disableLogging: true,
+        },
+        requestOverrides: {},
+      });
+      const { tools, instructions } = await getKnowledgeV2Tools(
         this,
         tableauAuthInfo,
         grantedScopes,
+        { includeTools, excludeTools },
       );
-      if (toolNames.length > 0) {
+      const mcpAppsEnabled = await getFeatureGate().isFeatureEnabled('mcp-apps');
+      for (const tool of tools) {
+        await this._registerWebTool(tool, mcpAppsEnabled);
+      }
+      if (tools.length > 0) {
         this.appendInstructions(instructions);
       }
     } catch (error) {

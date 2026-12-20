@@ -120,11 +120,11 @@ vi.mock('./tools/web/registrationConditions.js', async (importOriginal) => {
 // Auto-mock the telemetry logger so the registration-time warning is captured as a spy call.
 vi.mock('./logging/logger.js');
 
-const knowledgeV2Mocks = vi.hoisted(() => ({ registerKnowledgeV2Tools: vi.fn() }));
+const knowledgeV2Mocks = vi.hoisted(() => ({ getKnowledgeV2Tools: vi.fn() }));
 vi.mock('./tools/web/knowledgeV2/knowledgeV2.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./tools/web/knowledgeV2/knowledgeV2.js')>();
-  knowledgeV2Mocks.registerKnowledgeV2Tools.mockImplementation(actual.registerKnowledgeV2Tools);
-  return { ...actual, registerKnowledgeV2Tools: knowledgeV2Mocks.registerKnowledgeV2Tools };
+  knowledgeV2Mocks.getKnowledgeV2Tools.mockImplementation(actual.getKnowledgeV2Tools);
+  return { ...actual, getKnowledgeV2Tools: knowledgeV2Mocks.getKnowledgeV2Tools };
 });
 
 // The v2 context a registered tool callback receives.
@@ -1437,14 +1437,14 @@ describe('server', () => {
   it('registers the v2 Knowledge tools on the combined-lean shared stateful path', async () => {
     vi.stubEnv('TOOL_PROFILE', 'combined-lean');
     vi.stubEnv('KNOWLEDGE_V2_ENABLED', 'true');
-    knowledgeV2Mocks.registerKnowledgeV2Tools.mockResolvedValueOnce({
-      toolNames: [],
+    knowledgeV2Mocks.getKnowledgeV2Tools.mockResolvedValueOnce({
+      tools: [],
       instructions: '',
     });
 
     await getServer({ shared: true }).registerTools();
 
-    expect(knowledgeV2Mocks.registerKnowledgeV2Tools).toHaveBeenCalledTimes(1);
+    expect(knowledgeV2Mocks.getKnowledgeV2Tools).toHaveBeenCalledTimes(1);
   });
 
   describe('combined-lean group loading', () => {

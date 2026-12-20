@@ -1,15 +1,26 @@
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { AxiosError, AxiosHeaders, AxiosResponse } from 'axios';
 
 import { WebMcpServer } from '../../../server.web.js';
 import { TableauAuthInfo } from '../../../server/oauth/schemas.js';
 import { isScopeGranted } from '../../../server/oauth/scopes.js';
+import { Provider } from '../../../utils/provider.js';
+import { WebTool } from '../tool.js';
+import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
+import { WebToolName } from '../toolName.js';
 import {
   clearKnowledgeToolCache,
+  getKnowledgeV2Tools,
   isAllowedByMcpScopes,
   KnowledgeTool,
   OFFERED_KNOWLEDGE_TOOLS,
-  registerKnowledgeV2Tools,
+  REPLACED_KNOWLEDGE_V1_TOOLS,
 } from './knowledgeV2.js';
+
+const mockTelemetrySend = vi.hoisted(() => vi.fn());
+vi.mock('../../../telemetry/productTelemetry/telemetryForwarder.js', () => ({
+  getProductTelemetry: vi.fn().mockReturnValue({ send: mockTelemetrySend }),
+}));
 
 const mocks = vi.hoisted(() => ({
   useRestApi: vi.fn(),
@@ -51,9 +62,14 @@ function createTool(name: string, readOnly = true): KnowledgeTool {
   };
 }
 
-function createServer(): { server: WebMcpServer; registerTool: ReturnType<typeof vi.fn> } {
-  const registerTool = vi.fn();
-  return { server: { mcpServer: { registerTool } } as unknown as WebMcpServer, registerTool };
+const server = { mcpServer: {} } as unknown as WebMcpServer;
+const noLists = { includeTools: [] as WebToolName[], excludeTools: [] as WebToolName[] };
+
+async function getTools(
+  lists: { includeTools: WebToolName[]; excludeTools: WebToolName[] } = noLists,
+  grantedScopes?: string[],
+): Promise<WebTool<any>[]> {
+  return (await getKnowledgeV2Tools(server, undefined, grantedScopes, lists)).tools;
 }
 
 function createAuthInfo(userId: string | undefined): TableauAuthInfo {
@@ -66,8 +82,6 @@ function createAuthInfo(userId: string | undefined): TableauAuthInfo {
     userId,
   };
 }
-
-const ctx = { mcpReq: { id: 1, signal: new AbortController().signal } } as never;
 
 beforeEach(() => {
   clearKnowledgeToolCache();
@@ -86,40 +100,34 @@ beforeEach(() => {
   });
 });
 
-describe('registerKnowledgeV2Tools', () => {
-  it('registers every TK read tool this version offers', async () => {
+const OFFERED_NAMES = Object.keys(OFFERED_KNOWLEDGE_TOOLS);
+
+describe('getKnowledgeV2Tools', () => {
+  it('builds every TK read tool this version offers', async () => {
     mocks.listTools.mockResolvedValueOnce({
-      tools: [...OFFERED_KNOWLEDGE_TOOLS].map((name) => createTool(name)),
+      tools: OFFERED_NAMES.map((name) => createTool(name)),
       instructions: '',
       version: 'v1',
     });
-    const { server } = createServer();
 
-    const { toolNames } = await registerKnowledgeV2Tools(server, undefined, undefined);
+    const tools = await getTools();
 
-    expect(toolNames).toEqual([...OFFERED_KNOWLEDGE_TOOLS]);
+    expect(tools.map((tool) => tool.name)).toEqual(OFFERED_NAMES);
   });
 
-  it('registers only the offered tools TK lists', async () => {
-    const { server, registerTool } = createServer();
-
-    const { toolNames, instructions } = await registerKnowledgeV2Tools(
+  it('builds only the offered tools TK lists, with TK text, annotations and a Viewer role', async () => {
+    const { tools, instructions } = await getKnowledgeV2Tools(
       server,
       undefined,
       undefined,
+      noLists,
     );
 
-    expect(toolNames).toEqual(['get_node']);
+    expect(tools.map((tool) => tool.name)).toEqual(['get_node']);
     expect(instructions).toBe('Call get_workflow first.');
-    expect(registerTool.mock.calls[0][1].description).toBe('the get_node tool');
-  });
-
-  it('passes every TK annotation to the MCP tool', async () => {
-    const { server, registerTool } = createServer();
-
-    await registerKnowledgeV2Tools(server, undefined, undefined);
-
-    expect(registerTool.mock.calls[0][1].annotations).toEqual({
+    expect(tools[0].description).toBe('the get_node tool');
+    expect(tools[0].minRequiredRole).toBe('Viewer');
+    expect(tools[0].annotations).toEqual({
       title: 'get_node',
       readOnlyHint: true,
       destructiveHint: false,
@@ -128,9 +136,88 @@ describe('registerKnowledgeV2Tools', () => {
     });
   });
 
+  it('replaces exactly the v1 read tools', () => {
+    expect([...REPLACED_KNOWLEDGE_V1_TOOLS].sort()).toEqual([
+      'inspect-knowledge-context',
+      'query-knowledge-context',
+    ]);
+  });
+
+  it('hides every v2 tool when the knowledge group is excluded', async () => {
+    mocks.listTools.mockResolvedValueOnce({
+      tools: OFFERED_NAMES.map((name) => createTool(name)),
+      instructions: '',
+      version: 'v1',
+    });
+
+    const tools = await getTools({
+      includeTools: [],
+      excludeTools: [
+        'query-knowledge-context',
+        'inspect-knowledge-context',
+        'manage-knowledge-context',
+      ],
+    });
+
+    expect(tools).toEqual([]);
+  });
+
+  it('keeps the read tools when only manage-knowledge-context is excluded', async () => {
+    mocks.listTools.mockResolvedValueOnce({
+      tools: OFFERED_NAMES.map((name) => createTool(name)),
+      instructions: '',
+      version: 'v1',
+    });
+
+    const tools = await getTools({ includeTools: [], excludeTools: ['manage-knowledge-context'] });
+
+    expect(tools).toHaveLength(OFFERED_NAMES.length);
+  });
+
+  it('shows only the tools of an included group', async () => {
+    mocks.listTools.mockResolvedValueOnce({
+      tools: OFFERED_NAMES.map((name) => createTool(name)),
+      instructions: '',
+      version: 'v1',
+    });
+
+    const tools = await getTools({
+      includeTools: ['inspect-knowledge-context'],
+      excludeTools: [],
+    });
+
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      'list_graphs',
+      'search_semantic_statements',
+      'search_suggestions',
+    ]);
+  });
+
+  it('takes the scope from the MCP list, not from the manifest readOnlyHint', async () => {
+    mocks.listTools.mockResolvedValueOnce({
+      tools: [createTool('get_node', false)],
+      instructions: '',
+      version: 'v1',
+    });
+
+    const tools = await getTools(noLists, ['tableau:mcp:knowledge:read']);
+
+    expect(tools.map((tool) => tool.name)).toEqual(['get_node']);
+  });
+
+  it('does not build a tool that is not in the MCP list, even if TK marks it read-only', async () => {
+    mocks.listTools.mockResolvedValueOnce({
+      tools: [createTool('not_offered'), createTool('create_semantic_statements', false)],
+      instructions: '',
+      version: 'v1',
+    });
+
+    expect(await getTools()).toEqual([]);
+  });
+
   it('warns once per manifest tool MCP does not offer', async () => {
-    await registerKnowledgeV2Tools(createServer().server, undefined, undefined);
-    await registerKnowledgeV2Tools(createServer().server, undefined, ['tableau:mcp:*']);
+    await getTools();
+    await getTools(noLists, ['tableau:mcp:*']);
 
     const warned = mocks.log.mock.calls
       .map(([entry]) => entry)
@@ -142,34 +229,28 @@ describe('registerKnowledgeV2Tools', () => {
     ]);
   });
 
-  it('registers nothing when the scopes allow none of the offered tools', async () => {
-    const { server, registerTool } = createServer();
-
-    const { toolNames } = await registerKnowledgeV2Tools(server, undefined, [
-      'tableau:mcp:knowledge:write',
-    ]);
-
-    expect(toolNames).toEqual([]);
-    expect(registerTool).not.toHaveBeenCalled();
+  it('builds nothing when the scopes allow none of the offered tools', async () => {
+    expect(await getTools(noLists, ['tableau:mcp:knowledge:write'])).toEqual([]);
   });
 
   it('reuses the cached manifest for the same user', async () => {
-    await registerKnowledgeV2Tools(createServer().server, createAuthInfo('user-1'), undefined);
-    await registerKnowledgeV2Tools(createServer().server, createAuthInfo('user-1'), undefined);
+    const lists = noLists;
+    await getKnowledgeV2Tools(server, createAuthInfo('user-1'), undefined, lists);
+    await getKnowledgeV2Tools(server, createAuthInfo('user-1'), undefined, lists);
 
     expect(mocks.listTools).toHaveBeenCalledTimes(1);
   });
 
   it('gets the manifest per user', async () => {
-    await registerKnowledgeV2Tools(createServer().server, createAuthInfo('user-1'), undefined);
-    await registerKnowledgeV2Tools(createServer().server, createAuthInfo('user-2'), undefined);
+    await getKnowledgeV2Tools(server, createAuthInfo('user-1'), undefined, noLists);
+    await getKnowledgeV2Tools(server, createAuthInfo('user-2'), undefined, noLists);
 
     expect(mocks.listTools).toHaveBeenCalledTimes(2);
   });
 
   it('does not cache the manifest when the user id is unknown', async () => {
-    await registerKnowledgeV2Tools(createServer().server, createAuthInfo(undefined), undefined);
-    await registerKnowledgeV2Tools(createServer().server, createAuthInfo(undefined), undefined);
+    await getKnowledgeV2Tools(server, createAuthInfo(undefined), undefined, noLists);
+    await getKnowledgeV2Tools(server, createAuthInfo(undefined), undefined, noLists);
 
     expect(mocks.listTools).toHaveBeenCalledTimes(2);
   });
@@ -177,28 +258,57 @@ describe('registerKnowledgeV2Tools', () => {
   it('ignores the scope grant when scopes are not enforced', async () => {
     vi.stubEnv('OAUTH_DISABLE_SCOPES', 'true');
 
-    const { toolNames } = await registerKnowledgeV2Tools(createServer().server, undefined, [
-      'tableau:mcp:knowledge:write',
-    ]);
+    const tools = await getTools(noLists, ['tableau:mcp:knowledge:write']);
 
-    expect(toolNames).toEqual(['get_node']);
+    expect(tools.map((tool) => tool.name)).toEqual(['get_node']);
   });
+});
 
-  it('forwards a call to TK by name and returns its result', async () => {
-    const { server, registerTool } = createServer();
-    await registerKnowledgeV2Tools(server, undefined, undefined);
+describe('a built knowledge tool', () => {
+  const extra = getMockRequestHandlerExtra();
+
+  async function callTool(
+    tool: WebTool<any>,
+    args: Record<string, unknown>,
+  ): Promise<CallToolResult> {
+    const callback = await Provider.from(tool.callback);
+    return callback(args, extra);
+  }
+
+  async function getGetNodeTool(): Promise<WebTool<any>> {
+    const [tool] = await getTools();
+    return tool;
+  }
+
+  it('forwards a call to TK by name with the read JWT scope and returns its result', async () => {
+    const tool = await getGetNodeTool();
     mocks.callTool.mockResolvedValue({ name: 'Revenue' });
 
-    const handler = registerTool.mock.calls[0][2];
-    const result = await handler({ node_id: 'n1' }, ctx);
+    const result = await callTool(tool, { node_id: 'n1' });
 
     expect(mocks.callTool).toHaveBeenCalledWith('get_node', { node_id: 'n1' });
+    expect(mocks.useRestApi).toHaveBeenLastCalledWith(
+      expect.objectContaining({ jwtScopes: ['tableau:knowledge:read'] }),
+    );
     expect(result.structuredContent).toEqual({ name: 'Revenue' });
   });
 
+  it('runs the call through logAndExecute and sends product telemetry', async () => {
+    const tool = await getGetNodeTool();
+    const logAndExecute = vi.spyOn(tool, 'logAndExecute');
+    mocks.callTool.mockResolvedValue({ name: 'Revenue' });
+
+    await callTool(tool, { node_id: 'n1' });
+
+    expect(logAndExecute).toHaveBeenCalledOnce();
+    expect(mockTelemetrySend).toHaveBeenCalledWith(
+      'tool_call',
+      expect.objectContaining({ tool_name: 'get_node', success: true }),
+    );
+  });
+
   it('turns a TK 422 into a tool error the model can read', async () => {
-    const { server, registerTool } = createServer();
-    await registerKnowledgeV2Tools(server, undefined, undefined);
+    const tool = await getGetNodeTool();
     const body = {
       code: 'invalid_arguments',
       errors: [{ path: 'node_id', message: 'Field required' }],
@@ -212,9 +322,9 @@ describe('registerKnowledgeV2Tools', () => {
       } as AxiosResponse),
     );
 
-    const result = await registerTool.mock.calls[0][2]({}, ctx);
+    const result = await callTool(tool, {});
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       isError: true,
       content: [{ type: 'text', text: JSON.stringify(body) }],
     });
@@ -222,9 +332,6 @@ describe('registerKnowledgeV2Tools', () => {
 });
 
 describe('isAllowedByMcpScopes', () => {
-  const readTool = createTool('read');
-  const writeTool = createTool('write', false);
-
   const optIns = { wildcard: true, groupings: false };
   const grant =
     (scopes: string[], grantOptIns = optIns) =>
@@ -232,19 +339,24 @@ describe('isAllowedByMcpScopes', () => {
       isScopeGranted(scope, scopes, grantOptIns);
 
   it('allows every tool when there is no grant to check', () => {
-    expect(isAllowedByMcpScopes(writeTool, undefined)).toBe(true);
+    expect(isAllowedByMcpScopes('tableau:mcp:knowledge:write', undefined)).toBe(true);
   });
 
-  it('allows only read tools for the read scope', () => {
+  it('allows only the scope the tool needs', () => {
     const isGranted = grant(['tableau:mcp:knowledge:read']);
-    expect(isAllowedByMcpScopes(readTool, isGranted)).toBe(true);
-    expect(isAllowedByMcpScopes(writeTool, isGranted)).toBe(false);
+    expect(isAllowedByMcpScopes('tableau:mcp:knowledge:read', isGranted)).toBe(true);
+    expect(isAllowedByMcpScopes('tableau:mcp:knowledge:write', isGranted)).toBe(false);
   });
 
   it('allows every tool for the MCP wildcard scope only when the wildcard is on', () => {
-    expect(isAllowedByMcpScopes(writeTool, grant(['tableau:mcp:*']))).toBe(true);
+    expect(isAllowedByMcpScopes('tableau:mcp:knowledge:write', grant(['tableau:mcp:*']))).toBe(
+      true,
+    );
     expect(
-      isAllowedByMcpScopes(readTool, grant(['tableau:mcp:*'], { ...optIns, wildcard: false })),
+      isAllowedByMcpScopes(
+        'tableau:mcp:knowledge:read',
+        grant(['tableau:mcp:*'], { ...optIns, wildcard: false }),
+      ),
     ).toBe(false);
   });
 });
