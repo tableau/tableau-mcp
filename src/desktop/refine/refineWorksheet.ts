@@ -360,6 +360,17 @@ const CALC_KEYWORD =
 
 type CalcVerdict = 'ok' | 'table-calc' | 'unknown';
 
+// Tableau escapes a quote by doubling it; a backslash is a literal character.
+const FORMULA_TOKEN =
+  /"(?:[^"]|"")*"|'(?:[^']|'')*'|(\[(?:\]\]|[^\]])*\])(?:\s*\.\s*(\[(?:\]\]|[^\]])*\]))?|\/\/[^\r\n\v\f\u0085\u2028\u2029]*|\/\*[\s\S]*?\*\//g;
+
+/** Unqualified `[field]` references in a calculation formula, outside strings and comments. */
+export function formulaFieldReferences(formula: string): string[] {
+  return Array.from(formula.matchAll(FORMULA_TOKEN))
+    .filter(([, field, qualified]) => field && !qualified)
+    .map(([, field]) => field);
+}
+
 function aggregateCalcPredicate(block: Element | null): (ci: ColumnInstance) => CalcVerdict {
   if (!block) return () => 'unknown';
   const instances = xpath.select('./column-instance', block) as Element[];
@@ -400,9 +411,8 @@ function aggregateCalcPredicate(block: Element | null): (ci: ColumnInstance) => 
     const refs = new Set<string>();
     for (const calc of calculations) {
       const formula = calc.getAttribute('formula') ?? '';
-      // Tableau escapes a quote by doubling it; a backslash is a literal character.
       const expression = formula.replace(
-        /"(?:[^"]|"")*"|'(?:[^']|'')*'|(\[(?:\]\]|[^\]])*\])(?:\s*\.\s*(\[(?:\]\]|[^\]])*\]))?|\/\/[^\r\n\v\f\u0085\u2028\u2029]*|\/\*[\s\S]*?\*\//g,
+        FORMULA_TOKEN,
         (token, field?: string, qualified?: string) => {
           if (token.startsWith('/')) return ' ';
           if (qualified) {

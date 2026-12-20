@@ -1,4 +1,5 @@
 import { CallToolResult as SdkCallToolResult } from '@modelcontextprotocol/server';
+import { DOMParser } from '@xmldom/xmldom';
 import { createHash } from 'crypto';
 import { Err, Ok } from 'ts-results-es';
 import type { Mock } from 'vitest';
@@ -18,7 +19,11 @@ import type { SchemaField } from '../../../../desktop/binder/schema-summary.js';
 import * as externalDiscovery from '../../../../desktop/externalApi/discovery.js';
 import { normalizeArray, parseXML } from '../../../../desktop/metadata/parser.js';
 import { extractSheetXml, extractWorksheetWindowXml } from '../../../../desktop/metadata/sheets.js';
-import type { ParsedWindow } from '../../../../desktop/metadata/types.js';
+import type {
+  ParsedColumn,
+  ParsedColumnInstance,
+  ParsedWindow,
+} from '../../../../desktop/metadata/types.js';
 import { serializeRouteReceipt, sessionRouteState } from '../../../../desktop/route/route-state.js';
 import {
   buildInjectedWorkbookXml,
@@ -6257,6 +6262,402 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(appliedXml(applyWorkbookDocument)).toContain(
       "<computed-sort column='[PL].[none:line_item:nk]' direction='DESC' using='[PL].[sum:amount:qk]' />",
     );
+  });
+
+  describe('sort and filter dependencies', () => {
+    const defaultSort =
+      "<computed-sort column='[Superstore].[none:Region:nk]' direction='DESC' using='[Superstore].[sum:Sales:qk]' />";
+    const block = "<datasource-dependencies datasource='Superstore'>";
+    const close = '</datasource-dependencies>';
+    const ranking = INJECTED_RANKING_WORKBOOK_XML.replace(
+      '<aggregation',
+      defaultSort + '\n          <aggregation',
+    );
+    const metric =
+      "<column caption='Metric' datatype='real' name='[Calculation_42]' role='measure' type='quantitative'";
+    const running = 'RUNNING_SUM(SUM([Sales]))';
+    const ratio = 'SUM([Sales])/SUM([Profit])';
+    const offset = (formula: string): string =>
+      `<column caption='Offset' datatype='real' name='[Calculation_43]' role='measure' type='quantitative'><calculation class='tableau' formula='${formula}' /></column>`;
+
+    async function bindField({
+      formula = ratio,
+      extra = '',
+      sheet = ranking,
+      field = 'Metric',
+      filter = false,
+      top_n,
+      options = filter
+        ? { filters: [{ field }] }
+        : { sort: { by: field, direction: 'asc' as const }, top_n },
+    }: {
+      formula?: string;
+      extra?: string;
+      sheet?: string;
+      field?: string;
+      filter?: boolean;
+      top_n?: number;
+      options?: Partial<Pick<BindingProposal, 'sort' | 'filters' | 'top_n'>>;
+    } = {}): Promise<{
+      body: { warnings?: string[]; apply_error?: string };
+      injected: string;
+      sheetXml: string;
+      columns: ParsedColumn[];
+      instances: ParsedColumnInstance[];
+    }> {
+      const workbook = PIE_WORKBOOK_XML.replace(
+        '</datasource>',
+        `
+        <column name='[Profit]' role='measure' type='quantitative' datatype='real' />
+        ${metric}><calculation class='tableau' formula='${formula}' /></column>
+        ${extra}
+      </datasource>`,
+      );
+      const xml = workbook.replace('</workbook>', sheet.slice(sheet.indexOf('<worksheets>')));
+      invariant(boundViaProposalResult.status === 'bound');
+      const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
+        bind: { ...boundViaProposalResult, args: { ...boundViaProposalResult.args, ...options } },
+        inject: { ok: true, xml },
+        workbookReads: [workbook],
+      });
+      const result = await getToolResult({
+        session: '1',
+        ask: 'bar chart of Sales by Region',
+        proposal: { ...sampleProposal, ...options },
+        auto_apply: true,
+        getExecutor,
+      });
+      invariant(result.content[0].type === 'text');
+      const body = JSON.parse(result.content[0].text);
+      const applied = applyWorkbookDocument.mock.calls.length
+        ? appliedXml(applyWorkbookDocument)
+        : '';
+      const sheetXml = applied.slice(applied.indexOf('<worksheet '));
+      const sheetData = applied
+        ? normalizeArray(parseXML(applied).workbook?.worksheets?.worksheet)[0]
+        : undefined;
+      const target = normalizeArray(sheetData?.table?.view?.['datasource-dependencies']).find(
+        (dep) => dep['@_datasource'] === 'Superstore',
+      );
+      return {
+        body,
+        injected: xml,
+        sheetXml,
+        columns: normalizeArray(target?.column),
+        instances: normalizeArray(target?.['column-instance']),
+      };
+    }
+
+    it.each([
+      { kind: 'direct', field: 'Metric', sheet: ranking },
+      { kind: 'indirect', field: 'Offset', sheet: ranking },
+      {
+        kind: 'bare',
+        field: 'Metric',
+        sheet: ranking.replace(
+          block,
+          block +
+            metric +
+            " /><column-instance column='[Calculation_42]' derivation='User' name='[usr:Calculation_42:qk]' pivot='key' type='quantitative' />",
+        ),
+      },
+    ])('keeps the default sort for table calculations ($kind)', async ({ field, sheet }) => {
+      const { body, sheetXml } = await bindField({
+        formula: running,
+        field,
+        sheet,
+        extra: offset('[Calculation_42]+1'),
+      });
+      expect(body.warnings ?? []).toContainEqual(
+        expect.stringMatching(/sort splice failed: .*table calculation/),
+      );
+      expect(sheetXml).toContain(defaultSort);
+      expect(sheetXml.match(/<computed-sort /g)).toHaveLength(1);
+    });
+
+    it.each(['sort', 'filter'])('reuses escaped declarations for %s', async (purpose) => {
+      const column =
+        "<column name='[A&amp;B]' role='measure' type='quantitative' datatype='real' />";
+      const instance =
+        "<column-instance column='[A&amp;B]' derivation='Sum' name='[sum:A&amp;B:qk]' pivot='key' type='quantitative' />";
+      const { sheetXml, columns, instances } = await bindField({
+        field: 'A&B',
+        filter: purpose === 'filter',
+        extra: column,
+        sheet: ranking.replace(block, block + column + instance),
+      });
+      expect(columns.filter((col) => col['@_name'] === '[A&B]')).toHaveLength(1);
+      expect(instances.filter((ci) => ci['@_name'] === '[sum:A&B:qk]')).toHaveLength(1);
+      expect(sheetXml).toContain(
+        purpose === 'sort'
+          ? "using='[Superstore].[sum:A&amp;B:qk]'"
+          : "column='[Superstore].[sum:A&amp;B:qk]'",
+      );
+    });
+
+    it.each(['populated', 'empty'])(
+      'declares a filter in the %s target after a foreign block',
+      async (kind) => {
+        const foreign = `<datasource-dependencies datasource='Other'>
+            <column-instance column='[Sales]' name='[sum:Sales:qk]' />
+          </datasource-dependencies>`;
+        const sheet =
+          kind === 'empty'
+            ? ranking.replace(
+                /<datasource-dependencies[\s\S]*?<\/datasource-dependencies>/,
+                block + '</datasource-dependencies>',
+              )
+            : ranking;
+        const { sheetXml } = await bindField({
+          field: 'Profit',
+          filter: true,
+          sheet: sheet.replace(block, foreign + block),
+        });
+        expect(sheetXml).toContain(foreign);
+        const target = sheetXml.split(block)[1].split('</datasource-dependencies>')[0];
+        expect(target).toContain("name='[Profit]'");
+        expect(target).toContain("name='[sum:Profit:qk]'");
+      },
+    );
+
+    it.each(['missing', 'self-closing'])('refuses a %s target block', async (kind) => {
+      const sheet = ranking.replace(
+        block,
+        (kind === 'missing' ? '' : "<datasource-dependencies datasource='Superstore' />") +
+          "<datasource-dependencies datasource='Other'>",
+      );
+      const { body } = await bindField({ field: 'Profit', filter: true, sheet });
+      expect(body.warnings ?? []).toContainEqual(
+        'filter splice skipped: could not declare filter field "Profit" in datasource-dependencies',
+      );
+    });
+
+    it('sorts by a workbook aggregate', async () => {
+      const { sheetXml } = await bindField();
+      expect(sheetXml).toContain("using='[Superstore].[usr:Calculation_42:qk]'");
+    });
+
+    it('copies the aggregate and its local inputs once', async () => {
+      const { columns } = await bindField();
+      expect(
+        columns.find((col) => col['@_name'] === '[Calculation_42]')?.calculation?.['@_formula'],
+      ).toBe(ratio);
+      for (const name of ['[Sales]', '[Profit]', '[Calculation_42]']) {
+        expect(columns.filter((col) => col['@_name'] === name)).toHaveLength(1);
+      }
+    });
+
+    it('keeps a row calculation bare with top_n', async () => {
+      const { sheetXml } = await bindField({
+        formula: '[Sales]*[Parameters].[Scale]',
+        sheet: ranking
+          .replace(/<column caption='Sales'[^>]*\/>/, '')
+          .replaceAll('[Sales]', '[Calculation_42]')
+          .replaceAll('sum:Sales:', 'sum:Calculation_42:'),
+        top_n: 3,
+      });
+      expect(sheetXml).toContain("using='[Superstore].[sum:Calculation_42:qk]'");
+      expect(sheetXml).toContain("count='3'");
+      expect(sheetXml).not.toContain('<calculation ');
+    });
+
+    it('preserves the top_n refusal for a User sort', async () => {
+      const { body, sheetXml } = await bindField({ top_n: 3 });
+      expect(body.apply_error).toBe(
+        'top_n splice failed: the worksheet uses a calculated field (derivation="User"); Top-N over calcs is out of scope for this refinement.',
+      );
+      expect(sheetXml).toBe('');
+    });
+
+    it('round trips formula text without copying qualified inputs', async () => {
+      const formula =
+        'IF SUM([Sales]) &lt; 2 THEN &quot;A&amp;B&quot;&#10;ELSE &apos;C&apos; END + [Parameters].[Scale] + [Other].[Profit]';
+      const { columns } = await bindField({
+        formula,
+        extra: "<column name='[Scale]' role='measure' type='quantitative' datatype='real' />",
+      });
+      expect(
+        columns.find((col) => col['@_name'] === '[Calculation_42]')?.calculation?.['@_formula'],
+      ).toBe(decodeXmlEntities(formula));
+      expect(columns.map((col) => col['@_name'])).not.toContain('[Profit]');
+      expect(columns.map((col) => col['@_name'])).not.toContain('[Scale]');
+    });
+
+    it.each([
+      { kind: 'a backslash string', formula: 'IF MIN([Region]) = "\\" THEN [Calculation_42] END' },
+      { kind: 'a U+2028 comment end', formula: 'MIN([Sales]) // note&#x2028;+ [Calculation_42]' },
+      { kind: 'a U+0085 comment end', formula: 'MIN([Sales]) // note&#x85;+ [Calculation_42]' },
+      { kind: 'a U+2029 comment end', formula: 'MIN([Sales]) // note&#x2029;+ [Calculation_42]' },
+    ])('follows an input after $kind', async ({ formula }) => {
+      const { body, sheetXml } = await bindField({
+        formula: running,
+        field: 'Offset',
+        extra: offset(formula),
+      });
+      expect(body.warnings ?? []).toContainEqual(
+        expect.stringMatching(/sort splice failed: .*table calculation/),
+      );
+      expect(sheetXml).toContain(defaultSort);
+    });
+
+    // The planner reads the sheet through a parser: raw line ends and tabs in an attribute are spaces.
+    it.each([
+      { kind: 'a raw LF', formula: 'MIN([Sales]) // x\n "&#10;+ [Calculation_42] // "' },
+      { kind: 'a raw CR', formula: 'MIN([Sales]) // x\r "&#10;+ [Calculation_42] // "' },
+      { kind: 'a raw CRLF', formula: 'MIN([Sales]) // x\r\n "&#10;+ [Calculation_42] // "' },
+      { kind: 'a raw tab in a name', formula: 'MIN([Sales]) + [C\t42]', input: '[C 42]' },
+      {
+        kind: 'a reference that decodes to another',
+        formula: 'MIN([Sales]) // &#x26;#10; "&#10;+ [Calculation_42] // "',
+      },
+    ])('follows an input in a sheet formula with $kind', async ({ formula, input }) => {
+      const extra = input
+        ? `<column caption='C' datatype='real' name='${input}' role='measure' type='quantitative'><calculation class='tableau' formula='${running}' /></column>`
+        : '';
+      const { body, sheetXml } = await bindField({
+        formula: running,
+        field: 'Offset',
+        extra: offset('[Calculation_42]+1') + extra,
+        sheet: ranking.replace(block, block + offset(formula)),
+      });
+      expect(body.warnings ?? []).toContainEqual(
+        expect.stringMatching(/sort splice failed: .*table calculation/),
+      );
+      expect(sheetXml).toContain(defaultSort);
+    });
+
+    it.each([
+      { kind: 'has a space', sheet: ranking.replace(/(<\/datasource-dependencies)>/, '$1 >') },
+      {
+        kind: 'has a commented copy before it',
+        sheet: ranking.replace(block, `${block}<!-- ${close} -->`),
+      },
+      {
+        kind: 'has a CDATA copy before it',
+        sheet: ranking.replace(block, `${block}<![CDATA[${close}]]>`),
+      },
+      {
+        kind: 'is followed by a commented one',
+        sheet: ranking.replace(close, `${close}<!-- ${close} -->`),
+      },
+      {
+        kind: 'is followed by one in CDATA',
+        sheet: ranking.replace(close, `${close}<![CDATA[${close}]]>`),
+      },
+    ])('places a filter when the close tag $kind', async ({ sheet }) => {
+      const { body, sheetXml } = await bindField({ field: 'Profit', filter: true, sheet });
+      const live = sheetXml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g, '');
+      const filter = live.indexOf(
+        "<filter class='categorical' column='[Superstore].[sum:Profit:qk]'",
+      );
+      expect(body.warnings ?? []).toEqual([]);
+      expect(filter).toBeGreaterThan(live.lastIndexOf('</datasource-dependencies'));
+    });
+
+    it('places a filter in the sheet view, not a pane view', async () => {
+      const pane = "<view><breakdown value='auto' /></view>";
+      const { body, sheetXml } = await bindField({
+        field: 'Profit',
+        filter: true,
+        sheet: ranking.replace(
+          pane,
+          `<view>${block}<column-instance column='[Sales]' derivation='Sum' name='[sum:Sales:qk]' pivot='key' type='quantitative' />${close}<breakdown value='auto' /></view>`,
+        ),
+      });
+      const filter = sheetXml.indexOf(
+        "<filter class='categorical' column='[Superstore].[sum:Profit:qk]'",
+      );
+      expect(body.warnings ?? []).toEqual([]);
+      expect(filter).toBeGreaterThan(-1);
+      expect(filter).toBeLessThan(sheetXml.indexOf('<panes'));
+    });
+
+    it.each([
+      { kind: 'a pane view', sheetView: (view: string) => view },
+      { kind: 'a pane under a self-closed sheet view', sheetView: () => '<view />' },
+    ])('refuses a filter whose datasource block is only in $kind', async ({ sheetView }) => {
+      const sheetBlock = ranking.slice(
+        ranking.indexOf(block),
+        ranking.indexOf(close) + close.length,
+      );
+      const view = ranking.slice(
+        ranking.indexOf('<view>'),
+        ranking.indexOf('</view>') + '</view>'.length,
+      );
+      const parameters =
+        "<datasource-dependencies datasource='Parameters'><column name='[P]' datatype='integer' role='measure' type='quantitative' /></datasource-dependencies>";
+      const sheet = ranking
+        .replace(view, sheetView(view.replace(sheetBlock, parameters)))
+        .replace(
+          "<view><breakdown value='auto' /></view>",
+          `<view>${sheetBlock}<breakdown value='auto' /></view>`,
+        );
+      const { body } = await bindField({ field: 'Profit', filter: true, sheet });
+      expect(body.warnings ?? []).toContainEqual(
+        'filter splice skipped: could not declare filter field "Profit" in datasource-dependencies',
+      );
+    });
+
+    it('places a filter after the last dependency block', async () => {
+      const foreign = `<datasource-dependencies datasource='Other'>
+            <column-instance column='[Sales]' name='[sum:Sales:qk]' />
+          </datasource-dependencies>`;
+      const { sheetXml } = await bindField({
+        field: 'Profit',
+        filter: true,
+        sheet: ranking.replace(block, foreign + block),
+      });
+      const filter = sheetXml.indexOf(
+        "<filter class='categorical' column='[Superstore].[sum:Profit:qk]'",
+      );
+      expect(filter).toBeGreaterThan(sheetXml.lastIndexOf('</datasource-dependencies>'));
+    });
+
+    it('replaces only the bare declaration when its close tag has a space', async () => {
+      const keep =
+        "<column name='[Keep]' role='measure' type='quantitative' datatype='real'></column>";
+      const { columns } = await bindField({
+        sheet: ranking.replace(block, block + metric + '></column >' + keep),
+      });
+      expect(columns.filter((col) => col['@_name'] === '[Keep]')).toHaveLength(1);
+      const calcs = columns.filter((col) => col['@_name'] === '[Calculation_42]');
+      expect(calcs).toHaveLength(1);
+      expect(calcs[0].calculation?.['@_formula']).toBe(ratio);
+    });
+
+    it('declares a filter in a target block whose close tag has a space', async () => {
+      const foreign = `<datasource-dependencies datasource='Other'>
+            <column-instance column='[Sales]' name='[sum:Sales:qk]' />
+          </datasource-dependencies>`;
+      const { sheetXml } = await bindField({
+        field: 'Profit',
+        filter: true,
+        sheet: ranking.replace(
+          /<datasource-dependencies[\s\S]*?<\/datasource-dependencies>/,
+          block + '</datasource-dependencies >' + foreign,
+        ),
+      });
+      expect(sheetXml).toContain(foreign);
+      const target = sheetXml.split(block)[1].split('</datasource-dependencies')[0];
+      expect(target).toContain("name='[Profit]'");
+      expect(target).toContain("name='[sum:Profit:qk]'");
+    });
+
+    it('parses the workbook once for a sort and a filter', async () => {
+      const parse = vi.spyOn(DOMParser.prototype, 'parseFromString');
+      try {
+        const { columns, injected } = await bindField({
+          extra: offset('[Calculation_42]+1'),
+          options: { sort: { by: 'Metric', direction: 'asc' }, filters: [{ field: 'Offset' }] },
+        });
+        for (const name of ['[Calculation_42]', '[Calculation_43]']) {
+          expect(columns.filter((col) => col['@_name'] === name)).toHaveLength(1);
+        }
+        expect(parse.mock.calls.filter(([text]) => text === injected)).toHaveLength(1);
+      } finally {
+        parse.mockRestore();
+      }
+    });
   });
 
   it('auto_apply=true splices proposal top_n into the applied workbook XML', async () => {
