@@ -20,7 +20,7 @@ Talks to the running %product_name% instance through the External Client API.
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; omit if pinned or unique.
 
 ### `nameContains`
 

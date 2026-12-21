@@ -16,7 +16,7 @@ import {
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { objectIdParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { jsonToolResult } from '../../structuredContent.js';
 import { DesktopTool } from '../../tool.js';
 
@@ -35,8 +35,8 @@ export const worksheetAggregationSchema = z.enum([
 ]);
 
 export const buildWorksheetsFromTemplatesParamsSchema = {
-  session: z.string().optional().describe('Desktop PID.'),
-  templateName: z.string().trim().min(1).max(128).describe('Template ID.'),
+  session: sessionParam(),
+  templateName: z.string().trim().min(1).max(128).describe('Listed template name.'),
   title: z.string().trim().min(1).max(255).describe('Worksheet name.'),
   datasourceId: objectIdParam('datasource').trim().min(1).max(255),
   fieldMapping: z

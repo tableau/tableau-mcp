@@ -185,7 +185,7 @@ describe('applyWorksheetTool', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toEqual({
-      title: 'Artifact Sheet',
+      worksheetName: 'Artifact Sheet',
       worksheetId: 'artifact-sheet-uuid',
       applied: true,
       retrySafe: false,
@@ -532,7 +532,7 @@ describe('applyWorksheetTool', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toMatchObject({
-      title: 'Artifact Sheet',
+      worksheetName: 'Artifact Sheet',
       applied: true,
       retrySafe: false,
       verification: {
@@ -787,7 +787,7 @@ describe('applyWorksheetTool', () => {
 
     expect(Object.keys(JSON.parse(result.content[0].text))).toEqual([
       'message',
-      'title',
+      'worksheetName',
       'applied',
       'retrySafe',
       'verification',
@@ -1765,7 +1765,7 @@ describe('applyWorksheetTool', () => {
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       artifactId: 'artifact-1',
-      title: 'Artifact Sheet',
+      worksheetName: 'Artifact Sheet',
       worksheetId: 'artifact-sheet-uuid',
       applied: true,
       retrySafe: false,
@@ -1775,7 +1775,7 @@ describe('applyWorksheetTool', () => {
     // The text block is unchanged: it still carries only the artifact result body.
     expect(Object.keys(JSON.parse(result.content[0].text))).toEqual([
       'artifactId',
-      'title',
+      'worksheetName',
       'worksheetId',
       'applied',
       'retrySafe',
@@ -1788,7 +1788,7 @@ describe('applyWorksheetTool', () => {
     // it directs the agent to inspect the sheet and build a fresh artifact instead.
     expect(result.structuredContent).toMatchObject({
       artifactId: 'artifact-1',
-      title: 'Artifact Sheet',
+      worksheetName: 'Artifact Sheet',
       applied: true,
       retrySafe: false,
       verification: { ok: false, status: 'failed' },

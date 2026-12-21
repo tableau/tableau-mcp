@@ -60,8 +60,10 @@ describe('refresh-auto-updates', () => {
       });
       expect(parseResult(result)).toEqual({
         refreshed: true,
-        sheet: { id: WORKSHEET_ID, kind: 'worksheet' },
-        message: `Refreshed auto-updates for worksheet "${WORKSHEET_ID}".`,
+        sheetId: WORKSHEET_ID,
+        kind: 'worksheet',
+        sheetName: 'Sales by Region',
+        message: 'Refreshed auto-updates for worksheet "Sales by Region".',
       });
     } finally {
       await harness.close();
@@ -73,7 +75,7 @@ describe('refresh-auto-updates', () => {
     ['dashboard', 'Executive Dashboard', '/v0/workbook/dashboards/dash-exec:refreshNow'],
     ['storyboard', 'QBR Story', '/v0/workbook/storyboards/story-qbr:refreshNow'],
   ] as const)(
-    'falls back to a unique %s name after the id misses',
+    'falls back to a unique %s name when no id matches',
     async (kind, sheetId, resolvedRoute) => {
       const harness = await startHarness();
       try {
@@ -81,7 +83,6 @@ describe('refresh-auto-updates', () => {
 
         expect(result.isError).toBe(false);
         expect(refreshRequests(harness.server).map((request) => request.path)).toEqual([
-          `/v0/workbook/${kind}s/${encodeURIComponent(sheetId)}:refreshNow`,
           resolvedRoute,
         ]);
       } finally {
@@ -97,7 +98,7 @@ describe('refresh-auto-updates', () => {
 
       expect(result.isError).toBe(true);
       expect(errorText(result)).toContain('Worksheet "Executive Dashboard" was not found');
-      expect(refreshRequests(harness.server)).toHaveLength(1);
+      expect(refreshRequests(harness.server)).toHaveLength(0);
     } finally {
       await harness.close();
     }
@@ -246,7 +247,9 @@ function refreshRequests(server: MockExternalApiServer): RecordedRequest[] {
 
 type RefreshResult = {
   refreshed: boolean;
-  sheet: { id: string; kind: string };
+  sheetId: string;
+  kind: string;
+  sheetName: string;
   message: string;
 };
 

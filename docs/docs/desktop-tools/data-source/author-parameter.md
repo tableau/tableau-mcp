@@ -87,9 +87,9 @@ Id of the host datasource that should carry the Parameters dependency block. Whe
 :::note
 The host is a datasource other than Parameters.
 
-- An id that matches nothing is refused with `Datasource "<name>" was not found. Candidates: <names>`.
-- A caption shared by more than one datasource is refused with `Datasource caption "<name>" is ambiguous. Pass the datasourceId: <names>`.
-- When `datasourceId` is omitted and more than one non-Parameters datasource is present, the tool refuses with `Multiple datasources found; specify datasourceId. Candidates: <names>`.
+- An id that matches nothing is refused with `Datasource "<datasourceId>" was not found. Candidates: <caption (id)>`.
+- A caption shared by more than one datasource is refused with `Datasource caption "<caption>" is ambiguous. Pass one of these datasourceIds: <caption (id)>`.
+- When `datasourceId` is omitted and more than one non-Parameters datasource is present, the tool refuses with `Multiple datasources found; specify datasourceId. Candidates: <caption (id)>`.
 - When the workbook has no non-Parameters datasource, the tool refuses with `No non-Parameters datasource found.`
 :::
 

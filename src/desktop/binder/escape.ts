@@ -2,7 +2,7 @@
 //
 // `bindTemplate()` returns `title` (proposal/caller-controlled), the
 // `templateParameters.DATASOURCE`, and every `fieldMapping` VALUE (both
-// workbook-controlled), and `APPLY_INSTRUCTION` tells the consuming agent to substitute
+// workbook-controlled), and the consumer substitutes
 // them VERBATIM into single-quoted template XML attributes (`name='{{TITLE}}'`,
 // `datasource name='{{DATASOURCE}}'`). Unescaped, a workbook datasource named
 // `Evil'/><datasource name='pwn` or a hostile title breaks out of the attribute and

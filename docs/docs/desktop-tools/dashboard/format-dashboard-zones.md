@@ -106,7 +106,7 @@ Each of these is checked before the dashboard is read, except the last, which is
 <hr />
 
 ### `session`
-Session ID of the target %product_name% session; optional if pinned or unique. Type: string. When omitted, the session is resolved automatically (for example, when exactly one %product_name% instance is connected or a session has been pinned).
+Session ID of the target %product_name% session; omit if pinned or unique. Type: string. When omitted, the session is resolved automatically (for example, when exactly one %product_name% instance is connected or a session has been pinned).
 
 #### Example
 

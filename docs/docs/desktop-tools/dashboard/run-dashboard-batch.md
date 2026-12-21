@@ -192,7 +192,7 @@ Whether to delete and rebuild a dashboard that already has this `dashboardName`.
       "artifactId": "artifact-1",
       "state": "applied",
       "retrySafe": false,
-      "title": "Profit Trend",
+      "worksheetName": "Profit Trend",
       "worksheetId": "{9B1E4D7A-2C3F-4E5A-8B6C-7D0E1F2A3B4C}",
       "verification": { "ok": true, "status": "passed" }
     },
@@ -203,7 +203,7 @@ Whether to delete and rebuild a dashboard that already has this `dashboardName`.
       "dashboardId": "{4C8D2E6F-7A1B-4C3D-9E5F-0A2B4C6D8E1F}",
       "state": "applied",
       "retrySafe": false,
-      "worksheets": ["Sales by Region", "Profit Trend"],
+      "worksheetNames": ["Sales by Region", "Profit Trend"],
       "worksheetIds": [
         "{6A2F0C1E-5B7D-4E3A-9C1F-2D8B4E6A7C90}",
         "{9B1E4D7A-2C3F-4E5A-8B6C-7D0E1F2A3B4C}"

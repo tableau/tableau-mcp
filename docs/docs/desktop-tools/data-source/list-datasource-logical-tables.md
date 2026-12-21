@@ -33,4 +33,4 @@ A value that matches more than one datasource is refused because that datasource
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; omit if pinned or unique.

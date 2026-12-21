@@ -20,7 +20,7 @@ Talks to the open %product_name% workbook through the External Client API.
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; omit if pinned or unique.
 
 ### `worksheetId`
 

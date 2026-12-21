@@ -61,7 +61,7 @@ An artifact is single-use and belongs to the %product_name% session it was built
 
 Exact template binding to build and apply in this call (_available September 2026 and later_). Supplying it selects the template-plan apply. It cannot be combined with `artifactId`, `worksheetFile`, or `worksheetId`. Nested fields:
 
-- `templateName` — worksheet template id. Range: 1-128 characters.
+- `templateName` — template from `list-templates`. Range: 1-128 characters.
 - `title` — worksheet name to create. Range: 1-255 characters.
 - `datasourceId` — live datasource id. Range: 1-255 characters.
 - `fieldMapping` — object mapping each template slot id to a live field reference.
@@ -151,7 +151,7 @@ In a cached-file apply, the resolved session must match the session that produce
 ```json
 {
   "message": "Successfully applied worksheet update for \"Sales by Region\". The worksheet has been updated.\n\nHOST VERIFICATION — verified: preflight clean · apply completed · readback clean. No host evidence of any workbook problem beyond the findings listed above — do not report unlisted issues.",
-  "title": "Sales by Region",
+  "worksheetName": "Sales by Region",
   "applied": true,
   "retrySafe": false,
   "verification": { "ok": true, "status": "passed" }
@@ -163,7 +163,7 @@ In a cached-file apply, the resolved session must match the session that produce
 ```json
 {
   "message": "Successfully applied worksheet update for \"Sales by Region\". The worksheet has been updated.\n\nHOST VERIFICATION — unverified: preflight clean · apply completed · readback unavailable. Do not claim the change is confirmed; report only the evidence above.",
-  "title": "Sales by Region",
+  "worksheetName": "Sales by Region",
   "applied": true,
   "retrySafe": false,
   "verification": {
@@ -181,7 +181,7 @@ An artifact apply reports the artifact it consumed, the %ecapi_name% id of the w
 ```json
 {
   "artifactId": "8f1c2b90-3f5a-4a2e-9c7d-16a0b8e4f2d1",
-  "title": "Revenue by Segment",
+  "worksheetName": "Revenue by Segment",
   "worksheetId": "{3B9D7E21-5C4A-4F8E-A1D2-7E6F5C4B3A29}",
   "applied": true,
   "retrySafe": false,

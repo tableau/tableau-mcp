@@ -159,28 +159,11 @@ export type DeclineReason = {
   detail: string;
 };
 
-/**
- * The tier-1 default APPLY chain is WORKSHEET-LEVEL (live-proven 2026-07-04):
- * create a sheet and apply the substituted template worksheet FRAGMENT — smaller,
- * faster, and free of the whole-workbook round-trip risk (the workbook path had an
- * entity-corruption bug). `args` (InjectTemplateArgs) still carries everything the
- * apply needs — `{templateName, title, fieldMapping,
- * templateParameters:{DATASOURCE}}` — so `apply_hint` names the apply route
- * and `apply_instruction` is the one-line how-to. No apply is implemented
- * here; the binder only produces the validated args + the routing hint.
- */
-export type ApplyHint = 'worksheet-path';
-export const APPLY_HINT: ApplyHint = 'worksheet-path';
-export const APPLY_INSTRUCTION =
-  'Worksheet-path (tier-1 default): create a sheet with add-worksheet, substitute the template worksheet fragment using templateParameters + fieldMapping, then apply-worksheet (no whole-workbook round-trip). NOTE: title, templateParameters.DATASOURCE, and every fieldMapping value are already XML-escaped for verbatim substitution into (single- or double-quoted) XML attributes — substitute them as-is; do NOT escape them again.';
-
 export type BinderResult =
   | {
       status: 'bound';
       args: InjectTemplateArgs;
       usedLlm: boolean;
-      apply_hint: ApplyHint;
-      apply_instruction: string;
       /** Advisory avoid_when cautions matching the ask; present only when non-empty. Never blocks. */
       warnings?: string[];
       /** Cardinality legibility hints; shown to the agent but never gate coverage or completion. */
@@ -586,8 +569,6 @@ function validateAndBuild(
     status: 'bound',
     args,
     usedLlm: usedLlm,
-    apply_hint: APPLY_HINT,
-    apply_instruction: APPLY_INSTRUCTION,
     ...(warnings.length > 0 ? { warnings } : {}),
     ...(v.advisories && v.advisories.length > 0 ? { advisories: v.advisories } : {}),
   };

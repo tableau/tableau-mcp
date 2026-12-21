@@ -23,7 +23,7 @@ import { jsonToolResult } from '../../structuredContent.js';
 import { DesktopTool } from '../../tool.js';
 
 const paramsSchema = {
-  query: z.string().trim().min(1).max(256).optional().describe('Search template IDs.'),
+  query: z.string().trim().min(1).max(256).optional().describe('Search templates.'),
   cursor: z.string().max(255).optional().describe('Previous nextCursor.'),
   limit: z.number().int().min(1).max(50).optional().describe('Page size; default 20, max 50.'),
   includeSlots: z.boolean().optional().describe('Include slots; limit must be 1.'),

@@ -142,7 +142,8 @@ describe('show-me tool', () => {
       expect(resultBody(result)).toMatchObject({
         showMeRequested: true,
         operationStatus: 'completed',
-        worksheet: { id: WORKSHEET_ID, name: WORKSHEET_NAME },
+        worksheetId: WORKSHEET_ID,
+        worksheetName: WORKSHEET_NAME,
       });
     } finally {
       await harness.close();

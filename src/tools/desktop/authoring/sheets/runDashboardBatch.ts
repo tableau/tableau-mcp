@@ -122,7 +122,7 @@ type StepReceipt =
       artifactId: string;
       state: 'applied';
       retrySafe: false;
-      title: string;
+      worksheetName: string;
       worksheetId?: string;
       verification: ReadbackVerificationResult;
     }
@@ -133,7 +133,7 @@ type StepReceipt =
       state: 'failed' | 'unknown';
       retrySafe: boolean;
       error?: string;
-      title?: string;
+      worksheetName?: string;
       verification?: ReadbackVerificationResult;
     }
   | {
@@ -143,7 +143,7 @@ type StepReceipt =
       dashboardId?: string;
       state: 'applied';
       retrySafe: false;
-      worksheets: string[];
+      worksheetNames: string[];
       worksheetIds?: string[];
       replaced: boolean;
       verification: { status: 'passed'; issues: [] };
@@ -932,7 +932,7 @@ export const getRunDashboardBatchTool = (
                   artifactId,
                   state: 'applied',
                   retrySafe: false,
-                  title: worksheetTitle,
+                  worksheetName: worksheetTitle,
                   ...(worksheetId ? { worksheetId } : {}),
                   verification: worksheetVerification,
                 };
@@ -945,7 +945,7 @@ export const getRunDashboardBatchTool = (
               ...(dashboardId ? { dashboardId } : {}),
               state: 'applied',
               retrySafe: false,
-              worksheets: worksheetNames,
+              worksheetNames,
               ...(worksheetIds.every((id) => id !== undefined)
                 ? { worksheetIds: worksheetIds as string[] }
                 : {}),
@@ -1112,7 +1112,7 @@ function unknownBatch({
       artifactId,
       state: 'unknown',
       retrySafe: false,
-      title: reservations[index]?.artifact.title,
+      worksheetName: reservations[index]?.artifact.title,
       ...(item ? { verification: boundedVerification(item.verification) } : {}),
     };
   });

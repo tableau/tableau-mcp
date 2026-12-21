@@ -71,7 +71,9 @@ export const getReloadExtensionsTool = (
           return new Ok(
             commandOk(
               {
-                sheet: { id: ref.id, kind: ref.kind, name: previousName },
+                sheetId: ref.id,
+                kind: ref.kind,
+                sheetName: previousName,
                 message: `${subject}.`,
               },
               result.value,

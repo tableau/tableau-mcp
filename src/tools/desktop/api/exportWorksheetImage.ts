@@ -14,7 +14,7 @@ import {
 } from './exportSheetImageResult.js';
 
 const paramsSchema = {
-  session: z.string().optional().describe('Session ID; optional if pinned or unique.'),
+  session: z.string().optional().describe('Session ID; omit if pinned or unique.'),
   worksheetId: objectIdParam('worksheet'),
   filePath: z
     .string()

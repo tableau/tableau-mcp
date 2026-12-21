@@ -59,7 +59,7 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ## Notes and caveats
 
-- **`deleted` is true only when the deletion has completed.** The result also includes `sheet` (`id`, `kind`, and `name` as it was before the call) and a `message`. When %product_name% accepts the request before the change has settled, `deleted` is `false` and the message says the deletion was requested and is still being applied, rather than claiming it finished.
+- **`deleted` is true only when the deletion has completed.** The result also includes `sheetId`, `kind`, `sheetName` (the name before the call) and a `message`. When %product_name% accepts the request before the change has settled, `deleted` is `false` and the message says the deletion was requested and is still being applied, rather than claiming it finished.
 
 ## Example results
 
@@ -68,7 +68,9 @@ With no `session` given and no %product_name% instance running, or more than one
 ```json
 {
   "deleted": true,
-  "sheet": { "id": "sheet-sales", "kind": "worksheet", "name": "Sales by Region" },
+  "sheetId": "sheet-sales",
+  "kind": "worksheet",
+  "sheetName": "Sales by Region",
   "message": "Deleted worksheet \"Sales by Region\"."
 }
 ```
@@ -78,7 +80,9 @@ With no `session` given and no %product_name% instance running, or more than one
 ```json
 {
   "deleted": true,
-  "sheet": { "id": "dash-exec", "kind": "dashboard", "name": "Executive Dashboard" },
+  "sheetId": "dash-exec",
+  "kind": "dashboard",
+  "sheetName": "Executive Dashboard",
   "message": "Deleted dashboard \"Executive Dashboard\"."
 }
 ```
@@ -88,7 +92,9 @@ With no `session` given and no %product_name% instance running, or more than one
 ```json
 {
   "deleted": true,
-  "sheet": { "id": "story-qbr", "kind": "storyboard", "name": "QBR Story" },
+  "sheetId": "story-qbr",
+  "kind": "storyboard",
+  "sheetName": "QBR Story",
   "message": "Deleted storyboard \"QBR Story\"."
 }
 ```
@@ -98,7 +104,9 @@ With no `session` given and no %product_name% instance running, or more than one
 ```json
 {
   "deleted": false,
-  "sheet": { "id": "sheet-sales", "kind": "worksheet", "name": "Sales by Region" },
+  "sheetId": "sheet-sales",
+  "kind": "worksheet",
+  "sheetName": "Sales by Region",
   "message": "Refused: \"Sales by Region\" is the only worksheet in the workbook and Tableau workbooks must keep at least one. Create another worksheet first, then delete this one. Nothing was deleted."
 }
 ```
@@ -108,7 +116,9 @@ With no `session` given and no %product_name% instance running, or more than one
 ```json
 {
   "deleted": false,
-  "sheet": { "id": "sheet-sales", "kind": "worksheet", "name": "Sales by Region" },
+  "sheetId": "sheet-sales",
+  "kind": "worksheet",
+  "sheetName": "Sales by Region",
   "message": "Requested deletion of worksheet \"Sales by Region\"; Desktop is still applying it."
 }
 ```

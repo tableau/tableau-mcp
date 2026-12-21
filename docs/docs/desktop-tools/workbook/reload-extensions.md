@@ -30,4 +30,4 @@ A storyboard id is refused. The tool reports that the sheet is a storyboard; ext
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; omit if pinned or unique.

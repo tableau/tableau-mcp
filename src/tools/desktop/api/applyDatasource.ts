@@ -69,7 +69,7 @@ export const getApplyDatasourceTool = (
 
           const datasource = await resolveDatasourceRef({
             session,
-            datasourceName: datasourceId,
+            datasourceId,
             extra,
           });
           if (datasource.isErr()) {

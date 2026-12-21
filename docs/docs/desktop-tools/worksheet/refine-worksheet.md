@@ -117,14 +117,14 @@ Each operation has a matching argument below (enforced by the tool, not the JSON
 
 ### `sortDirection`
 
-**Applies to the `sortDirection` operation.** An object (numeric `DESC` = largest first):
+**Applies to the `sortDirection` operation.** An object (numeric `desc` = largest first):
 
-- `direction` — `"ASC"` or `"DESC"`, applied to the worksheet's existing sort.
+- `direction` — `"asc"` or `"desc"`, applied to the worksheet's existing sort.
 
 #### Example
 
 ```json
-{ "sortDirection": { "direction": "DESC" } }
+{ "sortDirection": { "direction": "desc" } }
 ```
 
 :::note

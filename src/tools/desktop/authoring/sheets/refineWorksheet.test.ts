@@ -233,7 +233,7 @@ describe('refineWorksheetTool — instance', () => {
     expect(paramsSchema.preset.safeParse('strong').success).toBe(false);
     expect(paramsSchema.preset.description).toContain('roundBar');
     expect(paramsSchema.preset.description).toContain('roundStackedBar');
-    expect(paramsSchema.sortDirection.description).toContain('numeric DESC=largest');
+    expect(paramsSchema.sortDirection.description).toContain('numeric desc=largest');
     expect(paramsSchema.direction.description).toContain('numeric desc=largest');
     expect(tool.annotations).toMatchObject({
       readOnlyHint: false,
@@ -896,7 +896,7 @@ describe('refineWorksheetTool — sortDirection happy path', () => {
     const result = await getToolResult({
       worksheetId: SALES_BY_REGION_ID,
       operation: 'sortDirection',
-      sortDirection: { direction: 'ASC' },
+      sortDirection: { direction: 'asc' },
     });
 
     expect(result.isError).toBe(false);
@@ -974,7 +974,7 @@ describe('refineWorksheetTool — sortByField happy path', () => {
     );
   });
 
-  it('honors nested sortDirection.direction=DESC on sortByField (not a silent ASC default)', async () => {
+  it('honors nested sortDirection.direction=desc on sortByField (not a silent ASC default)', async () => {
     // The model's natural shape passes sortDirection:{direction:"DESC"} with no
     // flat `direction`. Before the fix, that nested direction was dropped, the sort defaulted
     // to ASC, and the tool FALSELY confirmed success on the wrong direction. It must now apply
@@ -984,7 +984,7 @@ describe('refineWorksheetTool — sortByField happy path', () => {
       worksheetId: SALES_BY_REGION_ID,
       operation: 'sortByField',
       sortByField: 'display_order',
-      sortDirection: { direction: 'DESC' },
+      sortDirection: { direction: 'desc' },
     });
 
     expect(result.isError).toBe(false);
@@ -1004,7 +1004,7 @@ describe('refineWorksheetTool — sortByField happy path', () => {
       operation: 'sortByField',
       sortByField: 'display_order',
       direction: 'asc',
-      sortDirection: { direction: 'DESC' },
+      sortDirection: { direction: 'desc' },
     });
 
     expect(result.isError).toBe(false);
@@ -1033,7 +1033,7 @@ describe('refineWorksheetTool — sortByField wrong-direction (no false success)
       worksheetId: SALES_BY_REGION_ID,
       operation: 'sortByField',
       sortByField: 'display_order',
-      sortDirection: { direction: 'DESC' },
+      sortDirection: { direction: 'desc' },
     });
     await vi.advanceTimersByTimeAsync(8 * 250);
     const result = await resultPromise;
@@ -1693,7 +1693,7 @@ it('propagates session-fatal refinement confirmation instead of a skipped verifi
   const result = await getToolResult({
     worksheetId: SALES_BY_REGION_ID,
     operation: 'sortDirection',
-    sortDirection: { direction: 'ASC' },
+    sortDirection: { direction: 'asc' },
   });
   expect(result.isError).toBe(true);
   expect(JSON.stringify(result)).toContain('restart Tableau Desktop');
@@ -1717,7 +1717,7 @@ async function getToolResult({
   worksheetId: string;
   operation: 'topN' | 'sortDirection' | 'sortByField' | 'markType' | 'roundBar' | 'roundStackedBar';
   topN?: { n: number; end?: 'top' | 'bottom' };
-  sortDirection?: { direction: 'ASC' | 'DESC' };
+  sortDirection?: { direction: 'asc' | 'desc' };
   targetField?: string;
   sortByField?: string;
   direction?: 'asc' | 'desc';

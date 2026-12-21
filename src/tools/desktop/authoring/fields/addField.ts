@@ -26,7 +26,7 @@ import {
 } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import { getExceptionMessage } from '../../../../utils/getExceptionMessage.js';
-import { objectIdParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { jsonToolResult, prefillNextAction, withNextAction } from '../../structuredContent.js';
 import { DesktopTool } from '../../tool.js';
 import { refreshWorkbookCache } from './refreshWorkbookCache.js';
@@ -95,10 +95,7 @@ function columnRefRejection(columnRef: string, workbookXml: string | undefined):
 // session='pinned' / session omitted / session='x' against a contract no value satisfied:
 // 69 failed add-field calls, 591 seconds, one killed conversation.
 const paramsSchema = {
-  session: z
-    .string()
-    .optional()
-    .describe('Desktop process ID; omit to use the pinned or only running instance.'),
+  session: sessionParam(),
   worksheetId: objectIdParam('worksheet').optional(),
   worksheetFile: z.string().optional().describe('Cached path; omit to reuse the edit buffer.'),
   target: z.enum(FIELD_TARGETS).describe('Rows shelf, cols shelf, or a mark encoding.'),

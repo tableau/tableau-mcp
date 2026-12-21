@@ -83,7 +83,8 @@ Each name has to match a column the worksheet returned. A name that matches more
 
 ```json
 {
-  "worksheet": { "id": "sheet-sales", "name": "Sales by Region" },
+  "worksheetId": "sheet-sales",
+  "worksheetName": "Sales by Region",
   "maxRows": 50,
   "shape": "2 rows x 2 columns",
   "rowOrder": {

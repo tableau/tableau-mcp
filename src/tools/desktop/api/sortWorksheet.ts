@@ -159,7 +159,8 @@ export const getSortWorksheetTool = (
             return new Ok(
               commandOk(
                 {
-                  worksheet: { id: resolvedResult.value.id, name: worksheetName },
+                  worksheetId: resolvedResult.value.id,
+                  worksheetName,
                   fieldName: column,
                   message: `${subject}.${note}`,
                 },

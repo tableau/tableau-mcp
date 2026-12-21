@@ -809,7 +809,7 @@ describe('run-dashboard-batch transactional apply', () => {
         artifactId: 'a1',
         state: 'unknown',
         retrySafe: false,
-        title: 'New A',
+        worksheetName: 'New A',
       };
       const preflightSkipped = {
         index: 0,

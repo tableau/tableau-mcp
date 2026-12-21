@@ -19,7 +19,7 @@ import {
 import { log } from '../../../../logging/logger.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import { getExceptionMessage } from '../../../../utils/getExceptionMessage.js';
-import { objectIdParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import { refreshWorkbookCache } from './refreshWorkbookCache.js';
 
@@ -33,10 +33,7 @@ const paramsSchema = {
     .describe('Cached workbook path returned by field resolution; omit to read the workbook live.'),
   query: z.string().describe('Field name to resolve, as the user said it.'),
   datasourceId: objectIdParam('datasource').optional(),
-  session: z
-    .string()
-    .optional()
-    .describe('Desktop process ID; omit to use the pinned or only running instance.'),
+  session: sessionParam(),
 };
 
 type ResolvedFieldCandidate = Omit<FieldCandidate, 'datasource'> & { datasourceId: string };

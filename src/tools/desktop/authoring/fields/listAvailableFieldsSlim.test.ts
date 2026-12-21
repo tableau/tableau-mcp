@@ -56,7 +56,7 @@ describe('listAvailableFieldsSlim', () => {
     expect(projectListAvailableFieldsSlim(fields)).toEqual({
       datasources: [
         {
-          datasource: 'Sample - Superstore',
+          datasourceId: 'Sample%20-%20Superstore',
           fieldTables: {},
           measures: [
             ['Profit', 'Profit', 'Sum', 'base'],
@@ -159,7 +159,7 @@ describe('listAvailableFieldsSlim', () => {
     if (result.isErr()) throw result.error;
     expect(result.value.datasources).toEqual([
       expect.objectContaining({
-        datasource: 'federated.abc123',
+        datasourceId: 'federated.abc123',
         name: 'Sample - Superstore',
         luid: 'luid-superstore',
       }),
@@ -235,7 +235,7 @@ describe('listAvailableFieldsSlim', () => {
     expect(result.isOk()).toBe(true);
     if (result.isErr()) throw result.error;
     expect(result.value.datasources).toEqual([
-      expect.objectContaining({ datasource: 'Finance', luid: 'luid-finance' }),
+      expect.objectContaining({ datasourceId: 'Finance', luid: 'luid-finance' }),
     ]);
   });
 

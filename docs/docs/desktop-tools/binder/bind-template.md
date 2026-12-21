@@ -189,10 +189,10 @@ The id of the datasource to bind on, and the calc source when authoring pre-bind
 `datasourceId` is resolved before any calculation is authored. A follow-up for the same ask must keep the datasource already retained, including a confirmed large-pie resubmit. When `calcs` is set and `datasourceId` is omitted, the calculation authoring chooses the target and refuses if it cannot.
 
 - `datasourceId "<value>" not found or ambiguous in the workbook; pass the datasource id`
-- `datasourceId must match the retained bind-template datasource "<name>"`
-- `Multiple datasources found; specify datasourceId. Candidates: <names>.` — `calcs` is set, `datasourceId` is omitted, and more than one datasource other than `Parameters` exists. The message lists up to five names
+- `datasourceId must match the retained bind-template datasource id "<id>"`
+- `Multiple datasources found; specify datasourceId. Candidates: <caption (id)>` — `calcs` is set, `datasourceId` is omitted, and more than one datasource other than `Parameters` exists. The message lists up to five datasources, each as its caption and id
 - `No non-Parameters datasource found.` — `calcs` is set and the workbook has no datasource other than `Parameters`
-- `Datasource "<name>" was not found. Candidates: <names>.` and `Datasource caption "<caption>" is ambiguous. Pass the datasourceId: <names>.` — the calculation-authoring helper's wording when it is given a name directly. This tool resolves `datasourceId` first and uses the `not found or ambiguous` message above
+- `Datasource "<datasourceId>" was not found. Candidates: <caption (id)>` and `Datasource caption "<caption>" is ambiguous. Pass one of these datasourceIds: <caption (id)>` — the calculation-authoring helper's wording when it is given a name directly. This tool resolves `datasourceId` first and uses the `not found or ambiguous` message above
 :::
 
 <hr />

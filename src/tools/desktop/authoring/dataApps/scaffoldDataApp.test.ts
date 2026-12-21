@@ -220,7 +220,7 @@ describe('scaffold-data-app tool', () => {
     const result = await callback(
       {
         session: undefined,
-        datappName: 'Sales Demo',
+        dataAppName: 'Sales Demo',
         worksheetId: '{SHEET-GUID-1}',
         datasourceId: 'Sales%20West',
       },

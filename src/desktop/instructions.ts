@@ -92,11 +92,11 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     trigger:
       'a request for slight rounded outer corners on a compatible ordinary vertical or horizontal simple or stacked bar chart',
     action:
-      'New chart: follow plain-chart to build it, then call refine-worksheet on its returned worksheet. Existing or just-built compatible bar: call refine-worksheet directly. Use operation=roundBar and preset=subtle. It rebuilds compatible bars as Polygon geometry, not a native Bar corner property. Grouped, dual-axis, and specialty bars are outside this route; report a refusal and stop. Only accepts plain same-dashboard filter actions proven unrelated to this sheet; other actions remain refused. If refine refuses a workbook with actions, stop. Dashboard object/container radius stays with the separate dashboard rounded-corners route. After success require programmatic structure and summary readback, plus the worksheet caption or preserved caption suppression state and alt text; manually inspect rendered bar geometry; disclose that Data Guide and View Data may show internal polygon helper fields. Do not fall back to shell commands or raw whole-workbook XML.',
-    toolSequence: ['refine-worksheet'],
+      'New chart: follow the single-view visualization route to build it, then call refine-worksheet on its returned worksheet. Existing or just-built compatible bar: call refine-worksheet directly. Use operation=roundBar and preset=subtle. It rebuilds compatible bars as Polygon geometry, not a native Bar corner property. Grouped, dual-axis, and specialty bars are outside this route; report a refusal and stop. Only accepts plain same-dashboard filter actions proven unrelated to this sheet; other actions remain refused. If refine refuses a workbook with actions, stop. Dashboard object/container radius uses format-dashboard-zones. After success require programmatic structure and summary readback, plus the worksheet caption or preserved caption suppression state and alt text; manually inspect rendered bar geometry; disclose that Data Guide and View Data may show internal polygon helper fields. Do not fall back to shell commands or raw whole-workbook XML.',
+    toolSequence: ['refine-worksheet', 'format-dashboard-zones'],
     stopConditions: [
       'If refine refuses a workbook with actions, stop',
-      'Dashboard object/container radius stays with the separate dashboard rounded-corners route',
+      'Dashboard object/container radius uses format-dashboard-zones',
       'Do not fall back to shell commands or raw whole-workbook XML',
     ],
     requiredEvidence: [

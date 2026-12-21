@@ -118,7 +118,8 @@ export const getShowMeTool = (server: DesktopMcpServer): DesktopTool<typeof para
                     {
                       showMeRequested: true,
                       operationStatus: result.value.status,
-                      worksheet: { id, name },
+                      worksheetId: id,
+                      worksheetName: name,
                       showMeType,
                       message: `${subject}.${note}`,
                     },

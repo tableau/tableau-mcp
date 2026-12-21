@@ -28,7 +28,7 @@ Worksheet id.
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; omit if pinned or unique.
 
 ### `datasourceId`
 

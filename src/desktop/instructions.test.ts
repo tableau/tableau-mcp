@@ -53,7 +53,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(routeIds.indexOf('rounded-bar')).toBeLessThan(routeIds.indexOf('plain-chart'));
     expect(routeIds.indexOf('rounded-bar')).toBeLessThan(routeIds.indexOf('edit-in-place'));
     expect(rounded).toMatchObject({
-      toolSequence: ['refine-worksheet'],
+      toolSequence: ['refine-worksheet', 'format-dashboard-zones'],
       stopConditions: expect.arrayContaining([
         'If refine refuses a workbook with actions, stop',
         'Do not fall back to shell commands or raw whole-workbook XML',
@@ -65,7 +65,9 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(`${rounded?.trigger} ${rounded?.action}`).toContain('slight rounded');
     expect(`${rounded?.trigger} ${rounded?.action}`).toContain('vertical or horizontal');
     expect(`${rounded?.trigger} ${rounded?.action}`).toContain('simple or stacked');
-    expect(rounded?.action).toMatch(/New chart: follow plain-chart to build it/i);
+    expect(rounded?.action).toMatch(
+      /New chart: follow the single-view visualization route to build it/i,
+    );
     expect(rounded?.action).toMatch(/then call refine-worksheet on its returned worksheet/i);
     expect(rounded?.action).toMatch(/Existing or just-built compatible bar.*directly/i);
     expect(rounded?.action).toContain('operation=roundBar');
@@ -73,7 +75,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(rounded?.action).toContain('Polygon');
     expect(rounded?.action).toContain('not a native Bar corner property');
     expect(rounded?.action).toMatch(/grouped.*dual-axis.*specialty/i);
-    expect(rounded?.action).toContain('separate dashboard rounded-corners route');
+    expect(rounded?.action).toContain('radius uses format-dashboard-zones');
     expect(rounded?.action).toMatch(/dashboard object\/container/i);
     expect(rounded?.action).toContain(
       'Only accepts plain same-dashboard filter actions proven unrelated to this sheet; other actions remain refused.',

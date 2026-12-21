@@ -72,10 +72,10 @@ describe('reload-extensions', () => {
       );
       expect(posted).toHaveLength(1);
       invariant(result.content[0].type === 'text');
-      expect(JSON.parse(result.content[0].text).sheet).toEqual({
-        id: DASHBOARD_ID,
+      expect(JSON.parse(result.content[0].text)).toMatchObject({
+        sheetId: DASHBOARD_ID,
         kind: 'dashboard',
-        name: DASHBOARD_NAME,
+        sheetName: DASHBOARD_NAME,
       });
     } finally {
       await harness.close();

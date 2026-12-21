@@ -19,6 +19,7 @@ import { getRefreshAutoUpdatesTool } from './refreshAutoUpdates.js';
 vi.mock('../../../desktop/session/sessionResolution.js');
 
 const DASHBOARD_ID = 'dash-exec';
+const DASHBOARD_NAME = 'Executive Dashboard';
 const ROUTE = `/v0/workbook/dashboards/${DASHBOARD_ID}:refreshNow`;
 
 beforeEach(() => {
@@ -46,14 +47,16 @@ describe('refresh-auto-updates on a dashboard', () => {
         }),
       ]);
       expect(parseText(result)).toEqual({
-        sheet: { id: DASHBOARD_ID, kind: 'dashboard' },
+        sheetId: DASHBOARD_ID,
+        kind: 'dashboard',
+        sheetName: DASHBOARD_NAME,
         outcome: 'COMPLETE',
         refreshed: [
           { worksheetId: 'sheet-sales', worksheetName: 'Sales by Region' },
           { worksheetId: 'sheet-profit', worksheetName: 'Profit by Category' },
         ],
         failed: [],
-        message: `Refreshed auto-updates for dashboard "${DASHBOARD_ID}".`,
+        message: `Refreshed auto-updates for dashboard "${DASHBOARD_NAME}".`,
       });
       expect(result.structuredContent).toBeUndefined();
     } finally {
@@ -77,8 +80,10 @@ describe('refresh-auto-updates on a dashboard', () => {
         expect(result.isError).toBe(false);
         expect(parseText(result)).toEqual({
           refreshed: false,
-          sheet: { id: DASHBOARD_ID, kind: 'dashboard' },
-          message: `Requested refreshing auto-updates for dashboard "${DASHBOARD_ID}"; Desktop is still applying it.`,
+          sheetId: DASHBOARD_ID,
+          kind: 'dashboard',
+          sheetName: DASHBOARD_NAME,
+          message: `Requested refreshing auto-updates for dashboard "${DASHBOARD_NAME}"; Desktop is still applying it.`,
         });
       } finally {
         await harness.close();
@@ -124,7 +129,7 @@ describe('refresh-auto-updates on a dashboard', () => {
 
         expect(result.isError).toBe(false);
         expect(body.message).toBe(
-          `Desktop reported a ${outcome} refresh of auto-updates for dashboard "${DASHBOARD_ID}": ${counts}.`,
+          `Desktop reported a ${outcome} refresh of auto-updates for dashboard "${DASHBOARD_NAME}": ${counts}.`,
         );
         expect(body).toMatchObject({ outcome });
         expect(result.structuredContent).toHaveProperty('nextAction.kind', 'prefill');
@@ -155,7 +160,7 @@ describe('refresh-auto-updates on a dashboard', () => {
 
       expect(result.isError).toBe(false);
       expect(body.message).toContain(
-        `Desktop reported a PARTIAL refresh of auto-updates for dashboard "${DASHBOARD_ID}": 0 worksheets refreshed, 0 failed, but Desktop reported 1 warning(s).`,
+        `Desktop reported a PARTIAL refresh of auto-updates for dashboard "${DASHBOARD_NAME}": 0 worksheets refreshed, 0 failed, but Desktop reported 1 warning(s).`,
       );
       expect(body.message).toContain('Refresh was slow.');
       expect(body.warnings).toEqual([{ code: 'slow-refresh', message: 'Refresh was slow.' }]);
@@ -222,7 +227,9 @@ describe('refresh-auto-updates on a dashboard', () => {
 
         expect(result.isError).toBe(true);
         expect(body).toMatchObject({
-          sheet: { id: DASHBOARD_ID, kind: 'dashboard' },
+          sheetId: DASHBOARD_ID,
+          kind: 'dashboard',
+          sheetName: DASHBOARD_NAME,
           outcome,
           refreshed,
           failed,

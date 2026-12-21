@@ -123,7 +123,7 @@ import {
   type SummaryDataReadScope,
   type SummaryRowOrder,
 } from '../../api/summaryDataCore.js';
-import { objectIdParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import {
   doneNextAction,
   jsonToolResult,
@@ -148,7 +148,7 @@ import { proposalSchema } from './proposalSchema.js';
 import { IDEMPOTENCY_TEMPLATE_PARAMETER, proposalSignature } from './proposalSignature.js';
 
 const paramsSchema = {
-  session: z.string().optional().describe('Desktop PID; omit if pinned or sole.'),
+  session: sessionParam(),
   ask: z.string(),
   proposal: proposalSchema.optional(),
   minConfidence: z.number().min(0).max(1).optional(),
@@ -180,11 +180,6 @@ const paramsSchema = {
  * present: `applied` + either `sheetName`/`phaseMs` (success) or `applyError`
  * (graceful fallback — the bound `args` are still intact).
  */
-type BoundBinderResult = Extract<BinderResult, { status: 'bound' }>;
-type PublicBinderResult =
-  | Omit<BoundBinderResult, 'apply_hint' | 'apply_instruction'>
-  | Extract<BinderResult, { status: 'propose' }>
-  | Extract<BinderResult, { status: 'escalate' }>;
 
 type AuthoringPhaseMs = {
   bind: number;
@@ -198,7 +193,7 @@ type AuthoringPhaseMs = {
   total?: number;
 };
 
-type BindTemplateToolResultBase = PublicBinderResult & {
+type BindTemplateToolResultBase = BinderResult & {
   guidance: string;
   call2Contract?: Call2Contract;
   authoredCalcs?: string[];
@@ -239,12 +234,9 @@ type RequestCoverage = {
 };
 
 /**
- * Trimmed shape returned ONLY on applied:true fast-path success. It keeps just what a
- * rendered success needs and drops the args echo, the ~170-token apply_instruction,
- * apply_hint, and usedLlm — those exist to enable a manual second call that never happens
- * once the server-side apply succeeds. The FULL shape is preserved on applied:false /
- * propose / escalate / error, except for legacy apply instructions that name tools outside
- * the served profile. Graceful fallback still keeps the safe bound args.
+ * Trimmed shape returned ONLY on applied:true fast-path success. It drops the args echo
+ * and usedLlm, which exist only for a manual second call. The FULL shape is preserved on
+ * applied:false / propose / escalate / error.
  */
 type AppliedFastPathResult = {
   status: 'bound';
@@ -1907,48 +1899,6 @@ function buildGuidance(
     : appendWaterfallDiscoveryGuidance(guidance, res, schemaSummary, proposal);
 }
 
-function withoutLegacyApplyInstructions(result: BinderResult): PublicBinderResult {
-  if (result.status === 'bound') {
-    const { apply_instruction: _applyInstruction, apply_hint: _applyHint, ...safeResult } = result;
-    const legacyArgs = result.args as typeof result.args & {
-      apply_instruction?: unknown;
-      apply_hint?: unknown;
-    };
-    const {
-      apply_instruction: _nestedApplyInstruction,
-      apply_hint: _nestedApplyHint,
-      ...safeArgs
-    } = legacyArgs;
-    return { ...safeResult, args: safeArgs };
-  }
-  if (result.status === 'propose') {
-    const legacyResult = result as typeof result & {
-      apply_instruction?: unknown;
-      apply_hint?: unknown;
-      args?: unknown;
-    };
-    const {
-      apply_instruction: _applyInstruction,
-      apply_hint: _applyHint,
-      args: _args,
-      ...safeResult
-    } = legacyResult;
-    return safeResult;
-  }
-  const legacyResult = result as typeof result & {
-    apply_instruction?: unknown;
-    apply_hint?: unknown;
-    args?: unknown;
-  };
-  const {
-    apply_instruction: _applyInstruction,
-    apply_hint: _applyHint,
-    args: _args,
-    ...safeResult
-  } = legacyResult;
-  return safeResult;
-}
-
 /** Human-readable detail for a loadWorkbookXml failure, used in the apply-error text. */
 function describeApplyError(
   error:
@@ -3026,9 +2976,6 @@ async function performAutoApply({
     };
   }
 
-  // Response-shape trim: on success, return ONLY the trimmed fast-path shape —
-  // drop the args echo, apply_instruction, apply_hint, and usedLlm from `base`. Those
-  // enable a manual second call that never happens once the apply succeeds.
   const successfulCalcCaptions = [
     ...(base.authoredCalcs ?? []),
     ...(atomicCalcs ?? []).map((calc) => calc.caption),
@@ -3797,7 +3744,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               }
               if (retainedDatasource !== undefined && effectiveDatasource !== retainedDatasource) {
                 return new ArgsValidationError(
-                  `datasourceId must match the retained bind-template datasource "${retainedDatasource}"`,
+                  `datasourceId must match the retained bind-template datasource id "${datasourceIdFromName(retainedDatasource)}"`,
                 ).toErr();
               }
               const resolvedTarget =
@@ -3818,7 +3765,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                     effectiveDatasource !== grantedDatasource
                   ) {
                     return new ArgsValidationError(
-                      `datasourceId must match the retained bind-template datasource "${grantedDatasource}"`,
+                      `datasourceId must match the retained bind-template datasource id "${datasourceIdFromName(grantedDatasource)}"`,
                     ).toErr();
                   }
                   const resolvedScope = {
@@ -4242,12 +4189,11 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                 /* fail-open */
               }
 
-              const publicResult = withoutLegacyApplyInstructions(res);
               const base: StructuredBindTemplateToolResult = annotateAuthoredCalcs(
                 res.status === 'escalate'
                   ? withNextAction(
                       {
-                        ...publicResult,
+                        ...res,
                         guidance: buildGuidance(res, schemaSummary, proposal),
                       },
                       prefillNextAction('Use template artifact fallback'),
@@ -4255,13 +4201,13 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
                   : res.status === 'propose'
                     ? withNextAction(
                         {
-                          ...publicResult,
+                          ...res,
                           guidance: buildGuidance(res, schemaSummary, proposal),
                           call2Contract,
                         },
                         prefillNextAction('Supply proposal from call2Contract to bind-template'),
                       )
-                    : { ...publicResult, guidance: buildGuidance(res, schemaSummary, proposal) },
+                    : { ...res, guidance: buildGuidance(res, schemaSummary, proposal) },
                 authoredCalcCaptions,
               );
 

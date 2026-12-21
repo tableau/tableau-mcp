@@ -168,7 +168,7 @@ describe('runDashboardBatchTool', () => {
         session: {
           type: 'string',
           maxLength: 64,
-          description: 'Session ID; optional if pinned or unique.',
+          description: 'Session ID; omit if pinned or unique.',
         },
         artifactIds: { type: 'array', items: { type: 'string' } },
         dashboardName: { type: 'string' },
@@ -196,7 +196,7 @@ describe('runDashboardBatchTool', () => {
     expect(entry.inputSchema.required).not.toContain('replaceExisting');
     expect(entry.inputSchema.properties).not.toHaveProperty('tasks');
     expect(entry._meta).toEqual({ 'anthropic/alwaysLoad': true });
-    expect(JSON.stringify(getModelFacingToolEntry(entry)).length).toBe(1_272);
+    expect(JSON.stringify(getModelFacingToolEntry(entry)).length).toBe(1_268);
   });
 
   it('records bounded success telemetry without workbook identifiers', async () => {
@@ -387,7 +387,7 @@ describe('runDashboardBatchTool', () => {
       steps: [
         expect.objectContaining({
           operation: 'dashboard',
-          worksheets: ['Empty'],
+          worksheetNames: ['Empty'],
           warnings: [
             'Worksheet "Empty" is empty and will display as an empty tile on the dashboard.',
           ],
@@ -430,7 +430,7 @@ describe('runDashboardBatchTool', () => {
       steps: [
         {
           operation: 'dashboard',
-          worksheets: ['Existing A', 'Existing B'],
+          worksheetNames: ['Existing A', 'Existing B'],
           state: 'applied',
         },
       ],
@@ -470,7 +470,7 @@ describe('runDashboardBatchTool', () => {
       {
         operation: 'dashboard',
         dashboardId: expect.stringMatching(/^\{[0-9A-F-]{36}\}$/),
-        worksheets: ['Existing B', 'Existing A', 'New A'],
+        worksheetNames: ['Existing B', 'Existing A', 'New A'],
         worksheetIds: [idB, idA, idNew],
       },
     ]);
@@ -525,7 +525,7 @@ describe('runDashboardBatchTool', () => {
       steps: [
         expect.objectContaining({
           operation: 'dashboard',
-          worksheets: [...chartNames, ...kpiNames],
+          worksheetNames: [...chartNames, ...kpiNames],
         }),
       ],
     });
@@ -558,7 +558,7 @@ describe('runDashboardBatchTool', () => {
     expect(result.isError).toBe(false);
     expect(bodyOf(result)).toMatchObject({
       applied: true,
-      steps: [expect.objectContaining({ worksheets: ['Existing A', 'Existing B'] })],
+      steps: [expect.objectContaining({ worksheetNames: ['Existing A', 'Existing B'] })],
     });
   });
 

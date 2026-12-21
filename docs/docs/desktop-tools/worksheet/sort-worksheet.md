@@ -124,7 +124,8 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ```json
 {
-  "worksheet": { "id": "sheet-sales", "name": "Sales by Region" },
+  "worksheetId": "sheet-sales",
+  "worksheetName": "Sales by Region",
   "fieldName": "[Sample - Superstore].[none:Region:nk]",
   "message": "Desktop accepted the request to sort worksheet \"Sales by Region\" by \"[Sample - Superstore].[none:Region:nk]\". The result was not independently verified."
 }
@@ -134,7 +135,8 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ```json
 {
-  "worksheet": { "id": "sheet-sales", "name": "Sales by Region" },
+  "worksheetId": "sheet-sales",
+  "worksheetName": "Sales by Region",
   "fieldName": "[Sample - Superstore].[none:Region:nk]",
   "message": "Desktop accepted the request to clear the sort on \"[Sample - Superstore].[none:Region:nk]\" in worksheet \"Sales by Region\". The result was not independently verified."
 }
@@ -144,7 +146,8 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ```json
 {
-  "worksheet": { "id": "sheet-sales", "name": "Sales by Region" },
+  "worksheetId": "sheet-sales",
+  "worksheetName": "Sales by Region",
   "fieldName": "[Sample - Superstore].[none:Region:nk]",
   "message": "Requested sort on worksheet \"Sales by Region\"; Desktop is still applying it."
 }

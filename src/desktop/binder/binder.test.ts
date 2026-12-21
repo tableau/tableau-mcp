@@ -924,7 +924,6 @@ describe('binder/bindTemplate — two-call protocol', () => {
       '{{field_base_1}}': '[Superstore].[none:Region:nk]',
       '{{field_base_2}}': '[Superstore].[sum:Sales:qk]',
     });
-    expect(result.apply_hint).toBe('worksheet-path');
   });
 
   it('binds the column twin with its transposed runtime slots', async () => {
@@ -1779,6 +1778,32 @@ describe('binder/proposal contract', () => {
         expect.objectContaining({ slotId: 'field_base_2', purpose: expect.any(String) }),
       ]),
     );
+  });
+
+  it('identifies same-named fields from different datasources by datasourceId', () => {
+    const field = (datasource: string): SchemaSummary['fields'][number] => ({
+      name: 'Sales',
+      columnName: '[Sales]',
+      role: 'measure',
+      type: 'quantitative',
+      datatype: 'real',
+      datasource,
+      isAggregated: false,
+      columnRef: `[${datasource}].[sum:Sales:qk]`,
+    });
+    const input = buildLlmInput('bar chart of Sales', descriptors, {
+      datasource: '',
+      fields: [field('Sample - Superstore'), field('Targets')],
+    });
+
+    expect(input.fields).toEqual([
+      expect.objectContaining({
+        datasourceId: 'Sample%20-%20Superstore',
+        columnRef: '[Sample - Superstore].[sum:Sales:qk]',
+      }),
+      expect.objectContaining({ datasourceId: 'Targets', columnRef: '[Targets].[sum:Sales:qk]' }),
+    ]);
+    expect(input.fields[0]).not.toHaveProperty('datasource');
   });
 
   it('seeds every matching family before enforcing the five-candidate soft cap', () => {

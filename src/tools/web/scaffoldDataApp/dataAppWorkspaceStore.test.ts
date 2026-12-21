@@ -66,7 +66,7 @@ describe('createDataAppWorkspace', () => {
 
     it('preserves Desktop compatibility metadata in the finalized workbook', async () => {
       const result = await createDataAppWorkspace({
-        datappName: 'Desktop Compatibility',
+        dataAppName: 'Desktop Compatibility',
         allowedOrigins: [],
         productVersion,
         config: getConfig(),
@@ -101,7 +101,7 @@ describe('createDataAppWorkspace', () => {
 
     it('serves the static, un-substituted template zip plus a postUnzip plan', async () => {
       const result = await createDataAppWorkspace({
-        datappName: 'Sales Demo',
+        dataAppName: 'Sales Demo',
         allowedOrigins: ['https://example.com'],
         productVersion,
         config: getConfig(),
@@ -260,7 +260,7 @@ describe('createDataAppWorkspace', () => {
 
     it('uploads the on-disk template zip, then presigns a GET URL for what it uploaded', async () => {
       const result = await createDataAppWorkspace({
-        datappName: 'Sales Demo',
+        dataAppName: 'Sales Demo',
         allowedOrigins: ['https://example.com'],
         productVersion,
         config: getConfig(),
@@ -314,7 +314,7 @@ describe('createDataAppWorkspace', () => {
       mocks.send.mockRejectedValue(new Error('S3 put failed'));
 
       const result = await createDataAppWorkspace({
-        datappName: 'Sales Demo',
+        dataAppName: 'Sales Demo',
         allowedOrigins: ['https://example.com'],
         productVersion,
         config: getConfig(),
@@ -330,7 +330,7 @@ describe('createDataAppWorkspace', () => {
       mocks.getSignedUrl.mockRejectedValue(new Error('S3 unavailable'));
 
       const result = await createDataAppWorkspace({
-        datappName: 'Sales Demo',
+        dataAppName: 'Sales Demo',
         allowedOrigins: ['https://example.com'],
         productVersion,
         config: getConfig(),

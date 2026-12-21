@@ -24,7 +24,7 @@ This tool acts on the workbook open in the local %product_name% instance, not on
 
 ## Required arguments
 
-### `datappName`
+### `dataAppName`
 
 Display name for the new data app. 1–100 characters.
 
@@ -40,13 +40,13 @@ External Client API datasource id.
 
 ### `session`
 
-Session ID; optional if pinned or unique. A session id is the %product_name% process id, for example `12345`.
+Session ID; omit if pinned or unique. A session id is the %product_name% process id, for example `12345`.
 
 ## Notes and caveats
 
 - **Data app folder.** The tool uses `TABLEAU_DATA_APP_WORKSPACE_DIR`, or the `DataApps` folder in My Tableau Repository when it is not set. It refuses a relative `TABLEAU_DATA_APP_WORKSPACE_DIR`, and it refuses when the variable is not set and %product_name% reports no repository location.
 - **Template package.** The tool refuses when this build does not include `templates/data-app-template.zip`.
-- **Name.** `datappName` must be a data-app name: letters, digits, spaces, dot, underscore, and hyphen only, with no path separators.
+- **Name.** `dataAppName` must be a data-app name: letters, digits, spaces, dot, underscore, and hyphen only, with no path separators.
 
 ## Related
 
@@ -56,11 +56,11 @@ Session ID; optional if pinned or unique. A session id is the %product_name% pro
 {/* tool-details */}
 ## Derived values
 
-From `datappName` the tool derives the following identity:
+From `dataAppName` the tool derives the following identity:
 
-- **package id**: `com.tableau.mcp.<slug(datappName)>.<suffix>` — lowercase, non-alphanumeric runs collapsed
+- **package id**: `com.tableau.mcp.<slug(dataAppName)>.<suffix>` — lowercase, non-alphanumeric runs collapsed
   to a single hyphen; `<suffix>` is 8 random hex characters.
-- **display name**: `datappName` verbatim.
+- **display name**: `dataAppName` verbatim.
 
 - **version**: `1.0.0`.
 - **author**: `Tableau MCP`.

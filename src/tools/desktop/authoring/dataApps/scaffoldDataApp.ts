@@ -6,7 +6,7 @@ import { join } from 'path';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
-import { datappNameSchema } from '../../../../dataApps/dataAppName.js';
+import { dataAppNameSchema } from '../../../../dataApps/dataAppName.js';
 import { extractZip } from '../../../../dataApps/extractZip.js';
 import {
   PreparedDesktopDataApp,
@@ -27,7 +27,7 @@ import { DesktopTool } from '../../tool.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  datappName: z.string().min(1).max(100).describe('Display name for the new data app.'),
+  dataAppName: z.string().min(1).max(100).describe('Display name for the new data app.'),
   worksheetId: z
     .string()
     .min(1)
@@ -134,14 +134,14 @@ export const getScaffoldDataAppTool = (
       openWorldHint: false,
     },
     callback: async (
-      { session, datappName, worksheetId, datasourceId },
+      { session, dataAppName, worksheetId, datasourceId },
       extra,
     ): Promise<CallToolResult> => {
       return await tool.logAndExecute<PreparedDesktopDataApp>({
         extra,
-        args: { session, datappName, worksheetId, datasourceId },
+        args: { session, dataAppName, worksheetId, datasourceId },
         callback: async () => {
-          const name = datappNameSchema.safeParse(datappName);
+          const name = dataAppNameSchema.safeParse(dataAppName);
           if (!name.success) {
             return new McpToolError({
               type: 'invalid-data-app-name',
@@ -219,7 +219,7 @@ export const getScaffoldDataAppTool = (
             workspaceRoot,
             worksheetFile,
             templatePackageDir,
-            datappName,
+            dataAppName,
             worksheetId,
             datasourceId,
             datasources: listed.value.datasources,

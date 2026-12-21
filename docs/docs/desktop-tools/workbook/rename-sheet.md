@@ -67,7 +67,7 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ## Notes and caveats
 
-- **`sheet.name` in the result is the new name.** The result also includes `previousName` (what the sheet was called before this call), `sheet.id`, `sheet.kind`, and a `message`. When %product_name% accepts the request before the change has settled, the message says the rename was requested and is still being applied, rather than claiming it finished.
+- **`sheetName` in the result is the new name.** The result also includes `previousName` (what the sheet was called before this call), `sheetId`, `kind`, and a `message`. When %product_name% accepts the request before the change has settled, the message says the rename was requested and is still being applied, rather than claiming it finished.
 
 ## Example results
 
@@ -75,7 +75,9 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ```json
 {
-  "sheet": { "id": "sheet-sales", "kind": "worksheet", "name": "Regional Sales" },
+  "sheetId": "sheet-sales",
+  "kind": "worksheet",
+  "sheetName": "Regional Sales",
   "previousName": "Sales by Region",
   "message": "Renamed worksheet \"Sales by Region\" to \"Regional Sales\"."
 }
@@ -85,7 +87,9 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ```json
 {
-  "sheet": { "id": "dash-exec", "kind": "dashboard", "name": "Exec Summary" },
+  "sheetId": "dash-exec",
+  "kind": "dashboard",
+  "sheetName": "Exec Summary",
   "previousName": "Executive Dashboard",
   "message": "Renamed dashboard \"Executive Dashboard\" to \"Exec Summary\"."
 }
@@ -95,7 +99,9 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ```json
 {
-  "sheet": { "id": "story-qbr", "kind": "storyboard", "name": "QBR 2026" },
+  "sheetId": "story-qbr",
+  "kind": "storyboard",
+  "sheetName": "QBR 2026",
   "previousName": "QBR Story",
   "message": "Renamed storyboard \"QBR Story\" to \"QBR 2026\"."
 }
@@ -105,7 +111,9 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ```json
 {
-  "sheet": { "id": "sheet-sales", "kind": "worksheet", "name": "Regional Sales" },
+  "sheetId": "sheet-sales",
+  "kind": "worksheet",
+  "sheetName": "Regional Sales",
   "previousName": "Sales by Region",
   "message": "Requested rename to \"Regional Sales\"; Desktop is still applying it."
 }

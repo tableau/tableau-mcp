@@ -20,7 +20,8 @@ import { fetchWorksheetSummaryData, type SummaryDataRead } from './summaryDataCo
 vi.mock('../../../desktop/session/sessionResolution.js');
 
 const resultSchema = z.object({
-  worksheet: z.object({ id: z.string(), name: z.string() }),
+  worksheetId: z.string(),
+  worksheetName: z.string(),
   maxRows: z.number(),
   readScope: z.object({
     target: z.literal('worksheet'),
@@ -345,7 +346,7 @@ describe('getSummaryDataTool', () => {
 
       expect(result.isError).toBe(false);
       const body = parseResult(result);
-      expect(body.worksheet).toEqual({ id: 'sheet-sales', name: 'Sales by Region' });
+      expect(body).toMatchObject({ worksheetId: 'sheet-sales', worksheetName: 'Sales by Region' });
       expect(body.maxRows).toBe(50);
       expect(body.rowOrder).toEqual({
         status: 'unspecified',
@@ -461,7 +462,8 @@ describe('getSummaryDataTool', () => {
 
       expect(result.isError).toBe(false);
       expect(parseResult(result)).toMatchObject({
-        worksheet: { id: 'sheet-empty', name: 'Empty Sheet' },
+        worksheetId: 'sheet-empty',
+        worksheetName: 'Empty Sheet',
         maxRows: 200,
         shape: '0 rows x 0 columns',
         rowOrder: {
@@ -598,7 +600,10 @@ describe('getSummaryDataTool', () => {
       const result = await harness.callTool({ worksheetId: 'Sales by Region' });
 
       expect(result.isError).toBe(false);
-      expect(parseResult(result).worksheet).toEqual({ id: 'sheet-sales', name: 'Sales by Region' });
+      expect(parseResult(result)).toMatchObject({
+        worksheetId: 'sheet-sales',
+        worksheetName: 'Sales by Region',
+      });
       expect(harness.server.requests.at(-1)?.path).toBe(
         '/v0/workbook/worksheets/sheet-sales/summaryData',
       );

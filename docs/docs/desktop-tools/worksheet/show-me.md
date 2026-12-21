@@ -30,7 +30,7 @@ Applicable showMeType returned by discovery.
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; omit if pinned or unique.
 
 ### `datasourceId`
 

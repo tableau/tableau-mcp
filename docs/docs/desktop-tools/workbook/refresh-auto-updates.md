@@ -59,7 +59,7 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ## Notes and caveats
 
-- **For a worksheet, `refreshed` is true only when the refresh has completed.** The result also includes `sheet` (`id` and `kind`) and a `message`. When %product_name% accepts the request before the change has settled, `refreshed` is `false` and the message says the refresh was requested and is still being applied, rather than claiming it finished.
+- **For a worksheet, `refreshed` is true only when the refresh has completed.** The result also includes `sheetId`, `kind`, `sheetName`, and a `message`. When %product_name% accepts the request before the change has settled, `refreshed` is `false` and the message says the refresh was requested and is still being applied, rather than claiming it finished.
 - **Not read-only, and not idempotent.** The tool asks %product_name% to run pending automatic updates now, so it is not a read-only operation and repeating the call can start another refresh.
 
 ## Example results
@@ -69,8 +69,10 @@ With no `session` given and no %product_name% instance running, or more than one
 ```json
 {
   "refreshed": true,
-  "sheet": { "id": "sheet-sales", "kind": "worksheet" },
-  "message": "Refreshed auto-updates for worksheet \"sheet-sales\"."
+  "sheetId": "sheet-sales",
+  "kind": "worksheet",
+  "sheetName": "Sales by Region",
+  "message": "Refreshed auto-updates for worksheet \"Sales by Region\"."
 }
 ```
 
@@ -79,8 +81,10 @@ With no `session` given and no %product_name% instance running, or more than one
 ```json
 {
   "refreshed": false,
-  "sheet": { "id": "sheet-sales", "kind": "worksheet" },
-  "message": "Requested refreshing auto-updates for worksheet \"sheet-sales\"; Desktop is still applying it."
+  "sheetId": "sheet-sales",
+  "kind": "worksheet",
+  "sheetName": "Sales by Region",
+  "message": "Requested refreshing auto-updates for worksheet \"Sales by Region\"; Desktop is still applying it."
 }
 ```
 

@@ -15,6 +15,7 @@
 
 import Fuse from 'fuse.js';
 
+import { datasourceIdFromName } from '../metadata/field-resolver.js';
 import { calcForcedSlotIds } from './calc-derivation.js';
 import type { Derivation, RuntimeTemplateDescriptor, SlotKind } from './manifest-types.js';
 import { inferStringTemporal } from './stringTemporal.js';
@@ -106,7 +107,7 @@ export interface LlmProposeInput {
     role: 'dimension' | 'measure';
     type: string;
     datatype: string;
-    datasource?: string;
+    datasourceId?: string;
     columnRef?: string;
     table?: string;
     label?: string;
@@ -1899,7 +1900,9 @@ function proposeField(
     role: f.role,
     type: f.type,
     datatype: f.datatype,
-    ...(exposeIdentity ? { datasource: f.datasource, columnRef: f.columnRef } : {}),
+    ...(exposeIdentity
+      ? { datasourceId: datasourceIdFromName(f.datasource), columnRef: f.columnRef }
+      : {}),
     ...(grainLabel && f.table ? { table: f.table, label: grainLabel } : {}),
   };
 }

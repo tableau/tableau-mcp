@@ -62,7 +62,7 @@ import {
 } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, UnknownError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { objectIdParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 
 type RefineOperation =
@@ -151,7 +151,7 @@ function appliedButUnconfirmed(
 }
 
 const paramsSchema = {
-  session: z.string().optional().describe('Session; omit if one.'),
+  session: sessionParam(),
   worksheetId: objectIdParam('worksheet', { min: 1 }),
   operation: z
     .enum(['topN', 'sortDirection', 'sortByField', 'markType', 'roundBar', 'roundStackedBar'])
@@ -165,10 +165,10 @@ const paramsSchema = {
     .describe('topN.'),
   sortDirection: z
     .object({
-      direction: z.enum(['ASC', 'DESC']).describe('ASC/DESC.'),
+      direction: z.enum(['asc', 'desc']).describe('asc/desc.'),
     })
     .optional()
-    .describe('sortDirection; numeric DESC=largest.'),
+    .describe('sortDirection; numeric desc=largest.'),
   targetField: z.string().min(1).optional().describe('Omit=innermost nested dim.'),
   sortByField: z.string().min(1).optional().describe('Sort measure.'),
   direction: z.enum(['asc', 'desc']).optional().describe('sortByField; numeric desc=largest.'),
@@ -401,7 +401,7 @@ export const getRefineWorksheetTool = (
             nodeLabel = `Top-N filter (function="end") on ${col}`;
           } else if (operation === 'sortDirection') {
             const plan = planSortDirection(sourceXml, {
-              direction: sortDirection?.direction as SortDirection,
+              direction: sortDirection?.direction.toUpperCase() as SortDirection,
             });
             if (!plan.ok) {
               return refusal(operation, target, plan.reason);
@@ -423,20 +423,9 @@ export const getRefineWorksheetTool = (
             confirm = (rb) => confirmMarkTypeApplied(rb, markClass);
             nodeLabel = `<mark class="${markClass}">`;
           } else {
-            // Accept the model's natural nested shape sortDirection.direction ('ASC'/'DESC')
-            // as an alias for the flat lowercase `direction` on sortByField. Without this,
-            // a call passing only sortDirection silently dropped the requested direction and
-            // defaulted to ASC — then falsely confirmed success on the wrong direction. The
-            // flat param wins when both are present; the nested alias is normalized to lower.
-            const requestedDirection =
-              direction ??
-              (sortDirection?.direction ? sortDirection.direction.toLowerCase() : undefined);
-            const sortByDirection =
-              requestedDirection === 'desc'
-                ? 'DESC'
-                : requestedDirection === 'asc'
-                  ? 'ASC'
-                  : undefined;
+            // sortByField also honors the nested sortDirection; the flat param wins.
+            const sortByDirection = (direction ?? sortDirection?.direction)?.toUpperCase() as
+              SortDirection | undefined;
             const plan = planSortByField(sourceXml, {
               targetField,
               sortByField: sortByField as string,

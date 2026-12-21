@@ -55,7 +55,7 @@ export const getValidateCalculatedFieldTool = (
         callback: async () => {
           const resolved = await resolveDatasourceRef({
             session,
-            datasourceName: datasourceId,
+            datasourceId,
             extra,
           });
           if (resolved.isErr()) {

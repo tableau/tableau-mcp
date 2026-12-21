@@ -3,6 +3,7 @@ import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import { checkCacheFileArg, readCacheFileArg } from '../../../../desktop/cachePath.js';
+import { datasourceIdFromName } from '../../../../desktop/metadata/field-resolver.js';
 import { listAvailableFields } from '../../../../desktop/metadata/index.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import { getWorkbookXml } from '../../../../desktop/wrappers/getWorkbookXml.js';
@@ -119,9 +120,12 @@ function renderFieldTable(fields: AvailableField[]): string {
   return output;
 }
 
+type ListedField = Omit<ReturnType<typeof listAvailableFields>[number], 'datasource'> & {
+  datasourceId: string;
+};
+
 type ListAvailableFieldsResult =
-  | { message: string; fields: ReturnType<typeof listAvailableFields> }
-  | ListAvailableFieldsSlimResult;
+  { message: string; fields: ListedField[] } | ListAvailableFieldsSlimResult;
 
 const title = 'Listing available fields';
 export const getListAvailableFieldsTool = (
@@ -272,7 +276,13 @@ export const getListAvailableFieldsTool = (
             }
           }
 
-          return new Ok({ message: output, fields });
+          return new Ok({
+            message: output,
+            fields: fields.map(({ datasource, ...field }) => ({
+              ...field,
+              datasourceId: datasourceIdFromName(datasource),
+            })),
+          });
         },
       });
     },

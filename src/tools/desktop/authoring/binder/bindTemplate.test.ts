@@ -409,8 +409,6 @@ const CAPTIONED_MULTI_DATASOURCE_CALC_READBACK_XML =
 const boundResult: BinderResult = {
   status: 'bound',
   usedLlm: false,
-  apply_hint: 'worksheet-path',
-  apply_instruction: 'Create a sheet, substitute the fragment, then apply-worksheet.',
   args: {
     templateName: 'bar-basic',
     title: 'Sales by Region',
@@ -442,15 +440,6 @@ const boundPieResult: Extract<BinderResult, { status: 'bound' }> = {
   },
   encodings: { filled: [], unfilled: [] },
 };
-const LEGACY_APPLY_INSTRUCTION =
-  'tabdoc:new-worksheet tableau-apply-worksheet tableau-inject-template apply-workbook build-and-apply-worksheet';
-const FORBIDDEN_LEGACY_APPLY_DIALECT = [
-  'tableau-',
-  'tabdoc:',
-  'inject-template',
-  'apply-workbook',
-  'build-and-apply-worksheet',
-];
 
 const proposeResult: BinderResult = {
   status: 'propose',
@@ -899,7 +888,7 @@ describe('bindTemplateTool', () => {
       datasourceId: expect.any(Object),
       calcs: expect.any(Object),
     });
-    expect(paramsSchema['session']!.description).toBe('Desktop PID; omit if pinned or sole.');
+    expect(paramsSchema['session']!.description).toBe('Session ID; omit if pinned or unique.');
     expect(paramsSchema['worksheetId']!.description).toBe('Worksheet id; omit to add.');
     expect(paramsSchema['autoApply']!.description).toBe('Apply now');
     expect(paramsSchema['requireCompleteRequest']!.description).toBe(
@@ -954,64 +943,6 @@ describe('bindTemplateTool', () => {
     expect(runtimeTemplateCatalogModule.loadRuntimeTemplateCatalogSnapshots).toHaveBeenCalledWith({
       automaticOnly: true,
     });
-  });
-
-  it('replaces live legacy apply instructions with one exact auto-apply retry', async () => {
-    vi.spyOn(getWorkbookXmlModule, 'getWorkbookXml').mockResolvedValue(Ok(XML));
-    vi.mocked(binderModule.bindTemplate).mockResolvedValue({
-      ...boundResult,
-      apply_instruction: LEGACY_APPLY_INSTRUCTION,
-      args: {
-        ...boundResult.args,
-        apply_instruction: LEGACY_APPLY_INSTRUCTION,
-      },
-    } as unknown as BinderResult);
-
-    const result = await getToolResult({
-      session: '1',
-      ask: 'create a bar chart of Sales by Category',
-      autoApply: false,
-    });
-
-    invariant(result.content[0].type === 'text');
-    const rendered = result.content[0].text;
-    const body = JSON.parse(rendered);
-    expect(body.status).toBe('bound');
-    expect(body.guidance).toBe(NOT_APPLIED_GUIDANCE);
-    expect(body.apply_instruction).toBeUndefined();
-    expect(body.apply_hint).toBeUndefined();
-    expect(body.args.apply_instruction).toBeUndefined();
-    for (const unavailableName of FORBIDDEN_LEGACY_APPLY_DIALECT) {
-      expect(rendered).not.toContain(unavailableName);
-    }
-  });
-
-  it.each([
-    ['propose', proposeResult],
-    ['escalate', escalateResult],
-  ])('does not serialize legacy apply instructions on a %s result', async (_status, outcome) => {
-    vi.spyOn(getWorkbookXmlModule, 'getWorkbookXml').mockResolvedValue(Ok(XML));
-    vi.mocked(binderModule.bindTemplate).mockResolvedValue({
-      ...outcome,
-      apply_instruction: LEGACY_APPLY_INSTRUCTION,
-      args: { apply_instruction: LEGACY_APPLY_INSTRUCTION },
-    } as unknown as BinderResult);
-
-    const result = await getToolResult({
-      session: '1',
-      ask: `create a ${_status} chart`,
-      autoApply: false,
-    });
-
-    invariant(result.content[0].type === 'text');
-    const rendered = result.content[0].text;
-    const body = JSON.parse(rendered);
-    expect(body.status).toBe(_status);
-    expect(body.apply_instruction).toBeUndefined();
-    expect(body.args).toBeUndefined();
-    for (const unavailableName of FORBIDDEN_LEGACY_APPLY_DIALECT) {
-      expect(rendered).not.toContain(unavailableName);
-    }
   });
 
   it('returns the standard MCP content-block envelope, not a bare JSON string', async () => {
@@ -5225,8 +5156,6 @@ describe('bindTemplateTool autoApply gate', () => {
 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text) as Record<string, unknown>;
-    // Keep only what a successful apply needs; drop args + the ~170-token
-    // apply_instruction + apply_hint + usedLlm (dead weight on the success fast path).
     expect(Object.keys(body).sort()).toEqual([
       'applied',
       'guidance',
@@ -5238,8 +5167,6 @@ describe('bindTemplateTool autoApply gate', () => {
       'worksheetId',
     ]);
     expect(body.status).toBe('bound');
-    expect(body.apply_instruction).toBeUndefined();
-    expect(body.apply_hint).toBeUndefined();
     expect(body.usedLlm).toBeUndefined();
     // A real clean readback appends the host receipt; budget that measured path rather than
     // passing because a mock omitted listWorksheets and silently skipped verification.

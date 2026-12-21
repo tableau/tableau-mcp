@@ -79,7 +79,9 @@ export const getSetAutoUpdatesPausedTool = (
             commandOk(
               {
                 [isAutoUpdatesPaused ? 'paused' : 'resumed']: completed,
-                sheet: { id, kind, name },
+                sheetId: id,
+                kind,
+                sheetName: name,
                 ...(alsoResumedContainedWorksheets ? { alsoResumedContainedWorksheets: true } : {}),
                 message: `${subject}.`,
               },

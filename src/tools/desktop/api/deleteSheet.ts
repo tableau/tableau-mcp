@@ -19,7 +19,9 @@ const title = 'Delete Sheet';
 
 type DeleteSheetResult = {
   deleted: boolean;
-  sheet: { id: string; kind: SheetKind; name: string };
+  sheetId: string;
+  kind: SheetKind;
+  sheetName: string;
   message: string;
 };
 
@@ -58,7 +60,9 @@ export const getDeleteSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
             if (ref.kind === 'worksheet' && worksheetCount === 1) {
               const refused: DeleteSheetResult = {
                 deleted: false,
-                sheet: { id: ref.id, kind: ref.kind, name: previousName },
+                sheetId: ref.id,
+                kind: ref.kind,
+                sheetName: previousName,
                 message:
                   `Refused: "${previousName}" is the only worksheet in the workbook and Tableau ` +
                   'workbooks must keep at least one. Create another worksheet first, then delete ' +
@@ -81,7 +85,9 @@ export const getDeleteSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
               commandOk(
                 {
                   deleted: result.value.status === 'completed',
-                  sheet: { id: ref.id, kind: ref.kind, name: previousName },
+                  sheetId: ref.id,
+                  kind: ref.kind,
+                  sheetName: previousName,
                   message: `${subject}.`,
                 },
                 result.value,

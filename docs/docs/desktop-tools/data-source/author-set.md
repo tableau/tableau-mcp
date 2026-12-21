@@ -164,9 +164,9 @@ Id of the datasource to author the set into. A unique datasource caption also wo
 :::note[Refusals]
 Candidate names in these messages are limited to five.
 
-- `Datasource caption "<caption>" is ambiguous. Pass the datasourceId: <names>`
-- `Datasource "<name>" was not found. Candidates: <names>`
-- `Multiple datasources found; specify datasourceId. Candidates: <names>`
+- `Datasource caption "<caption>" is ambiguous. Pass one of these datasourceIds: <caption (id)>`
+- `Datasource "<datasourceId>" was not found. Candidates: <caption (id)>`
+- `Multiple datasources found; specify datasourceId. Candidates: <caption (id)>`
 - `No non-Parameters datasource found.`
 :::
 

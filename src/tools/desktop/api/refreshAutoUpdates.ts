@@ -1,5 +1,5 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
-import { Ok, Result } from 'ts-results-es';
+import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import { ExecuteCommandWarning } from '../../../desktop/externalApi/executorTypes.js';
@@ -10,7 +10,6 @@ import {
   DesktopCommandExecutionError,
   IncompleteOperationError,
 } from '../../../errors/mcpToolError.desktop.js';
-import { McpToolError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
 import { objectIdParam, sessionParam } from '../params.js';
 import { attachNextAction, prefillNextAction, withNextAction } from '../structuredContent.js';
@@ -29,7 +28,9 @@ const paramsSchema = {
 const title = 'Refresh Auto Updates';
 
 type RefreshToolResult = {
-  sheet: { id: string; kind: SheetKind };
+  sheetId: string;
+  kind: SheetKind;
+  sheetName: string;
   message: string;
   refreshed?: boolean | DashboardRefreshOutcome['refreshed'];
   outcome?: DashboardRefreshOutcome['outcome'];
@@ -43,14 +44,14 @@ const MULTI_TARGET = {
     failedCode: 'dashboard-refresh-now-failed',
     failedMessage:
       'Desktop failed before refreshing any worksheet in the dashboard; nothing was refreshed.',
-    scope: (id: string) => `dashboard "${id}"`,
+    scope: (name: string) => `dashboard "${name}"`,
   },
   storyboard: {
     review: 'Review failed worksheet updates in the current story point',
     failedCode: 'storyboard-refresh-now-failed',
     failedMessage:
       'Desktop failed before refreshing any worksheet in the storyboard; nothing was refreshed.',
-    scope: (id: string) => `the current point of storyboard "${id}"`,
+    scope: (name: string) => `the current point of storyboard "${name}"`,
   },
 } as const;
 
@@ -82,45 +83,41 @@ export const getRefreshAutoUpdatesTool = (
             return sessionResult.error.toErr();
           }
 
-          const executor = await extra.getExecutor(sessionResult.value);
-          const dispatched = await refreshByIdThenName({
-            executor,
-            session,
-            kind,
-            sheet: sheetId,
-            extra,
-          });
-          if (dispatched.isErr()) {
-            return dispatched;
+          const refResult = await resolveSheetRef({ session, sheet: sheetId, kind, extra });
+          if (refResult.isErr()) {
+            return refResult;
           }
-          const { id } = dispatched.value;
-          const sheet = { id, kind };
+          const { id } = refResult.value.ref;
+          const name = refResult.value.previousName;
+          const sheet = { sheetId: id, kind, sheetName: name };
+          const executor = await extra.getExecutor(sessionResult.value);
+          const dispatched = await dispatchRefresh(executor, kind, id, extra.signal);
 
-          if (dispatched.value.kind === 'worksheet') {
-            const { result } = dispatched.value;
+          if (dispatched.kind === 'worksheet') {
+            const { result } = dispatched;
             if (result.isErr()) {
               return new DesktopCommandExecutionError(result.error).toErr();
             }
             const completed = result.value.status === 'completed';
             const subject = completed
-              ? `Refreshed auto-updates for worksheet "${id}"`
-              : `Requested refreshing auto-updates for worksheet "${id}"; Desktop is still applying it`;
+              ? `Refreshed auto-updates for worksheet "${name}"`
+              : `Requested refreshing auto-updates for worksheet "${name}"; Desktop is still applying it`;
             return new Ok(
               commandOk(
-                { refreshed: completed, sheet, message: `${subject}.` },
+                { refreshed: completed, ...sheet, message: `${subject}.` },
                 result.value,
                 subject,
               ),
             );
           }
 
-          const spec = MULTI_TARGET[dispatched.value.kind];
-          const { result } = dispatched.value;
+          const spec = MULTI_TARGET[dispatched.kind];
+          const { result } = dispatched;
           if (result.isErr()) {
             if (result.error.type === 'command-failed' && result.error.result !== undefined) {
               return new IncompleteOperationError(
                 attachNextAction(
-                  { sheet, ...result.error.result, error: result.error.error },
+                  { ...sheet, ...result.error.result, error: result.error.error },
                   prefillNextAction(spec.review),
                 ),
               ).toErr();
@@ -134,16 +131,20 @@ export const getRefreshAutoUpdatesTool = (
           }
 
           if (result.value.status !== 'completed') {
-            const pending = `Requested refreshing auto-updates for ${kind} "${id}"; Desktop is still applying it`;
+            const pending = `Requested refreshing auto-updates for ${kind} "${name}"; Desktop is still applying it`;
             return new Ok(
-              commandOk({ refreshed: false, sheet, message: `${pending}.` }, result.value, pending),
+              commandOk(
+                { refreshed: false, ...sheet, message: `${pending}.` },
+                result.value,
+                pending,
+              ),
             );
           }
 
-          const scope = spec.scope(id);
+          const scope = spec.scope(name);
           const nonClean = nonCleanRefreshSubject(scope, result.value.parsedResult);
           const subject = nonClean ?? `Refreshed auto-updates for ${scope}`;
-          const body = { sheet, ...result.value.parsedResult, message: `${subject}.` };
+          const body = { ...sheet, ...result.value.parsedResult, message: `${subject}.` };
           return new Ok(
             commandOk(
               nonClean === undefined ? body : withNextAction(body, prefillNextAction(spec.review)),
@@ -168,38 +169,6 @@ type Dispatched =
       kind: 'dashboard' | 'storyboard';
       result: Awaited<ReturnType<ExternalApiToolExecutor['refreshDashboardNow']>>;
     };
-
-async function refreshByIdThenName({
-  executor,
-  session,
-  kind,
-  sheet,
-  extra,
-}: {
-  executor: ExternalApiToolExecutor;
-  session: string | undefined;
-  kind: SheetKind;
-  sheet: string;
-  extra: Parameters<typeof resolveSheetRef>[0]['extra'];
-}): Promise<Result<Dispatched & { id: string }, McpToolError>> {
-  const byId = await dispatchRefresh(executor, kind, sheet, extra.signal);
-  if (
-    !byId.result.isErr() ||
-    byId.result.error.type !== 'command-failed' ||
-    byId.result.error.error?.code !== 'sheet-not-found'
-  ) {
-    return new Ok({ ...byId, id: sheet });
-  }
-  const resolved = await resolveSheetRef({ session, sheet, kind, extra });
-  if (resolved.isErr()) {
-    return resolved;
-  }
-  const { id } = resolved.value.ref;
-  if (id === sheet) {
-    return new Ok({ ...byId, id });
-  }
-  return new Ok({ ...(await dispatchRefresh(executor, kind, id, extra.signal)), id });
-}
 
 async function dispatchRefresh(
   executor: ExternalApiToolExecutor,

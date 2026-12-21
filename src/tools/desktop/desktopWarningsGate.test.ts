@@ -256,7 +256,9 @@ const TOOL_CASES: Record<string, ToolCase> = {
     args: { sheetId: 'd1' },
     clean: {
       deleted: true,
-      sheet: { id: 'd1', kind: 'dashboard', name: 'Dash' },
+      sheetId: 'd1',
+      kind: 'dashboard',
+      sheetName: 'Dash',
       message: 'Deleted dashboard "Dash".',
     },
   },
@@ -264,7 +266,9 @@ const TOOL_CASES: Record<string, ToolCase> = {
     make: getRenameSheetTool,
     args: { sheetId: 'ws1', name: 'Revenue' },
     clean: {
-      sheet: { id: 'ws1', kind: 'worksheet', name: 'Revenue' },
+      sheetId: 'ws1',
+      kind: 'worksheet',
+      sheetName: 'Revenue',
       previousName: 'Sales',
       message: 'Renamed worksheet "Sales" to "Revenue".',
     },
@@ -273,7 +277,8 @@ const TOOL_CASES: Record<string, ToolCase> = {
     make: getSortWorksheetTool,
     args: { worksheetId: 'ws1', fieldName: 'Region' },
     clean: {
-      worksheet: { id: 'ws1', name: 'Sales' },
+      worksheetId: 'ws1',
+      worksheetName: 'Sales',
       fieldName: '[Superstore].[none:Region:nk]',
       message:
         'Desktop accepted the request to sort worksheet "Sales" by "[Superstore].[none:Region:nk]". The result was not independently verified.',
@@ -285,7 +290,8 @@ const TOOL_CASES: Record<string, ToolCase> = {
     clean: {
       showMeRequested: true,
       operationStatus: 'completed',
-      worksheet: { id: 'ws1', name: 'Sales' },
+      worksheetId: 'ws1',
+      worksheetName: 'Sales',
       showMeType: 'bars',
       message:
         'Desktop accepted Show Me type "bars" for worksheet "Sales". The resulting visualization was not independently verified.',
@@ -315,7 +321,9 @@ const TOOL_CASES: Record<string, ToolCase> = {
     make: getReloadExtensionsTool,
     args: { sheetId: 'ws1' },
     clean: {
-      sheet: { id: 'ws1', kind: 'worksheet', name: 'Sales' },
+      sheetId: 'ws1',
+      kind: 'worksheet',
+      sheetName: 'Sales',
       message: 'Requested reload of extensions for worksheet "Sales".',
     },
   },
@@ -334,7 +342,9 @@ const TOOL_CASES: Record<string, ToolCase> = {
     args: { sheetId: 'ws1', kind: 'worksheet', isAutoUpdatesPaused: true },
     clean: {
       paused: true,
-      sheet: { id: 'ws1', kind: 'worksheet', name: 'Sales' },
+      sheetId: 'ws1',
+      kind: 'worksheet',
+      sheetName: 'Sales',
       message: 'Paused auto-updates for worksheet "Sales".',
     },
   },
@@ -343,8 +353,10 @@ const TOOL_CASES: Record<string, ToolCase> = {
     args: { sheetId: 'ws1', kind: 'worksheet' },
     clean: {
       refreshed: true,
-      sheet: { id: 'ws1', kind: 'worksheet' },
-      message: 'Refreshed auto-updates for worksheet "ws1".',
+      sheetId: 'ws1',
+      kind: 'worksheet',
+      sheetName: 'Sales',
+      message: 'Refreshed auto-updates for worksheet "Sales".',
     },
   },
   'activate-sheet': {
@@ -479,7 +491,7 @@ describe('Desktop command tools show Desktop warnings', () => {
     );
 
     expect(JSON.parse(textOf(result)).message).toBe(
-      'Requested refreshing auto-updates for dashboard "d1"; Desktop is still applying it.',
+      'Requested refreshing auto-updates for dashboard "Dash"; Desktop is still applying it.',
     );
   });
 

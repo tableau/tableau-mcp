@@ -66,7 +66,7 @@ import {
 } from './applyWorksheetArtifact.js';
 
 const templatePlanSchema = z.object({
-  templateName: z.string().trim().min(1).max(128).describe('Template ID.'),
+  templateName: z.string().trim().min(1).max(128).describe('Listed template name.'),
   title: z.string().trim().min(1).max(255).describe('Worksheet name.'),
   datasourceId: objectIdParam('datasource').trim().min(1).max(255),
   fieldMapping: z
@@ -99,14 +99,15 @@ const title = 'Updating worksheet';
 type ApplyWorksheetResult =
   | {
       message: string;
-      title: string;
+      worksheetName: string;
+      worksheetId?: string;
       applied: true;
       retrySafe: false;
       verification: ReadbackVerificationResult;
     }
   | {
       artifactId?: string;
-      title: string;
+      worksheetName: string;
       worksheetId?: string;
       applied: true;
       retrySafe: false;
@@ -210,7 +211,7 @@ export const getApplyWorksheetTool = (
                 withNextAction(
                   {
                     artifactId: outcome.receipt.artifactId,
-                    title: outcome.receipt.title,
+                    worksheetName: outcome.receipt.title,
                     ...(appliedArtifactWorksheetId
                       ? { worksheetId: appliedArtifactWorksheetId }
                       : {}),
@@ -317,7 +318,7 @@ export const getApplyWorksheetTool = (
             return Ok(
               withNextAction(
                 {
-                  title: outcome.receipt.title,
+                  worksheetName: outcome.receipt.title,
                   ...(appliedTemplatePlanWorksheetId
                     ? { worksheetId: appliedTemplatePlanWorksheetId }
                     : {}),
@@ -486,7 +487,7 @@ export const getApplyWorksheetTool = (
                   readback?.status === 'failed'
                     ? `${staleLead}Desktop applied the worksheet update for "${appliedWorksheetName}", but verification found invalid or dropped worksheet state. Diagnose the verification findings; do not retry automatically.${readbackWarning}${colorNote}${hostVerification}`
                     : `${staleLead}Successfully applied worksheet update for "${appliedWorksheetName}". The worksheet has been updated.${readbackWarning}${colorNote}${hostVerification}`,
-                title: appliedWorksheetName,
+                worksheetName: appliedWorksheetName,
                 ...(appliedBufferId ? { worksheetId: appliedBufferId } : {}),
                 applied: true as const,
                 retrySafe: false as const,

@@ -19,18 +19,18 @@ Talks to Tableau Cloud or Tableau Server.
 
 ## Required arguments
 
-### `datappName`
+### `dataAppName`
 Display name for the new data app.
 
 {/* tool-details */}
 ## Derived values
 
-From `datappName` the tool derives the following identity:
+From `dataAppName` the tool derives the following identity:
 
-- **package id**: `com.tableau.mcp.<slug(datappName)>` — lowercase, non-alphanumeric runs collapsed
+- **package id**: `com.tableau.mcp.<slug(dataAppName)>` — lowercase, non-alphanumeric runs collapsed
   to a single hyphen. A slug longer than 32 characters is split at hyphens into dot-separated parts
   of at most 32 characters.
-- **display name**: `datappName` verbatim.
+- **display name**: `dataAppName` verbatim.
 
 - **version**: `1.0.0`.
 - **author**: `Tableau MCP`.
@@ -105,7 +105,7 @@ client steps.
 
 ```json
 {
-  "datappName": "Sales Demo",
+  "dataAppName": "Sales Demo",
   "filePath": "/app/build/templates/data-app-template.zip",
   "allowedOrigins": [],
   "requestedOrigins": {
@@ -157,7 +157,7 @@ client steps.
 
 ```json
 {
-  "datappName": "Sales Demo",
+  "dataAppName": "Sales Demo",
   "s3URL": "https://example-bucket.s3.amazonaws.com/...presigned...",
   "allowedOrigins": [],
   "requestedOrigins": {
@@ -219,5 +219,5 @@ External Client API datasource id.
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; omit if pinned or unique.
 {/* /tool-details */}

@@ -255,9 +255,9 @@ If the caption you pass is shared by more than one datasource, the tool refuses 
 `"federated.1syzfv90anwuu119p4zra1ga299n"`
 
 :::note
-- Datasource " " was not found. Candidates: the internal names of the datasources other than Parameters, up to five. The quotation is the name you passed.
-- Datasource caption " " is ambiguous. Pass the datasourceId: the matching internal names. The quotation is the caption you passed.
-- Multiple datasources found; specify datasourceId. Candidates: the internal names of the datasources other than Parameters.
+- Datasource " " was not found. Candidates: the datasources other than Parameters, up to five, each as its caption and id. The quotation is the datasourceId you passed.
+- Datasource caption " " is ambiguous. Pass one of these datasourceIds: the matching datasources, each as its caption and id. The quotation is the caption you passed.
+- Multiple datasources found; specify datasourceId. Candidates: the datasources other than Parameters, up to five, each as its caption and id.
 - No non-Parameters datasource found.
 - Filter field " " was not found in datasource the resolved datasource name. Available fields: the field captions in that datasource, or none. The quotation is the field you passed.
 - The set you named is ambiguous; specify datasourceId. Matches: each matching set's caption, internal name, and datasource.
@@ -394,7 +394,7 @@ Ids of worksheets on a dashboard-only source whose marks do not fire the action.
 - excludeSourceSheetIds is only allowed in url, filter, or highlight mode.
 - excludeSourceSheetIds is only allowed with a dashboard-only source (set sourceDashboardId, omit sourceWorksheetId).
 - The sheet you passed is a worksheet, not a dashboard. Source must be a dashboard when there are excluded source sheets.
-- The dashboard " " has no worksheet zones, so there are no sheets to exclude. Source must be a dashboard when there are excluded source sheets. The quotation is the dashboard name you passed.
+- The dashboard " " has no worksheet zones, so there are no sheets to exclude. Source must be a dashboard when there are excluded source sheets. The quotation is the resolved dashboard name.
 - An excluded sheet is not on dashboard " ". Worksheets on " ": . One missing sheet is described as excluded sheet, and several as excluded sheets. Source must be a dashboard when there are excluded source sheets. The quotations are the dashboard name, and the list is the worksheets on it.
 :::
 
@@ -405,7 +405,7 @@ Ids of worksheets on a dashboard target that the action does not change.
 :::note
 - excludeTargetSheetIds is only allowed in filter or highlight mode.
 - The sheet you passed is a worksheet, not a dashboard. Target must be a dashboard when there are excluded target sheets.
-- The dashboard " " has no worksheet zones, so there are no sheets to exclude. Target must be a dashboard when there are excluded target sheets. The quotation is the dashboard name you passed.
+- The dashboard " " has no worksheet zones, so there are no sheets to exclude. Target must be a dashboard when there are excluded target sheets. The quotation is the resolved dashboard name.
 - An excluded sheet is not on dashboard " ". Worksheets on " ": . One missing sheet is described as excluded sheet, and several as excluded sheets. Target must be a dashboard when there are excluded target sheets. The quotations are the dashboard name, and the list is the worksheets on it.
 :::
 

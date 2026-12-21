@@ -17,7 +17,7 @@ const DEFAULT_MAX_ROWS = 200;
 const MAX_ROWS_CAP = 1000;
 
 const paramsSchema = {
-  session: z.string().optional().describe('Session ID; optional if pinned or unique.'),
+  session: z.string().optional().describe('Session ID; omit if pinned or unique.'),
   worksheetId: objectIdParam('worksheet'),
   maxRows: z.number().int().positive().optional().describe('Default 200; max 1000.'),
   columns: z
@@ -27,7 +27,8 @@ const paramsSchema = {
 };
 
 type SummaryDataResult = {
-  worksheet: { id: string; name: string };
+  worksheetId: string;
+  worksheetName: string;
   maxRows: number;
   shape: string;
   rowOrder: SummaryRowOrder;
@@ -77,7 +78,8 @@ export const getSummaryDataTool = (server: DesktopMcpServer): DesktopTool<typeof
               const dataColumns = summaryResult.value.columns;
               const dataRows = summaryResult.value.rows;
               return new Ok({
-                worksheet: { id: resolvedWorksheet.id, name: resolvedWorksheet.name },
+                worksheetId: resolvedWorksheet.id,
+                worksheetName: resolvedWorksheet.name,
                 maxRows: resolvedMaxRows,
                 shape: `${dataRows.length} rows x ${dataColumns.length} columns`,
                 rowOrder: summaryResult.value.rowOrder,

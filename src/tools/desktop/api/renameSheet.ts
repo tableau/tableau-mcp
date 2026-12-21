@@ -64,7 +64,9 @@ export const getRenameSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
             return new Ok(
               commandOk(
                 {
-                  sheet: { id: ref.id, kind: ref.kind, name },
+                  sheetId: ref.id,
+                  kind: ref.kind,
+                  sheetName: name,
                   previousName,
                   message: `${subject}.`,
                 },

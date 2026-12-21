@@ -37,7 +37,7 @@ Calculated field formula to check.
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; omit if pinned or unique.
 
 ### `caption`
 
