@@ -31,8 +31,8 @@ const paramsSchema = {
   worksheetId: z
     .string()
     .min(1)
-    .describe('Stable External API worksheet id; stamped as <simple-id> for apply.'),
-  datasourceId: z.string().min(1).describe('External API datasource id.'),
+    .describe('Stable External Client API worksheet id; stamped as <simple-id> for apply.'),
+  datasourceId: z.string().min(1).describe('External Client API datasource id.'),
 };
 
 export const DEFAULT_DATA_APP_DIRNAME = 'DataApps';

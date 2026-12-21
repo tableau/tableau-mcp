@@ -351,6 +351,16 @@ describe('Config', () => {
     expect(config.insightsToolsEnabled).toBe(true);
   });
 
+  it('should default enableScopeGroupings to false', () => {
+    expect(new Config().enableScopeGroupings).toBe(false);
+  });
+
+  it('should set enableScopeGroupings to true when ENABLE_SCOPE_GROUPINGS is "true"', () => {
+    vi.stubEnv('ENABLE_SCOPE_GROUPINGS', 'true');
+
+    expect(new Config().enableScopeGroupings).toBe(true);
+  });
+
   it.each([
     { value: undefined, expected: undefined },
     { value: '', expected: undefined },

@@ -35,7 +35,7 @@ export const getSetAutoUpdatesPausedTool = (
       'Resuming a dashboard re-enables every worksheet it contains, not only ones paused earlier.',
     annotations: {
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true, // resuming a dashboard also resumes worksheets the user paused
       idempotentHint: true,
       openWorldHint: false,
     },

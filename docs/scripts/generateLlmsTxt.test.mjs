@@ -149,7 +149,7 @@ describe('generateLlmsTxt fixture tree', () => {
     assert.ok(server.includes(contractMarker('/docs/intro')));
     assert.ok(server.includes(contractMarker('/docs/guides')));
     assert.ok(server.includes(contractMarker('/docs/guides/hello')));
-    assert.match(server, /Tableau Studio/);
+    assert.match(server, /Tableau Desktop/);
     assert.doesNotMatch(server, /%product_name%/);
     assert.doesNotMatch(index, /abdd5aa26851/);
     assert.equal(result.pageCount, 3);

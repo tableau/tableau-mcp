@@ -22,11 +22,23 @@ jobs:
     if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      # Runs started by a GITHUB_TOKEN push have github-actions[bot] as actor and wait for maintainer
+      # approval. Pushing as a GitHub App lets the PR's CI start on its own. Falls back to
+      # GITHUB_TOKEN until the app is configured.
+      - name: Create GitHub App token
+        id: app-token
+        if: vars.VERSION_BUMP_APP_ID != ''
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.VERSION_BUMP_APP_ID }}
+          private-key: ${{ secrets.VERSION_BUMP_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.ref }}
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
 
       - name: Determine bump type
         id: bump

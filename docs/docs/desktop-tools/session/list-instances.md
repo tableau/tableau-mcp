@@ -2,7 +2,7 @@
 sidebar_position: 3
 ---
 
-# Find Open Tableau Studio Windows
+# Find Open Tableau Desktop Windows
 
 {/* availability */}
 <span className="toolAvailability">Available September 2026 and later.</span>

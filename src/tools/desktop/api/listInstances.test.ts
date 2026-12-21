@@ -53,7 +53,7 @@ describe('listInstancesTool', () => {
     expect(result.content[0].text).toBe(new NoDesktopInstancesFoundError().message);
   });
 
-  it('tells the user how to turn on External API access when no instances are found', () => {
+  it('tells the user how to turn on External Client API access when no instances are found', () => {
     const { message } = new NoDesktopInstancesFoundError();
     expect(message).toContain(EXTERNAL_API_ACCESS_HOW_TO_FIX);
     expect(message).toContain('This Tableau Desktop version supports the External Client API');

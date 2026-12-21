@@ -3548,7 +3548,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
       // re-mutation, not a no-op). Honest hints let the host treat repeats as consequential.
       readOnlyHint: false,
       openWorldHint: false,
-      destructiveHint: false,
+      destructiveHint: true, // auto_apply with target_worksheet replaces that sheet
       idempotentHint: false,
     },
     callback: async (
