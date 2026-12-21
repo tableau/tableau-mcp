@@ -4,12 +4,15 @@ import {
   TableauAgentConversationNotFoundError,
   TableauAgentForbiddenError,
   TableauAgentNotEnabledError,
+  TableauAgentNotLicensedError,
 } from '../../../errors/mcpToolError.js';
 import { isAxiosError } from '../../../utils/axios.js';
 
 // CES's 403 for Tableau Agent being off: "CABU WAII functionality is disabled" (server flag) or
 // "The Tableau Agent Dashboard site setting is not enabled for this site." (site setting).
 const NOT_ENABLED_MESSAGES = ['functionality is disabled', 'site setting is not enabled'];
+// CES's 403 when the site lacks the entitlement: "Tableau Agent is not licensed for this site."
+const NOT_LICENSED_MESSAGE = 'is not licensed';
 
 /**
  * Turns a CES error status into a typed error that tells the client how to recover. Without
@@ -30,6 +33,9 @@ export function asTableauAgentError(
         ? new TableauAgentConversationNotFoundError()
         : undefined;
     case 403:
+      if (errorMsg?.includes(NOT_LICENSED_MESSAGE)) {
+        return new TableauAgentNotLicensedError();
+      }
       return errorMsg && NOT_ENABLED_MESSAGES.some((message) => errorMsg.includes(message))
         ? new TableauAgentNotEnabledError()
         : new TableauAgentForbiddenError(errorMsg);
