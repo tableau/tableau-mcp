@@ -69,7 +69,7 @@ The %product_name% session to target (Desktop PID). Omit when the session is pin
 
 ### `proposal`
 
-The second-call payload that selects one template and binds every slot to a field, used after a `propose` outcome returned candidate templates. Its nested fields mirror the returned proposal schema verbatim (snake_case inside `bindings`), so a `propose` payload round-trips unchanged:
+The second-call payload that selects one template and binds every slot to a field, used after a `propose` outcome returned candidate templates. Its nested fields mirror the returned proposal schema verbatim, so a `propose` payload round-trips unchanged:
 
 - `template` — the chosen template name.
 - `title` — the sheet title. Maximum 80 characters; control characters are rejected.

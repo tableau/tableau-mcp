@@ -20,8 +20,7 @@ instance. It reports one of four outcomes:
 - `ambiguous` — the name matches more than one column; the candidates are returned so the caller can choose
 - `not_found` — no column matches the name
 
-`rewritten`, `ambiguous` and `not_found` are reported with `isError: true` in the result body
-(the tool call itself still succeeds).
+The tool call succeeds for every outcome; read `status` to tell them apart.
 
 ## APIs called
 
@@ -136,8 +135,7 @@ for proof the field is absent.
 
 Every result carries a `status` (`resolved`, `ambiguous`, `not_found`, or
 `stale_not_found`) and the `workbookFile` the match was made against — the path
-you passed, or the one the tool minted when you omitted it. `isError` is a legacy
-mirror of `status`: it is `true` for anything other than `resolved`.
+you passed, or the one the tool minted when you omitted it.
 
 ### Exact match (`kind: "exact"`)
 
@@ -150,8 +148,7 @@ mirror of `status`: it is `true` for anything other than `resolved`.
     "datasource": "Sample - Superstore"
   },
   "status": "resolved",
-  "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml",
-  "isError": false
+  "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml"
 }
 ```
 
@@ -181,8 +178,7 @@ mirror of `status`: it is `true` for anything other than `resolved`.
     "reason": "\"Profit\" matches 2 fields. Disambiguate by passing the datasource id or picking a columnRef."
   },
   "status": "ambiguous",
-  "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml",
-  "isError": true
+  "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml"
 }
 ```
 
@@ -201,7 +197,6 @@ plainly:
   },
   "status": "not_found",
   "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml",
-  "isError": true,
   "note": "Refreshed the workbook live from Tableau and \"NonExistent\" still does not resolve. The field genuinely does not exist in the CURRENT workbook — stop re-reading stale caches. Call list-available-fields (with session) to see the fields that DO exist, or ask-user to clarify."
 }
 ```
@@ -221,7 +216,6 @@ reported as possibly stale rather than as an error:
   },
   "status": "stale_not_found",
   "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml",
-  "isError": true,
   "stale": true,
   "note": "Attempted a live refresh from Tableau to rule out a stale cache, but it failed."
 }
