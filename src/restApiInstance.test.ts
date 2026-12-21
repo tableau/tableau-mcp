@@ -20,14 +20,21 @@ import { RestApi } from './sdks/tableau/restApi.js';
 import { WebMcpServer } from './server.web.js';
 import { TableauAuthInfo } from './server/oauth/schemas.js';
 import { resetServerListCacheForTests } from './serverList.js';
+import { getListProjectsTool } from './tools/web/projects/listProjects.js';
+import { getMockRequestHandlerExtra } from './tools/web/toolContext.mock.js';
+import { Provider } from './utils/provider.js';
+import { TOOL_ERROR_TYPE_META_KEY } from './utils/toolErrorMeta.js';
 
 vi.mock('./logging/logger.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./logging/logger.js')>();
   return { ...actual, log: vi.fn() };
 });
 
-vi.mock('./logging/notification.js', () => ({
+vi.mock('./logging/notification.js', async (importOriginal) => ({
+  // Partial: the tool-level test runs logAndExecute, which needs the real message builders.
+  ...(await importOriginal<typeof import('./logging/notification.js')>()),
   notifier: {
+    debug: vi.fn(),
     info: vi.fn(),
     error: vi.fn(),
   },
@@ -180,6 +187,37 @@ describe('restApiInstance', () => {
           "The Tableau server https://evil.example.com is not in this MCP server's configured server list.",
         );
         expect((error as ServerNotAllowedError).message).not.toContain(idpJwt);
+        expect(vi.mocked(RestApi).mock.results.at(-1)?.value.signIn).not.toHaveBeenCalled();
+      });
+
+      it('returns a server-not-allowed tool error, without the JWT, to the MCP client', async () => {
+        stubExternalJwtAuth();
+        stubServerList([mockHost]);
+        const config = getConfig();
+        config.server = 'https://evil.example.com';
+
+        const tool = getListProjectsTool(new WebMcpServer());
+        const callback = await Provider.from(tool.callback);
+        const result = await callback(
+          {},
+          getMockRequestHandlerExtra({
+            config,
+            tableauAuthInfo: {
+              type: 'ExternalJwt',
+              raw: idpJwt,
+              username: 'user@example.com',
+              server: mockHost,
+              siteName: 'tc25',
+            },
+          }),
+        );
+
+        expect(result.isError).toBe(true);
+        expect(result._meta?.[TOOL_ERROR_TYPE_META_KEY]).toBe('server-not-allowed');
+        expect(JSON.stringify(result.content)).toContain(
+          "The Tableau server https://evil.example.com is not in this MCP server's configured server list.",
+        );
+        expect(JSON.stringify(result)).not.toContain(idpJwt);
         expect(vi.mocked(RestApi).mock.results.at(-1)?.value.signIn).not.toHaveBeenCalled();
       });
 
