@@ -25,7 +25,7 @@ const displayUnitsSchema = z.enum(['none', 'thousands', 'millions', 'billions'])
 const currencySymbolSchema = z.enum(['$', '€', '£', '¥']);
 const numberFormatSchema = z
   .object({
-    field: z.string().trim().min(1),
+    field: z.string().trim().min(1).max(255),
     kind: z.enum(['number', 'currency', 'percentage']),
     decimals: z.number().int().min(0).max(2).optional(),
     displayUnits: displayUnitsSchema.optional(),
@@ -57,7 +57,7 @@ const numberFormatSchema = z
 
 const worksheetFormatSchema = z
   .object({
-    worksheetId: objectIdParam('worksheet').trim(),
+    worksheetId: objectIdParam('worksheet').trim().min(1).max(255),
     showLabels: z.boolean().optional(),
     numberFormats: z.array(numberFormatSchema).min(1).max(12).optional(),
   })

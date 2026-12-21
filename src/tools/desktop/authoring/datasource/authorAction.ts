@@ -71,7 +71,10 @@ export type SourceFieldAggregation = z.infer<typeof sourceFieldAggregationSchema
 // internal name so persisted references and undo/redo track the same action.
 const paramsSchema = {
   session: sessionParam(),
-  operation: z.enum(['create', 'edit', 'delete']).optional().describe('Default create.'),
+  operation: z
+    .enum(['create', 'edit', 'delete'])
+    .optional()
+    .describe('Default create; edit needs mode.'),
   actionName: z.string().optional().describe('edit/delete: internal name.'),
   mode: modeSchema
     .optional()

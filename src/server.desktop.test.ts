@@ -387,10 +387,11 @@ describe('desktop tools/list per-tool byte accounting', () => {
     ['bind-template', 2574], // ratcheted down 2026-12-15: destructiveHint false -> true (W-25329394); 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; raised 2026-11-10 for keep_large_pie: the user-confirmed way to keep a pie the slice gate blocked (#1203)
     ['add-field', 1300], // ratcheted down 2026-08-12: worksheetName/worksheetFile describes trimmed to fund the sticky edit-buffer nudge while staying under budget
     ['apply-worksheet', 1464], // ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; ratcheted down 2026-08-19: worksheetName inferred from a cached fragment, describe drops the redundant "worksheet"; earlier ratchet 2026-08-12 trimming the worksheetName describe to id-or-name; earlier raise 2026-08-10: direct templatePlan folds an exact single-view build into the existing guarded apply tool; no new tool surface
-    ['refine-worksheet', 1541], // ratcheted down with innermost nested-sort omit copy; do not grow
+    ['refine-worksheet', 1555], // raised 2026-12-21: worksheetId keeps minLength 1; ratcheted down with innermost nested-sort omit copy; do not grow
     ['build-worksheets-from-templates', 1126], // ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; raised 2026-08-24: explicit Top-N artifact input keeps ranked executive views bounded before composition
+    ['format-worksheets', 1053], // added 2026-12-21: worksheetId describe plus the length bounds main already had
     ['run-dashboard-batch', 1272], // remeasured after accepting an empty KPI list
-    ['author-action', 2721], // raised 2026-12-16: excludeSourceSheetIds and excludeTargetSheetIds describe their items as sheet ids; raised 2026-11-23: caption, sourceField and targetSet get full-sentence describes (#1285); ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; trimmed while adding identity-based edit/delete; do not grow
+    ['author-action', 2738], // raised 2026-12-21: operation says edit needs mode; raised 2026-12-16: excludeSourceSheetIds and excludeTargetSheetIds describe their items as sheet ids; raised 2026-11-23: caption, sourceField and targetSet get full-sentence describes (#1285); ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; trimmed while adding identity-based edit/delete; do not grow
   ]);
 
   const measure = async (): Promise<Array<{ name: string; bytes: number }>> => {

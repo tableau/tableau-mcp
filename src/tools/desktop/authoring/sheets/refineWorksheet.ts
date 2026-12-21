@@ -152,7 +152,7 @@ function appliedButUnconfirmed(
 
 const paramsSchema = {
   session: z.string().optional().describe('Session; omit if one.'),
-  worksheetId: objectIdParam('worksheet'),
+  worksheetId: objectIdParam('worksheet', { min: 1 }),
   operation: z
     .enum(['topN', 'sortDirection', 'sortByField', 'markType', 'roundBar', 'roundStackedBar'])
     .describe('Operation'),
