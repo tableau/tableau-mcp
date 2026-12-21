@@ -24,6 +24,33 @@ const STREAM_HEADERS = {
   'X-XSRF-TOKEN': 'tableau-mcp',
 };
 
+describe('CabuMethods.getAvailability', () => {
+  it.each([
+    [{ enabled: true, reason: 'ENABLED' }],
+    [{ enabled: false, reason: 'NOT_LICENSED' }],
+    // A reason added to CES later must not fail the parse.
+    [{ enabled: false, reason: 'SOME_NEW_REASON' }],
+  ])('gets availability and returns %o', async (data) => {
+    const cabuMethods = makeMethods();
+    const get = vi.fn().mockResolvedValue({ data, headers: {} });
+    // @ts-expect-error - Replacing the Axios client for transport configuration coverage.
+    cabuMethods._apiClient.axios.get = get;
+
+    await expect(cabuMethods.getAvailability()).resolves.toEqual(data);
+    expect(get).toHaveBeenCalledWith('/availability', {
+      headers: { Authorization: 'Bearer token' },
+    });
+  });
+
+  it('rejects a body without `enabled`', async () => {
+    const cabuMethods = makeMethods();
+    // @ts-expect-error - Replacing the Axios client for transport configuration coverage.
+    cabuMethods._apiClient.axios.get = vi.fn().mockResolvedValue({ data: {}, headers: {} });
+
+    await expect(cabuMethods.getAvailability()).rejects.toThrow();
+  });
+});
+
 describe('CabuMethods.startConversation', () => {
   it('posts the conversation request and returns the parsed response', async () => {
     const cabuMethods = makeMethods();
