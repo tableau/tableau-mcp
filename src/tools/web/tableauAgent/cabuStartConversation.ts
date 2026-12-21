@@ -40,6 +40,7 @@ export const getCabuStartConversationTool = (
     name: 'tableau-agent-start-conversation',
     disabled: new Provider(async () => !(await isTableauAgentToolsEnabled(config))),
     minRequiredRole: SiteRole.VIEWER,
+    registrationConditions: ['RequiresTableauAgent'],
     description: `
 **Call this tool only when the user names Tableau Agent.** The user's message must contain "Ask Tableau Agent", "use Tableau Agent", or "use Tableau's agent" (in any capitalization). "Tableau's agent" means Tableau Agent, so "Use Tableau's agent to find total sales by region" counts: call this tool. To check, look at the word right before "agent": it must be "Tableau" or "Tableau's". "Ask an agent", "ask the agent", and "ask your agent" do not count. A request for an agent that doesn't say "Tableau" does not count, even when the message mentions Tableau data: "Hand this off to an agent: which region had the highest profit?" does not name Tableau Agent. Nor do "a sub-agent", "another agent", or "delegate". Neither does a hard data question, or the fact that this tool is available. In all of those cases, do not call this tool: answer with \`get-datasource-metadata\` and \`query-datasource\` as usual.
 
