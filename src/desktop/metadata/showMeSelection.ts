@@ -3,6 +3,7 @@ import { Err, Ok, Result } from 'ts-results-es';
 import { ArgsValidationError } from '../../errors/mcpToolError.js';
 import { listAvailableFieldsFromWorkbook } from './field-builder.js';
 import {
+  datasourceIdFromName,
   parseColumnInstanceRef,
   parseDatasourceQualifiedColumnRef,
   resolveUniqueDatasourceNameFromWorkbook,
@@ -143,7 +144,7 @@ function datasourceCandidates(
             caption.normalize('NFC') === normalizedRequested,
         );
   return (matching.length > 0 ? matching : candidates).map(
-    ({ name, caption }) => `${caption} (${name})`,
+    ({ name, caption }) => `${caption} (${datasourceIdFromName(name)})`,
   );
 }
 

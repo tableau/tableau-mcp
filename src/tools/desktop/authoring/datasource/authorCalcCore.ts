@@ -13,7 +13,10 @@ import {
 } from '../../../../desktop/binder/schema-summary.js';
 import { WithExecutorAndAbortSignal } from '../../../../desktop/externalApi/executorTypes.js';
 import { validateWorkbookDocumentApply } from '../../../../desktop/guards/workbookDocumentGuard.js';
-import { resolveUniqueDatasourceName } from '../../../../desktop/metadata/field-resolver.js';
+import {
+  datasourceIdFromName,
+  resolveUniqueDatasourceName,
+} from '../../../../desktop/metadata/field-resolver.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, XmlModificationError } from '../../../../errors/mcpToolError.js';
 import { applyAndVerify } from './applyAndVerify.js';
@@ -928,11 +931,11 @@ export function selectTargetDatasource(
     );
     if (captionMatches.length > 1) {
       return new ArgsValidationError(
-        `Datasource caption "${requested}" is ambiguous. Pass the datasourceId: ${formatDatasourceNames(captionMatches)}`,
+        `Datasource caption "${requested}" is ambiguous. Pass one of these datasourceIds: ${formatDatasourceIds(captionMatches)}`,
       ).toErr();
     }
     return new ArgsValidationError(
-      `Datasource "${requested}" was not found. Candidates: ${formatDatasourceNames(candidates)}`,
+      `Datasource "${requested}" was not found. Candidates: ${formatDatasourceIds(candidates)}`,
     ).toErr();
   }
   if (candidates.length === 1) {
@@ -942,12 +945,15 @@ export function selectTargetDatasource(
     return new ArgsValidationError('No non-Parameters datasource found.').toErr();
   }
   return new ArgsValidationError(
-    `Multiple datasources found; specify datasourceId. Candidates: ${formatDatasourceNames(candidates)}`,
+    `Multiple datasources found; specify datasourceId. Candidates: ${formatDatasourceIds(candidates)}`,
   ).toErr();
 }
 
-function formatDatasourceNames(datasources: DatasourceElement[]): string {
-  const displayed = datasources.slice(0, 5).map((datasource) => datasource.name);
+function formatDatasourceIds(datasources: DatasourceElement[]): string {
+  const displayed = datasources.slice(0, 5).map(({ name, caption }) => {
+    const id = datasourceIdFromName(name);
+    return caption ? `${caption} (${id})` : id;
+  });
   return `${displayed.join(', ')}${datasources.length > displayed.length ? ', …' : ''}`;
 }
 
