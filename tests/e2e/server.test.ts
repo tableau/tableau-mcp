@@ -23,8 +23,9 @@ const knowledgeToolsEnabled = Boolean(features['knowledge-tools']);
 const knowledgeWriteToolsEnabled = Boolean(features['knowledge-write-tools']);
 let knowledgeReadExpected: boolean;
 let knowledgeWriteExpected: boolean;
-const tableauDataAppsEnabled = Boolean(features['data-apps']);
 const adminToolsFlagEnabled = Boolean(features['admin-tools']);
+const tableauAgentToolsFlagEnabled = Boolean(features['tableau-agent-tools']);
+let tableauAgentToolsExpected: boolean;
 const flowWriteTools: ReadonlyArray<WebToolName> = ['run-flow', 'run-flow-task', 'cancel-flow-run'];
 
 describe('server', () => {
@@ -36,6 +37,8 @@ describe('server', () => {
     knowledgeReadExpected = config.knowledgeToolsEnabled ?? knowledgeToolsEnabled;
     knowledgeWriteExpected =
       knowledgeReadExpected && (config.knowledgeWriteToolsEnabled ?? knowledgeWriteToolsEnabled);
+    tableauAgentToolsExpected =
+      tableauAgentToolsFlagEnabled && (config.tableauAgentToolsEnabled ?? true);
   });
   afterAll(resetEnv);
 
@@ -101,8 +104,11 @@ describe('server', () => {
         'inspect-knowledge-context',
         'manage-knowledge-context',
       ];
-      // data-app tools are gated off by default (data-apps feature flag)
-      const dataAppTools: ReadonlyArray<WebToolName> = ['scaffold-data-app', 'move-workbook'];
+      // Tableau Agent tools need the tableau-agent-tools flag; TABLEAU_AGENT_TOOLS_ENABLED=false turns them off.
+      const tableauAgentTools: ReadonlyArray<WebToolName> = [
+        'tableau-agent-start-conversation',
+        'tableau-agent-ask',
+      ];
 
       let expectedToolNames = [...webToolNames];
 
@@ -139,11 +145,6 @@ describe('server', () => {
         expectedToolNames = expectedToolNames.filter((name) => name !== 'manage-knowledge-context');
       }
 
-      // Filter out data-app tools if they are not enabled (data-apps feature flag)
-      if (!tableauDataAppsEnabled) {
-        expectedToolNames = expectedToolNames.filter((name) => !dataAppTools.includes(name));
-      }
-
       // Write tools follow FLOW_WRITE_TOOLS_ENABLED when set, otherwise their flag.
       if (!flowWriteExpected) {
         expectedToolNames = expectedToolNames.filter((name) => !flowWriteTools.includes(name));
@@ -151,6 +152,10 @@ describe('server', () => {
 
       // Filter out mcp-apps tools (mcp-apps is disabled by default in features.json)
       expectedToolNames = expectedToolNames.filter((name) => !mcpAppsTools.includes(name));
+
+      if (!tableauAgentToolsExpected) {
+        expectedToolNames = expectedToolNames.filter((name) => !tableauAgentTools.includes(name));
+      }
 
       expect(names).toEqual(expect.arrayContaining(expectedToolNames));
       expect(names).toHaveLength(expectedToolNames.length);
@@ -340,8 +345,11 @@ describe('server', () => {
         'inspect-knowledge-context',
         'manage-knowledge-context',
       ];
-      // data-app tools are gated off by default (data-apps feature flag)
-      const dataAppTools: ReadonlyArray<WebToolName> = ['scaffold-data-app', 'move-workbook'];
+      // Tableau Agent tools need the tableau-agent-tools flag; TABLEAU_AGENT_TOOLS_ENABLED=false turns them off.
+      const tableauAgentTools: ReadonlyArray<WebToolName> = [
+        'tableau-agent-start-conversation',
+        'tableau-agent-ask',
+      ];
 
       let expectedWebToolNames = [...webToolNames];
 
@@ -386,11 +394,6 @@ describe('server', () => {
         );
       }
 
-      // Filter out data-app tools if they are not enabled (data-apps feature flag)
-      if (!tableauDataAppsEnabled) {
-        expectedWebToolNames = expectedWebToolNames.filter((name) => !dataAppTools.includes(name));
-      }
-
       // Write tools follow FLOW_WRITE_TOOLS_ENABLED when set, otherwise their flag.
       if (!flowWriteExpected) {
         expectedWebToolNames = expectedWebToolNames.filter(
@@ -401,11 +404,20 @@ describe('server', () => {
       // Filter out mcp-apps tools (mcp-apps is disabled by default in features.json)
       expectedWebToolNames = expectedWebToolNames.filter((name) => !mcpAppsTools.includes(name));
 
+      if (!tableauAgentToolsExpected) {
+        expectedWebToolNames = expectedWebToolNames.filter(
+          (name) => !tableauAgentTools.includes(name),
+        );
+      }
+
       const expectedDesktopToolNames = desktopToolNames.filter(
         (name) => DYNAMIC_AUTHORING_TOOL_PROFILE.has(name) && !EXPERTISE_TOOL_NAMES.has(name),
       );
       expect(expectedDesktopToolNames).toContain('bind-template');
-      const expectedToolNames = [...expectedDesktopToolNames, ...expectedWebToolNames];
+      // Both variants define scaffold-data-app; the combined server exposes Desktop's tool once.
+      const expectedToolNames = [
+        ...new Set([...expectedDesktopToolNames, ...expectedWebToolNames]),
+      ];
       expect(names).toEqual(expect.arrayContaining(expectedToolNames));
       expect(names).toHaveLength(expectedToolNames.length);
     });

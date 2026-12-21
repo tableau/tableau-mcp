@@ -66,6 +66,7 @@ export interface ProcessEnvWeb extends ProcessEnvBase {
   OAUTH_JWE_PRIVATE_KEY_PASSPHRASE: string | undefined;
   OAUTH_CIMD_DNS_SERVERS: string | undefined;
   ADVERTISE_API_SCOPES: string | undefined;
+  ENABLE_SCOPE_GROUPINGS: string | undefined;
   OAUTH_REDIRECT_URI: string | undefined;
   OAUTH_RESOURCE_URI: string | undefined;
   OAUTH_GLOBAL_RESOURCE_URIS: string | undefined;
@@ -81,11 +82,14 @@ export interface ProcessEnvWeb extends ProcessEnvBase {
   BREAK_GLASS_DISABLE_GLOBALLY: string | undefined;
   ADMIN_TOOLS_ENABLED: string | undefined;
   PENDING_DELETION_MAX_AGE_DAYS: string | undefined;
+  MUTATION_TOKEN_SECRET: string | undefined;
+  MUTATION_TOKEN_SECRET_PREVIOUS: string | undefined;
   FLOW_READ_TOOLS_ENABLED: string | undefined;
   FLOW_WRITE_TOOLS_ENABLED: string | undefined;
   KNOWLEDGE_TOOLS_ENABLED: string | undefined;
   KNOWLEDGE_WRITE_TOOLS_ENABLED: string | undefined;
   INSIGHTS_TOOLS_ENABLED: string | undefined;
+  PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED: string | undefined;
   ADMIN_GATE_CACHE_TTL_MINUTES: string | undefined;
   STALE_CONTENT_MIN_AGE_DAYS: string | undefined;
   STALE_CONTENT_MAX_ROWS: string | undefined;

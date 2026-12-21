@@ -85,7 +85,8 @@ export abstract class Server {
           capabilities: {
             logging: {},
             tools: {},
-            prompts: {},
+            // No `prompts` here: the SDK advertises it when the first prompt is registered.
+            // Declaring it with no prompts makes clients' prompts/list fail with -32601.
           },
           ...(instructions ? { instructions } : {}),
         },

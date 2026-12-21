@@ -3,9 +3,12 @@ import { AxiosError } from 'axios';
 import { Ok } from 'ts-results-es';
 import { z, ZodError } from 'zod';
 
+import pkg from '../../../package.json';
+import { QueryValidationSubtype } from '../../errors/errorSubtypes.js';
 import {
   AdminOnlyError,
   DatasourceNotAllowedError,
+  QueryValidationError,
   ServiceUnavailableError,
   ZodiosValidationError,
 } from '../../errors/mcpToolError.js';
@@ -94,6 +97,42 @@ describe('Tool', () => {
         args: testArgs,
       },
     });
+  });
+
+  it('redacts confirmation / approval tokens from the invocation notification', () => {
+    const spy = vi.spyOn(notifier, 'debug');
+
+    const tool = new WebTool(mockParams);
+    tool.notifyInvocation({
+      requestId: '3',
+      args: { param1: 'test', confirmationToken: 'v1.1.SECRET.x.y', approvalToken: 'APPROVAL' },
+    });
+
+    expect(spy).toHaveBeenCalledExactlyOnceWith(expect.any(Object), {
+      type: 'tool',
+      requestId: '3',
+      username: undefined,
+      tool: {
+        name: 'get-datasource-metadata',
+        args: { param1: 'test', confirmationToken: '<redacted>', approvalToken: '<redacted>' },
+      },
+    });
+  });
+
+  it('never writes a confirmation token into the debug log line', async () => {
+    const tool = new WebTool(mockParams);
+    const logSpy = vi.spyOn(loggerModule, 'log').mockImplementation(() => {});
+
+    await tool.logAndExecute({
+      extra: mockExtra,
+      args: { param1: 'test', confirmationToken: 'v1.1.SECRET.x.y' } as { param1: string },
+      callback: async () => new Ok({ ok: true }),
+      constrainSuccessResult: (result) => ({ type: 'success', result }),
+    });
+
+    const logged = JSON.stringify(logSpy.mock.calls);
+    expect(logged).not.toContain('SECRET');
+    expect(logged).toContain('<redacted>');
   });
 
   it('should return successful result when callback succeeds', async () => {
@@ -402,6 +441,28 @@ describe('Tool', () => {
       mockTelemetrySend.mockClear();
     });
 
+    it.each(['2025-11-25', '2026-07-28', undefined])(
+      'includes the protocol version on failed tool calls (%s)',
+      async (protocolVersion) => {
+        await new WebTool(mockParams).logAndExecute({
+          extra: getMockRequestHandlerExtra({ protocolVersion }),
+          args: { param1: 'test' },
+          callback: async () => {
+            throw new Error('Callback failed');
+          },
+          constrainSuccessResult: (result) => ({ type: 'success', result }),
+        });
+
+        expect(mockTelemetrySend).toHaveBeenCalledExactlyOnceWith(
+          'tool_call',
+          expect.objectContaining({
+            mcp_protocol_version: protocolVersion ?? 'unknown',
+            success: false,
+          }),
+        );
+      },
+    );
+
     it('should send telemetry with success=true and empty error_code on success', async () => {
       const tool = new WebTool(mockParams);
 
@@ -444,9 +505,75 @@ describe('Tool', () => {
         expect.objectContaining({
           success: false,
           error_code: '500',
-          error_message: 'requestId: 2, error: Callback failed',
+          error_message: 'unknown',
         }),
       );
+    });
+
+    it('sends the stable type slug (not the message) as error_message, leaving tool output unchanged', async () => {
+      const tool = new WebTool(mockParams);
+
+      const result = await tool.logAndExecute({
+        extra: mockExtra,
+        args: { param1: 'test-value' },
+        callback: () =>
+          Promise.resolve(
+            new DatasourceNotAllowedError('Datasource "Secret Sales" is not allowed').toErr(),
+          ),
+        constrainSuccessResult: (r) => ({ type: 'success', result: r }),
+      });
+
+      expect(mockTelemetrySend).toHaveBeenCalledWith(
+        'tool_call',
+        expect.objectContaining({
+          success: false,
+          error_code: '403',
+          error_message: 'datasource-not-allowed',
+          error_subtype: '',
+        }),
+      );
+
+      // The error text returned to the client is unchanged
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toBe('Datasource "Secret Sales" is not allowed');
+    });
+
+    it('sends the hand-assigned sub-code as error_subtype for a generic-bucket error', async () => {
+      const tool = new WebTool(mockParams);
+
+      const result = await tool.logAndExecute({
+        extra: mockExtra,
+        args: { param1: 'test-value' },
+        callback: () =>
+          Promise.resolve(
+            new QueryValidationError(
+              'Filter validation failed for field "Secret Sales".',
+              QueryValidationSubtype.FilterValueInvalid,
+            ).toErr(),
+          ),
+        constrainSuccessResult: (r) => ({ type: 'success', result: r }),
+      });
+
+      expect(mockTelemetrySend).toHaveBeenCalledWith(
+        'tool_call',
+        expect.objectContaining({
+          success: false,
+          error_code: '400',
+          error_message: 'query-validation',
+          error_subtype: 'filter-value-invalid',
+        }),
+      );
+
+      // The same slug is surfaced on the result's _meta so the app's record-event path can forward
+      // it to telemetry instead of the raw message — which stays in content for the user, unchanged.
+      // The HTTP status rides along too (PII-free), for the untyped-bucket fallback.
+      expect(result._meta).toEqual({
+        'tableau/errorType': 'query-validation',
+        'tableau/errorSubtype': 'filter-value-invalid',
+        'tableau/errorCode': '400',
+      });
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('Secret Sales');
     });
 
     it('should send telemetry with actual HTTP status code on API error', async () => {
@@ -472,7 +599,7 @@ describe('Tool', () => {
       );
     });
 
-    it('should send telemetry with success=false and empty error_code on constrained error', async () => {
+    it('leaves error_code empty on a constrained error that carries no HTTP status', async () => {
       const tool = new WebTool(mockParams);
 
       await tool.logAndExecute({
@@ -487,6 +614,7 @@ describe('Tool', () => {
         expect.objectContaining({
           success: false,
           error_code: '',
+          error_message: 'unknown',
         }),
       );
     });
@@ -643,6 +771,102 @@ describe('Tool', () => {
         }),
       );
     });
+
+    it('should tag tool_call with the server version and the MCP clientInfo name and version', async () => {
+      const tool = new WebTool({
+        ...mockParams,
+        server: new WebMcpServer({ clientInfo: { name: 'claude-ai', version: '0.1.0' } }),
+      });
+
+      await tool.logAndExecute({
+        extra: mockExtra,
+        args: { param1: 'test-value' },
+        callback: () => Promise.resolve(Ok({ data: 'success' })),
+        constrainSuccessResult: (result) => ({ type: 'success', result }),
+      });
+
+      expect(mockTelemetrySend).toHaveBeenCalledWith(
+        'tool_call',
+        expect.objectContaining({
+          mcp_version: pkg.version,
+          client_name: 'claude-ai',
+          client_version: '0.1.0',
+        }),
+      );
+    });
+
+    it('should send empty client_name and client_version when the client sent no clientInfo', async () => {
+      const server = new WebMcpServer();
+      vi.mocked(server.mcpServer.server.getClientVersion).mockReturnValue(undefined);
+      const tool = new WebTool({ ...mockParams, server });
+
+      await tool.logAndExecute({
+        extra: mockExtra,
+        args: { param1: 'test-value' },
+        callback: () => Promise.resolve(Ok({ data: 'success' })),
+        constrainSuccessResult: (result) => ({ type: 'success', result }),
+      });
+
+      expect(mockTelemetrySend).toHaveBeenCalledWith(
+        'tool_call',
+        expect.objectContaining({
+          mcp_version: pkg.version,
+          client_name: '',
+          client_version: '',
+        }),
+      );
+    });
+
+    it('should cap client_name and client_version at 200 characters', async () => {
+      const tool = new WebTool({
+        ...mockParams,
+        server: new WebMcpServer({
+          clientInfo: { name: 'n'.repeat(500), version: 'v'.repeat(500) },
+        }),
+      });
+
+      await tool.logAndExecute({
+        extra: mockExtra,
+        args: { param1: 'test-value' },
+        callback: () => Promise.resolve(Ok({ data: 'success' })),
+        constrainSuccessResult: (result) => ({ type: 'success', result }),
+      });
+
+      expect(mockTelemetrySend).toHaveBeenCalledWith(
+        'tool_call',
+        expect.objectContaining({
+          client_name: 'n'.repeat(200),
+          client_version: 'v'.repeat(200),
+        }),
+      );
+    });
+
+    it('should still return the tool result when reading clientInfo throws', async () => {
+      const server = new WebMcpServer();
+      Object.defineProperty(server, 'clientInfo', {
+        get: () => {
+          throw new Error('clientInfo unavailable');
+        },
+      });
+      const tool = new WebTool({ ...mockParams, server });
+
+      const result = await tool.logAndExecute({
+        extra: mockExtra,
+        args: { param1: 'test-value' },
+        callback: () => Promise.resolve(Ok({ data: 'success' })),
+        constrainSuccessResult: (result) => ({ type: 'success', result }),
+      });
+
+      expect(result.isError).toBe(false);
+      expect(mockTelemetrySend).toHaveBeenCalledWith(
+        'tool_call',
+        expect.objectContaining({
+          success: true,
+          client_name: '',
+          client_version: '',
+        }),
+      );
+    });
   });
 
   describe('Activity Log', () => {
@@ -724,7 +948,7 @@ describe('Tool', () => {
     it('should default a thrown error with no HTTP status to 500', async () => {
       const tool = new WebTool(mockParams);
 
-      await tool.logAndExecute({
+      const result = await tool.logAndExecute({
         extra: mockExtra,
         args: { param1: 'test-value' },
         callback: () => {
@@ -736,6 +960,13 @@ describe('Tool', () => {
       expect(mockRecordToolCall).toHaveBeenCalledWith(
         expect.objectContaining({ success: false, errorCode: '500' }),
       );
+
+      // Untyped error: _meta carries the generic 'unknown' type plus the HTTP status, so the app's
+      // record-event path can forward 'unknown/500' rather than a bare, signal-free 'unknown'.
+      expect(result._meta).toEqual({
+        'tableau/errorType': 'unknown',
+        'tableau/errorCode': '500',
+      });
     });
 
     it('should record the failure of a typed Err result', async () => {
@@ -809,6 +1040,133 @@ describe('Tool', () => {
           userLuid: 'signed-in-user-luid',
         }),
       );
+    });
+
+    describe('tool_call parameters', () => {
+      const DATASOURCE_LUID = '11111111-2222-3333-4444-555555555555';
+      const datasourceParams = { ...mockParams, paramsSchema: { datasourceLuid: z.string() } };
+
+      function sentParameters(): unknown {
+        const [, event] = mockTelemetrySend.mock.calls.find(([type]) => type === 'tool_call') ?? [];
+        return event?.parameters;
+      }
+
+      beforeEach(() => {
+        mockTelemetrySend.mockClear();
+      });
+
+      it('sends the object as JSON on success, as the last field', async () => {
+        await new WebTool(datasourceParams).logAndExecute({
+          extra: mockExtra,
+          args: { datasourceLuid: DATASOURCE_LUID },
+          callback: () => Promise.resolve(Ok({ data: 'success' })),
+          constrainSuccessResult: (result) => ({ type: 'success', result }),
+        });
+
+        expect(JSON.parse(sentParameters() as string)).toEqual({
+          object_type: 'datasource',
+          object_luid: DATASOURCE_LUID,
+        });
+        const [, event] = mockTelemetrySend.mock.calls[0];
+        expect(Object.keys(event).at(-1)).toBe('parameters');
+      });
+
+      it('sends the object as JSON on error', async () => {
+        await new WebTool(datasourceParams).logAndExecute({
+          extra: mockExtra,
+          args: { datasourceLuid: DATASOURCE_LUID },
+          callback: () => {
+            throw new Error('Something unexpected happened');
+          },
+          constrainSuccessResult: (result) => ({ type: 'success', result }),
+        });
+
+        expect(JSON.parse(sentParameters() as string)).toEqual({
+          object_type: 'datasource',
+          object_luid: DATASOURCE_LUID,
+        });
+      });
+
+      it('sends an empty string when the call has no object', async () => {
+        await new WebTool(mockParams).logAndExecute({
+          extra: mockExtra,
+          args: { param1: 'test-value' },
+          callback: () => Promise.resolve(Ok({ data: 'success' })),
+          constrainSuccessResult: (result) => ({ type: 'success', result }),
+        });
+
+        expect(sentParameters()).toBe('');
+      });
+
+      it('merges getTelemetryExtras from a successful result', async () => {
+        await new WebTool(mockParams).logAndExecute({
+          extra: mockExtra,
+          args: { param1: 'test-value' },
+          callback: () => Promise.resolve(Ok({ id: DATASOURCE_LUID })),
+          constrainSuccessResult: (result) => ({ type: 'success', result }),
+          getTelemetryExtras: (result) => ({ object_type: 'workbook', object_luid: result.id }),
+        });
+
+        expect(JSON.parse(sentParameters() as string)).toEqual({
+          object_type: 'workbook',
+          object_luid: DATASOURCE_LUID,
+        });
+      });
+
+      it('does not call getTelemetryExtras when the call fails', async () => {
+        const getTelemetryExtras = vi.fn(() => ({ object_luid: 'x' }));
+        await new WebTool(mockParams).logAndExecute({
+          extra: mockExtra,
+          args: { param1: 'test-value' },
+          callback: () => Promise.resolve(new DatasourceNotAllowedError('Not allowed').toErr()),
+          constrainSuccessResult: (result) => ({ type: 'success', result }),
+          getTelemetryExtras,
+        });
+
+        expect(getTelemetryExtras).not.toHaveBeenCalled();
+        expect(sentParameters()).toBe('');
+      });
+
+      it('still returns the tool result and sends telemetry when getTelemetryExtras throws', async () => {
+        const result = await new WebTool(datasourceParams).logAndExecute({
+          extra: mockExtra,
+          args: { datasourceLuid: DATASOURCE_LUID },
+          callback: () => Promise.resolve(Ok({ data: 'success' })),
+          constrainSuccessResult: (result) => ({ type: 'success', result }),
+          getTelemetryExtras: () => {
+            throw new Error('boom');
+          },
+        });
+
+        expect(result).toEqual({
+          isError: false,
+          content: [{ type: 'text', text: JSON.stringify({ data: 'success' }) }],
+        });
+        expect(mockTelemetrySend).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(sentParameters() as string)).toEqual({
+          object_type: 'datasource',
+          object_luid: DATASOURCE_LUID,
+        });
+      });
+
+      it('never sends raw argument text', async () => {
+        const secretQuery = 'SELECT secret_customer_name FROM orders';
+        const secretName = 'Q4 Layoffs Plan';
+        await new WebTool({
+          ...mockParams,
+          paramsSchema: { datasourceLuid: z.string(), query: z.string(), name: z.string() },
+        }).logAndExecute({
+          extra: mockExtra,
+          args: { datasourceLuid: secretName, query: secretQuery, name: secretName },
+          callback: () => Promise.resolve(Ok({ data: 'success' })),
+          constrainSuccessResult: (result) => ({ type: 'success', result }),
+        });
+
+        const sent = JSON.stringify(mockTelemetrySend.mock.calls);
+        expect(sent).not.toContain(secretQuery);
+        expect(sent).not.toContain(secretName);
+        expect(sentParameters()).toBe('');
+      });
     });
   });
 

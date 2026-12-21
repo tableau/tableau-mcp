@@ -7,7 +7,9 @@ export const graphIdSchema = z
   .regex(/^[A-Za-z0-9._-]{1,128}$/)
   .refine((value) => value !== '.' && value !== '..');
 
-export const resultLimitSchema = z.number().int().min(1).max(100).optional();
+export const MAX_KNOWLEDGE_RESULTS = 200;
+
+export const resultLimitSchema = z.number().int().min(1).max(MAX_KNOWLEDGE_RESULTS).optional();
 
 export type KnowledgeStatement = {
   contextId: string;
@@ -27,7 +29,7 @@ export function getKnowledgeResultLimit(
   requested: number | undefined,
   configured: number | null,
 ): number {
-  return Math.min(requested ?? 25, configured ?? 100, 100);
+  return Math.min(requested ?? 25, configured ?? MAX_KNOWLEDGE_RESULTS, MAX_KNOWLEDGE_RESULTS);
 }
 
 export function flattenKnowledgeStatements({

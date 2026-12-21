@@ -2,6 +2,10 @@ export type AuthConfig = {
   siteName: string;
 } & (
   | {
+      type: 'jwt';
+      jwt: string;
+    }
+  | {
       type: 'pat';
       patName: string;
       patValue: string;

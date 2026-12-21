@@ -33,6 +33,46 @@ The name to give the published workbook.
 
 Whether to overwrite an existing workbook with the same name in the selected destination. Defaults to `false`.
 
+### `embedPublishedDataSourceCredentials`
+
+Embeds the publishing user's identity in every connection from the workbook to a published data
+source, like **Embed password** in Tableau Desktop. Unset means `false`.
+
+Use it when viewers have no Tableau account of their own, for example On Demand Access users of an
+embedded data app. Without an embedded identity, Tableau cannot authorize their queries to the
+workbook's published data sources.
+
+:::warning[Viewers query with your permissions]
+Anyone who can view the published workbook queries its published data sources with the publishing
+user's permissions, even if they have no access to those data sources themselves. Viewers who can
+also web edit the workbook or download full data can run their own queries that way. The embedded
+identity stays with the workbook, also if its owner changes, until the workbook is republished with
+this parameter set to `false` or from Tableau Desktop without embedding. Database passwords are not
+embedded.
+:::
+
+- Only available when both the MCP server operator and a site administrator enable
+  [`PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED`](../../configuration/mcp-config/env-vars.md#publish_embed_published_datasource_credentials_enabled).
+  Otherwise the tool returns an error. These settings control embedding through this tool only:
+  publishing from Tableau Desktop or directly through the REST API can still embed.
+- When `overwrite` is `true` and this parameter is not set, the tool checks the workbook being
+  replaced, whether or not embedding is enabled. If it embeds an identity for a published data
+  source, or the check cannot be sure, the tool returns an error and asks you to choose. `true`
+  embeds your identity instead, replacing the existing one (which may be another user's); `false`
+  removes the embedding. On a site where embedding is not enabled, only `false` is possible through
+  this tool. The check needs the optional `tableau:content:read` scope; without it, every such
+  overwrite asks you to choose.
+- The tool reads the server address of each published data source connection in the TWB (or the
+  root TWB of a TWBX) and asks Tableau to embed credentials for it. Tableau always embeds the
+  identity of the signed-in user; the request cannot name another user. If a published data source
+  connection does not match any of those addresses, Tableau rejects the publish.
+- With this parameter set to `true`, the tool returns an error instead of publishing when the
+  workbook XML is larger than 64 MB, or when a TWBX does not have exactly one `.twb` at its root.
+- The result lists the servers in `embeddedCredentialsForServers`. A warning is returned when the
+  workbook has no published data source connections, or when some of them have no server address.
+- Each publish request that asks Tableau to embed credentials writes a
+  `publish-embed-credentials-audit` record to the `audit` logger.
+
 {/* tool-details */}
 ## One of `workbookUploadId` or `workbookFilePath`
 
@@ -66,8 +106,6 @@ provided, it is always used and `personalSpace` is ignored.
 Example: `cbec32db-a4a2-4308-b5f0-4fc67322f359`
 
 ### `personalSpace`
-
-This parameter is advertised only when `data-apps` is enabled.
 
 Defaults to `true`. When `projectId` is omitted, the workbook is published into your **Personal
 Space**. The tool resolves the caller's Personal Space LUID automatically and sends it as a location
@@ -123,14 +161,12 @@ output using existing task context.
 
 If the optional read fails, publishing still succeeds and `permissionsNote` explains that the
 rules could not be retrieved. Personal Space publishes skip the read and omit both permission
-fields. Project permission disclosure is independent of the `data-apps` flag. See
-[Feature Flags](../../developers/feature-flags.md).
+fields.
 
 | Publish outcome | Permission fields |
 | --- | --- |
 | Project publish; permission read succeeds | `permissions` contains the returned rules, including an empty array if none were returned. |
 | Project publish; permission read fails or consent is unavailable | `permissionsNote` explains the unavailable read; `permissions` is absent. |
-| Project publish; `data-apps` disabled | Same permission read and fields as any other project publish. |
 | Personal Space publish | Neither field is returned; no permission read occurs. |
 
 An omitted capability is not rewritten as a denial. An empty array means no configured rules

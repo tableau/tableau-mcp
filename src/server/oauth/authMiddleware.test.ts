@@ -6,11 +6,10 @@ import * as loggerModule from '../../logging/logger.js';
 import { stubDefaultEnvVars } from '../../testShared.js';
 import { OAUTH_AUTH_CHALLENGE_GUIDANCE } from '../../utils/authErrorMessage.js';
 import { AccessTokenValidator, ExternalAccessTokenValidator } from './accessTokenValidator.js';
-import { authMiddleware } from './authMiddleware.js';
+import { authMiddleware, getOAuthChallenge } from './authMiddleware.js';
 import {
   getRequiredApiScopesForTool,
   getRequiredMcpScopesForTool,
-  getSupportedApiScopes,
   getSupportedMcpScopes,
   getSupportedScopes,
   MCP_SITE_SETTINGS_READ_SCOPE,
@@ -25,6 +24,19 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../features/init.js', () => ({
   getFeatureGate: () => ({ isFeatureEnabled: mocks.isFeatureEnabled }),
+}));
+
+// No group ships yet, so the group tests run against a stand-in.
+vi.mock('./groupScopes.js', () => ({
+  GROUP_SCOPES: {
+    'tableau:test_group:all': [
+      'tableau:content:read',
+      'tableau:insight_definitions_metrics:read',
+      'tableau:insight_metrics:read',
+      'tableau:insights:read',
+      'tableau:permissions:read',
+    ],
+  },
 }));
 
 // Minimal Express response double capturing status / headers / json body.
@@ -154,6 +166,60 @@ describe('authMiddleware WWW-Authenticate challenge (RFC 6750 §3)', () => {
     expect(res.body.error_description).toContain('token "expired"');
   });
 
+  it.each([true, false])(
+    'advertises supported scopes at initialize while keeping permission disclosure optional (API scopes=%s)',
+    async (includeApiScopes) => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', String(includeApiScopes));
+      const header = await getOAuthChallenge({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'test-client', version: '1.0.0' },
+        },
+      });
+      const scopes = /scope="([^"]*)"/.exec(header)![1].split(' ');
+      const supported = await getSupportedScopes({ includeApiScopes });
+
+      expect(scopes).toEqual(
+        supported.filter((scope) => scope !== PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE),
+      );
+    },
+  );
+
+  it.each([true, false])(
+    'challenges a tool request with its required scopes (API scopes=%s)',
+    async (includeApiScopes) => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', String(includeApiScopes));
+      const header = await getOAuthChallenge({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'list-datasources', arguments: {} },
+      });
+      const scopes = /scope="([^"]*)"/.exec(header)![1].split(' ');
+      const expectedScopes: string[] = [...getRequiredMcpScopesForTool('list-datasources')];
+      if (includeApiScopes) {
+        expectedScopes.push(...getRequiredApiScopesForTool('list-datasources'));
+      }
+
+      expect(scopes).toEqual(expectedScopes);
+    },
+  );
+
+  it.each([undefined, { jsonrpc: '2.0', id: 1, method: 'tools/list' }])(
+    'advertises only MCP scopes for a non-tool request: %j',
+    async (body) => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      const header = await getOAuthChallenge(body);
+      const scopes = /scope="([^"]*)"/.exec(header)![1].split(' ');
+
+      expect(scopes).toEqual(await getSupportedMcpScopes());
+    },
+  );
+
   it('sends the same challenge on an SSE request with a rejected token', async () => {
     const middleware = authMiddleware(makeValidator(new Err('token expired')));
     const req = {
@@ -181,7 +247,6 @@ describe('scaffold-data-app required API scope', () => {
     vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
     vi.stubEnv('OAUTH_DISABLE_SCOPES', 'false');
     vi.stubEnv('OAUTH_RESOURCE_URI', 'https://mcp.example.com');
-    vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true'); // subset mode
   });
 
   afterEach(() => {
@@ -240,7 +305,6 @@ describe('step-up challenge preserves held scopes and names the missing ones (G4
     vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
     vi.stubEnv('OAUTH_DISABLE_SCOPES', 'false');
     vi.stubEnv('OAUTH_RESOURCE_URI', 'https://mcp.example.com');
-    vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true'); // subset mode
   });
 
   afterEach(() => {
@@ -294,7 +358,6 @@ describe('scope-gap log level (G5)', () => {
     vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
     vi.stubEnv('OAUTH_DISABLE_SCOPES', 'false');
     vi.stubEnv('OAUTH_RESOURCE_URI', 'https://mcp.example.com');
-    vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true'); // subset mode
   });
 
   afterEach(() => {
@@ -307,7 +370,7 @@ describe('scope-gap log level (G5)', () => {
       .mock.calls.filter(([a]) => (a as any).message?.includes('Insufficient scopes'));
 
   // A non-tools/call request (here initialize) whose token lacks the mandatory scope: the gate fires
-  // (site settings on, non-strict), but it is a startup request, not an under-scoped tool invocation.
+  // (site settings on), but it is a startup request, not an under-scoped tool invocation.
   async function driveNonToolCall(): Promise<any> {
     const authInfo = { scopes: [], clientId: 'test-client' };
     const middleware = authMiddleware(makeValidator(new Ok(authInfo)));
@@ -368,16 +431,12 @@ describe('scope-gap log level (G5)', () => {
 });
 
 describe('initialize with optional post-publish permission disclosure', () => {
-  // Demanding the full supported API set at initialize is strict-mode behavior; under subset mode
-  // initialize demands no full set. This test pins the strict-mode contract (full set enforced,
-  // optional post-publish scope still excluded), so run it with strict scope match on.
   beforeEach(() => {
     vi.unstubAllEnvs();
     stubDefaultEnvVars();
     vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
     vi.stubEnv('OAUTH_DISABLE_SCOPES', 'false');
     vi.stubEnv('OAUTH_RESOURCE_URI', 'https://mcp.example.com');
-    mocks.isFeatureEnabled.mockImplementation(async (flag: string) => flag === 'data-apps');
   });
 
   afterEach(() => {
@@ -386,7 +445,7 @@ describe('initialize with optional post-publish permission disclosure', () => {
   });
 
   it.each([true, false])(
-    'keeps permission disclosure optional while enforcing required scopes (has projects:read=%s)',
+    'accepts initialize without optional or unrelated API scopes (has projects:read=%s)',
     async (hasProjectsRead) => {
       const clientId = 'https://chatgpt.com/connector';
       const advertisedScopes = await getSupportedScopes({ includeApiScopes: true, clientId });
@@ -419,19 +478,9 @@ describe('initialize with optional post-publish permission disclosure', () => {
 
       await middleware(req, res, next);
 
-      if (hasProjectsRead) {
-        expect(next).toHaveBeenCalledOnce();
-        expect(req.auth).toEqual(authInfo);
-        expect(res.statusCode).toBeUndefined();
-      } else {
-        expect(next).not.toHaveBeenCalled();
-        expect(res.statusCode).toBe(403);
-        expect(res.body.error).toBe('insufficient_scope');
-        expect(res.headers['WWW-Authenticate']).toContain('tableau:projects:read');
-        expect(res.headers['WWW-Authenticate']).not.toContain(
-          PUBLISH_WORKBOOK_PERMISSIONS_API_SCOPE,
-        );
-      }
+      expect(next).toHaveBeenCalledOnce();
+      expect(req.auth).toEqual(authInfo);
+      expect(res.statusCode).toBeUndefined();
     },
   );
 });
@@ -449,7 +498,6 @@ describe('external authorization server token scopes', () => {
     vi.stubEnv('OAUTH_EMBEDDED_AUTHZ_SERVER', 'false');
     vi.stubEnv('OAUTH_RESOURCE_URI', 'https://mcp.example.com');
     vi.stubEnv('OAUTH_EXTERNAL_DISCOVERY', 'true');
-    vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true'); // subset mode
   });
 
   afterEach(() => {
@@ -618,7 +666,7 @@ describe('external OIDC ID tokens', () => {
   });
 });
 
-describe('strict vs. subset scope matching', () => {
+describe('subset scope matching', () => {
   const MANDATORY_SCOPE = 'tableau:mcp_site_settings:read';
   const clientId = 'test-client';
 
@@ -627,10 +675,6 @@ describe('strict vs. subset scope matching', () => {
     stubDefaultEnvVars();
     vi.stubEnv('OAUTH_DISABLE_SCOPES', 'false'); // enforceScopes on
     vi.stubEnv('OAUTH_RESOURCE_URI', 'https://mcp.example.com');
-    // Subset matching unless a test calls enableStrict().
-    mocks.isFeatureEnabled.mockImplementation(
-      async (flag: string) => flag === 'disable-strict-scope-match',
-    );
   });
 
   afterEach(() => {
@@ -638,11 +682,6 @@ describe('strict vs. subset scope matching', () => {
     stubDefaultEnvVars();
     mocks.isFeatureEnabled.mockResolvedValue(false);
   });
-
-  // Strict is on unless the env var or the feature flag disables it; beforeEach disables it via the flag.
-  function enableStrict(): void {
-    mocks.isFeatureEnabled.mockResolvedValue(false);
-  }
 
   // A proper subset of the supported MCP scopes: the full set minus its first scope.
   async function mcpSubset(): Promise<string[]> {
@@ -679,34 +718,8 @@ describe('strict vs. subset scope matching', () => {
     return { req, res, next, authInfo, middleware };
   }
 
-  it('rejects a subset token at initialize when strict scope match is on', async () => {
-    enableStrict();
-    const { req, res, next, middleware } = initializeReq([...(await mcpSubset()), MANDATORY_SCOPE]);
-
-    await middleware(req, res, next);
-
-    expect(next).not.toHaveBeenCalled();
-    expect(res.statusCode).toBe(403);
-    expect(res.body.error).toBe('insufficient_scope');
-  });
-
-  it('accepts a subset token at initialize when DISABLE_STRICT_SCOPE_MATCH=true, even with the flag off', async () => {
-    enableStrict();
-    vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true');
-    const { req, res, next, authInfo, middleware } = initializeReq([
-      ...(await mcpSubset()),
-      MANDATORY_SCOPE,
-    ]);
-
-    await middleware(req, res, next);
-
-    expect(next).toHaveBeenCalledOnce();
-    expect(req.auth).toEqual(authInfo);
-    expect(res.statusCode).toBeUndefined();
-  });
-
-  it('accepts a subset token at initialize when the feature flag is on', async () => {
-    // Env var unset (off by default), flag on; site settings on by default, so include the mandatory scope.
+  it('accepts a subset token at initialize by default', async () => {
+    // Site settings are on by default, so include the mandatory scope.
     const { req, res, next, authInfo, middleware } = initializeReq([
       ...(await mcpSubset()),
       MANDATORY_SCOPE,
@@ -721,7 +734,7 @@ describe('strict vs. subset scope matching', () => {
 
   it('rejects a subset token missing the mandatory scope when API scopes are advertised', async () => {
     vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
-    // Flag on, so subset; site settings on by default; token omits the mandatory scope.
+    // Site settings are on by default; the token omits the mandatory scope.
     const { req, res, next, middleware } = initializeReq(await mcpSubset());
 
     await middleware(req, res, next);
@@ -757,9 +770,9 @@ describe('strict vs. subset scope matching', () => {
     expect(res.statusCode).toBeUndefined();
   });
 
-  it('requires only the mandatory scope for a non-tool request under non-strict (not the full set)', async () => {
+  it('requires only the mandatory scope for a non-tool request', async () => {
     // A tools/list body is not a CallToolRequest, so no tool name is resolved.
-    // Under non-strict this must relax to the mandatory scope only — a token with just the
+    // This requires the mandatory scope only — a token with just the
     // mandatory scope (no MCP scopes at all) is accepted, proving the full set is not demanded.
     vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
     const scopes = [MANDATORY_SCOPE];
@@ -780,7 +793,7 @@ describe('strict vs. subset scope matching', () => {
     expect(res.statusCode).toBeUndefined();
   });
 
-  it('rejects a non-tool request missing the mandatory scope under non-strict when site settings are enabled', async () => {
+  it('rejects a non-tool request missing the mandatory scope when site settings are enabled', async () => {
     vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
     const scopes: string[] = []; // neither mandatory nor any MCP scope
     const authInfo = { scopes, clientId };
@@ -800,9 +813,8 @@ describe('strict vs. subset scope matching', () => {
     expect(res.headers['WWW-Authenticate']).toContain(MANDATORY_SCOPE);
   });
 
-  it('does not enforce scopes at all when enforceScopes is off even if strict is configured', async () => {
+  it('does not enforce scopes at all when enforceScopes is off', async () => {
     vi.stubEnv('OAUTH_DISABLE_SCOPES', 'true'); // enforceScopes off
-    enableStrict(); // strict configured, but must be inert while enforcement is off
     const scopes: string[] = []; // empty grant
     const authInfo = { scopes, clientId };
     const middleware = authMiddleware(makeValidator(new Ok(authInfo)));
@@ -816,10 +828,7 @@ describe('strict vs. subset scope matching', () => {
   });
 });
 
-// G6 regression guards: behavior shipped in Tasks 2-4. All tokens carry the mandatory site-settings
-// scope (Global Constraint 2). Non-strict (subset) mode; ADVERTISE_API_SCOPES=true (embedded-authz
-// default, the mode whose gate filters write tools on API scopes). The existing strict-mode 403
-// tests above are NOT converted (Global Constraint 1).
+// Tool calls still enforce required scopes even though connections accept subset grants.
 describe('subset-mode regression guards (G6)', () => {
   const MANDATORY_SCOPE = 'tableau:mcp_site_settings:read';
   const clientId = 'test-client';
@@ -830,7 +839,6 @@ describe('subset-mode regression guards (G6)', () => {
     vi.stubEnv('OAUTH_DISABLE_SCOPES', 'false'); // enforceScopes on
     vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
     vi.stubEnv('OAUTH_RESOURCE_URI', 'https://mcp.example.com');
-    vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true'); // subset mode
   });
 
   afterEach(() => {
@@ -960,7 +968,7 @@ describe('MCP wildcard scope', () => {
   beforeEach(() => {
     vi.unstubAllEnvs();
     stubDefaultEnvVars();
-    vi.stubEnv('OAUTH_DISABLE_SCOPES', 'false'); // enforceScopes on; strict is on by default
+    vi.stubEnv('OAUTH_DISABLE_SCOPES', 'false');
     vi.stubEnv('OAUTH_RESOURCE_URI', 'https://mcp.example.com');
     mocks.isFeatureEnabled.mockImplementation(
       async (flag: string) => flag === 'mcp-wildcard-scope',
@@ -1018,14 +1026,14 @@ describe('MCP wildcard scope', () => {
     expect(challengeScopes(res)).toEqual([MCP_WILDCARD_SCOPE]);
   });
 
-  it('accepts the wildcard at initialize under strict scope match', async () => {
+  it('accepts the wildcard at initialize', async () => {
     const { res, next } = await drive([MCP_WILDCARD_SCOPE], initializeBody);
 
     expect(next).toHaveBeenCalledOnce();
     expect(res.statusCode).toBeUndefined();
   });
 
-  it('still accepts every MCP scope listed explicitly at initialize under strict scope match', async () => {
+  it('still accepts every MCP scope listed explicitly at initialize', async () => {
     const { res, next } = await drive(await getSupportedMcpScopes(clientId), initializeBody);
 
     expect(next).toHaveBeenCalledOnce();
@@ -1039,34 +1047,33 @@ describe('MCP wildcard scope', () => {
     expect(res.statusCode).toBeUndefined();
   });
 
-  it('asks for the wildcard, not the held MCP scopes, when a strict token lacks some', async () => {
+  it('accepts a subset of explicit MCP scopes at initialize', async () => {
     const { res, next } = await drive(
       (await getSupportedMcpScopes(clientId)).slice(1),
       initializeBody,
     );
 
-    expect(next).not.toHaveBeenCalled();
-    expect(res.statusCode).toBe(403);
-    expect(challengeScopes(res)).toEqual([MCP_WILDCARD_SCOPE]);
+    expect(next).toHaveBeenCalledOnce();
+    expect(res.statusCode).toBeUndefined();
   });
 
   it('does not let the wildcard stand in for Tableau API scopes', async () => {
     vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
-    const apiScopes = await getSupportedApiScopes(clientId, { includeOptionalScopes: false });
+    const apiScopes = getRequiredApiScopesForTool('list-datasources');
+    const body = callBody('list-datasources');
 
-    const rejected = await drive([MCP_WILDCARD_SCOPE], initializeBody);
+    const rejected = await drive([MCP_WILDCARD_SCOPE], body);
     expect(rejected.res.statusCode).toBe(403);
     expect(challengeScopes(rejected.res)).toEqual(
       expect.arrayContaining([MCP_WILDCARD_SCOPE, ...apiScopes]),
     );
 
-    const accepted = await drive([MCP_WILDCARD_SCOPE, ...apiScopes], initializeBody);
+    const accepted = await drive([MCP_WILDCARD_SCOPE, ...apiScopes], body);
     expect(accepted.next).toHaveBeenCalledOnce();
   });
 
   it('does not let the wildcard stand in for the mandatory site-settings scope', async () => {
     vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
-    vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true');
 
     const { res } = await drive([MCP_WILDCARD_SCOPE], toolsListBody);
 
@@ -1094,16 +1101,6 @@ describe('MCP wildcard scope', () => {
       expect(challengeScopes(res)).toEqual(await getSupportedMcpScopes());
     });
 
-    it('rejects a wildcard-only token at initialize under strict scope match', async () => {
-      const { res, next } = await drive([MCP_WILDCARD_SCOPE], initializeBody);
-
-      expect(next).not.toHaveBeenCalled();
-      expect(res.statusCode).toBe(403);
-      expect(challengeScopes(res)).toEqual(
-        expect.arrayContaining(await getSupportedMcpScopes(clientId)),
-      );
-    });
-
     it('rejects a wildcard-only token for a tool call', async () => {
       const { res, next } = await drive([MCP_WILDCARD_SCOPE], callBody('list-datasources'));
 
@@ -1112,10 +1109,311 @@ describe('MCP wildcard scope', () => {
       expect(challengeScopes(res)).toContain('tableau:mcp:datasource:read');
     });
 
-    it('accepts every MCP scope listed explicitly at initialize under strict scope match', async () => {
+    it('accepts every MCP scope listed explicitly at initialize', async () => {
       const { next } = await drive(await getSupportedMcpScopes(clientId), initializeBody);
 
       expect(next).toHaveBeenCalledOnce();
+    });
+  });
+});
+
+describe('scope groupings', () => {
+  const clientId = 'test-client';
+  const G = 'tableau:test_group:all';
+  const tool = 'list-pulse-metrics-from-metric-ids';
+
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+    stubDefaultEnvVars();
+    vi.stubEnv('OAUTH_DISABLE_SCOPES', 'false');
+    vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+    vi.stubEnv('OAUTH_RESOURCE_URI', 'https://mcp.example.com');
+    mocks.isFeatureEnabled.mockImplementation(async (flag: string) => flag === 'scope-groupings');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    stubDefaultEnvVars();
+    mocks.isFeatureEnabled.mockResolvedValue(false);
+  });
+
+  // `scopes` undefined sends no bearer token.
+  async function drive(
+    scopes: string[] | undefined,
+    body: unknown,
+  ): Promise<{ res: any; next: ReturnType<typeof vi.fn> }> {
+    const middleware = authMiddleware(makeValidator(new Ok({ scopes, clientId })));
+    const req = {
+      headers: scopes ? { authorization: 'Bearer valid-token' } : {},
+      method: 'POST',
+      body,
+    } as unknown as AuthenticatedRequest;
+    const res = makeRes();
+    const next = vi.fn();
+    await middleware(req, res, next);
+    return { res, next };
+  }
+
+  const challengeScopes = (res: any): string[] =>
+    /scope="([^"]*)"/.exec(res.headers['WWW-Authenticate'])![1].split(' ');
+
+  const initializeBody = {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'test-client', version: '1.0.0' },
+    },
+  };
+  const callBody = (name: string): Record<string, unknown> => ({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name, arguments: {} },
+  });
+
+  it('accepts a group scope in place of the member API scopes a tool needs', async () => {
+    const { next } = await drive(
+      ['tableau:mcp:pulse:read', G, MCP_SITE_SETTINGS_READ_SCOPE],
+      callBody(tool),
+    );
+
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('still requires the site-settings scope alongside a group scope', async () => {
+    const { res, next } = await drive(['tableau:mcp:pulse:read', G], callBody(tool));
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(403);
+    expect(res.body.error_description).toContain(MCP_SITE_SETTINGS_READ_SCOPE);
+  });
+
+  it('asks for the group in place of its members when no token is present', async () => {
+    const { res } = await drive(undefined, initializeBody);
+
+    expect(res.statusCode).toBe(401);
+    expect(challengeScopes(res)).toEqual(expect.arrayContaining([G, MCP_SITE_SETTINGS_READ_SCOPE]));
+    expect(challengeScopes(res)).not.toContain('tableau:insight_metrics:read');
+    expect(challengeScopes(res)).not.toContain('tableau:content:read');
+  });
+
+  it('keeps the held group in a step-up challenge instead of its members', async () => {
+    const { res } = await drive(
+      ['tableau:mcp:datasource:read', G, MCP_SITE_SETTINGS_READ_SCOPE],
+      callBody('query-datasource'),
+    );
+
+    expect(res.statusCode).toBe(403);
+    expect(challengeScopes(res)).toEqual(
+      expect.arrayContaining([G, 'tableau:viz_data_service:read']),
+    );
+    expect(challengeScopes(res)).not.toContain('tableau:content:read');
+  });
+
+  it('honors ENABLE_SCOPE_GROUPINGS with the flag off', async () => {
+    mocks.isFeatureEnabled.mockResolvedValue(false);
+    vi.stubEnv('ENABLE_SCOPE_GROUPINGS', 'true');
+
+    const { next } = await drive(
+      ['tableau:mcp:pulse:read', G, MCP_SITE_SETTINGS_READ_SCOPE],
+      callBody(tool),
+    );
+
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a group-only grant when scope groupings are off', async () => {
+    mocks.isFeatureEnabled.mockResolvedValue(false);
+
+    const { res, next } = await drive(
+      ['tableau:mcp:pulse:read', G, MCP_SITE_SETTINGS_READ_SCOPE],
+      callBody(tool),
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(403);
+  });
+});
+
+// W-25002517: the signed confirmation tokens hash a pre-state read into the token, so run-flow,
+// run-flow-task and the extract-refresh-task update tools gained API scopes for that read
+// (flow_runs:read, flow_tasks:read, tasks:read), and tableau:tasks:write (not a Tableau scope) was
+// corrected to tableau:tasks:update. A token consented before this release holds the tool's OLD
+// scope set; these tests pin that such a token is challenged (403 insufficient_scope naming the new
+// scopes) rather than reaching the tool. The arrays below are the scope sets on main before the
+// change, written out literally so a future edit to toolScopeMap cannot silently move them.
+describe('pre-change (main-era) tokens after the signed-token scope additions (W-25002517)', () => {
+  const MANDATORY_SCOPE = 'tableau:mcp_site_settings:read';
+  const clientId = 'test-client';
+
+  const MAIN_ERA_GRANTS: Record<string, string[]> = {
+    'run-flow': [
+      'tableau:mcp:flow:run',
+      'tableau:flows:run',
+      'tableau:flows:read',
+      'tableau:mcp_site_settings:read',
+    ],
+    'run-flow-task': [
+      'tableau:mcp:flow:run',
+      'tableau:flow_tasks:run',
+      'tableau:mcp_site_settings:read',
+    ],
+    'update-cloud-extract-refresh-task': [
+      'tableau:mcp:tasks:write',
+      'tableau:tasks:write',
+      'tableau:users:read',
+      'tableau:mcp_site_settings:read',
+    ],
+    'confirm-update-cloud-extract-refresh-task': [
+      'tableau:mcp:tasks:write',
+      'tableau:tasks:write',
+      'tableau:users:read',
+      'tableau:mcp_site_settings:read',
+    ],
+  };
+
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+    stubDefaultEnvVars();
+    vi.stubEnv('OAUTH_DISABLE_SCOPES', 'false'); // enforceScopes on
+    vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+    vi.stubEnv('OAUTH_RESOURCE_URI', 'https://mcp.example.com');
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    // Flow read tools on too, so flow_runs:read / flow_tasks:read were already in main's advertised
+    // set (list-flow-runs / list-flow-tasks) and the strict-mode test isolates the tasks:update rename.
+    vi.stubEnv('FLOW_READ_TOOLS_ENABLED', 'true');
+    vi.stubEnv('FLOW_WRITE_TOOLS_ENABLED', 'true');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    stubDefaultEnvVars();
+    mocks.isFeatureEnabled.mockResolvedValue(false);
+  });
+
+  async function drive(
+    scopes: string[],
+    body: unknown,
+  ): Promise<{ req: AuthenticatedRequest; res: any; next: ReturnType<typeof vi.fn> }> {
+    const middleware = authMiddleware(makeValidator(new Ok({ scopes, clientId })));
+    const req = {
+      headers: { authorization: 'Bearer valid-token' },
+      method: 'POST',
+      body,
+    } as unknown as AuthenticatedRequest;
+    const res = makeRes();
+    const next = vi.fn();
+    await middleware(req, res, next);
+    return { req, res, next };
+  }
+
+  const callBody = (name: string): Record<string, unknown> => ({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name, arguments: {} },
+  });
+
+  const initializeBody = {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'test-client', version: '1.0.0' },
+    },
+  };
+
+  function challengeScopes(res: any): string[] {
+    const header = res.headers['WWW-Authenticate'] as string;
+    return /scope="([^"]*)"/.exec(header)![1].split(' ');
+  }
+
+  describe('subset mode: tools/call with the main-era grant', () => {
+    beforeEach(() => {
+      vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true');
+    });
+
+    it.each([
+      ['run-flow', ['tableau:flow_runs:read'], []],
+      ['run-flow-task', ['tableau:flow_tasks:read', 'tableau:flow_runs:read'], []],
+      [
+        'update-cloud-extract-refresh-task',
+        ['tableau:tasks:update', 'tableau:tasks:read'],
+        ['tableau:tasks:write'],
+      ],
+      [
+        'confirm-update-cloud-extract-refresh-task',
+        ['tableau:tasks:update', 'tableau:tasks:read'],
+        ['tableau:tasks:write'],
+      ],
+    ])(
+      '%s: 403 insufficient_scope naming %j',
+      async (toolName, expectedMissing, heldButObsolete) => {
+        const grant = MAIN_ERA_GRANTS[toolName];
+        for (const scope of expectedMissing) {
+          // Guards the premise: the new scope really is required now and absent from the old grant.
+          expect(getRequiredApiScopesForTool(toolName as any)).toContain(scope);
+          expect(grant).not.toContain(scope);
+        }
+
+        const { res, next } = await drive(grant, callBody(toolName));
+
+        expect(next).not.toHaveBeenCalled();
+        expect(res.statusCode).toBe(403);
+        expect(res.body.error).toBe('insufficient_scope');
+        const scopeList = challengeScopes(res);
+        for (const scope of expectedMissing) {
+          expect(scopeList).toContain(scope);
+          expect(res.body.error_description).toContain(scope);
+        }
+        // Held scopes are preserved in the step-up challenge so re-consent does not narrow the grant.
+        expect(scopeList).toContain(MANDATORY_SCOPE);
+        for (const scope of heldButObsolete) {
+          expect(scopeList).toContain(scope);
+          // ...but the obsolete scope is not named as missing.
+          expect(res.body.error_description).not.toContain(scope);
+        }
+      },
+    );
+
+    it('the main-era grant still initializes under subset mode (the gap surfaces per tool)', async () => {
+      const { next, res } = await drive(MAIN_ERA_GRANTS['run-flow'], initializeBody);
+      expect(next).toHaveBeenCalledOnce();
+      expect(res.statusCode).toBeUndefined();
+    });
+  });
+
+  // Strict scope matching was removed in #1292, so initialize no longer rejects an older grant;
+  // the missing scope surfaces per tool (see the subset-mode tests above).
+  describe('initialize with the main-era full advertised set', () => {
+    it('initializes a grant that has tasks:write instead of tasks:update', async () => {
+      mocks.isFeatureEnabled.mockResolvedValue(false);
+      const current = await getSupportedScopes({ includeApiScopes: true, clientId });
+      expect(current).toContain('tableau:tasks:update');
+      const mainEraFullSet = [
+        ...current.filter((scope) => scope !== 'tableau:tasks:update'),
+        'tableau:tasks:write',
+      ];
+
+      const { res, next } = await drive(mainEraFullSet, initializeBody);
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(res.statusCode).toBeUndefined();
+    });
+
+    it('accepts the current full advertised set at initialize', async () => {
+      mocks.isFeatureEnabled.mockResolvedValue(false);
+      const current = await getSupportedScopes({ includeApiScopes: true, clientId });
+
+      const { res, next } = await drive(current, initializeBody);
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(res.statusCode).toBeUndefined();
     });
   });
 });

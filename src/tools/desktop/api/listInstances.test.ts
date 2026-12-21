@@ -26,6 +26,7 @@ describe('listInstancesTool', () => {
         sessionId: z.string(),
         pid: z.number(),
         baseUrl: z.string(),
+        applicationVersion: z.string().optional(),
         apiVersion: z.string().optional(),
         hasToken: z.boolean(),
       }),
@@ -52,7 +53,7 @@ describe('listInstancesTool', () => {
     expect(result.content[0].text).toBe(new NoDesktopInstancesFoundError().message);
   });
 
-  it('tells the user how to turn on External API access when no instances are found', () => {
+  it('tells the user how to turn on External Client API access when no instances are found', () => {
     const { message } = new NoDesktopInstancesFoundError();
     expect(message).toContain(EXTERNAL_API_ACCESS_HOW_TO_FIX);
     expect(message).toContain('This Tableau Desktop version supports the External Client API');
@@ -65,6 +66,7 @@ describe('listInstancesTool', () => {
         baseUrl: 'http://127.0.0.1:8765',
         token: '1234567890',
         instanceId: 'a',
+        applicationVersion: '2026.3.1',
         apiVersion: '1.0',
       },
       {
@@ -86,6 +88,7 @@ describe('listInstancesTool', () => {
           sessionId: '77700',
           pid: 77700,
           baseUrl: 'http://127.0.0.1:8765',
+          applicationVersion: '2026.3.1',
           apiVersion: '1.0',
           hasToken: true,
         },

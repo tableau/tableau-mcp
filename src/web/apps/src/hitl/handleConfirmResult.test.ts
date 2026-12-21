@@ -53,10 +53,19 @@ describe('handleConfirmResult', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows error UI when tool returns error result (isError: true)', () => {
-    handleConfirmResult(mockApp, { isError: true, content: [{ type: 'text', text: 'boom' }] });
+  it('shows error UI and forwards the error slug when tool returns error result (isError: true)', () => {
+    handleConfirmResult(mockApp, {
+      isError: true,
+      content: [{ type: 'text', text: 'boom' }],
+      _meta: { 'tableau/errorType': 'args-validation' },
+    });
 
-    expect(vi.mocked(showError)).toHaveBeenCalledWith('TOOL_ERROR', 'boom', mockApp);
+    expect(vi.mocked(showError)).toHaveBeenCalledWith(
+      'TOOL_ERROR',
+      'boom',
+      mockApp,
+      'args-validation',
+    );
     expect(vi.mocked(renderDeleteWorkbookConfirm)).not.toHaveBeenCalled();
   });
 
@@ -65,7 +74,7 @@ describe('handleConfirmResult', () => {
     handleConfirmResult(mockApp, null as any);
 
     expect(vi.mocked(showError)).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(showError)).toHaveBeenCalledWith('TOOL_ERROR', undefined, mockApp);
+    expect(vi.mocked(showError)).toHaveBeenCalledWith('TOOL_ERROR', undefined, mockApp, undefined);
   });
 
   it('renders nothing for a remove-pending-tags result (no panel, no error)', () => {
