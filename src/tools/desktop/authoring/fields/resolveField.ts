@@ -4,7 +4,12 @@ import { z } from 'zod';
 
 import { DesktopCache } from '../../../../desktop/cache.js';
 import { readCacheFileArg } from '../../../../desktop/cachePath.js';
-import { type FieldResolution, resolveField } from '../../../../desktop/metadata/index.js';
+import { datasourceIdFromName } from '../../../../desktop/metadata/field-resolver.js';
+import {
+  type FieldCandidate,
+  type FieldResolution,
+  resolveField,
+} from '../../../../desktop/metadata/index.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import {
   FileNotFoundError,
@@ -34,8 +39,15 @@ const paramsSchema = {
     .describe('Desktop process ID; omit to use the pinned or only running instance.'),
 };
 
+type ResolvedFieldCandidate = Omit<FieldCandidate, 'datasource'> & { datasourceId: string };
+
+type ResolvedField = Omit<FieldResolution, 'datasource' | 'candidates'> & {
+  datasourceId?: string;
+  candidates?: ResolvedFieldCandidate[];
+};
+
 interface ResolveFieldResult {
-  resolution: FieldResolution;
+  resolution: ResolvedField;
   status: 'resolved' | 'ambiguous' | 'not_found' | 'stale_not_found';
   /** The cache file this resolve read. Pass it back as workbookFile to reuse the snapshot. */
   workbookFile: string;
@@ -198,7 +210,7 @@ export const getResolveFieldTool = (server: DesktopMcpServer): DesktopTool<typeo
 
           const status = getResolutionStatus(resolution, stale);
           return new Ok<ResolveFieldResult>({
-            resolution,
+            resolution: withDatasourceIds(resolution),
             status,
             workbookFile: resolvedWorkbookFile,
             ...(stale ? { stale } : {}),
@@ -220,6 +232,21 @@ export const getResolveFieldTool = (server: DesktopMcpServer): DesktopTool<typeo
 
   return resolveFieldTool;
 };
+
+function withDatasourceIds({ datasource, candidates, ...rest }: FieldResolution): ResolvedField {
+  return {
+    ...rest,
+    ...(datasource !== undefined ? { datasourceId: datasourceIdFromName(datasource) } : {}),
+    ...(candidates
+      ? {
+          candidates: candidates.map(({ datasource: candidateDatasource, ...candidate }) => ({
+            ...candidate,
+            datasourceId: datasourceIdFromName(candidateDatasource),
+          })),
+        }
+      : {}),
+  };
+}
 
 function getResolutionStatus(
   resolution: FieldResolution,

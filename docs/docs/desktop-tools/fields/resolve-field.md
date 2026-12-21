@@ -145,7 +145,7 @@ you passed, or the one the tool minted when you omitted it.
     "kind": "exact",
     "query": "Profit",
     "columnRef": "[Sample - Superstore].[sum:Profit:qk]",
-    "datasource": "Sample - Superstore"
+    "datasourceId": "Sample%20-%20Superstore"
   },
   "status": "resolved",
   "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml"
@@ -162,14 +162,14 @@ you passed, or the one the tool minted when you omitted it.
     "candidates": [
       {
         "columnRef": "[DS1].[sum:Profit:qk]",
-        "datasource": "DS1",
+        "datasourceId": "DS1",
         "columnName": "[Profit]",
         "role": "measure",
         "isAggregated": false
       },
       {
         "columnRef": "[DS2].[sum:Profit:qk]",
-        "datasource": "DS2",
+        "datasourceId": "DS2",
         "columnName": "[Profit]",
         "role": "measure",
         "isAggregated": false

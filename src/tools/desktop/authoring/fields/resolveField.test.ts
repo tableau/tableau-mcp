@@ -136,6 +136,9 @@ describe('resolveFieldTool', () => {
     const body = resultSchema.parse(JSON.parse(result.content[0].text));
     expect(body.resolution.kind).toBe('exact');
     expect(body.status).toBe('resolved');
+    const resolution = JSON.parse(result.content[0].text).resolution;
+    expect(resolution.datasourceId).toBe('Sample%20-%20Superstore');
+    expect(resolution).not.toHaveProperty('datasource');
   });
 
   it('returns ambiguous status for ambiguous resolution', async () => {
@@ -150,6 +153,11 @@ describe('resolveFieldTool', () => {
     const body = resultSchema.parse(JSON.parse(result.content[0].text));
     expect(body.resolution.kind).toBe('ambiguous');
     expect(body.status).toBe('ambiguous');
+    const { candidates } = JSON.parse(result.content[0].text).resolution;
+    expect(candidates.map((candidate: { datasourceId: string }) => candidate.datasourceId)).toEqual(
+      ['DS1', 'DS2'],
+    );
+    expect(candidates[0]).not.toHaveProperty('datasource');
   });
 
   it('returns stale_not_found status for not_found resolution', async () => {
