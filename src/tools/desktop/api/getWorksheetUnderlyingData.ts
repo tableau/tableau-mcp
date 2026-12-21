@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
 import { resolveItemByNameOrId } from '../../../desktop/externalApi/toolUtils.js';
@@ -106,11 +106,7 @@ export const getWorksheetUnderlyingDataTool = (
                 if (document.isErr()) {
                   return document;
                 }
-                const qualified = qualifyColumnFields(
-                  document.value.xml,
-                  columns,
-                  executor.desktopApiVersion,
-                );
+                const qualified = qualifyColumnFields(document.value.xml, columns);
                 if (!qualified.ok) {
                   return new ArgsValidationError(
                     `Cannot restrict columns: ${qualified.reason}.`,
@@ -121,6 +117,7 @@ export const getWorksheetUnderlyingDataTool = (
 
               const query: WorksheetUnderlyingDataQuery = {
                 maxRows: Math.min(maxRows ?? DEFAULT_MAX_ROWS, MAX_ROWS_CAP),
+                ignoreSelection: true,
                 ...(includeAllColumns !== undefined ? { includeAllColumns } : {}),
                 ...(qualifiedColumns ? { columnsToIncludeByFieldName: qualifiedColumns } : {}),
               };

@@ -8,6 +8,7 @@ import { getApplyStoryboardTool } from './api/applyStoryboard.js';
 import { getApplyWorkbookTool } from './api/applyWorkbook.js';
 import { getApplyWorksheetTool } from './api/applyWorksheet.js';
 import { getCaptureWindowScreenshotTool } from './api/captureWindowScreenshot.js';
+import { getCloseWorkbookTool } from './api/closeWorkbook.js';
 import { getDeleteSheetTool } from './api/deleteSheet.js';
 import { exportDashboardImageTool } from './api/exportDashboardImage.js';
 import { exportStoryboardImageTool } from './api/exportStoryboardImage.js';
@@ -15,48 +16,36 @@ import { exportWorksheetImageTool } from './api/exportWorksheetImage.js';
 import { getActiveDialogsTool } from './api/getActiveDialogs.js';
 import { getAppInfoTool } from './api/getAppInfo.js';
 import { getCapabilitiesTool } from './api/getCapabilities.js';
-import { getGetDashboardXmlTool } from './api/getDashboardXml.js';
-import { getDatasourceInfoTool } from './api/getDatasourceInfo.js';
+import { getDatasourcesTool } from './api/getDatasources.js';
 import { getDatasourceUnderlyingDataTool } from './api/getDatasourceUnderlyingData.js';
-import { getGetDatasourceXmlTool } from './api/getDatasourceXml.js';
 import { getDesktopStateTool } from './api/getDesktopState.js';
 import { getDiagnosticsTool } from './api/getDiagnostics.js';
-import { getOperationTool } from './api/getOperation.js';
-import { getGetSheetInfoTool } from './api/getSheetInfo.js';
+import { getOperationsTool } from './api/getOperations.js';
+import { getSheetsTool } from './api/getSheets.js';
 import { getShowMeOptionsTool } from './api/getShowMeOptions.js';
-import { getStoryboardXmlTool } from './api/getStoryboardXml.js';
 import { getSummaryDataTool } from './api/getSummaryData.js';
 import { getWorkbookExtensionsTool } from './api/getWorkbookExtensions.js';
-import { getWorkbookInventoryTool } from './api/getWorkbookInventory.js';
-import { getGetWorkbookXmlTool } from './api/getWorkbookXml.js';
 import { getWorksheetUnderlyingDataTool } from './api/getWorksheetUnderlyingData.js';
-import { getGetWorksheetXmlTool } from './api/getWorksheetXml.js';
+import { getWorkspaceExtensionsTool } from './api/getWorkspaceExtensions.js';
+import { getXmlTool } from './api/getXml.js';
 import { getInvokeDialogActionTool } from './api/invokeDialogAction.js';
-import { getListDashboardsTool } from './api/listDashboards.js';
 import { getListDatasourceLogicalTablesTool } from './api/listDatasourceLogicalTables.js';
 import { getListInstancesTool } from './api/listInstances.js';
-import { getListOperationsTool } from './api/listOperations.js';
-import { getListStoryboardsTool } from './api/listStoryboards.js';
-import { getListWorkbookDatasourcesTool } from './api/listWorkbookDatasources.js';
+import { getListSavedDatasourcesTool } from './api/listSavedDatasources.js';
 import { getListWorksheetLogicalTablesTool } from './api/listWorksheetLogicalTables.js';
-import { getListWorksheetsTool } from './api/listWorksheets.js';
 import { getOpenFileTool } from './api/openFile.js';
-import { getPauseAutoUpdatesTool } from './api/pauseAutoUpdates.js';
-import { getRedoWorkbookTool } from './api/redoWorkbook.js';
 import { getRefreshAutoUpdatesTool } from './api/refreshAutoUpdates.js';
-import { getRefreshDashboardAutoUpdatesTool } from './api/refreshDashboardAutoUpdates.js';
-import { getRefreshDatasourceDataTool } from './api/refreshDatasourceData.js';
-import { getRefreshDatasourceExtractTool } from './api/refreshDatasourceExtract.js';
-import { getRefreshStoryboardAutoUpdatesTool } from './api/refreshStoryboardAutoUpdates.js';
+import { getRefreshDatasourceTool } from './api/refreshDatasource.js';
 import { getReloadExtensionsTool } from './api/reloadExtensions.js';
+import { getReloadWorkspaceExtensionTool } from './api/reloadWorkspaceExtension.js';
 import { getRenameSheetTool } from './api/renameSheet.js';
-import { getResumeAutoUpdatesTool } from './api/resumeAutoUpdates.js';
 import { getSaveWorkbookTool } from './api/saveWorkbook.js';
+import { getSetAutoUpdatesPausedTool } from './api/setAutoUpdatesPaused.js';
 import { getSetDataSourcePageActiveTool } from './api/setDataSourcePageActive.js';
 import { getSetStartPageVisibilityTool } from './api/setStartPageVisibility.js';
 import { getShowMeTool } from './api/showMe.js';
 import { getSortWorksheetTool } from './api/sortWorksheet.js';
-import { getUndoWorkbookTool } from './api/undoWorkbook.js';
+import { getUndoRedoWorkbookTool } from './api/undoRedoWorkbook.js';
 import { getValidateCalculatedFieldTool } from './api/validateCalculatedField.js';
 import { getValidateWorkbookXmlTool } from './api/validateWorkbookXml.js';
 import { getWorkbookExportAsTool } from './api/workbookExportAs.js';
@@ -84,59 +73,51 @@ import { getReadCachedXmlTool } from './local/cache/readCachedXml.js';
 import { getValidateWorksheetXmlTool } from './local/cache/validateWorksheetXml.js';
 import { getWriteCachedXmlTool } from './local/cache/writeCachedXml.js';
 import { getBeginEpisodeTool, getEndEpisodeTool } from './local/episodeTools.js';
-import { getReadKnowledgeResourceTool } from './local/knowledge/readKnowledgeResource.js';
-import { getSearchKnowledgeTool } from './local/knowledge/searchKnowledge.js';
+import { getReadExpertiseResourceTool } from './local/expertise/readExpertiseResource.js';
+import { getSearchExpertiseTool } from './local/expertise/searchExpertise.js';
 
 export const desktopToolFactories = [
   getListInstancesTool,
   getDesktopStateTool,
   getAppInfoTool,
   getCapabilitiesTool,
-  getListOperationsTool,
-  getOperationTool,
+  getOperationsTool,
   getDiagnosticsTool,
   getActiveDialogsTool,
   getInvokeDialogActionTool,
-  getGetWorkbookXmlTool,
   getApplyWorkbookTool,
   getActivateSheetTool,
-  getUndoWorkbookTool,
-  getRedoWorkbookTool,
+  getUndoRedoWorkbookTool,
   getOpenFileTool,
+  getListSavedDatasourcesTool,
   getSetStartPageVisibilityTool,
   getSetDataSourcePageActiveTool,
   getSaveWorkbookTool,
   getWorkbookExportAsTool,
+  getCloseWorkbookTool,
   getAddWorksheetTool,
   getAddDashboardTool,
   getAddStoryboardTool,
   getComposeStoryTool,
-  getRefreshDatasourceDataTool,
-  getRefreshDatasourceExtractTool,
-  getListWorksheetsTool,
+  getRefreshDatasourceTool,
+  getSheetsTool,
   getWorkbookExtensionsTool,
+  getWorkspaceExtensionsTool,
+  getReloadWorkspaceExtensionTool,
   getScaffoldDataAppTool,
   getShowMeOptionsTool,
-  getListDashboardsTool,
-  getListStoryboardsTool,
-  getGetSheetInfoTool,
-  getGetWorksheetXmlTool,
+  getXmlTool,
   getApplyWorksheetTool,
   getDeleteSheetTool,
   getRenameSheetTool,
   getSortWorksheetTool,
   getShowMeTool,
-  getPauseAutoUpdatesTool,
+  getSetAutoUpdatesPausedTool,
   getRefreshAutoUpdatesTool,
-  getRefreshStoryboardAutoUpdatesTool,
-  getRefreshDashboardAutoUpdatesTool,
   getReloadExtensionsTool,
-  getResumeAutoUpdatesTool,
   getRefineWorksheetTool,
-  getGetDashboardXmlTool,
   getApplyDashboardTool,
-  getDatasourceInfoTool,
-  getGetDatasourceXmlTool,
+  getDatasourcesTool,
   getApplyDatasourceTool,
   getListAvailableFieldsTool,
   getAddFieldTool,
@@ -155,7 +136,6 @@ export const desktopToolFactories = [
   getFormatDashboardZonesTool,
   getSetMemberColorsTool,
   getAuthorParameterTool,
-  getStoryboardXmlTool,
   getApplyStoryboardTool,
   getSummaryDataTool,
   getListWorksheetLogicalTablesTool,
@@ -166,15 +146,13 @@ export const desktopToolFactories = [
   exportWorksheetImageTool,
   exportDashboardImageTool,
   exportStoryboardImageTool,
-  getWorkbookInventoryTool,
-  getListWorkbookDatasourcesTool,
   getValidateWorksheetXmlTool,
   getValidateWorkbookXmlTool,
   getValidateCalculatedFieldTool,
   getReadCachedXmlTool,
   getWriteCachedXmlTool,
-  getReadKnowledgeResourceTool,
-  getSearchKnowledgeTool,
+  getReadExpertiseResourceTool,
+  getSearchExpertiseTool,
 ];
 
 export const episodeToolFactories = [getBeginEpisodeTool, getEndEpisodeTool];

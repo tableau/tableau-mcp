@@ -74,6 +74,7 @@ const NON_TOOL_VOCABULARY = [
   'data-source',
   'data-source-order',
   'datasource-dependencies',
+  'datasource-not-found',
   'datatype-customized',
   'date-time',
   'dates-and-times',
@@ -88,7 +89,6 @@ const NON_TOOL_VOCABULARY = [
   'edit-parameter-action',
   'empty-level',
   'enable-sort-zone-taborder',
-  'endpoint-not-in-this-build',
   'exclude-all',
   'exclude-sheet',
   'execute-command-error',
@@ -140,10 +140,10 @@ const NON_TOOL_VOCABULARY = [
   'name-style',
   'nav-action',
   'nav-type',
+  'no-datasource-fields',
   'no-desktop-instances-found',
   'non-empty',
   'non-string',
-  'non-template',
   'not-applied',
   'not-found',
   'on-empty',
@@ -153,6 +153,8 @@ const NON_TOOL_VOCABULARY = [
   'order-dependent',
   'packaged-workbook',
   'param-domain-type',
+  // Template id compared in code, not emitted guidance.
+  'part-to-whole-pie-chart',
   // Field resolver transformation marker, not a callable tool.
   'part-to-whole-waterfall',
   'percent-encoded',
@@ -163,8 +165,12 @@ const NON_TOOL_VOCABULARY = [
   'pre-dispatch-validation',
   'pre-dispatch-workbook-drift',
   'preflight-invariant',
+  // Native dialog completion effect, not a callable tool.
+  'print-prepared',
   'prior-version',
   'quantitative-or-categorical',
+  // Template id compared in code, not emitted guidance.
+  'ranking-ordered-bar',
   're-call',
   're-enables',
   're-read',
@@ -199,7 +205,6 @@ const NON_TOOL_VOCABULARY = [
   'story-points',
   'storyboard-image',
   'storyboard-refresh-now-failed',
-  'structural-readback-unavailable',
   'style-rule',
   'submit-print',
   'summary-data',
@@ -225,7 +230,6 @@ const NON_TOOL_VOCABULARY = [
   'unexpected-error',
   'unresolved-column-ref',
   'unresolved-field-mapping',
-  'unsupported-api',
   'unsupported-version',
   'url-action-target',
   'url-action-type',
@@ -237,7 +241,6 @@ const NON_TOOL_VOCABULARY = [
   'var-p',
   'well-formed',
   'window-screenshot',
-  'workbook-datasource',
   'workbook-drift',
   'workbook-read',
   'worksheet-edit-buffer',
@@ -320,7 +323,7 @@ const PREFIXED_ALLOWED_TOKENS = new Set([
 ]);
 const PREFIXED_ALLOWED_FILES = new Set([
   // QUERY_TOOL_JARGON is a search stop-word list, never rendered.
-  'src/desktop/knowledge/index.ts',
+  'src/desktop/expertise/index.ts',
 ]);
 
 const scannedCandidates = sourceFiles().flatMap((fullPath) => {

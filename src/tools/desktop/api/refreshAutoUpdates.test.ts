@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 
 import { ExternalApiToolExecutor } from '../../../desktop/externalApi/externalApiToolExecutor.js';
@@ -20,9 +20,6 @@ import { getRefreshAutoUpdatesTool } from './refreshAutoUpdates.js';
 vi.mock('../../../desktop/session/sessionResolution.js');
 
 const WORKSHEET_ID = 'sheet-sales';
-const WORKSHEET_NAME = 'Sales by Region';
-const DASHBOARD_NAME = 'Executive Dashboard';
-const STORYBOARD_NAME = 'QBR Story';
 const REFRESH_ROUTE = `/v0/workbook/worksheets/${WORKSHEET_ID}:refreshNow`;
 
 beforeEach(() => {
@@ -39,7 +36,6 @@ describe('refresh-auto-updates', () => {
     const tool = getRefreshAutoUpdatesTool(new DesktopMcpServer());
 
     expect(tool.name).toBe('refresh-auto-updates');
-    expect(tool.minApiVersion).toBe('0.2.13');
     expect(tool.annotations).toEqual({
       readOnlyHint: false,
       destructiveHint: false,
@@ -48,10 +44,10 @@ describe('refresh-auto-updates', () => {
     });
   });
 
-  it('resolves a worksheet name and POSTs its exact bodyless refresh route', async () => {
+  it('POSTs the exact bodyless worksheet refresh route', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ worksheet: WORKSHEET_NAME });
+      const result = await harness.callTool({ sheetId: WORKSHEET_ID, kind: 'worksheet' });
 
       expect(result.isError).toBe(false);
       const posted = refreshRequests(harness.server);
@@ -64,76 +60,44 @@ describe('refresh-auto-updates', () => {
       });
       expect(parseResult(result)).toEqual({
         refreshed: true,
-        worksheet: { id: WORKSHEET_ID, name: WORKSHEET_NAME },
-        message: `Refreshed auto-updates for worksheet "${WORKSHEET_NAME}".`,
+        sheet: { id: WORKSHEET_ID, kind: 'worksheet' },
+        message: `Refreshed auto-updates for worksheet "${WORKSHEET_ID}".`,
       });
-    } finally {
-      await harness.close();
-    }
-  });
-
-  it('resolves a stable worksheet id before dispatching refresh', async () => {
-    const harness = await startHarness();
-    try {
-      const result = await harness.callTool({ worksheet: WORKSHEET_ID });
-
-      expect(result.isError).toBe(false);
-      expect(refreshRequests(harness.server)).toHaveLength(1);
-      expect(parseResult(result).worksheet).toEqual({ id: WORKSHEET_ID, name: WORKSHEET_NAME });
     } finally {
       await harness.close();
     }
   });
 
   it.each([
-    ['dashboard', DASHBOARD_NAME],
-    ['storyboard', STORYBOARD_NAME],
-  ] as const)('rejects a %s without dispatching refresh', async (kind, worksheet) => {
+    ['worksheet', 'Sales by Region', '/v0/workbook/worksheets/sheet-sales:refreshNow'],
+    ['dashboard', 'Executive Dashboard', '/v0/workbook/dashboards/dash-exec:refreshNow'],
+    ['storyboard', 'QBR Story', '/v0/workbook/storyboards/story-qbr:refreshNow'],
+  ] as const)(
+    'falls back to a unique %s name after the id misses',
+    async (kind, sheetId, resolvedRoute) => {
+      const harness = await startHarness();
+      try {
+        const result = await harness.callTool({ sheetId, kind });
+
+        expect(result.isError).toBe(false);
+        expect(refreshRequests(harness.server).map((request) => request.path)).toEqual([
+          `/v0/workbook/${kind}s/${encodeURIComponent(sheetId)}:refreshNow`,
+          resolvedRoute,
+        ]);
+      } finally {
+        await harness.close();
+      }
+    },
+  );
+
+  it('reports a value that matches neither an id nor a name of that kind', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ worksheet });
+      const result = await harness.callTool({ sheetId: 'Executive Dashboard', kind: 'worksheet' });
 
       expect(result.isError).toBe(true);
-      expect(errorText(result)).toContain(`is a ${kind}`);
-      expect(errorText(result)).toContain('only be refreshed on a worksheet');
-      expect(refreshRequests(harness.server)).toHaveLength(0);
-    } finally {
-      await harness.close();
-    }
-  });
-
-  it('rejects a missing sheet without dispatching refresh', async () => {
-    const harness = await startHarness();
-    try {
-      const result = await harness.callTool({ worksheet: 'Missing Sheet' });
-
-      expect(result.isError).toBe(true);
-      expect(errorText(result)).toContain('was not found');
-      expect(refreshRequests(harness.server)).toHaveLength(0);
-    } finally {
-      await harness.close();
-    }
-  });
-
-  it('rejects an ambiguous worksheet name without dispatching refresh', async () => {
-    const harness = await startHarness((server) => {
-      server.setOverride('GET /v0/workbook/worksheets', {
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          worksheets: [
-            { id: 'sheet-a', name: 'Regional Sales', hidden: false, isActiveSheet: false },
-            { id: 'sheet-b', name: 'Regional Sales', hidden: false, isActiveSheet: false },
-          ],
-        }),
-      });
-    });
-    try {
-      const result = await harness.callTool({ worksheet: 'Regional Sales' });
-
-      expect(result.isError).toBe(true);
-      expect(errorText(result)).toMatch(/matched multiple sheets.*sheet-a.*sheet-b/);
-      expect(refreshRequests(harness.server)).toHaveLength(0);
+      expect(errorText(result)).toContain('Worksheet "Executive Dashboard" was not found');
+      expect(refreshRequests(harness.server)).toHaveLength(1);
     } finally {
       await harness.close();
     }
@@ -153,33 +117,11 @@ describe('refresh-auto-updates', () => {
       });
     });
     try {
-      const result = await harness.callTool({ worksheet: WORKSHEET_NAME });
+      const result = await harness.callTool({ sheetId: WORKSHEET_ID, kind: 'worksheet' });
 
       expect(result.isError).toBe(false);
       expect(parseResult(result)).toMatchObject({ refreshed: false });
       expect(parseResult(result).message).toContain('still applying');
-    } finally {
-      await harness.close();
-    }
-  });
-
-  it('classifies route-missing by its stable code when the message is localized', async () => {
-    const harness = await startHarness((server) => {
-      server.setOverride(
-        `POST ${REFRESH_ROUTE}`,
-        problemResponse(
-          404,
-          'not-found',
-          'Aucune route ne correspond a POST /v0/workbook/worksheets/sheet-sales:refreshNow',
-        ),
-      );
-    });
-    try {
-      const result = await harness.callTool({ worksheet: WORKSHEET_NAME });
-
-      expect(result.isError).toBe(true);
-      expect(errorText(result)).toContain('Desktop build does not serve');
-      expect(errorText(result)).toContain('Do not retry');
     } finally {
       await harness.close();
     }
@@ -201,7 +143,7 @@ describe('refresh-auto-updates', () => {
       });
     });
     try {
-      const result = await harness.callTool({ worksheet: WORKSHEET_NAME });
+      const result = await harness.callTool({ sheetId: WORKSHEET_ID, kind: 'worksheet' });
 
       expect(result.isError).toBe(true);
       expect(errorText(result)).toContain('Worksheet refresh failed.');
@@ -219,7 +161,7 @@ describe('refresh-auto-updates', () => {
       );
     });
     try {
-      const result = await harness.callTool({ worksheet: WORKSHEET_NAME });
+      const result = await harness.callTool({ sheetId: WORKSHEET_ID, kind: 'worksheet' });
 
       expect(result.isError).toBe(true);
       expect(errorText(result)).toContain('Host failed to refresh worksheet.');
@@ -237,7 +179,7 @@ describe('refresh-auto-updates', () => {
       );
     });
     try {
-      const result = await harness.callTool({ worksheet: WORKSHEET_NAME });
+      const result = await harness.callTool({ sheetId: WORKSHEET_ID, kind: 'worksheet' });
 
       expect(result.isError).toBe(true);
       expect(errorText(result)).toContain(`Worksheet not found: ${WORKSHEET_ID}`);
@@ -249,7 +191,8 @@ describe('refresh-auto-updates', () => {
 });
 
 type RefreshAutoUpdatesArgs = {
-  worksheet: string;
+  sheetId: string;
+  kind: 'worksheet' | 'dashboard' | 'storyboard';
   session?: string;
 };
 
@@ -264,7 +207,9 @@ async function startHarness(
 ): Promise<Harness> {
   const server = await startMockExternalApiServer();
   await configure?.(server);
-  const executor = new ExternalApiToolExecutor({ discover: () => [instanceFor(server)] });
+  const executor = new ExternalApiToolExecutor({
+    discover: () => [instanceFor(server)],
+  });
   await executor.start();
   const tool = getRefreshAutoUpdatesTool(new DesktopMcpServer());
   const callback = await Provider.from(tool.callback);
@@ -275,7 +220,8 @@ async function startHarness(
 
   return {
     server,
-    callTool: async ({ session, worksheet }) => await callback({ session, worksheet }, extra),
+    callTool: async ({ session, sheetId, kind }) =>
+      await callback({ session, sheetId, kind }, extra),
     close: async () => {
       executor.stop();
       await server.close();
@@ -289,7 +235,6 @@ function instanceFor(server: MockExternalApiServer): ExternalApiInstance {
     token: 'valid-token',
     pid: 999,
     instanceId: 'inst-refresh-auto-updates',
-    apiVersion: '0.2.13',
   };
 }
 
@@ -301,7 +246,7 @@ function refreshRequests(server: MockExternalApiServer): RecordedRequest[] {
 
 type RefreshResult = {
   refreshed: boolean;
-  worksheet: { id: string; name: string };
+  sheet: { id: string; kind: string };
   message: string;
 };
 

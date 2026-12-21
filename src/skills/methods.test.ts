@@ -2,10 +2,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { ErrorCode, type Result } from '@modelcontextprotocol/sdk/types.js';
+import {
+  Client,
+  InMemoryTransport,
+  ProtocolErrorCode,
+  type Result,
+} from '@modelcontextprotocol/client';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { readSkillFixture } from './testFixtures.mock.js';
 
 vi.mock('../logging/logger.js', () => ({
   log: vi.fn(),
@@ -19,6 +25,11 @@ import {
   SkillsGetResultSchema,
   SkillsListResultSchema,
 } from './types.js';
+
+// The v2 client drops resultType when decoding 2025-era results (what the in-memory pair
+// negotiates), so client round trips can't see it.
+const ClientDecodedListResultSchema = SkillsListResultSchema.omit({ resultType: true });
+const ClientDecodedGetResultSchema = SkillsGetResultSchema.omit({ resultType: true });
 
 const SKILL: SkillEntry = {
   uri: 'skill://test-skill/SKILL.md',
@@ -38,6 +49,7 @@ function makeRegistry(skills: SkillEntry[]): SkillRegistry {
     list: () => ({ skills }),
     get: (uri) => skills.find((s) => s.uri === uri),
     files: () => [],
+    getFile: () => undefined,
   };
 }
 
@@ -48,11 +60,11 @@ async function requestSkills(
   method: 'skills/list' | 'skills/get',
   params?: Record<string, unknown>,
 ): Promise<Result> {
-  const { McpServer } = await vi.importActual<
-    typeof import('@modelcontextprotocol/sdk/server/mcp.js')
-  >('@modelcontextprotocol/sdk/server/mcp.js');
+  const { McpServer } = await vi.importActual<typeof import('@modelcontextprotocol/server')>(
+    '@modelcontextprotocol/server',
+  );
   const mcpServer = new McpServer({ name: 'test', version: '0.0.0' });
-  registerSkillMethodHandlers(mcpServer, registry);
+  registerSkillMethodHandlers(mcpServer, async () => registry);
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test-client', version: '0.0.0' });
@@ -60,7 +72,7 @@ async function requestSkills(
   try {
     return await client.request(
       { method, params },
-      method === 'skills/get' ? SkillsGetResultSchema : SkillsListResultSchema,
+      method === 'skills/get' ? ClientDecodedGetResultSchema : ClientDecodedListResultSchema,
     );
   } finally {
     await client.close();
@@ -68,29 +80,60 @@ async function requestSkills(
   }
 }
 
-type ListPage = { resultType: string; skills: SkillEntry[]; nextCursor?: string };
+// Invokes a registered handler directly, bypassing the client's per-era result decoding.
+async function callHandler(
+  registry: SkillRegistry,
+  method: 'skills/list' | 'skills/get',
+  params: unknown,
+): Promise<unknown> {
+  const setRequestHandler = vi.fn();
+  registerSkillMethodHandlers(
+    { server: { setRequestHandler } } as unknown as McpServer,
+    async () => registry,
+  );
+  const call = setRequestHandler.mock.calls.find(([name]) => name === method)!;
+  return call[2](params, {});
+}
+
+type ListPage = { skills: SkillEntry[]; nextCursor?: string };
 
 function listSkills(registry: SkillRegistry, params?: Record<string, unknown>): Promise<Result> {
   return requestSkills(registry, 'skills/list', params);
 }
 
 describe('skills/list', () => {
-  it('returns every skill entry with resultType complete', async () => {
+  it('returns every skill entry', async () => {
     const result = await listSkills(makeRegistry([SKILL]), {});
 
-    expect(result).toEqual({ resultType: 'complete', skills: [SKILL] });
+    expect(result).toEqual({ ttlMs: 0, cacheScope: 'public', skills: [SKILL] });
+  });
+
+  // The client drops resultType on 2025-era connections, so the handlers' own output is checked directly.
+  it.each([
+    [
+      'skills/list',
+      {},
+      { resultType: 'complete', ttlMs: 0, cacheScope: 'public', skills: [SKILL] },
+    ],
+    [
+      'skills/get',
+      { uri: SKILL.uri },
+      { resultType: 'complete', ttlMs: 0, cacheScope: 'public', skill: SKILL },
+    ],
+  ] as const)('%s handler stamps resultType complete', async (method, params, expected) => {
+    await expect(callHandler(makeRegistry([SKILL]), method, params)).resolves.toEqual(expected);
   });
 
   it('accepts a request with no params', async () => {
     const result = await listSkills(makeRegistry([SKILL]));
 
-    expect(result).toEqual({ resultType: 'complete', skills: [SKILL] });
+    expect(result).toEqual({ ttlMs: 0, cacheScope: 'public', skills: [SKILL] });
   });
 
   it('returns an empty list when there are no skills', async () => {
     const result = await listSkills(makeRegistry([]), {});
 
-    expect(result).toEqual({ resultType: 'complete', skills: [] });
+    expect(result).toEqual({ ttlMs: 0, cacheScope: 'public', skills: [] });
   });
 });
 
@@ -107,7 +150,7 @@ describe('skills/list pagination', () => {
   });
 
   // Build a real registry from `count` tiny skills on disk (SKILL.md + extra.md each).
-  const realRegistry = (count: number): SkillRegistry => {
+  const realRegistry = async (count: number): Promise<SkillRegistry> => {
     const dir = mkdtempSync(join(tmpdir(), 'skills-methods-'));
     dirs.push(dir);
     for (let i = 0; i < count; i++) {
@@ -116,7 +159,7 @@ describe('skills/list pagination', () => {
       writeFileSync(join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: tiny\n---\n`);
       writeFileSync(join(dir, name, 'extra.md'), name);
     }
-    return buildSkillRegistry(dir);
+    return buildSkillRegistry(readSkillFixture(dir));
   };
 
   const fetchPages = async (registry: SkillRegistry): Promise<ListPage[]> => {
@@ -141,11 +184,10 @@ describe('skills/list pagination', () => {
     [2 * N + 1, [N, N, 1]],
     [100, [30, 30, 30, 10]],
   ])('pages the built registry of %i skills over MCP as %j', async (count, pageSizes) => {
-    const pages = await fetchPages(realRegistry(count));
+    const pages = await fetchPages(await realRegistry(count));
 
     expect(pages.map((p) => p.skills.length)).toEqual(pageSizes);
     pages.forEach((page, i) => {
-      expect(page.resultType).toBe('complete');
       expect('nextCursor' in page).toBe(i < pages.length - 1);
     });
     const skills = pages.flatMap((p) => p.skills);
@@ -181,7 +223,7 @@ describe('skills/list pagination', () => {
   });
 
   it('serves the same page for a retried cursor', async () => {
-    const registry = realRegistry(N + 1);
+    const registry = await realRegistry(N + 1);
     const first = (await listSkills(registry, {})) as ListPage;
 
     const a = await listSkills(registry, { cursor: first.nextCursor });
@@ -191,7 +233,7 @@ describe('skills/list pagination', () => {
   });
 
   it('treats no params and {} as the first page', async () => {
-    const registry = realRegistry(N + 1);
+    const registry = await realRegistry(N + 1);
 
     const noParams = (await listSkills(registry)) as ListPage;
 
@@ -201,11 +243,11 @@ describe('skills/list pagination', () => {
   });
 
   it('keeps get() and files() covering skills beyond the first page', async () => {
-    const registry = realRegistry(N + 1);
+    const registry = await realRegistry(N + 1);
 
     const result = await requestSkills(registry, 'skills/get', { uri: skillUri(N) });
 
-    expect(result).toMatchObject({ resultType: 'complete', skill: { uri: skillUri(N) } });
+    expect(result).toMatchObject({ skill: { uri: skillUri(N) } });
     expect(registry.files()).toHaveLength((N + 1) * 2);
   });
 
@@ -222,9 +264,9 @@ describe('skills/list pagination', () => {
     ['wrong type object', {}],
     ['wrong type array', ['x']],
   ])('returns InvalidParams for a %s cursor without echoing it', async (_label, cursor) => {
-    const error = await listSkills(realRegistry(N + 1), { cursor }).catch((e) => e);
+    const error = await listSkills(await realRegistry(N + 1), { cursor }).catch((e) => e);
 
-    expect(error).toMatchObject({ code: ErrorCode.InvalidParams });
+    expect(error).toMatchObject({ code: ProtocolErrorCode.InvalidParams });
     if (typeof cursor === 'string' && cursor.length > 0) {
       expect(error.message).not.toContain(cursor);
     }
@@ -232,7 +274,7 @@ describe('skills/list pagination', () => {
 
   it('returns the generic params error over MCP for a non-string cursor', async () => {
     await expect(listSkills(makeRegistry([]), { cursor: 42 })).rejects.toMatchObject({
-      code: ErrorCode.InvalidParams,
+      code: ProtocolErrorCode.InvalidParams,
       message: expect.stringContaining('Invalid skills/list params'),
     });
   });
@@ -241,16 +283,8 @@ describe('skills/list pagination', () => {
   it.each([42, null, 'invalid', [], { cursor: 42 }])(
     'reports a generic params error for an invalid request: %j',
     async (params) => {
-      const mcp = {
-        server: { setRequestHandler: vi.fn() },
-      } as unknown as Parameters<typeof registerSkillMethodHandlers>[0];
-      registerSkillMethodHandlers(mcp, makeRegistry([]));
-      const handler = vi.mocked(mcp.server.setRequestHandler).mock.calls[0][1];
-
-      await expect(
-        handler({ method: 'skills/list', params } as never, {} as never),
-      ).rejects.toMatchObject({
-        code: ErrorCode.InvalidParams,
+      await expect(callHandler(makeRegistry([]), 'skills/list', params)).rejects.toMatchObject({
+        code: ProtocolErrorCode.InvalidParams,
         message: expect.stringContaining('Invalid skills/list params'),
       });
     },
@@ -266,7 +300,7 @@ describe('skills/list pagination', () => {
 
     const error = await listSkills(registry, {}).catch((e) => e);
 
-    expect(error).toMatchObject({ code: ErrorCode.InternalError });
+    expect(error).toMatchObject({ code: ProtocolErrorCode.InternalError });
   });
 });
 
@@ -294,7 +328,7 @@ describe('skills/get', () => {
       uri: SKILL.uri,
     });
 
-    expect(result).toEqual({ resultType: 'complete', skill: SKILL });
+    expect(result).toEqual({ ttlMs: 0, cacheScope: 'public', skill: SKILL });
   });
 
   it('returns the same complete entry advertised by skills/list', async () => {
@@ -303,7 +337,8 @@ describe('skills/get', () => {
     const result = await requestSkills(registry, 'skills/get', { uri: SKILL.uri });
 
     expect(result).toEqual({
-      resultType: 'complete',
+      ttlMs: 0,
+      cacheScope: 'public',
       skill: (listed.skills as SkillEntry[])[0],
     });
   });
@@ -317,7 +352,7 @@ describe('skills/get', () => {
   ])('returns InvalidParams for an unserved skill URI: %s', async (uri) => {
     await expect(requestSkills(makeRegistry([SKILL]), 'skills/get', { uri })).rejects.toMatchObject(
       {
-        code: ErrorCode.InvalidParams,
+        code: ProtocolErrorCode.InvalidParams,
       },
     );
   });
@@ -325,7 +360,7 @@ describe('skills/get', () => {
   it('returns InvalidParams when the registry is empty', async () => {
     await expect(
       requestSkills(makeRegistry([]), 'skills/get', { uri: SKILL.uri }),
-    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+    ).rejects.toMatchObject({ code: ProtocolErrorCode.InvalidParams });
   });
 
   it.each([undefined, {}, { uri: 42 }, { uri: null }])(
@@ -334,7 +369,7 @@ describe('skills/get', () => {
       await expect(
         requestSkills(makeRegistry([SKILL]), 'skills/get', params),
       ).rejects.toMatchObject({
-        code: ErrorCode.InvalidParams,
+        code: ProtocolErrorCode.InvalidParams,
       });
     },
   );

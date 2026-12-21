@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -60,6 +60,7 @@ describe('getRecordEventTool', () => {
         message: 'bad json',
         site_luid: extra.getSiteLuid(),
         user_luid: extra.getUserLuid(),
+        auth_type: 'pat',
       }),
     );
   });

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { SetLevelRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import dotenv from 'dotenv';
 
 import pkg from '../package.json';
@@ -38,7 +37,7 @@ async function startServer(): Promise<void> {
 
       const server = new WebMcpServer();
       await server.registerTools();
-      server.mcpServer.server.setRequestHandler(SetLevelRequestSchema, async (request) => {
+      server.mcpServer.server.setRequestHandler('logging/setLevel', async (request) => {
         setNotificationLevel(server.mcpServer, request.params.level);
         return {};
       });
@@ -55,6 +54,8 @@ async function startServer(): Promise<void> {
         basePath: 'tableau-mcp',
         config,
         logLevel: notificationLevel,
+        // Empty by default (all interfaces) so the Docker image and Heroku keep working.
+        host: config.httpHost,
       });
 
       // Port is now open. Wait for server info before logging the ready message.

@@ -392,6 +392,15 @@ const envVars = {
     required: false,
     sensitive: false,
   },
+  HTTP_HOST: {
+    includeInUserConfig: false,
+    type: 'string',
+    title: 'HTTP Host',
+    description:
+      'The network interface address the HTTP server binds to. Defaults to all interfaces, except in the Desktop web profile, which defaults to 127.0.0.1.',
+    required: false,
+    sensitive: false,
+  },
   CORS_ORIGIN_CONFIG: {
     includeInUserConfig: false,
     type: 'string',
@@ -582,6 +591,14 @@ const envVars = {
     required: false,
     sensitive: false,
   },
+  ENABLE_SCOPE_GROUPINGS: {
+    includeInUserConfig: false,
+    type: 'boolean',
+    title: 'Enable Scope Groupings',
+    description: 'Advertise group API scopes in place of the individual API scopes they grant.',
+    required: false,
+    sensitive: false,
+  },
   OAUTH_DISABLE_SCOPES: {
     includeInUserConfig: false,
     type: 'boolean',
@@ -688,7 +705,7 @@ const envVars = {
     type: 'boolean',
     title: 'Enable content-mutating Tableau Prep flow MCP tools',
     description:
-      'run-flow, run-flow-task, and cancel-flow-run are enabled by default. Set to "false" to disable them. Each tool previews the change and returns a single-use confirmation token. The change happens only when the tool is called again with that token, after the user approves the preview.',
+      'run-flow, run-flow-task, and cancel-flow-run are enabled by default. Set to "false" to disable them. Each tool previews the change and returns a short-lived token bound to this change. The change happens only when the tool is called again with that token, after the user approves the preview.',
     required: false,
     sensitive: false,
   },
@@ -719,6 +736,15 @@ const envVars = {
     required: false,
     sensitive: false,
   },
+  PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED: {
+    includeInUserConfig: false,
+    type: 'boolean',
+    title: 'Allow publish-workbook to embed published data source credentials',
+    description:
+      'Set to "true" to allow sites to use the embedPublishedDataSourceCredentials parameter of publish-workbook; a site administrator must also set it to "true" in the site\'s MCP settings. Viewers of a workbook published with it query its published data sources with the publisher\'s permissions. Disabled by default.',
+    required: false,
+    sensitive: false,
+  },
   ADMIN_GATE_CACHE_TTL_MINUTES: {
     includeInUserConfig: false,
     type: 'string',
@@ -745,6 +771,24 @@ const envVars = {
       'Oldest cleanup batch (days) a delete-content confirm still accepts for a workbook or data source; older pending-deletion markers can no longer authorize a delete. Defaults to 30; range 1-90.',
     required: false,
     sensitive: false,
+  },
+  MUTATION_TOKEN_SECRET: {
+    includeInUserConfig: false,
+    type: 'string',
+    title: 'Mutation confirmation token secret',
+    description:
+      'Shared secret (at least 32 characters, surrounding whitespace trimmed) that signs the short-lived HITL confirmation and approval tokens, so a token verifies on any replica with the same secret. Defaults to empty: each process signs with its own random key, which is sufficient for a single local server.',
+    required: false,
+    sensitive: true,
+  },
+  MUTATION_TOKEN_SECRET_PREVIOUS: {
+    includeInUserConfig: false,
+    type: 'string',
+    title: 'Previous mutation confirmation token secret',
+    description:
+      'Previous value of MUTATION_TOKEN_SECRET, accepted for verification only during a secret rotation. Requires MUTATION_TOKEN_SECRET to be set.',
+    required: false,
+    sensitive: true,
   },
   STALE_CONTENT_MAX_ROWS: {
     includeInUserConfig: false,

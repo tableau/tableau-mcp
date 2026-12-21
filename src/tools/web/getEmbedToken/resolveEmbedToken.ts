@@ -13,10 +13,10 @@ export type EmbedTokenError = 'embed-token-not-available';
  * provided AuthConfig:
  *   - direct-trust: sign an embed JWT via getJwt with connected-app config.
  *   - uat: sign an embed JWT from the UAT RS256 key via getJwt.
- *   - pat: return not-available (caller must handle Bearer pass-through
+ *   - pat or jwt: return not-available (caller must handle Bearer pass-through
  *     or oauth scenarios before calling this resolver).
  *
- * Always signs with the embed scope `tableau:views:embed`, overriding any scopes in
+ * When signing, uses the embed scope `tableau:views:embed`, overriding any scopes in
  * the AuthConfig (which are sign-in scopes, not embedding scopes).
  */
 export async function resolveEmbedToken({
@@ -57,8 +57,9 @@ export async function resolveEmbedToken({
       return Ok({ token });
     }
 
+    case 'jwt':
     case 'pat':
-      // PAT cannot sign embed tokens.
+      // External IdP JWTs and PATs cannot sign embed tokens.
       return Err('embed-token-not-available');
   }
 }

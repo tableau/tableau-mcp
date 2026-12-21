@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
 import * as episodeEvents from '../../../desktop/episode-events.js';
@@ -11,6 +11,7 @@ import { ExternalApiInstance } from '../../../desktop/externalApi/types.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
 import invariant from '../../../utils/invariant.js';
 import { Provider } from '../../../utils/provider.js';
+import type { TableauDesktopToolContext } from '../toolContext.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import { getValidateWorkbookXmlTool } from './validateWorkbookXml.js';
 
@@ -102,7 +103,7 @@ describe('validateWorkbookXmlTool with External Client API transport', () => {
 
     const result = await getResult('<?xml version="1.0"?><workbook><worksheets/></workbook>', {
       session: '999',
-      getExecutor: vi.fn().mockResolvedValue(executor),
+      getExecutor: vi.fn<GetExecutor>().mockResolvedValue(executor),
     });
 
     expect(result.isError).toBe(false);
@@ -134,7 +135,7 @@ describe('validateWorkbookXmlTool with External Client API transport', () => {
 
     const result = await getResult('<?xml version="1.0"?><workbook><worksheets/></workbook>', {
       session: '999',
-      getExecutor: vi.fn().mockResolvedValue(executor),
+      getExecutor: vi.fn<GetExecutor>().mockResolvedValue(executor),
     });
 
     expect(result.isError).toBe(true);
@@ -156,7 +157,7 @@ describe('validateWorkbookXmlTool with External Client API transport', () => {
 
     const result = await getResult('<workbook><worksheets></workbook>', {
       session: '999',
-      getExecutor: vi.fn().mockResolvedValue(executor),
+      getExecutor: vi.fn<GetExecutor>().mockResolvedValue(executor),
     });
 
     expect(result.isError).toBe(true);
@@ -164,35 +165,13 @@ describe('validateWorkbookXmlTool with External Client API transport', () => {
     expect(result.content[0].text).toContain('Workbook structure has');
     expect(server.requests).toEqual([]);
   });
-
-  it('reports a clear old-build error when the validation route is missing', async () => {
-    server.setOverride('POST /v0/workbook/document:validate', {
-      status: 404,
-      body: JSON.stringify({
-        code: 'not-found',
-        status: 404,
-        instance: '/v0/mock',
-        title: 'No route matches POST /v0/workbook/document:validate',
-        detail: 'No route matches POST /v0/workbook/document:validate',
-      }),
-    });
-    const executor = new ExternalApiToolExecutor({ discover: () => [instanceFor(server)] });
-    await executor.start();
-
-    const result = await getResult('<?xml version="1.0"?><workbook><worksheets/></workbook>', {
-      session: '999',
-      getExecutor: vi.fn().mockResolvedValue(executor),
-    });
-
-    expect(result.isError).toBe(true);
-    invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('does not serve the workbook validation endpoint');
-  });
 });
+
+type GetExecutor = TableauDesktopToolContext['getExecutor'];
 
 function getResult(
   xml: string,
-  options?: { session?: string; getExecutor?: ReturnType<typeof vi.fn> },
+  options?: { session?: string; getExecutor?: GetExecutor },
 ): Promise<CallToolResult> {
   const tool = getValidateWorkbookXmlTool(new DesktopMcpServer());
   return Provider.from(tool.callback).then((callback) =>

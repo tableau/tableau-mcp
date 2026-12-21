@@ -1,5 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { Ok } from 'ts-results-es';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
 import {
@@ -32,7 +31,7 @@ const paramsSchema = {
       'The image format to return. Use "PNG" (default) when the image will be analyzed or interpreted. Use "SVG" when the image will be displayed to the user — SVG is scalable and produces smaller file sizes.',
     ),
   viewFilters: z
-    .record(z.string())
+    .record(z.string(), z.string())
     .optional()
     .describe('Optional map of view filter field names to values.'),
 };
@@ -116,16 +115,15 @@ export const getGetCustomViewImageTool = (
           // Offload to S3 (returning a presigned URL) when configured, otherwise
           // carry the raw bytes for inline base64. Falls back to inline on any
           // S3 failure.
-          return new Ok(
-            await buildImageToolResult({
-              imageData: imageResult.value,
-              format,
-              resourceId: customViewId,
-              config: extra.config,
-              toolName: getCustomViewImageTool.name,
-              keyPrefixSegment: 'custom-view-images/',
-            }),
-          );
+          return await buildImageToolResult({
+            imageData: imageResult.value,
+            format,
+            resourceId: customViewId,
+            config: extra.config,
+            toolName: getCustomViewImageTool.name,
+            keyPrefixSegment: 'custom-view-images',
+            tenant: extra,
+          });
         },
         constrainSuccessResult: (imageToolResult) => {
           return {

@@ -1,5 +1,5 @@
-import { ZodRawShapeCompat } from '@modelcontextprotocol/sdk/server/zod-compat.js';
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
+import { z } from 'zod';
 
 import { useRestApi } from '../../../restApiInstance.js';
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
@@ -106,7 +106,7 @@ describe('inspectKnowledgeContextTool', () => {
     // converts to `{"type":"object","properties":{}}` because it has no top-level `.shape`; the
     // flat raw shape this tool now uses does not have that problem.
     const paramsSchema = await Provider.from(getTool().paramsSchema);
-    const jsonSchema = advertisedInputSchema(paramsSchema as ZodRawShapeCompat);
+    const jsonSchema = advertisedInputSchema(paramsSchema);
     const properties = jsonSchema.properties as Record<string, { enum?: unknown }> | undefined;
 
     expect(properties).toBeTruthy();
@@ -182,6 +182,27 @@ describe('inspectKnowledgeContextTool', () => {
       originalStatementCount: 2,
       returnedStatementCount: 1,
       truncated: true,
+    });
+  });
+
+  it('accepts a limit up to 200 at the schema level', async () => {
+    const objectSchema = z.object(await Provider.from(getTool().paramsSchema));
+
+    expect(objectSchema.safeParse({ action: 'list', limit: 200 }).success).toBe(true);
+    expect(objectSchema.safeParse({ action: 'list', limit: 201 }).success).toBe(false);
+  });
+
+  it('lists all 120 global statements when the limit is 200', async () => {
+    const statements = Array.from({ length: 120 }, (_, index) => `Rule ${index + 1}`);
+    mocks.listSemanticStatements.mockResolvedValue([context(statements)]);
+
+    const out = payload(await getResult({ action: 'list', isGlobal: true, limit: 200 }));
+
+    expect(out.statements).toHaveLength(120);
+    expect(out.resultInfo).toMatchObject({
+      originalStatementCount: 120,
+      returnedStatementCount: 120,
+      truncated: false,
     });
   });
 

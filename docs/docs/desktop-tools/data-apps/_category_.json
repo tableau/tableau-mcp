@@ -1,0 +1,8 @@
+{
+  "label": "Data Apps",
+  "position": 17,
+  "link": {
+    "type": "generated-index",
+    "description": "Tools for scaffolding a data app package against the open workbook."
+  }
+}

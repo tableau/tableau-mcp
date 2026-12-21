@@ -4,11 +4,11 @@ import { z } from 'zod';
  * Types and schemas for the Tableau Desktop "External Client API" (Athena V0).
  *
  * Contract derived from the External Client API rollout, then tightened against the
- * producer OpenAPI contract (OpenAPI 3.1, `info.version` 0.2.31), derived from
+ * producer OpenAPI contract (OpenAPI 3.1, `info.version` 0.2.34), derived from
  * the production registry/generator harness.
  * Envelope fields the spec marks required are required here; everything else stays
  * permissive (`.passthrough()` / optional) because the spec is read-complete but
- * write-thin, and an older Desktop build may omit a field a newer spec marks required.
+ * write-thin.
  */
 
 /** Route paths served by the running Desktop loopback host. */
@@ -16,6 +16,8 @@ export const EXTERNAL_API_ROUTES = {
   health: '/v0/health',
   app: '/v0/app',
   appDialogs: '/v0/app/dialogs',
+  appExtensions: '/v0/app/extensions',
+  appExtensionReload: '/v0/app/extensions/{id}:reload',
   appScreenshot: '/v0/app/screenshot',
   appState: '/v0/app/state',
   appInvokeDialogAction: '/v0/app:invokeDialogAction',
@@ -46,6 +48,7 @@ export const EXTERNAL_API_ROUTES = {
   workbookUndo: '/v0/workbook:undo',
   workbookRedo: '/v0/workbook:redo',
   workbookSave: '/v0/workbook:save',
+  workbookClose: '/v0/workbook:close',
   workbookExportAs: '/v0/workbook:exportAs',
   workbookGoToSheet: '/v0/workbook:goToSheet',
   dashboardById: '/v0/workbook/dashboards/{id}',
@@ -94,7 +97,6 @@ export const HEADER_XSD_PAYLOAD_VERSION = 'x-tableau-xsd-payload-version';
 /** Query accepted by {@link worksheetSummaryDataRoute}. */
 export type WorksheetSummaryDataQuery = {
   maxRows?: number;
-  ignoreAliases?: boolean;
   ignoreSelection?: boolean;
   /**
    * Field names restricting the returned columns. Each becomes its own repeated
@@ -143,7 +145,7 @@ export type WorksheetSort = {
   clearSort?: boolean;
 };
 
-/** Serialized visualization types known to the captured External API contract. */
+/** Serialized visualization types known to the captured External Client API contract. */
 export const SHOW_ME_TYPES = [
   'text',
   'heat',
@@ -251,7 +253,9 @@ export function assertSafeRouteSegment(raw: string): void {
   let value = raw;
   for (let pass = 0; pass <= MAX_SEGMENT_DECODE_PASSES; pass++) {
     if (value === '.' || value === '..' || CONTROL_CHARACTERS.test(value)) {
-      throw new ExternalApiRouteError('Refused an unsafe path segment in an External API route.');
+      throw new ExternalApiRouteError(
+        'Refused an unsafe path segment in an External Client API route.',
+      );
     }
     let decoded: string;
     try {
@@ -269,8 +273,14 @@ function seg(raw: string): string {
   try {
     return encodeURIComponent(raw);
   } catch {
-    throw new ExternalApiRouteError('Refused a malformed path segment in an External API route.');
+    throw new ExternalApiRouteError(
+      'Refused a malformed path segment in an External Client API route.',
+    );
   }
+}
+
+export function appExtensionReloadRoute(extensionId: string): string {
+  return `${EXTERNAL_API_ROUTES.appExtensions}/${seg(extensionId)}:reload`;
 }
 
 export function worksheetRoute(worksheetId: string): string {
@@ -309,7 +319,9 @@ function canonicalDatasourceSegment(datasourceId: string): string {
   try {
     decoded = decodeURIComponent(datasourceId);
   } catch {
-    throw new ExternalApiRouteError('Refused a malformed datasource id in an External API route.');
+    throw new ExternalApiRouteError(
+      'Refused a malformed datasource id in an External Client API route.',
+    );
   }
   return seg(decoded);
 }
@@ -365,9 +377,6 @@ export function worksheetSummaryDataRoute(
   const search = new URLSearchParams();
   if (query.maxRows !== undefined) {
     search.set('maxRows', String(query.maxRows));
-  }
-  if (query.ignoreAliases !== undefined) {
-    search.set('ignoreAliases', String(query.ignoreAliases));
   }
   if (query.ignoreSelection !== undefined) {
     search.set('ignoreSelection', String(query.ignoreSelection));
@@ -487,9 +496,6 @@ export function worksheetLogicalTableDataRoute(
   if (query.maxRows !== undefined) {
     search.set('maxRows', String(query.maxRows));
   }
-  if (query.ignoreAliases !== undefined) {
-    search.set('ignoreAliases', String(query.ignoreAliases));
-  }
   if (query.ignoreSelection !== undefined) {
     search.set('ignoreSelection', String(query.ignoreSelection));
   }
@@ -548,8 +554,8 @@ export function datasourceRefreshExtractRoute(datasourceId: string): string {
 
 /**
  * Discovery file written by Desktop to `<OS app-local-data>/ExternalApi/<pid>.json`.
- * Only `schemaVersion === 1` is understood. Version fields are optional so a slightly
- * newer/older build still parses; the essentials (pid/baseUrl/token) are required. The
+ * Only `schemaVersion === 1` is understood. Version fields are optional so a newer build
+ * still parses; the essentials (pid/baseUrl/token) are required. The
  * producer publishes an origin, not a general URL: plain HTTP on numeric IPv4 loopback with
  * an explicit valid port and no credentials, path, query, or fragment.
  */
@@ -584,7 +590,7 @@ export const apiRootSchema = z
   .object({
     apiVersion: z.string().optional(),
     applicationVersion: z.string().optional(),
-    links: z.record(z.string()).optional(),
+    links: z.record(z.string(), z.string()).optional(),
   })
   .passthrough();
 export type ApiRoot = z.infer<typeof apiRootSchema>;
@@ -611,6 +617,7 @@ export type ExternalApiInstance = {
   token: string;
   pid: number;
   instanceId: string;
+  applicationVersion?: string;
   apiVersion?: string;
 };
 
@@ -629,6 +636,7 @@ export const PROBLEM_CODES = [
   'not-found',
   'datasource-not-found',
   'sheet-not-found',
+  'workspace-extension-not-found',
   'logical-table-not-found',
   'operation-not-found',
   'operation-pending',
@@ -735,6 +743,8 @@ const dialogNonemptyInputStringSchema = dialogInputStringSchema.refine(
   },
 );
 const dialogColorChannelSchema = z.number().int().min(0).max(255);
+// Desktop accepts only signed 32-bit integers for print values; OpenAPI omits this maximum.
+const dialogPrintIntegerSchema = z.number().int().max(2_147_483_647);
 
 /** Only caller-selected input fields belong on the wire; descriptors are read-only. */
 export const dialogActionInvocationSchema = z.discriminatedUnion('kind', [
@@ -779,9 +789,9 @@ export const dialogActionInvocationSchema = z.discriminatedUnion('kind', [
       printerId: dialogInputStringSchema,
       range: z.enum(['all-pages', 'page-range', 'current-page', 'selection']),
       sheetScope: z.enum(['entire-workbook', 'active-sheet', 'selected-sheets']),
-      firstPage: z.number().int().min(0),
-      lastPage: z.number().int().min(0),
-      copies: z.number().int().min(1),
+      firstPage: dialogPrintIntegerSchema.min(0),
+      lastPage: dialogPrintIntegerSchema.min(0),
+      copies: dialogPrintIntegerSchema.min(1),
       collate: z.boolean(),
       exportSelection: z.boolean(),
       outputPath: dialogNonemptyInputStringSchema.optional(),
@@ -1145,6 +1155,24 @@ export const workbookExtensionListSchema = z
   .passthrough();
 export type WorkbookExtensionList = z.infer<typeof workbookExtensionListSchema>;
 
+export const workspaceExtensionSchema = z
+  .object({
+    id: z.string(),
+    extensionKey: workbookExtensionKeySchema,
+    name: z.string(),
+    author: z.string(),
+    isEnabled: z.boolean(),
+  })
+  .passthrough();
+
+/** User-installed workspace extensions, from `GET /v0/app/extensions`. */
+export const workspaceExtensionListSchema = z
+  .object({
+    extensions: z.array(workspaceExtensionSchema),
+  })
+  .passthrough();
+export type WorkspaceExtensionList = z.infer<typeof workspaceExtensionListSchema>;
+
 /** Tabular data returned by the summary-data and logical-table data reads. */
 export const dataTableSchema = z
   .object({
@@ -1254,10 +1282,8 @@ export type WorkbookDiagnostics = z.infer<typeof workbookDiagnosticsSchema>;
  * server-side fallback), not the requested one — it is authoritative for the label
  * the tool emits on the inline image block. The render format is constrained to
  * `image/png` or `image/svg+xml`. The live server sends it on every rendered response.
- * It stays optional for parse-safety: (1) the field is being added to the
- * server async, so a build that predates it must still parse (a required field would
- * fail `safeParse` and error the whole export, not just mislabel); (2) the degenerate
- * "neither bytes nor path" envelope legitimately carries no rendered format. When absent,
+ * It stays optional because the degenerate "neither bytes nor path" envelope carries no
+ * rendered format. When absent,
  * blank, or not `image/svg+xml`, the block is labelled `image/png`.
  */
 export const imageResultSchema = z
@@ -1307,7 +1333,7 @@ export type StartPageVisibility = z.infer<typeof startPageVisibilitySchema>;
 /** Per-operation availability returned by `GET /v0/capabilities`, keyed on operationId. */
 export const capabilityMatrixSchema = z
   .object({
-    capabilities: z.record(z.object({ requiresServer: z.boolean() }).passthrough()),
+    capabilities: z.record(z.string(), z.object({ requiresServer: z.boolean() }).passthrough()),
   })
   .passthrough();
 export type CapabilityMatrix = z.infer<typeof capabilityMatrixSchema>;

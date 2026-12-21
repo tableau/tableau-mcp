@@ -48,12 +48,15 @@ import {
   validationResultSchema,
   windowInfoSchema,
   workbookDiagnosticsSchema,
+  workbookExtensionKeySchema,
   workbookInventorySchema,
   workbookValidationIssueSchema,
   worksheetDiagnosticsSchema,
   worksheetInvalidFieldSchema,
   worksheetItemSchema,
   worksheetListSchema,
+  workspaceExtensionListSchema,
+  workspaceExtensionSchema,
 } from './types.js';
 
 /**
@@ -117,14 +120,14 @@ const resolveRef = (property: SpecProperty | undefined): SpecProperty | undefine
     ? property
     : (specSchema(property.$ref.replace('#/components/schemas/', '')) as SpecProperty);
 
-const declaredKeys = (schema: z.AnyZodObject): Array<string> => Object.keys(schema.shape);
+const declaredKeys = (schema: z.ZodObject): Array<string> => Object.keys(schema.shape);
 
-const requiredKeys = (schema: z.AnyZodObject): Array<string> =>
-  declaredKeys(schema).filter((key) => !(schema.shape[key] as z.ZodTypeAny).isOptional());
+const requiredKeys = (schema: z.ZodObject): Array<string> =>
+  declaredKeys(schema).filter((key) => !(schema.shape[key] as z.ZodType).isOptional());
 
-// Read schemas parse fail-open: each keeps spec-`required` fields optional so an older Desktop
-// build that omits a field a newer spec marks required still parses. Each entry is the set of
-// spec-required keys the matching zod schema leaves optional (spec-required minus zod-required).
+// Read schemas parse fail-open: a missing field degrades one tool output instead of failing the
+// whole read. Each entry is the set of spec-required keys the matching zod schema leaves optional
+// (spec-required minus zod-required).
 const KNOWN_READ_REQUIREDNESS_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
   ApiRoot: ['apiVersion', 'applicationVersion', 'links'],
   AppInfo: [
@@ -168,8 +171,8 @@ const KNOWN_READ_REQUIREDNESS_EXCEPTIONS: Readonly<Record<string, readonly strin
 };
 
 describe('external client API contract (captured openapi fixture)', () => {
-  it('tracks the 0.2.31 producer contract', () => {
-    expect(spec.info.version).toBe('0.2.31');
+  it('tracks the 0.2.34 producer contract', () => {
+    expect(spec.info.version).toBe('0.2.34');
   });
 
   describe('Operation ↔ operationEnvelopeSchema', () => {
@@ -271,6 +274,9 @@ describe('external client API contract (captured openapi fixture)', () => {
       ['ImageExport', imageResultSchema],
       ['OperationList', operationListSchema],
       ['ValidateCalculatedFieldResponse', validateCalculatedFieldResponseSchema],
+      ['WorkbookExtensionKey', workbookExtensionKeySchema],
+      ['WorkspaceExtension', workspaceExtensionSchema],
+      ['WorkspaceExtensionList', workspaceExtensionListSchema],
     ] as const)(
       '%s: properties and required set match except known version deltas',
       (name, schema) => {
@@ -331,16 +337,6 @@ describe('external client API contract (captured openapi fixture)', () => {
         const component = specSchema(name);
         expect(exceptions.every((key) => specRequiredKeys(component).includes(key))).toBe(true);
       }
-    });
-
-    it.each([
-      ['WorksheetItem', worksheetItemSchema],
-      ['DashboardItem', dashboardItemSchema],
-      ['StoryboardItem', storyboardItemSchema],
-    ] as const)('%s accepts a 0.2.4 item without isActiveSheet', (_name, schema) => {
-      expect(schema.safeParse({ id: 'sheet-1', name: 'Sheet 1', hidden: false }).success).toBe(
-        true,
-      );
     });
 
     it.each([
@@ -445,7 +441,7 @@ describe('external client API contract (captured openapi fixture)', () => {
         if (!schema) throw new Error(`Missing invocation schema for ${String(kind)}`);
         expect(declaredKeys(schema).sort()).toEqual(Object.keys(branch.properties ?? {}).sort());
         expect(requiredKeys(schema).sort()).toEqual([...(branch.required ?? [])].sort());
-        expect(schema._def.unknownKeys).toBe('strict');
+        expect(schema._zod.def.catchall?._zod.def.type).toBe('never');
       }
     });
 
@@ -490,6 +486,31 @@ describe('external client API contract (captured openapi fixture)', () => {
         invokeDialogActionResultSchema.safeParse({ outcome: 'dismissed', dialogs: [] }).success,
       ).toBe(false);
     });
+
+    it.each(['firstPage', 'lastPage', 'copies'])(
+      'bounds native print %s to the producer signed 32-bit parser',
+      (field) => {
+        const action = {
+          kind: 'submit-print',
+          printerId: 'printer-id',
+          range: 'all-pages',
+          sheetScope: 'active-sheet',
+          firstPage: 0,
+          lastPage: 0,
+          copies: 1,
+        };
+        const validAction = { ...action, collate: false, exportSelection: false };
+        expect(
+          dialogActionInvocationSchema.safeParse({ ...validAction, [field]: 2_147_483_647 })
+            .success,
+        ).toBe(true);
+        for (const value of [2_147_483_648, Number.MAX_SAFE_INTEGER, 1.5]) {
+          expect(
+            dialogActionInvocationSchema.safeParse({ ...validAction, [field]: value }).success,
+          ).toBe(false);
+        }
+      },
+    );
   });
 
   describe('app-state contract', () => {
@@ -619,6 +640,7 @@ describe('external client API contract (captured openapi fixture)', () => {
       EXTERNAL_API_ROUTES.storyboardImage,
       EXTERNAL_API_ROUTES.appOpenFile,
       EXTERNAL_API_ROUTES.workbookSave,
+      EXTERNAL_API_ROUTES.workbookClose,
       EXTERNAL_API_ROUTES.workbookWorksheetsNew,
       EXTERNAL_API_ROUTES.workbookDashboardsNew,
       EXTERNAL_API_ROUTES.workbookStoryboardsNew,
@@ -633,6 +655,8 @@ describe('external client API contract (captured openapi fixture)', () => {
       EXTERNAL_API_ROUTES.workbookDatasourceLogicalTableData,
       EXTERNAL_API_ROUTES.worksheetReloadExtension,
       EXTERNAL_API_ROUTES.dashboardReloadExtensions,
+      EXTERNAL_API_ROUTES.appExtensions,
+      EXTERNAL_API_ROUTES.appExtensionReload,
     ])('spec documents %s', (route) => {
       expect(Object.keys(spec.paths)).toContain(route);
     });
@@ -673,6 +697,17 @@ describe('external client API contract (captured openapi fixture)', () => {
         get?: { operationId?: string };
       };
       expect(item.get?.operationId).toBe('getWorkbookExtensions');
+    });
+
+    it('documents the 0.2.34 workspace extension operations by operationId', () => {
+      expect(
+        (spec.paths[EXTERNAL_API_ROUTES.appExtensions] as { get?: { operationId?: string } }).get
+          ?.operationId,
+      ).toBe('getWorkspaceExtensions');
+      expect(
+        (spec.paths[EXTERNAL_API_ROUTES.appExtensionReload] as { post?: { operationId?: string } })
+          .post?.operationId,
+      ).toBe('reloadWorkspaceExtension');
     });
 
     it('documents the new 0.2.25 operations by operationId', () => {

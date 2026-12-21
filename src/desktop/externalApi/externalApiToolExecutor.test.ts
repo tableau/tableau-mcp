@@ -1,5 +1,6 @@
 import { Err, Ok } from 'ts-results-es';
 
+import { EXTERNAL_API_ACCESS_HOW_TO_FIX } from '../../errors/externalApiAccess.js';
 import * as logger from '../../logging/logger.js';
 import { DesktopMcpServer } from '../../server.desktop.js';
 import { getFormatDashboardZonesTool } from '../../tools/desktop/authoring/style/formatDashboardZones.js';
@@ -10,6 +11,7 @@ import {
   INVOKE_DIALOG_ACTION_INDETERMINATE_GUIDANCE,
   INVOKE_DIALOG_ACTION_REPLAY_GUIDANCE,
 } from '../callDeadline.js';
+import { unknownInstanceUnreachableMessage } from '../session/unreachableInstance.js';
 import type { ExternalApiHttp as ExternalApiClient } from './externalApiHttp.js';
 import { ExternalApiToolExecutor } from './externalApiToolExecutor.js';
 import {
@@ -28,13 +30,12 @@ vi.mock('../../logging/logger.js');
 const instanceFor = (
   server: MockExternalApiServer,
   token = 'valid-token',
-  apiVersion = '0.1.1',
 ): ExternalApiInstance => ({
   baseUrl: server.baseUrl,
   token,
   pid: 999,
   instanceId: 'inst-exec',
-  apiVersion,
+  apiVersion: '0.2.34',
 });
 
 const invokeDialogActionRequest: InvokeDialogActionRequest = {
@@ -212,7 +213,7 @@ describe('ExternalApiToolExecutor', () => {
       vi.spyOn(executor, 'getDashboardDocument').mockResolvedValue(
         Ok({
           xml: '<dashboard name="D"><zones><zone id="1" name="Sales" type-v2="worksheet"><zone-style/></zone></zones></dashboard>',
-          applicationVersion: '2026.2',
+          applicationVersion: '2026.2.0',
           xsdPayloadVersion: undefined,
         }),
       );
@@ -255,7 +256,7 @@ describe('ExternalApiToolExecutor', () => {
         }),
       });
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.16')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -281,7 +282,7 @@ describe('ExternalApiToolExecutor', () => {
         }),
       });
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.16')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -328,7 +329,7 @@ describe('ExternalApiToolExecutor', () => {
         ],
       });
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.16')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -404,7 +405,7 @@ describe('ExternalApiToolExecutor', () => {
   describe('workbook diagnostics', () => {
     it('returns the default mock diagnostics for a known worksheet', async () => {
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.16')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -443,7 +444,7 @@ describe('ExternalApiToolExecutor', () => {
         }),
       });
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.16')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -498,7 +499,7 @@ describe('ExternalApiToolExecutor', () => {
         body: JSON.stringify(body),
       });
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.16')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -535,7 +536,7 @@ describe('ExternalApiToolExecutor', () => {
         body: JSON.stringify(body),
       });
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.16')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -549,13 +550,13 @@ describe('ExternalApiToolExecutor', () => {
         .fn()
         .mockReturnValueOnce([
           {
-            ...instanceFor(server, 'stale-token', '0.2.16'),
+            ...instanceFor(server, 'stale-token'),
             instanceId: 'inst-expected',
           },
         ])
         .mockReturnValue([
           {
-            ...instanceFor(server, 'valid-token', '0.2.16'),
+            ...instanceFor(server, 'valid-token'),
             instanceId: 'inst-restarted',
           },
         ]);
@@ -654,7 +655,7 @@ describe('ExternalApiToolExecutor', () => {
       expect(result.isOk()).toBe(true);
       expect(result.unwrap()).toMatchObject({
         xml: expect.stringContaining('<datasource name="Sample - Superstore"'),
-        applicationVersion: '2026.1',
+        applicationVersion: '2026.1.0',
         xsdPayloadVersion: '2026.1.0',
       });
       expect(server.requests.at(-1)).toMatchObject({
@@ -1273,7 +1274,7 @@ describe('ExternalApiToolExecutor', () => {
           error: {
             code: 'operation-failed',
             message: 'Storyboard refresh failed.',
-            'tableau-error-code': '0x4D60D278',
+            tableauErrorCode: '0x4D60D278',
           },
         }),
       });
@@ -1314,7 +1315,7 @@ describe('ExternalApiToolExecutor', () => {
             error: {
               code: 'operation-failed',
               message: 'Storyboard refresh failed.',
-              'tableau-error-code': '0x4D60D278',
+              tableauErrorCode: '0x4D60D278',
             },
           },
         ],
@@ -1339,7 +1340,7 @@ describe('ExternalApiToolExecutor', () => {
 
     it('refreshes a dashboard now and validates the typed aggregate outcome', async () => {
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.19')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -1373,7 +1374,7 @@ describe('ExternalApiToolExecutor', () => {
           body: JSON.stringify({ id: 'op-dashboard-pending', kind: 'dashboard.refreshNow', state }),
         });
         const executor = new ExternalApiToolExecutor({
-          discover: () => [instanceFor(server, 'valid-token', '0.2.19')],
+          discover: () => [instanceFor(server, 'valid-token')],
         });
         await executor.start();
 
@@ -1399,7 +1400,7 @@ describe('ExternalApiToolExecutor', () => {
         }),
       });
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.19')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -1439,7 +1440,7 @@ describe('ExternalApiToolExecutor', () => {
         }),
       });
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.19')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -1498,7 +1499,7 @@ describe('ExternalApiToolExecutor', () => {
         ],
       });
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.19')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -1529,7 +1530,7 @@ describe('ExternalApiToolExecutor', () => {
         }),
       });
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.19')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -1552,7 +1553,7 @@ describe('ExternalApiToolExecutor', () => {
         }),
       });
       const executor = new ExternalApiToolExecutor({
-        discover: () => [instanceFor(server, 'valid-token', '0.2.19')],
+        discover: () => [instanceFor(server, 'valid-token')],
       });
       await executor.start();
 
@@ -2239,7 +2240,11 @@ describe('ExternalApiToolExecutor', () => {
       if (error.type === 'command-failed') {
         expect(error.error?.code).toBe('api-disabled');
         expect(error.error?.recoverable).toBe(false);
-        expect(error.error?.message).toContain('External Client API is disabled.');
+        expect(error.error?.message).toContain(
+          "External Client API access is turned off in Tableau Desktop, so I can't connect to your workbook.",
+        );
+        expect(error.error?.message).toContain(EXTERNAL_API_ACCESS_HOW_TO_FIX);
+        expect(error.error?.message).not.toContain('may have been invoked');
         expect(error.error?.message).not.toContain('outcome is indeterminate');
       }
       expect(
@@ -2575,11 +2580,9 @@ describe('ExternalApiToolExecutor', () => {
       const discover = vi
         .fn()
         .mockReturnValueOnce([
-          { ...instanceFor(server, 'stale-token', '0.2.28'), instanceId: 'inst-capture' },
+          { ...instanceFor(server, 'stale-token'), instanceId: 'inst-capture' },
         ])
-        .mockReturnValue([
-          { ...instanceFor(server, 'valid-token', '0.2.28'), instanceId: 'inst-restarted' },
-        ]);
+        .mockReturnValue([{ ...instanceFor(server, 'valid-token'), instanceId: 'inst-restarted' }]);
       const executor = new ExternalApiToolExecutor({ pid: 999, discover });
 
       const result = await executor.captureAppScreenshot('/tmp/capture', signal);
@@ -3031,7 +3034,10 @@ describe('ExternalApiToolExecutor', () => {
 
       expect(result.unwrapErr()).toMatchObject({
         type: 'command-failed',
-        error: { code: 'api-disabled' },
+        error: {
+          code: 'api-disabled',
+          message: expect.stringContaining(EXTERNAL_API_ACCESS_HOW_TO_FIX),
+        },
       });
       expect(fetchSpy).toHaveBeenCalledOnce();
     });
@@ -3072,7 +3078,7 @@ describe('ExternalApiToolExecutor artifact instance identity', () => {
     token,
     pid: 999,
     instanceId,
-    apiVersion: '0.1.1',
+    apiVersion: '0.2.34',
   });
 
   it('returns the instance identity from the client that served the workbook read', async () => {
@@ -3084,7 +3090,7 @@ describe('ExternalApiToolExecutor artifact instance identity', () => {
           getXml: vi
             .fn()
             .mockResolvedValue(
-              Ok({ xml: '<workbook />', applicationVersion: '2026.1', xsdPayloadVersion: '1' }),
+              Ok({ xml: '<workbook />', applicationVersion: '2026.1.0', xsdPayloadVersion: '1' }),
             ),
         }) as unknown as ExternalApiClient,
     });
@@ -3148,5 +3154,32 @@ describe('ExternalApiToolExecutor artifact instance identity', () => {
     expect(firstPost).toHaveBeenCalledTimes(1);
     expect(retryPost).not.toHaveBeenCalled();
     expect(onDispatch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('missing-instance messages', () => {
+  const signal = new AbortController().signal;
+
+  it('adds the access-off hint when unpinned and no instance is found', async () => {
+    const executor = new ExternalApiToolExecutor({ discover: () => [] });
+    await executor.start();
+    const error = (await executor.getWorkbookDocument(signal)).unwrapErr();
+    expect(error.error).toContain('External Client API access may be turned off');
+  });
+
+  it('omits the hint from the cause variant', () => {
+    expect(unknownInstanceUnreachableMessage('boom')).not.toContain('External Client API access');
+  });
+
+  it('keeps the stale message with a list-instances pointer and no access hint for a pinned pid', async () => {
+    const executor = new ExternalApiToolExecutor({
+      discover: () => [],
+      pid: 4242,
+    });
+    await executor.start();
+    const error = (await executor.getWorkbookDocument(signal)).unwrapErr();
+    expect(error.error).toContain('No Desktop instance found with PID 4242');
+    expect(error.error).toContain('list-instances');
+    expect(error.error).not.toContain('External Client API access');
   });
 });
