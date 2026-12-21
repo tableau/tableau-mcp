@@ -229,6 +229,100 @@ describe('checkRegistrationConditions', () => {
     });
   });
 
+  describe('RequiresTableauAgent', () => {
+    function stubAvailability(getAvailability: ReturnType<typeof vi.fn>): void {
+      mocks.useRestApi.mockImplementation(
+        async ({ callback }: { callback: (api: any) => unknown }) =>
+          callback({ cabuMethods: { getAvailability } }),
+      );
+    }
+
+    function cesError(status: number): AxiosError {
+      return new AxiosError('failed', String(status), undefined, undefined, {
+        status,
+      } as AxiosResponse);
+    }
+
+    it('is met when CES reports Tableau Agent enabled, and reuses the result', async () => {
+      stubAvailability(vi.fn().mockResolvedValue({ enabled: true, reason: 'ENABLED' }));
+      const context: RegistrationContext = {};
+
+      await expect(
+        checkRegistrationConditions(['RequiresTableauAgent'], context, restApiArgs),
+      ).resolves.toEqual({ registrationConditionsMet: true });
+      await checkRegistrationConditions(['RequiresTableauAgent'], context, restApiArgs);
+
+      expect(context.isTableauAgentAvailable).toBe(true);
+      expect(mocks.useRestApi).toHaveBeenCalledTimes(1);
+      expect(mocks.useRestApi).toHaveBeenCalledWith(
+        expect.objectContaining({ jwtScopes: ['tableau:views:embed_authoring'] }),
+      );
+    });
+
+    it.each(['NOT_LICENSED', 'SITE_SETTING_DISABLED', 'USER_NOT_ALLOWED', 'NOT_CONFIGURED'])(
+      'is unmet without retrying when CES reports %s',
+      async (reason) => {
+        stubAvailability(vi.fn().mockResolvedValue({ enabled: false, reason }));
+
+        await expect(
+          checkRegistrationConditions(['RequiresTableauAgent'], {}, restApiArgs),
+        ).resolves.toEqual({
+          registrationConditionsMet: false,
+          failingCondition: 'RequiresTableauAgent',
+        });
+        expect(mocks.useRestApi).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([
+      ['a Tableau release without the endpoint', 404],
+      ['a denied check', 403],
+    ])('is unmet without retrying on %s', async (_label, status) => {
+      stubAvailability(vi.fn().mockRejectedValue(cesError(status)));
+
+      await expect(
+        checkRegistrationConditions(['RequiresTableauAgent'], {}, restApiArgs),
+      ).resolves.toEqual({
+        registrationConditionsMet: false,
+        failingCondition: 'RequiresTableauAgent',
+      });
+      expect(mocks.useRestApi).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails closed as indeterminate after CES keeps answering 503', async () => {
+      stubAvailability(vi.fn().mockRejectedValue(cesError(503)));
+      const context: RegistrationContext = {};
+
+      const result = await resolveWithFakeTimers(() =>
+        checkRegistrationConditions(['RequiresTableauAgent'], context, restApiArgs),
+      );
+
+      expect(result).toEqual({
+        registrationConditionsMet: false,
+        failingCondition: 'RequiresTableauAgent',
+        indeterminate: true,
+      });
+      expect(context.isTableauAgentAvailable).toBe(false);
+      expect(mocks.useRestApi).toHaveBeenCalledTimes(MAX_API_RETRY_ATTEMPTS + 1);
+    });
+
+    it('is met once a retry succeeds after a 503', async () => {
+      stubAvailability(
+        vi
+          .fn()
+          .mockRejectedValueOnce(cesError(503))
+          .mockResolvedValue({ enabled: true, reason: 'ENABLED' }),
+      );
+
+      const result = await resolveWithFakeTimers(() =>
+        checkRegistrationConditions(['RequiresTableauAgent'], {}, restApiArgs),
+      );
+
+      expect(result).toEqual({ registrationConditionsMet: true });
+      expect(mocks.useRestApi).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('RequiresPulse — Pulse enablement scenarios', () => {
     it('is met when the site has Pulse enabled and published definitions', async () => {
       stubPulseProbe(pulseDefinitionsPage(3));
@@ -524,6 +618,15 @@ describe('getUnmetConditionInstructions', () => {
     expect(message).toContain('the check was denied');
     expect(message).toContain('contact their Tableau administrator');
     expect(message).not.toContain('does not have the Tableau+ entitlement');
+  });
+
+  it('explains that Tableau Agent is not available and offers the data source tools', async () => {
+    const message = getUnmetConditionInstructions('RequiresTableauAgent');
+
+    expect(message).toContain('Tableau Agent is not available');
+    expect(message).toContain('`query-datasource`');
+    // CES's reason isn't passed on, so the note must not name one.
+    expect(message).not.toContain('not licensed');
   });
 
   it('describes a missing condition check as an unimplemented check, without a reconnect suggestion', async () => {
