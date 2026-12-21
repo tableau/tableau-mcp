@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { getConfig } from '../../../config.js';
 import { ArgsValidationError, FeatureDisabledError } from '../../../errors/mcpToolError.js';
 import {
+  isKnowledgeGraphIdRequired,
   isKnowledgeToolsEnabled,
   isKnowledgeWriteToolsEnabled,
 } from '../../../features/knowledgeTools.js';
@@ -15,6 +16,7 @@ import { WebMcpServer } from '../../../server.web.js';
 import { getHttpStatus } from '../../../utils/getHttpStatus.js';
 import { Provider } from '../../../utils/provider.js';
 import { WebTool } from '../tool.js';
+import { addGraphIdGuidance, requiredGraphIdSchema } from './knowledgeGraphIdRequired.js';
 import { graphIdSchema } from './knowledgeToolUtils.js';
 
 const statementInputSchema = z.object({
@@ -92,8 +94,11 @@ const paramsSchema = {
 
 // Type-only helper: gives validateArgs a precise parameter type. This object schema is never
 // registered with the MCP server or used to parse anything — `paramsSchema` above (the flat raw
-// shape) is what the SDK advertises and parses against.
+// shape) is the shape the SDK advertises with the graph-id flag off.
 type ManageArgs = z.infer<z.ZodObject<typeof paramsSchema>>;
+// With the flag on, graphId is required in the registered schema; typing it as this optional shape
+// keeps one args type for both.
+type ManageParamsSchema = z.ZodType<ManageArgs, z.input<z.ZodObject<typeof paramsSchema>>>;
 
 const FIELDS_BY_ACTION: Record<ManageArgs['action'], ReadonlyArray<keyof ManageArgs>> = {
   create: ['statements', 'targetNodeId', 'isGlobal', 'name'],
@@ -108,7 +113,7 @@ const REQUIRED_BY_ACTION: Record<ManageArgs['action'], ReadonlyArray<keyof Manag
 
 export const getManageKnowledgeContextTool = (
   server: WebMcpServer,
-): WebTool<typeof paramsSchema> => {
+): WebTool<ManageParamsSchema> => {
   const config = getConfig();
   const tool = new WebTool({
     server,
@@ -119,7 +124,9 @@ export const getManageKnowledgeContextTool = (
     ),
     minRequiredRole: SiteRole.CREATOR,
     registrationConditions: ['RequiresKnowledge'],
-    description: `
+    description: new Provider(async () =>
+      addGraphIdGuidance(
+        `
 Record, revise, or retire the organization's governed business definitions, rules, and notes in
 Tableau Knowledge ("add a rule", "update the definition of ...", "remove that note"). Changes are
 shared with everyone and every agent that uses the graph, so make sure the exact wording is what the
@@ -130,7 +137,14 @@ their reply. Find the id of an existing rule with inspect-knowledge-context firs
 that already exists instead of adding a duplicate. Tell the user exactly what the response says
 happened.
 `.trim(),
-    paramsSchema,
+        await isKnowledgeGraphIdRequired(),
+      ),
+    ),
+    paramsSchema: new Provider<ManageParamsSchema>(async () =>
+      (await isKnowledgeGraphIdRequired())
+        ? z.object({ ...paramsSchema, graphId: requiredGraphIdSchema })
+        : z.object(paramsSchema),
+    ),
     annotations: {
       title: 'Manage Knowledge Context',
       readOnlyHint: false,

@@ -25,3 +25,7 @@ export async function isKnowledgeWriteToolsEnabled(
     (await getFeatureGate().isFeatureEnabled('knowledge-write-tools'))
   );
 }
+
+export async function isKnowledgeGraphIdRequired(): Promise<boolean> {
+  return await getFeatureGate().isFeatureEnabled('knowledge-graph-id-required');
+}

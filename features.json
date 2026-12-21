@@ -7,6 +7,7 @@
   "flow-write-tools": true,
   "knowledge-tools": false,
   "knowledge-write-tools": false,
+  "knowledge-graph-id-required": false,
   "view-file-mode": false,
   "view-data-file-mode": false,
   "workbook-file-mode": true,

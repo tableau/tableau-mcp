@@ -1,4 +1,8 @@
-import { isKnowledgeToolsEnabled, isKnowledgeWriteToolsEnabled } from './knowledgeTools.js';
+import {
+  isKnowledgeGraphIdRequired,
+  isKnowledgeToolsEnabled,
+  isKnowledgeWriteToolsEnabled,
+} from './knowledgeTools.js';
 
 const mocks = vi.hoisted(() => ({
   mockIsFeatureEnabled: vi.fn(),
@@ -79,5 +83,19 @@ describe('isKnowledgeWriteToolsEnabled', () => {
     await isKnowledgeWriteToolsEnabled({ knowledgeWriteToolsEnabled: undefined });
 
     expect(mocks.mockIsFeatureEnabled).toHaveBeenCalledWith('knowledge-write-tools');
+  });
+});
+
+describe('isKnowledgeGraphIdRequired', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([true, false])('follows the knowledge-graph-id-required flag (%s)', async (flag) => {
+    mocks.mockIsFeatureEnabled.mockImplementation(
+      async (name: string) => name === 'knowledge-graph-id-required' && flag,
+    );
+
+    await expect(isKnowledgeGraphIdRequired()).resolves.toBe(flag);
   });
 });
