@@ -9,11 +9,11 @@ const startupState = vi.hoisted(() => ({
   events: [] as string[],
 }));
 
-vi.mock('@modelcontextprotocol/sdk/server/stdio.js', () => ({
+vi.mock('@modelcontextprotocol/server/stdio', () => ({
   StdioServerTransport: vi.fn(),
 }));
 
-vi.mock('@modelcontextprotocol/sdk/types.js', () => ({
+vi.mock('@modelcontextprotocol/core', () => ({
   SetLevelRequestSchema: {},
 }));
 
@@ -25,6 +25,8 @@ vi.mock('./config.js', () => ({
   getConfig: vi.fn(() => ({
     transport: startupState.transport,
     server: 'https://tableau.example.com',
+    mutationTokenSecret: '',
+    mutationTokenSecretPrevious: '',
     auth: startupState.auth,
     oauth: { enabled: startupState.oauthEnabled },
     httpHost: startupState.httpHost,

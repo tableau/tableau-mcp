@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { DOMParser } from '@xmldom/xmldom';
 import { Err, Ok } from 'ts-results-es';
 
@@ -809,7 +809,7 @@ describe('format-dashboard-zones tool', () => {
         cornerRadius: 14,
         scope: 'containers',
       },
-      { applicationVersion: '2026.1' },
+      { applicationVersion: '2026.1.0' },
     );
 
     expect(result.isError).toBe(false);
@@ -823,7 +823,7 @@ describe('format-dashboard-zones tool', () => {
         cornerRadius: 14,
         scope: 'containers',
       },
-      { applicationVersion: '2025.3' },
+      { applicationVersion: '2025.3.0' },
     );
 
     expect(result.isError).toBe(true);

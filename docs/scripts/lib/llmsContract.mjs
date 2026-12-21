@@ -1,8 +1,8 @@
-// Contract-shaped markdown for family full-text files.
+// Contract-shaped markdown for the per-category files and the shared server file.
 //
-// Agents already have title + URL + summary in llms.txt. Full text keeps the
-// tool contract (overview, arguments, API routes, notes) and drops repetition
-// and examples so the corpus stays under 1 MB.
+// Profile indexes already carry the title, URL, and summary. These files keep
+// the tool contract (overview, arguments, API routes, notes) and drop repetition
+// and examples. Each generated file stays under 1 MB.
 //
 // Dependency-free ESM. Node >= 18.
 
@@ -98,7 +98,7 @@ function compressSession(markdown) {
 }
 
 /**
- * Shape a normalized page body for family full-text. Non-tool pages are
+ * Shape a normalized page body for a category or server contract file. Non-tool pages are
  * unchanged aside from collapsing blank lines. Tool pages drop Related,
  * example sections, per-argument examples, duplicated Desktop API ledes,
  * and the repeated session paragraph.

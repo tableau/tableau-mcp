@@ -1,7 +1,5 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Client } from '@modelcontextprotocol/client';
+import { InMemoryTransport, McpServer, type Tool } from '@modelcontextprotocol/server';
 
 import { getDesktopConfig } from './config.desktop.js';
 import { buildDesktopInstructions } from './desktop/instructions.js';
@@ -15,11 +13,16 @@ import {
 } from './server.desktop.js';
 import type { DesktopTool } from './tools/desktop/tool.js';
 import { desktopToolFactories } from './tools/desktop/tools.js';
+import { toStandardSchema } from './tools/toolContext.js';
 import { Provider } from './utils/provider.js';
 
-vi.unmock('@modelcontextprotocol/sdk/server/mcp.js');
+vi.unmock('@modelcontextprotocol/server');
 vi.mock('./features/init.js', () => ({
   getFeatureGate: vi.fn(() => ({ isFeatureEnabled: vi.fn(() => false) })),
+}));
+vi.mock('./desktop/expertise/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./desktop/expertise/index.js')>()),
+  getExpertiseCorpusEntryCount: vi.fn(() => 1),
 }));
 
 function normalizeSdkTool(tool: Tool): Tool {
@@ -54,7 +57,7 @@ describe('getDesktopToolListEntry SDK schema equivalence', () => {
         {
           title: await Provider.from(tool.title),
           description: await Provider.from(tool.description),
-          inputSchema: await Provider.from(tool.paramsSchema),
+          inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
           annotations: await Provider.from(tool.annotations),
         },
         async () => ({ content: [] }),
@@ -132,6 +135,7 @@ describe('desktop tools/list alwaysLoad pins', () => {
     const instructions = buildDesktopInstructions({
       sessionPinned: config.desktopSessionId !== undefined,
       profile: config.toolProfile,
+      expertiseAvailable: true,
     });
     const sharedServer = new McpServer(
       { name: 'always-load-shared', version: '0.0.0' },

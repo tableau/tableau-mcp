@@ -42,6 +42,12 @@ same time will terminate any prior session and will result in an authentication 
 [Understand personal access tokens](https://help.tableau.com/current/server/en-us/security_personal_access_tokens.htm#understand-personal-access-tokens)
 for more details.
 
+Within one server process, Tableau MCP runs REST sessions that use the same PAT one at a time: each
+sign-in, request, and sign-out finishes before the next one starts, so concurrent requests wait
+instead of invalidating each other. This does not protect against a second server process, script,
+or user signing in with the same PAT at the same time. Use a separate PAT for each process. See
+[Personal Access Token Limitations](https://docs.salesforce.com/tableau/current/en-us/online/security_personal_access_tokens.md).
+
 :::
 
 [pat]: https://help.tableau.com/current/server/en-us/security_personal_access_tokens.htm

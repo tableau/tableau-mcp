@@ -56,8 +56,7 @@ fi
 
 # ---- Unit tests (vitest RUN mode — never bare `npm test`/watch) --------------
 # Per-test timeout lives in configShared.ts (30s — asset-heavy suites need it).
-# AGENT_CHECK_MAX_WORKERS: cap vitest workers on slow/shared machines, where full
-# parallelism starves the main process and trips the worker-RPC watchdog.
+# AGENT_CHECK_MAX_WORKERS: cap vitest workers on slow/shared machines.
 if have npx; then
   if [ -n "${AGENT_CHECK_MAX_WORKERS:-}" ]; then
     run "unit tests" npx --no-install vitest run --config ./vitest.config.ts \

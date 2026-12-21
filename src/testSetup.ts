@@ -10,7 +10,7 @@ beforeEach(() => {
   stubDefaultEnvVars();
 });
 
-vi.mock('@modelcontextprotocol/sdk/server/mcp.js', async (importOriginal) => {
+vi.mock('@modelcontextprotocol/server', async (importOriginal) => {
   return {
     ...(await importOriginal()),
     McpServer: vi.fn().mockImplementation(function () {
@@ -24,6 +24,7 @@ vi.mock('@modelcontextprotocol/sdk/server/mcp.js', async (importOriginal) => {
             name: 'test-client',
           }),
           getClientCapabilities: vi.fn().mockReturnValue(undefined),
+          getNegotiatedProtocolVersion: vi.fn().mockReturnValue(undefined),
         },
         registerTool: vi.fn(),
         registerResource: vi.fn(),
