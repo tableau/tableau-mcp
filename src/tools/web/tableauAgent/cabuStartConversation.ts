@@ -94,8 +94,9 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
             callback: async (restApi) => {
               let name: string | undefined;
               if (workbookLuid) {
-                // CES finds the workbook's connection to this datasource by name, so pass the name
-                // it will look for -- and fail here, not silently in CES, when there is none.
+                // CES finds the workbook's connection by its exact name and silently ignores the
+                // workbook when the name doesn't match, so pass the connection's own name -- and
+                // fail here when there is none.
                 const lookup = await findWorkbookConnections({
                   restApi,
                   datasourceLuid,
@@ -112,7 +113,7 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
                     `Workbook ${workbookLuid} does not connect to the data source "${lookup.datasourceName}" (${datasourceLuid}). Pass a workbook built on this data source, or omit workbookLuid.`,
                   ).toErr();
                 }
-                name = lookup.datasourceName;
+                name = lookup.connectionName;
               }
 
               let response;
