@@ -67,15 +67,14 @@ const documentResultSchema = z
 function terminalReadResult(
   envelope: OperationEnvelope,
 ): Result<Record<string, unknown>, ExternalApiError> {
-  if (envelope.error !== undefined || envelope.state?.toUpperCase() !== 'SUCCEEDED') {
-    const tableauErrorCode =
-      envelope.error?.tableauErrorCode ?? envelope.error?.['tableau-error-code'];
+  if (envelope.error !== undefined || envelope.state.toUpperCase() !== 'SUCCEEDED') {
+    const tableauErrorCode = envelope.error?.tableauErrorCode;
     return Err({
       type: 'problem',
       status: 500,
       code: envelope.error?.code ?? 'operation-failed',
       detail: envelope.error?.message ?? `Read operation ${envelope.kind} did not succeed.`,
-      ...(typeof tableauErrorCode === 'string' ? { tableauErrorCode } : {}),
+      ...(tableauErrorCode ? { tableauErrorCode } : {}),
     });
   }
   return Ok(envelope.result ?? {});
@@ -535,7 +534,9 @@ export class ExternalApiHttp {
     if (!base || !resolved || resolved.origin !== base.origin || resolved.pathname !== path) {
       return Err({
         type: 'invalid-response',
-        error: new Error('Refused an External API route that does not stay on the Desktop origin.'),
+        error: new Error(
+          'Refused an External Client API route that does not stay on the Desktop origin.',
+        ),
       });
     }
     return Ok(resolved.href);

@@ -1,12 +1,8 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
-import {
-  endpointNotInThisBuild,
-  isRouteMissing,
-  resolveItemByNameOrId,
-} from '../../../desktop/externalApi/toolUtils.js';
+import { resolveItemByNameOrId } from '../../../desktop/externalApi/toolUtils.js';
 import { WorksheetSort } from '../../../desktop/externalApi/types.js';
 import { resolveSession } from '../../../desktop/session/sessionResolution.js';
 import { withApplyLock } from '../../../desktop/wrappers/applyMutex.js';
@@ -49,7 +45,7 @@ export const getSortWorksheetTool = (
       'Order members of a discrete field. For measure ranking, use refine-worksheet with operation sort_by_field.',
     annotations: {
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true, // clearSort removes the existing sort; reordering changes running totals
       idempotentHint: true,
       openWorldHint: false,
     },
@@ -149,9 +145,6 @@ export const getSortWorksheetTool = (
               extra.signal,
             );
             if (result.isErr()) {
-              if (isRouteMissing(result.error)) {
-                return endpointNotInThisBuild('sort-worksheet').toErr();
-              }
               return new DesktopCommandExecutionError(result.error).toErr();
             }
 

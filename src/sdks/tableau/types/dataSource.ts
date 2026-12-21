@@ -25,7 +25,7 @@ export const dataSourceSchema = z.object({
   // Query Data Source (single, by LUID) can return either a published or an embedded (workbook) data
   // source on WBDS-enabled servers. Embedded ones carry `parentType: "Workbook"` and NO `project`;
   // published ones carry a `project`. The classifier keys off those two facts (see
-  // getDatasourceMetadata.resolveDatasourceType), so both fields are optional here.
+  // getDatasourceMetadata.classifyDatasource), so both fields are optional here.
   project: projectSchema.optional(),
   parentType: z.string().optional(),
   owner: z

@@ -1,8 +1,7 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
-import { endpointNotInThisBuild, isRouteMissing } from '../../../desktop/externalApi/toolUtils.js';
 import { SheetKind } from '../../../desktop/externalApi/types.js';
 import { resolveSession } from '../../../desktop/session/sessionResolution.js';
 import { withApplyLock } from '../../../desktop/wrappers/applyMutex.js';
@@ -57,7 +56,7 @@ export const getDeleteSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
             }
             const { ref, previousName, worksheetCount } = refResult.value;
 
-            if (ref.kind === 'worksheet' && worksheetCount <= 1) {
+            if (ref.kind === 'worksheet' && worksheetCount === 1) {
               const refused: DeleteSheetResult = {
                 deleted: false,
                 sheet: { id: ref.id, kind: ref.kind, name: previousName },
@@ -72,9 +71,6 @@ export const getDeleteSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
             const executor = await extra.getExecutor(sessionResult.value);
             const result = await executor.deleteSheet(ref, extra.signal);
             if (result.isErr()) {
-              if (isRouteMissing(result.error)) {
-                return endpointNotInThisBuild('delete-sheet').toErr();
-              }
               return new DesktopCommandExecutionError(result.error).toErr();
             }
 

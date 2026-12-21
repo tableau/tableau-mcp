@@ -1,38 +1,27 @@
-import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ProtocolErrorCode,
+  type ReadResourceResult,
+  ResourceTemplate,
+} from '@modelcontextprotocol/server';
 
 const mocks = vi.hoisted(() => ({
-  mockFeatureGate: {
-    isFeatureEnabled: vi.fn(async (_featureName: string) => false),
-  },
-  mockGetSkillRegistry: vi.fn(),
-  mockReadFile: vi.fn(),
-  mockLog: vi.fn(),
+  gate: vi.fn(async (_name: string) => false),
+  getRegistry: vi.fn(),
+  getRegistryIfReady: vi.fn(),
 }));
-
 vi.mock('../features/init.js', () => ({
-  getFeatureGate: vi.fn(() => mocks.mockFeatureGate),
+  getFeatureGate: () => ({ isFeatureEnabled: mocks.gate }),
 }));
-
 vi.mock('./registry.js', () => ({
-  getSkillRegistry: mocks.mockGetSkillRegistry,
-}));
-
-vi.mock('../logging/logger.js', () => ({
-  log: mocks.mockLog,
-}));
-
-vi.mock('node:fs/promises', () => ({
-  readFile: (...args: unknown[]) => mocks.mockReadFile(...args),
+  getSkillRegistry: mocks.getRegistry,
+  getSkillRegistryIfReady: mocks.getRegistryIfReady,
 }));
 
 import { registerSkills } from './index.js';
-import { SkillsGetHandlerRequestSchema, SkillsListHandlerRequestSchema } from './types.js';
+import { type SkillFile, type SkillRegistry } from './registry.js';
+import { SkillsHandlerParamsSchema } from './types.js';
 
-type SkillFile = { uri: string; path: string; mimeType: string };
 type ServerArg = Parameters<typeof registerSkills>[0];
-
-// Create minimal mock server for registerSkills to use
 function makeServer(): {
   server: ServerArg;
   registerResource: ReturnType<typeof vi.fn>;
@@ -48,224 +37,137 @@ function makeServer(): {
     setRequestHandler,
   };
 }
-
-// Set up mock registry files
 function setRegistryFiles(files: SkillFile[]): void {
-  mocks.mockGetSkillRegistry.mockResolvedValue({
+  const registry: SkillRegistry = {
     files: () => files,
+    getFile: (uri: string) => files.find((file) => file.uri === uri),
     list: () => ({ skills: [] }),
     get: () => undefined,
-  });
+  };
+  mocks.getRegistry.mockResolvedValue(registry);
+  mocks.getRegistryIfReady.mockReturnValue(registry);
 }
-
-const MARKDOWN_FILE: SkillFile = {
+const MARKDOWN: SkillFile = {
   uri: 'skill://test-skill/SKILL.md',
-  path: '/abs/test-skill/SKILL.md',
+  read: () => Buffer.from('# hello'),
   mimeType: 'text/markdown',
 };
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.gate.mockResolvedValue(true);
+  setRegistryFiles([]);
+});
 
-describe('registerSkills', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.mockFeatureGate.isFeatureEnabled.mockResolvedValue(false);
-    mocks.mockReadFile.mockResolvedValue(Buffer.from(''));
-    setRegistryFiles([]);
-  });
+it('does not register or load skills when disabled', async () => {
+  mocks.gate.mockResolvedValue(false);
+  const { server, registerResource, setRequestHandler } = makeServer();
+  await registerSkills(server);
+  expect(mocks.getRegistry).not.toHaveBeenCalled();
+  expect(registerResource).not.toHaveBeenCalled();
+  expect(setRequestHandler).not.toHaveBeenCalled();
+});
 
-  afterEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('does nothing when the skills-over-mcp flag is disabled', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockResolvedValue(false);
-    setRegistryFiles([MARKDOWN_FILE]);
-    const { server, registerResource, setRequestHandler } = makeServer();
-
-    await registerSkills(server);
-
-    expect(mocks.mockFeatureGate.isFeatureEnabled).toHaveBeenCalledWith('skills-over-mcp');
-    // Returns before ever touching the registry, registering resources, or the skills handlers.
-    expect(mocks.mockGetSkillRegistry).not.toHaveBeenCalled();
-    expect(registerResource).not.toHaveBeenCalled();
-    expect(setRequestHandler).not.toHaveBeenCalled();
-  });
-
-  it('registers the skills/list and skills/get handlers when enabled', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockResolvedValue(true);
-    const { server, setRequestHandler } = makeServer();
-
-    await registerSkills(server);
-
-    expect(setRequestHandler).toHaveBeenCalledTimes(2);
+it('registers both methods and one template without loading the repository', async () => {
+  setRegistryFiles(
+    Array.from({ length: 1000 }, (_, i) => ({ ...MARKDOWN, uri: `skill://example/${i}.md` })),
+  );
+  const { server, registerResource, setRequestHandler } = makeServer();
+  await registerSkills(server);
+  expect(mocks.getRegistry).not.toHaveBeenCalled();
+  expect(registerResource).toHaveBeenCalledExactlyOnceWith(
+    'public-skills',
+    expect.any(ResourceTemplate),
+    {},
+    expect.any(Function),
+  );
+  for (const method of ['skills/list', 'skills/get']) {
     expect(setRequestHandler).toHaveBeenCalledWith(
-      SkillsListHandlerRequestSchema,
+      method,
+      { params: SkillsHandlerParamsSchema },
       expect.any(Function),
     );
-    expect(setRequestHandler).toHaveBeenCalledWith(
-      SkillsGetHandlerRequestSchema,
-      expect.any(Function),
+  }
+  const template = registerResource.mock.calls[0][1];
+  const result = await template.listCallback({});
+  expect(result.resources).toHaveLength(1000);
+  expect(result.resources[0]).toEqual({
+    uri: 'skill://example/0.md',
+    name: 'skill://example/0.md',
+    mimeType: 'text/markdown',
+  });
+});
+
+it('registers once per server, including an empty catalog', async () => {
+  const first = makeServer();
+  const second = makeServer();
+  await registerSkills(first.server);
+  await registerSkills(first.server);
+  await registerSkills(second.server);
+  expect(first.registerResource).toHaveBeenCalledTimes(1);
+  expect(first.setRequestHandler).toHaveBeenCalledTimes(2);
+  expect(second.registerResource).toHaveBeenCalledTimes(1);
+  expect(await first.registerResource.mock.calls[0][1].listCallback({})).toEqual({ resources: [] });
+});
+
+it('reports unavailable from skill requests without preventing registration', async () => {
+  mocks.getRegistry.mockRejectedValue(new Error('GitHub unavailable'));
+  mocks.getRegistryIfReady.mockReturnValue(undefined);
+  const { server, registerResource, setRequestHandler } = makeServer();
+  await registerSkills(server);
+  expect(mocks.getRegistry).not.toHaveBeenCalled();
+  const unavailable = {
+    code: ProtocolErrorCode.InternalError,
+    message: expect.stringContaining('Skills repository unavailable'),
+  };
+  for (const [method, , handler] of setRequestHandler.mock.calls) {
+    await expect(
+      handler(method === 'skills/get' ? { uri: MARKDOWN.uri } : {}),
+    ).rejects.toMatchObject(unavailable);
+  }
+  expect(await registerResource.mock.calls[0][1].listCallback({})).toEqual({ resources: [] });
+  await expect(registerResource.mock.calls[0][3](new URL(MARKDOWN.uri))).rejects.toMatchObject(
+    unavailable,
+  );
+});
+
+async function readFile(file: SkillFile): Promise<ReadResourceResult> {
+  setRegistryFiles([file]);
+  const { server, registerResource } = makeServer();
+  await registerSkills(server);
+  return registerResource.mock.calls[0][3](new URL(file.uri));
+}
+it('serves text with MIME type and exact URI', async () => {
+  expect(await readFile(MARKDOWN)).toEqual({
+    contents: [{ uri: MARKDOWN.uri, mimeType: MARKDOWN.mimeType, text: '# hello' }],
+  });
+});
+it.each([Buffer.from([0xff, 0xfe]), Buffer.from([0xef, 0xbb, 0xbf, 0x61])])(
+  'preserves invalid UTF-8 and BOM bytes',
+  async (bytes) => {
+    const result = await readFile({ ...MARKDOWN, read: () => bytes });
+    const part = result.contents[0];
+    expect('text' in part ? Buffer.from(part.text) : Buffer.from(part.blob, 'base64')).toEqual(
+      bytes,
     );
+  },
+);
+it('serves binary files as base64', async () => {
+  const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  const file = { uri: 'skill://test-skill/logo.png', read: () => bytes, mimeType: 'image/png' };
+  expect(await readFile(file)).toEqual({
+    contents: [{ uri: file.uri, mimeType: file.mimeType, blob: bytes.toString('base64') }],
   });
-
-  it('registers one resource per skill file when enabled', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockResolvedValue(true);
-    const files: SkillFile[] = [
-      MARKDOWN_FILE,
-      {
-        uri: 'skill://test-skill/skill-expertise/list-workbooks.md',
-        path: '/abs/test-skill/skill-expertise/list-workbooks.md',
-        mimeType: 'text/markdown',
-      },
-    ];
-    setRegistryFiles(files);
-    const { server, registerResource } = makeServer();
-
-    await registerSkills(server);
-
-    expect(registerResource).toHaveBeenCalledTimes(2);
-    // The URI is passed as both the registration name and the resource URI.
-    expect(registerResource).toHaveBeenNthCalledWith(
-      1,
-      files[0].uri,
-      files[0].uri,
-      { mimeType: 'text/markdown' },
-      expect.any(Function),
-    );
-    expect(registerResource).toHaveBeenNthCalledWith(
-      2,
-      files[1].uri,
-      files[1].uri,
-      { mimeType: 'text/markdown' },
-      expect.any(Function),
-    );
-  });
-
-  it('logs the number of registered resources', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockResolvedValue(true);
-    setRegistryFiles([MARKDOWN_FILE, { ...MARKDOWN_FILE, uri: 'skill://test-skill/README.md' }]);
-    const { server } = makeServer();
-
-    await registerSkills(server);
-
-    expect(mocks.mockLog).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'Registered 2 skill resource(s).' }),
-    );
-  });
-
-  it('registers only once when called repeatedly on the same server', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockResolvedValue(true);
-    setRegistryFiles([MARKDOWN_FILE]);
-    const { server, registerResource, setRequestHandler } = makeServer();
-
-    await registerSkills(server);
-    await registerSkills(server);
-
-    expect(registerResource).toHaveBeenCalledTimes(1);
-    expect(setRequestHandler).toHaveBeenCalledTimes(2);
-  });
-
-  it('registers again for a different server instance', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockResolvedValue(true);
-    setRegistryFiles([MARKDOWN_FILE]);
-    const first = makeServer();
-    const second = makeServer();
-
-    await registerSkills(first.server);
-    await registerSkills(second.server);
-
-    expect(first.registerResource).toHaveBeenCalledTimes(1);
-    expect(second.registerResource).toHaveBeenCalledTimes(1);
-  });
-
-  it('registers skills handlers without resources when there are no skill files', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockResolvedValue(true);
-    setRegistryFiles([]);
-    const { server, registerResource, setRequestHandler } = makeServer();
-
-    await registerSkills(server);
-
-    expect(registerResource).not.toHaveBeenCalled();
-    // Both skills methods remain available for an empty catalog.
-    expect(setRequestHandler).toHaveBeenCalledTimes(2);
-    expect(mocks.mockLog).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringContaining('No skills to register') }),
-    );
-  });
-
-  describe('resource read callback', () => {
-    // Registers a single file, then invokes the read callback the registry handed to registerResource.
-    // Pass an Error instead of bytes to make readFile reject with it.
-    async function readSingleFile(file: SkillFile, bytes: Buffer | Error): Promise<unknown> {
-      mocks.mockFeatureGate.isFeatureEnabled.mockResolvedValue(true);
-      setRegistryFiles([file]);
-      if (bytes instanceof Error) {
-        mocks.mockReadFile.mockRejectedValue(bytes);
-      } else {
-        mocks.mockReadFile.mockResolvedValue(bytes);
-      }
-      const { server, registerResource } = makeServer();
-
-      await registerSkills(server);
-
-      const readCallback = registerResource.mock.calls[0][3] as () => Promise<unknown>;
-      return readCallback();
-    }
-
-    it('serves a textual file as UTF-8 text', async () => {
-      const result = await readSingleFile(MARKDOWN_FILE, Buffer.from('# hello'));
-
-      expect(mocks.mockReadFile).toHaveBeenCalledWith(MARKDOWN_FILE.path);
-      expect(result).toEqual({
-        contents: [{ uri: MARKDOWN_FILE.uri, mimeType: 'text/markdown', text: '# hello' }],
-      });
-    });
-
-    it('serves a binary file as a base64 blob', async () => {
-      const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-      const pngFile: SkillFile = {
-        uri: 'skill://test-skill/logo.png',
-        path: '/abs/test-skill/logo.png',
-        mimeType: 'image/png',
-      };
-
-      const result = await readSingleFile(pngFile, pngBytes);
-
-      expect(result).toEqual({
-        contents: [{ uri: pngFile.uri, mimeType: 'image/png', blob: pngBytes.toString('base64') }],
-      });
-    });
-
-    // Node-style fs error, e.g. ENOENT for a file deleted/moved after the registry snapshot.
-    const fsError = (code: string): NodeJS.ErrnoException =>
-      Object.assign(new Error(`${code}: open '${MARKDOWN_FILE.path}'`), { code });
-
-    it('throws a not-found McpError without the absolute path when the file is missing', async () => {
-      const error = (await readSingleFile(MARKDOWN_FILE, fsError('ENOENT')).catch(
-        (e: unknown) => e,
-      )) as McpError;
-
-      expect(error).toBeInstanceOf(McpError);
-      expect(error.code).toBe(ErrorCode.InvalidParams);
-      expect(error.message).toContain(`Resource ${MARKDOWN_FILE.uri} not found`);
-      expect(error.message).not.toContain(MARKDOWN_FILE.path);
-      expect(mocks.mockLog).toHaveBeenCalledWith(
-        expect.objectContaining({
-          level: 'warning',
-          message: expect.stringContaining(MARKDOWN_FILE.path),
-        }),
-      );
-    });
-
-    it('throws an internal McpError for other read failures', async () => {
-      const error = (await readSingleFile(MARKDOWN_FILE, fsError('EACCES')).catch(
-        (e: unknown) => e,
-      )) as McpError;
-
-      expect(error).toBeInstanceOf(McpError);
-      expect(error.code).toBe(ErrorCode.InternalError);
-      expect(error.message).toContain(`Failed to read skill resource ${MARKDOWN_FILE.uri}`);
-      expect(error.message).not.toContain(MARKDOWN_FILE.path);
-      expect(mocks.mockLog).toHaveBeenCalledWith(expect.objectContaining({ level: 'warning' }));
-    });
+});
+it('looks up the registry when reading instead of capturing the initial value', async () => {
+  const { server, registerResource } = makeServer();
+  await registerSkills(server);
+  const callback = registerResource.mock.calls[0][3];
+  setRegistryFiles([MARKDOWN]);
+  expect((await callback(new URL(MARKDOWN.uri))).contents[0].text).toBe('# hello');
+  setRegistryFiles([{ ...MARKDOWN, read: () => Buffer.from('Changed') }]);
+  expect((await callback(new URL(MARKDOWN.uri))).contents[0].text).toBe('Changed');
+  setRegistryFiles([]);
+  await expect(callback(new URL(MARKDOWN.uri))).rejects.toMatchObject({
+    code: ProtocolErrorCode.InvalidParams,
   });
 });

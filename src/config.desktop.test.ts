@@ -1,3 +1,5 @@
+import { resolve } from 'path';
+
 import { Config } from './config.desktop.js';
 describe('DesktopConfig', () => {
   beforeEach(() => {
@@ -102,6 +104,23 @@ describe('DesktopConfig', () => {
       expect(config.workbookXsdPath).toBe('/x.xsd');
       expect(config.examplesDir).toBe('/ex');
       expect(config.twbIndexPath).toBe('/i.json');
+    });
+  });
+
+  describe('data app workspace', () => {
+    it('leaves it undefined when unset or blank', () => {
+      vi.stubEnv('TABLEAU_DATA_APP_WORKSPACE_DIR', '  ');
+      expect(new Config().dataAppWorkspaceDir).toBeUndefined();
+    });
+
+    it('resolves an absolute path', () => {
+      vi.stubEnv('TABLEAU_DATA_APP_WORKSPACE_DIR', ' /apps/../data-apps ');
+      expect(new Config().dataAppWorkspaceDir).toBe(resolve('/data-apps'));
+    });
+
+    it('keeps a relative path unresolved', () => {
+      vi.stubEnv('TABLEAU_DATA_APP_WORKSPACE_DIR', 'data-apps');
+      expect(new Config().dataAppWorkspaceDir).toBe('data-apps');
     });
   });
 

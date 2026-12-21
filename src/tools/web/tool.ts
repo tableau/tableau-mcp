@@ -1,8 +1,7 @@
-import { AnySchema, ZodRawShapeCompat } from '@modelcontextprotocol/sdk/server/zod-compat.js';
-import { CallToolResult, RequestId } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult, RequestId } from '@modelcontextprotocol/server';
 
 import { recordToolCall } from '../../activityLog/init.js';
-import { getActivityLogObject } from '../../activityLog/objects.js';
+import { getActivityLogObject, getToolCallTelemetryParameters } from '../../activityLog/objects.js';
 import {
   ArgsValidationError,
   McpToolError,
@@ -26,14 +25,21 @@ import {
 } from '../../telemetry/clientDisplayName.js';
 import { getTelemetryProvider } from '../../telemetry/init.js';
 import { getProductTelemetry } from '../../telemetry/productTelemetry/telemetryForwarder.js';
+import { getProtocolVersionForTelemetry } from '../../telemetry/protocolVersion.js';
 import {
   buildAuthenticationErrorMessage,
   buildPermissionErrorMessage,
 } from '../../utils/authErrorMessage.js';
-import { extractToolErrorMessage } from '../../utils/extractToolErrorMessage.js';
 import { getExceptionMessage } from '../../utils/getExceptionMessage.js';
 import { getHttpStatus } from '../../utils/getHttpStatus.js';
-import { LogAndExecuteParams, Tool, ToolParams } from '../tool.js';
+import { redactSecretArgs } from '../../utils/redactSecretArgs.js';
+import {
+  TOOL_ERROR_CODE_META_KEY,
+  TOOL_ERROR_SUBTYPE_META_KEY,
+  TOOL_ERROR_TYPE_META_KEY,
+} from '../../utils/toolErrorMeta.js';
+import { getClientTelemetryFields, LogAndExecuteParams, Tool, ToolParams } from '../tool.js';
+import { ToolParamsSchema } from '../toolContext.js';
 import { RegistrationCondition } from './registrationConditions.js';
 import { TableauWebRequestHandlerExtra, TableauWebToolCallback } from './toolContext.js';
 import { WebToolName } from './toolName.js';
@@ -75,34 +81,33 @@ export type ToolMeta = {
   };
 };
 
-export type WebToolParams<Args extends undefined | ZodRawShapeCompat | AnySchema = undefined> =
-  ToolParams<
-    WebMcpServer,
-    WebToolName,
-    TableauWebRequestHandlerExtra,
-    TableauWebToolCallback<Args>,
-    Args
-  > & {
-    /**
-     * Lowest site role allowed to see this tool at registration time. Required: every tool must
-     * declare its minimum. Use {@link SiteRole.VIEWER} for a tool with no role restriction — Viewer
-     * is satisfied by every authenticated caller, so it is never enforced (see
-     * {@link roleRequiresEnforcement}). When set above Viewer, the caller's site role must rank at or
-     * above it in {@link SITE_ROLE_HIERARCHY} (see {@link siteRoleMeetsMinimum}) or the tool is not
-     * registered for that caller.
-     */
-    minRequiredRole: SiteRole;
-    registrationConditions?: ReadonlyArray<RegistrationCondition>;
-  } & (
-      | {
-          app?: AppDetails;
-          meta?: never;
-        }
-      | {
-          app?: never;
-          meta?: ToolMeta;
-        }
-    );
+export type WebToolParams<Args extends undefined | ToolParamsSchema = undefined> = ToolParams<
+  WebMcpServer,
+  WebToolName,
+  TableauWebRequestHandlerExtra,
+  TableauWebToolCallback<Args>,
+  Args
+> & {
+  /**
+   * Lowest site role allowed to see this tool at registration time. Required: every tool must
+   * declare its minimum. Use {@link SiteRole.VIEWER} for a tool with no role restriction — Viewer
+   * is satisfied by every authenticated caller, so it is never enforced (see
+   * {@link roleRequiresEnforcement}). When set above Viewer, the caller's site role must rank at or
+   * above it in {@link SITE_ROLE_HIERARCHY} (see {@link siteRoleMeetsMinimum}) or the tool is not
+   * registered for that caller.
+   */
+  minRequiredRole: SiteRole;
+  registrationConditions?: ReadonlyArray<RegistrationCondition>;
+} & (
+    | {
+        app?: AppDetails;
+        meta?: never;
+      }
+    | {
+        app?: never;
+        meta?: ToolMeta;
+      }
+  );
 
 export type ConstrainedResult<T> =
   | {
@@ -120,6 +125,19 @@ export type ConstrainedResult<T> =
     };
 
 /**
+ * The default success serializer of WebTool.logAndExecute (used when a tool passes no
+ * `getSuccessResult`): the result as JSON text. Exported so a custom `getSuccessResult` that only
+ * adds to the default (e.g. appApprovalSuccessResult's `_meta`) delegates to it instead of
+ * re-implementing it, and cannot silently diverge when the default changes.
+ */
+export function defaultSuccessResult(result: unknown): CallToolResult {
+  return {
+    isError: false,
+    content: [{ type: 'text', text: JSON.stringify(result) }],
+  };
+}
+
+/**
  * The parameters the logAndExecute method
  *
  * @typeParam T - The type of the result the tool's implementation returns
@@ -127,15 +145,15 @@ export type ConstrainedResult<T> =
  */
 export type WebToolLogAndExecuteParams<
   T,
-  Args extends undefined | ZodRawShapeCompat | AnySchema,
+  Args extends undefined | ToolParamsSchema,
 > = LogAndExecuteParams<T, WebMcpServer, TableauWebRequestHandlerExtra, Args> & {
   // A function that constrains the success result of the tool
   constrainSuccessResult: (result: T) => ConstrainedResult<T> | Promise<ConstrainedResult<T>>;
+  // Extra fields for the tool_call `parameters` JSON, read from a successful result
+  getTelemetryExtras?: (result: T) => Record<string, string>;
 };
 
-export class WebTool<
-  Args extends undefined | ZodRawShapeCompat | AnySchema = undefined,
-> extends Tool<
+export class WebTool<Args extends undefined | ToolParamsSchema = undefined> extends Tool<
   WebMcpServer,
   WebToolName,
   TableauWebRequestHandlerExtra,
@@ -180,9 +198,11 @@ export class WebTool<
     callback,
     getSuccessResult,
     constrainSuccessResult,
+    getTelemetryExtras,
   }: WebToolLogAndExecuteParams<T, Args>): Promise<CallToolResult> {
     const { config, requestId, sessionId, tableauAuthInfo } = extra;
     const username = tableauAuthInfo?.username;
+    let telemetryExtras: Record<string, string> | undefined;
 
     // The OAuth client_id (a CIMD URL) is carried on tableauAuthInfo only for the Bearer auth path.
     // Embedded OAuth normalizes tableauAuthInfo to 'X-Tableau-Auth' (see accessTokenValidator), but
@@ -195,7 +215,7 @@ export class WebTool<
     this.notifyInvocation({ requestId, args, username });
     log(
       {
-        message: `Tool ${this.name} invoked: requestId=${requestId}, args=${JSON.stringify(args)}`,
+        message: `Tool ${this.name} invoked: requestId=${requestId}, args=${JSON.stringify(redactSecretArgs(args))}`,
         level: 'debug',
         logger: 'tool',
         tool_name: this.name,
@@ -207,7 +227,9 @@ export class WebTool<
     const productTelemetryForwarder = getProductTelemetry();
 
     let success = false;
-    let errorCode = ''; // HTTP status category: "4xx", "5xx", or empty for successful calls
+    let errorCode = '';
+    let errorType = '';
+    let errorSubtype = '';
     let toolResult: CallToolResult | undefined;
 
     try {
@@ -219,8 +241,16 @@ export class WebTool<
           // Constrained result is either 'empty' or 'error'
           const isError = constrainedResult.type === 'error';
           success = !isError;
-          if (isError && constrainedResult.error) {
-            errorCode = getHttpStatus(constrainedResult.error);
+          if (isError) {
+            if (constrainedResult.error instanceof McpToolError) {
+              errorType = constrainedResult.error.type;
+              errorSubtype = constrainedResult.error.subtype ?? '';
+            } else {
+              errorType = 'unknown';
+            }
+            if (constrainedResult.error) {
+              errorCode = getHttpStatus(constrainedResult.error);
+            }
           }
           toolResult = {
             isError,
@@ -230,12 +260,14 @@ export class WebTool<
         }
 
         success = true;
+        try {
+          telemetryExtras = getTelemetryExtras?.(constrainedResult.result);
+        } catch {
+          telemetryExtras = undefined;
+        }
         toolResult = getSuccessResult
           ? getSuccessResult(constrainedResult.result)
-          : {
-              isError: false,
-              content: [{ type: 'text', text: JSON.stringify(constrainedResult.result) }],
-            };
+          : defaultSuccessResult(constrainedResult.result);
         return toolResult;
       }
 
@@ -247,6 +279,8 @@ export class WebTool<
         return toolResult;
       }
 
+      errorType = result.error.type;
+      errorSubtype = result.error.subtype ?? '';
       toolResult = {
         isError: true,
         content: [{ type: 'text', text: result.error.getErrorText() }],
@@ -261,6 +295,7 @@ export class WebTool<
       if (error instanceof RouteSafetyError) {
         const argsError = new ArgsValidationError(error.message);
         errorCode = getHttpStatus(argsError);
+        errorType = argsError.type;
         log(
           {
             message: `Tool ${this.name} rejected an unsafe REST route: ${error.message}`,
@@ -279,6 +314,14 @@ export class WebTool<
       }
       if (!errorCode) {
         errorCode = '500'; // Default to 500 if no HTTP status can be determined
+      }
+      // Typed errors normally return as an Err; a thrown one is rare but still carries its slug.
+      // Everything else is an untyped failure.
+      if (error instanceof McpToolError) {
+        errorType = error.type;
+        errorSubtype = error.subtype ?? '';
+      } else {
+        errorType = 'unknown';
       }
       log(
         {
@@ -307,23 +350,43 @@ export class WebTool<
         : getErrorResult(requestId, error);
       return toolResult;
     } finally {
+      // Surface the stable error slug on the result's _meta so app-only consumers (the MCP app's
+      // record-event path) can forward the slug to telemetry instead of the raw error text. Also
+      // carries the HTTP status code so the app can fold it into the untyped ('unknown') bucket,
+      // where the bare slug carries no signal (e.g. 'unknown/500').
+      if (toolResult?.isError && errorType) {
+        toolResult._meta = {
+          ...toolResult._meta,
+          [TOOL_ERROR_TYPE_META_KEY]: errorType,
+          ...(errorSubtype ? { [TOOL_ERROR_SUBTYPE_META_KEY]: errorSubtype } : {}),
+          ...(errorCode ? { [TOOL_ERROR_CODE_META_KEY]: errorCode } : {}),
+        };
+      }
+
       const sanitizedClientId = sanitizeClientIdForTelemetry(oauthClientId);
       const clientName = getClientDisplayName(oauthClientId);
+      const object = getActivityLogObject(this.name, args);
       productTelemetryForwarder.send('tool_call', {
+        mcp_protocol_version: getProtocolVersionForTelemetry(extra),
         tool_name: this.name,
+        ...getClientTelemetryFields(this.server),
         request_id: requestId.toString(),
         session_id: sessionId ?? '',
         site_luid: extra.getSiteLuid(),
         user_luid: extra.getUserLuid(),
         success,
         error_code: errorCode,
-        // Only populated for genuine error results (isError: true). The ZodiosValidationError
-        // passthrough returns isError: false with the full API payload, so keying off isError
-        // (not !success) keeps successful response data out of telemetry.
-        error_message: toolResult?.isError ? extractToolErrorMessage(toolResult) : '',
+        // Stable McpToolError.type slug only (e.g. 'query-validation'), PII redacted.
+        // Empty on success and on the ZodiosValidationError passthrough (isError: false),
+        // which leaves errorType unset.
+        error_message: errorType,
+        // Fine-grained, stable sub-code for the generic buckets (e.g. 'filter-value-invalid');
+        // empty when the error carries none. Also PII redacted.
+        error_subtype: errorSubtype,
         oauth_client_id: sanitizedClientId,
         oauth_client_display_name: clientName ?? sanitizedClientId,
         auth_type: getAuthTypeForTelemetry(config, tableauAuthInfo),
+        parameters: getToolCallTelemetryParameters(object, telemetryExtras),
       });
       // Read after the callback because sign-in inside it sets the LUIDs. The ZodiosValidationError
       // passthrough isn't a success for telemetry, but the client did get its data.
@@ -335,7 +398,7 @@ export class WebTool<
         errorCode,
         oauthClientId: sanitizedClientId,
         clientName,
-        userAgent: extra.requestInfo?.headers?.['user-agent'],
+        userAgent: extra.requestInfo?.headers.get('user-agent') ?? undefined,
         mcpRequestId: requestId.toString(),
         object: getActivityLogObject(this.name, args),
       });

@@ -1,17 +1,18 @@
-import {
-  AnySchema,
-  SchemaOutput,
-  ZodRawShapeCompat,
-} from '@modelcontextprotocol/sdk/server/zod-compat.js';
-import { CallToolResult, RequestId, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult, RequestId, ToolAnnotations } from '@modelcontextprotocol/server';
 import { Result } from 'ts-results-es';
-import { z, ZodRawShape, ZodTypeAny } from 'zod';
 
 import { McpToolError } from '../errors/mcpToolError.js';
 import { getNotificationMessageForTool, notifier } from '../logging/notification.js';
 import { Server } from '../server.js';
+import { MAX_TELEMETRY_CLIENT_ID_LENGTH } from '../telemetry/clientDisplayName.js';
 import { TypeOrProvider } from '../utils/provider.js';
-import { TableauRequestHandlerExtra, TableauToolCallback } from './toolContext.js';
+import { redactSecretArgs } from '../utils/redactSecretArgs.js';
+import {
+  TableauRequestHandlerExtra,
+  TableauToolCallback,
+  ToolArgs,
+  ToolParamsSchema,
+} from './toolContext.js';
 import { ToolName } from './toolName.js';
 
 type ToolAnnotationsWithOptionalTitle = Omit<Required<ToolAnnotations>, 'title'> &
@@ -27,7 +28,7 @@ export type ToolParams<
   TToolName extends ToolName,
   TExtra extends TableauRequestHandlerExtra<TServer>,
   TCallback extends TableauToolCallback<TServer, TExtra, Args>,
-  Args extends undefined | ZodRawShapeCompat | AnySchema,
+  Args extends undefined | ToolParamsSchema,
 > = {
   // The MCP server instance
   server: TServer;
@@ -65,17 +66,13 @@ export type LogAndExecuteParams<
   T,
   TServer extends Server,
   TExtra extends TableauRequestHandlerExtra<TServer>,
-  Args extends undefined | ZodRawShapeCompat | AnySchema,
+  Args extends undefined | ToolParamsSchema,
 > = {
   // The extra data provided to request handlers
   extra: TExtra;
 
   // The arguments of the tool call
-  args: Args extends ZodRawShape
-    ? z.objectOutputType<Args, ZodTypeAny>
-    : Args extends AnySchema
-      ? SchemaOutput<Args>
-      : undefined;
+  args: ToolArgs<Args>;
 
   // A function that contains the business logic of the tool to be logged and executed
   callback: () => Promise<Result<T, McpToolError>>;
@@ -83,6 +80,28 @@ export type LogAndExecuteParams<
   // A function that can transform a successful result of the callback into a CallToolResult
   getSuccessResult?: (result: T) => CallToolResult;
 };
+
+/**
+ * Server version and MCP initialize `clientInfo` for the `tool_call` product telemetry event.
+ * Client-supplied values are capped like the OAuth client id. Never throws: telemetry must not
+ * break a tool call.
+ */
+export function getClientTelemetryFields(server: Server): {
+  mcp_version: string;
+  client_name: string;
+  client_version: string;
+} {
+  try {
+    const clientInfo = server.clientInfo;
+    return {
+      mcp_version: server.version,
+      client_name: (clientInfo?.name ?? '').slice(0, MAX_TELEMETRY_CLIENT_ID_LENGTH),
+      client_version: (clientInfo?.version ?? '').slice(0, MAX_TELEMETRY_CLIENT_ID_LENGTH),
+    };
+  } catch {
+    return { mcp_version: '', client_name: '', client_version: '' };
+  }
+}
 
 /**
  * Represents an MCP tool
@@ -94,7 +113,7 @@ export abstract class Tool<
   TToolName extends ToolName,
   TExtra extends TableauRequestHandlerExtra<TServer>,
   TCallback extends TableauToolCallback<TServer, TExtra, Args>,
-  Args extends undefined | ZodRawShapeCompat | AnySchema = undefined,
+  Args extends undefined | ToolParamsSchema = undefined,
 > {
   server: TServer;
   name: TToolName;
@@ -139,7 +158,8 @@ export abstract class Tool<
       getNotificationMessageForTool({
         requestId,
         toolName: this.name,
-        args,
+        // Never forward a confirmation / approval token to the client's log stream.
+        args: redactSecretArgs(args),
         username,
       }),
     );

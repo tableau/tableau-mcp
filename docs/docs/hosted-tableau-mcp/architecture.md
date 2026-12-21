@@ -6,7 +6,7 @@ sidebar_position: 1
 
 AI agents (such as Claude, ChatGPT, Slackbot or other AI clients) connect to the hosted
 Tableau MCP service through the Tableau routing layer (CloudFront edge location+compute)
-which routes the request to corresponding Tableau Cloud pod. Each cloud pod
+which routes the request to a corresponding Tableau Cloud pod. Each cloud pod
 (e.g. `prod-us-west-c`, `prod-us-east-a`, `eu-west-1a`, ...) runs its own instance of Tableau MCP, which communicates
 with the pod-local VizQL Data Service, Metadata API and other REST APIs.
 
@@ -88,7 +88,7 @@ flowchart LR
 
    ```http
    HTTP/2 401
-   www-authenticate: Bearer realm="MCP", resource_metadata="https://mcp.tableau.com/.well-known/oauth-protected-resource", scope="tableau:mcp:datasource:read tableau:mcp:workbook:read ..."
+   www-authenticate: Bearer realm="MCP", resource_metadata="https://mcp.tableau.com/.well-known/oauth-protected-resource", scope="tableau:mcp:* ..."
 
    {"error":"unauthorized","error_description":"Authorization required. Use OAuth 2.1 flow. See https://tableau.github.io/tableau-mcp/ for details."}
    ```

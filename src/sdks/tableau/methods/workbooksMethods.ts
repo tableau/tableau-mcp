@@ -8,7 +8,12 @@ import { RestApiCredentials } from '../restApi.js';
 import { DownloadWorkbookResult } from '../types/downloadWorkbookResult.js';
 import { Pagination } from '../types/pagination.js';
 import { GranteeCapability } from '../types/permissions.js';
-import { Workbook, WorkbookConnection, workbookSchema } from '../types/workbook.js';
+import {
+  Workbook,
+  WorkbookConnection,
+  WorkbookConnectionEmbedState,
+  workbookSchema,
+} from '../types/workbook.js';
 import {
   WorkbookValidationResult,
   workbookValidationResultSchema,
@@ -105,7 +110,36 @@ export default class WorkbooksMethods extends AuthenticatedMethods<typeof workbo
       params: { siteId, workbookId },
       ...this.authHeader,
     });
-    return response.connections.connection ?? [];
+    return (response.connections.connection ?? []).map(({ id, type, datasource }) => ({
+      id,
+      type,
+      datasource,
+    }));
+  };
+
+  /**
+   * Returns each data connection of the specified workbook with whether it embeds credentials.
+   *
+   * Required scopes: `tableau:content:read`
+   *
+   * @link https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_workbooks_and_views.htm#query_workbook_connections
+   */
+  queryWorkbookConnectionEmbedStates = async ({
+    workbookId,
+    siteId,
+  }: {
+    workbookId: string;
+    siteId: string;
+  }): Promise<WorkbookConnectionEmbedState[]> => {
+    const response = await this._apiClient.queryWorkbookConnections({
+      params: { siteId, workbookId },
+      ...this.authHeader,
+    });
+    return (response.connections.connection ?? []).map(({ id, type, embedPassword }) => ({
+      id,
+      type,
+      embedPassword,
+    }));
   };
 
   /**
@@ -312,6 +346,8 @@ export default class WorkbooksMethods extends AuthenticatedMethods<typeof workbo
    * @param projectId - The ID of the project to publish into (mutually exclusive with `location`)
    * @param location - The Personal Space LUID to publish into (mutually exclusive with `projectId`)
    * @param overwrite - Whether to overwrite an existing workbook with the same name
+   * @param embedCredentialsForServers - Server addresses of connections whose credentials Tableau
+   *   should embed (emits one `<connection serverAddress=...>` with `embed="true"` each)
    * @link https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_publishing.htm#publish_workbook
    */
   publishWorkbook = async ({
@@ -322,6 +358,7 @@ export default class WorkbooksMethods extends AuthenticatedMethods<typeof workbo
     projectId,
     location,
     overwrite,
+    embedCredentialsForServers = [],
   }: {
     siteId: string;
     uploadSessionId: string;
@@ -330,6 +367,7 @@ export default class WorkbooksMethods extends AuthenticatedMethods<typeof workbo
     projectId?: string;
     location?: string;
     overwrite?: boolean;
+    embedCredentialsForServers?: string[];
   }): Promise<Workbook> => {
     if (projectId === undefined && location === undefined) {
       throw new Error('publishWorkbook requires one of `projectId` or `location`.');
@@ -341,9 +379,21 @@ export default class WorkbooksMethods extends AuthenticatedMethods<typeof workbo
       projectId !== undefined
         ? `<project id="${escapeXmlAttribute(projectId)}"/>`
         : `<location id="${escapeXmlAttribute(location!)}" type="PersonalSpace"/>`;
+    const connections =
+      embedCredentialsForServers.length > 0
+        ? '<connections>' +
+          embedCredentialsForServers
+            .map(
+              (server) =>
+                `<connection serverAddress="${escapeXmlAttribute(server)}"><connectionCredentials embed="true"/></connection>`,
+            )
+            .join('') +
+          '</connections>'
+        : '';
     const xml =
       `<tsRequest><workbook name="${escapeXmlAttribute(name)}">` +
       destination +
+      connections +
       '</workbook></tsRequest>';
     const { body, contentType } = buildMultipartMixedBody([
       { name: 'request_payload', contentType: 'text/xml', data: xml },
