@@ -625,9 +625,9 @@ export const colorPaletteSchema = z.object({
 });
 
 const worksheetFormatFields = {
-    worksheetId: objectIdParam('worksheet').trim(),
-    showLabels: z.boolean().optional(),
-    numberFormats: z.array(numberFormatSchema).min(1).max(12).optional(),
+  worksheetId: objectIdParam('worksheet').trim(),
+  showLabels: z.boolean().optional(),
+  numberFormats: z.array(numberFormatSchema).min(1).max(12).optional(),
 };
 
 export const worksheetFormatSchema = z
@@ -836,105 +836,105 @@ export async function applyWorksheetEdits({
   signal: AbortSignal;
 }): Promise<Result<{ formatted: FormattedWorksheet[] }, McpToolError>> {
   const listed = await executor.listWorksheets(signal);
-          if (listed.isErr()) return new DesktopCommandExecutionError(listed.error).toErr();
+  if (listed.isErr()) return new DesktopCommandExecutionError(listed.error).toErr();
 
-          const resolved = [];
+  const resolved = [];
   for (const { worksheetId, edit } of edits) {
     const item = resolveItemByNameOrId('Worksheet', worksheetId, listed.value.worksheets ?? []);
-            if (item.isErr()) return item.error.toErr();
-            resolved.push({
+    if (item.isErr()) return item.error.toErr();
+    resolved.push({
       edit,
-              worksheetId: item.value.id,
-              worksheetName: item.value.name,
-            });
-          }
+      worksheetId: item.value.id,
+      worksheetName: item.value.name,
+    });
+  }
 
-          const worksheetIds = resolved.map(({ worksheetId }) => worksheetId);
-          if (new Set(worksheetIds).size !== worksheetIds.length) {
+  const worksheetIds = resolved.map(({ worksheetId }) => worksheetId);
+  if (new Set(worksheetIds).size !== worksheetIds.length) {
     return new ArgsValidationError('Worksheet targets must not contain duplicates.').toErr();
-          }
+  }
 
-          const prepared = [];
+  const prepared = [];
   for (const { edit, worksheetId, worksheetName } of resolved) {
     const document = await executor.getWorksheetDocument(worksheetId, signal);
-            if (document.isErr()) {
-              return new DesktopCommandExecutionError(document.error).toErr();
-            }
+    if (document.isErr()) {
+      return new DesktopCommandExecutionError(document.error).toErr();
+    }
     const edited = edit(document.value.xml);
-            if (!edited.ok) return new ArgsValidationError(edited.message).toErr();
-            prepared.push({
-              worksheetId,
-              worksheetName,
-              xml: edited.xml,
-              sourceHash: sourceSha256(document.value.xml),
-              alreadyFormatted: hasRequestedFormatting(document.value.xml, edited.xml),
-            });
-          }
+    if (!edited.ok) return new ArgsValidationError(edited.message).toErr();
+    prepared.push({
+      worksheetId,
+      worksheetName,
+      xml: edited.xml,
+      sourceHash: sourceSha256(document.value.xml),
+      alreadyFormatted: hasRequestedFormatting(document.value.xml, edited.xml),
+    });
+  }
 
-          const formatted: FormattedWorksheet[] = [];
-          let updatedWorksheetCount = 0;
+  const formatted: FormattedWorksheet[] = [];
+  let updatedWorksheetCount = 0;
   for (const { worksheetId, worksheetName, xml, sourceHash, alreadyFormatted } of prepared) {
-            if (alreadyFormatted) {
-              formatted.push({ worksheetId, worksheetName, verified: true });
-              continue;
-            }
-            const applied = await withApplyLock(async () => {
+    if (alreadyFormatted) {
+      formatted.push({ worksheetId, worksheetName, verified: true });
+      continue;
+    }
+    const applied = await withApplyLock(async () => {
       const latest = await executor.getWorksheetDocument(worksheetId, signal);
-              if (latest.isErr()) return { kind: 'error' as const, error: latest.error };
-              if (sourceSha256(latest.value.xml) !== sourceHash) {
-                return { kind: 'drift' as const };
-              }
+      if (latest.isErr()) return { kind: 'error' as const, error: latest.error };
+      if (sourceSha256(latest.value.xml) !== sourceHash) {
+        return { kind: 'drift' as const };
+      }
       const result = await executor.applyWorksheetDocument(worksheetId, xml, signal);
-              return result.isErr()
-                ? { kind: 'error' as const, error: result.error }
-                : { kind: 'applied' as const };
-            });
-            if (applied.kind === 'error') {
-              return new DesktopCommandExecutionError(
-                applied.error,
-                earlierUpdatesWarning(updatedWorksheetCount),
-              ).toErr();
-            }
-            if (applied.kind === 'drift') {
-              return new XmlModificationError(
-                `Worksheet "${worksheetName}" changed while formatting was being applied. ${earlierUpdatesWarning(updatedWorksheetCount)}`,
-              ).toErr();
-            }
+      return result.isErr()
+        ? { kind: 'error' as const, error: result.error }
+        : { kind: 'applied' as const };
+    });
+    if (applied.kind === 'error') {
+      return new DesktopCommandExecutionError(
+        applied.error,
+        earlierUpdatesWarning(updatedWorksheetCount),
+      ).toErr();
+    }
+    if (applied.kind === 'drift') {
+      return new XmlModificationError(
+        `Worksheet "${worksheetName}" changed while formatting was being applied. ${earlierUpdatesWarning(updatedWorksheetCount)}`,
+      ).toErr();
+    }
 
-            const readback = await pollReadback({
+    const readback = await pollReadback({
       read: async () => await executor.getWorksheetDocument(worksheetId, signal),
-              settled: (value) =>
-                hasRequestedFormatting(value.xml, xml) &&
-                !isReadbackUnsettled(verifyWorksheetReadback(xml, value.xml)),
+      settled: (value) =>
+        hasRequestedFormatting(value.xml, xml) &&
+        !isReadbackUnsettled(verifyWorksheetReadback(xml, value.xml)),
       signal: signal,
-            });
-            if (!readback.ok) {
-              return new DesktopCommandExecutionError(
-                readback.error,
-                earlierUpdatesWarning(updatedWorksheetCount),
-              ).toErr();
-            }
-            // W-24366132: shelf and sort warnings are non-blocking once the poll budget is spent.
-            const lastFindings = verifyWorksheetReadback(xml, readback.value.xml);
-            const onlyWarnings =
-              hasRequestedFormatting(readback.value.xml, xml) &&
-              !lastFindings.some((finding) => finding.severity === 'error');
-            if (!readback.settled && !onlyWarnings) {
-              return new XmlModificationError(
-                `Desktop accepted formatting for "${worksheetName}", but the requested formatting did not survive readback or Tableau dropped worksheet semantics. ${earlierUpdatesWarning(updatedWorksheetCount)}`,
-              ).toErr();
-            }
-            updatedWorksheetCount += 1;
-            const readbackWarning = formatReadbackVerificationWarnings(lastFindings).trim();
-            formatted.push({
-              worksheetId,
-              worksheetName,
-              verified: true,
-              ...(readbackWarning ? { readbackWarning } : {}),
-            });
-          }
+    });
+    if (!readback.ok) {
+      return new DesktopCommandExecutionError(
+        readback.error,
+        earlierUpdatesWarning(updatedWorksheetCount),
+      ).toErr();
+    }
+    // W-24366132: shelf and sort warnings are non-blocking once the poll budget is spent.
+    const lastFindings = verifyWorksheetReadback(xml, readback.value.xml);
+    const onlyWarnings =
+      hasRequestedFormatting(readback.value.xml, xml) &&
+      !lastFindings.some((finding) => finding.severity === 'error');
+    if (!readback.settled && !onlyWarnings) {
+      return new XmlModificationError(
+        `Desktop accepted formatting for "${worksheetName}", but the requested formatting did not survive readback or Tableau dropped worksheet semantics. ${earlierUpdatesWarning(updatedWorksheetCount)}`,
+      ).toErr();
+    }
+    updatedWorksheetCount += 1;
+    const readbackWarning = formatReadbackVerificationWarnings(lastFindings).trim();
+    formatted.push({
+      worksheetId,
+      worksheetName,
+      verified: true,
+      ...(readbackWarning ? { readbackWarning } : {}),
+    });
+  }
 
-          return new Ok({ formatted });
+  return new Ok({ formatted });
 }
 
 export function formatWorksheetDocument(

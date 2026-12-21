@@ -111,85 +111,85 @@ export async function applyDashboardZoneFormat({
   const listed = await executor.listDashboards(signal);
   if (listed.isErr()) return new DesktopCommandExecutionError(listed.error).toErr();
   const resolved = resolveItemByNameOrId('Dashboard', dashboardId, listed.value.dashboards ?? []);
-          if (resolved.isErr()) return resolved.error.toErr();
+  if (resolved.isErr()) return resolved.error.toErr();
 
   const document = await executor.getDashboardDocument(resolved.value.id, signal);
-          if (document.isErr()) return new DesktopCommandExecutionError(document.error).toErr();
+  if (document.isErr()) return new DesktopCommandExecutionError(document.error).toErr();
   const versionError = unsupportedCornerRadiusVersionMessage(document.value.applicationVersion);
-          if (versionError !== undefined) {
-            return new XmlModificationError(versionError).toErr();
-          }
-          const formatted = formatDashboardZonesDocument(document.value.xml, {
-            cornerRadius,
-            scope,
-            zoneIds,
-          });
-          if (!formatted.ok) return new ArgsValidationError(formatted.message).toErr();
+  if (versionError !== undefined) {
+    return new XmlModificationError(versionError).toErr();
+  }
+  const formatted = formatDashboardZonesDocument(document.value.xml, {
+    cornerRadius,
+    scope,
+    zoneIds,
+  });
+  if (!formatted.ok) return new ArgsValidationError(formatted.message).toErr();
 
-          if (formatted.xml !== document.value.xml) {
-            const sourceHash = sourceSha256(document.value.xml);
-            const applied = await withApplyLock(async () => {
+  if (formatted.xml !== document.value.xml) {
+    const sourceHash = sourceSha256(document.value.xml);
+    const applied = await withApplyLock(async () => {
       const latest = await executor.getDashboardDocument(resolved.value.id, signal);
-              if (latest.isErr()) return { kind: 'error' as const, error: latest.error };
-              const latestVersionError = unsupportedCornerRadiusVersionMessage(
-                latest.value.applicationVersion,
-              );
-              if (latestVersionError !== undefined) {
-                return { kind: 'unsupported-version' as const, message: latestVersionError };
-              }
-              if (sourceSha256(latest.value.xml) !== sourceHash) {
-                return { kind: 'drift' as const };
-              }
-              const result = await executor.applyDashboardDocument(
-                resolved.value.id,
-                formatted.xml,
+      if (latest.isErr()) return { kind: 'error' as const, error: latest.error };
+      const latestVersionError = unsupportedCornerRadiusVersionMessage(
+        latest.value.applicationVersion,
+      );
+      if (latestVersionError !== undefined) {
+        return { kind: 'unsupported-version' as const, message: latestVersionError };
+      }
+      if (sourceSha256(latest.value.xml) !== sourceHash) {
+        return { kind: 'drift' as const };
+      }
+      const result = await executor.applyDashboardDocument(
+        resolved.value.id,
+        formatted.xml,
         signal,
-              );
-              if (result.isErr()) return { kind: 'error' as const, error: result.error };
-              const warnings = result.value.warnings ?? [];
-              if (warnings.length > 0) return { kind: 'warnings' as const, warnings };
+      );
+      if (result.isErr()) return { kind: 'error' as const, error: result.error };
+      const warnings = result.value.warnings ?? [];
+      if (warnings.length > 0) return { kind: 'warnings' as const, warnings };
 
-              const readback = await pollReadback({
+      const readback = await pollReadback({
         read: async () => await executor.getDashboardDocument(resolved.value.id, signal),
-                settled: ({ xml }) =>
-                  hasExactCornerRadius(xml, formatted.targetZoneIds, cornerRadius) &&
-                  hasSameDashboardStructure(xml, formatted.xml) &&
-                  hasSameDashboardContent(xml, formatted.xml, formatted.targetZoneIds),
+        settled: ({ xml }) =>
+          hasExactCornerRadius(xml, formatted.targetZoneIds, cornerRadius) &&
+          hasSameDashboardStructure(xml, formatted.xml) &&
+          hasSameDashboardContent(xml, formatted.xml, formatted.targetZoneIds),
         signal: signal,
-              });
-              if (!readback.ok) return { kind: 'error' as const, error: readback.error };
+      });
+      if (!readback.ok) return { kind: 'error' as const, error: readback.error };
       return readback.settled ? { kind: 'verified' as const } : { kind: 'unsettled' as const };
-            });
-            if (applied.kind === 'error') {
-              return new DesktopCommandExecutionError(applied.error).toErr();
-            }
-            if (applied.kind === 'drift') {
-              return new XmlModificationError(
-                `Dashboard "${resolved.value.name}" changed while rounded corners were being applied. Re-read and retry.`,
-              ).toErr();
-            }
-            if (applied.kind === 'unsupported-version') {
-              return new XmlModificationError(applied.message).toErr();
-            }
-            if (applied.kind === 'warnings') {
-              return new XmlModificationError(
-                `Desktop reported document warnings while applying rounded corners to dashboard "${resolved.value.name}": ${applied.warnings.map(({ message }) => message).join('; ')}`,
-              ).toErr();
-            }
-            if (applied.kind === 'unsettled') {
-              return new XmlModificationError(
-                `Desktop accepted rounded corners for dashboard "${resolved.value.name}", but the exact target zones, dashboard structure or content did not survive readback.`,
-              ).toErr();
-            }
-          }
+    });
+    if (applied.kind === 'error') {
+      return new DesktopCommandExecutionError(applied.error).toErr();
+    }
+    if (applied.kind === 'drift') {
+      return new XmlModificationError(
+        `Dashboard "${resolved.value.name}" changed while rounded corners were being applied. Re-read and retry.`,
+      ).toErr();
+    }
+    if (applied.kind === 'unsupported-version') {
+      return new XmlModificationError(applied.message).toErr();
+    }
+    if (applied.kind === 'warnings') {
+      return new XmlModificationError(
+        `Desktop reported document warnings while applying rounded corners to dashboard "${resolved.value.name}": ${applied.warnings.map(({ message }) => message).join('; ')}`,
+      ).toErr();
+    }
+    if (applied.kind === 'unsettled') {
+      return new XmlModificationError(
+        `Desktop accepted rounded corners for dashboard "${resolved.value.name}", but the exact target zones, dashboard structure or content did not survive readback.`,
+      ).toErr();
+    }
+  }
 
-          return new Ok({
-            dashboardId: resolved.value.id,
-            dashboardName: resolved.value.name,
-            cornerRadius,
-            zoneIds: formatted.targetZoneIds,
-            verified: true,
-          });
+  return new Ok({
+    dashboardId: resolved.value.id,
+    dashboardName: resolved.value.name,
+    cornerRadius,
+    zoneIds: formatted.targetZoneIds,
+    verified: true,
+  });
 }
 
 export function formatDashboardZonesDocument(

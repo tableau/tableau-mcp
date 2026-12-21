@@ -48,7 +48,7 @@ const WORKSHEETS = [
 const MEMBER_COLORS_RESULT = {
   message: 'Set 1 member color(s).',
   field: 'Category',
-  datasource: 'superstore',
+  datasourceId: 'superstore',
   colors: [{ member: 'Furniture', color: '#ff0000' }],
 };
 

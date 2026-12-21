@@ -427,12 +427,12 @@ describe('readFormatOptions', () => {
         const formatted = formatWorksheetDocument(CONTINUOUS_XML, {
           colorPalette: { palette, reversed },
         });
-      invariant(formatted.ok);
-      expect(readFormatOptions(formatted.xml).continuousColors?.value).toEqual({
-        palette,
+        invariant(formatted.ok);
+        expect(readFormatOptions(formatted.xml).continuousColors?.value).toEqual({
+          palette,
           reversed,
-      });
-    }
+        });
+      }
     }
   });
 
@@ -471,7 +471,7 @@ describe('readFormatOptions', () => {
       "<pane id='2'><style><style-rule element='mark'><format attr='mark-color' value='#7B4FB8'/></style-rule></style>",
     );
     expect(readFormatOptions(colored).markColor).toEqual(markColorControl('#7b4fb8'));
-});
+  });
 
   it.each([
     ['a continuous', CONTINUOUS_XML],
