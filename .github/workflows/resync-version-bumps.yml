@@ -1,0 +1,104 @@
+name: Resync Version Bumps
+
+# When main's version moves, open PRs still carry a bump computed from the old version. That makes
+# package.json and package-lock.json conflict, or, if two PRs bumped to the same version, merges a
+# duplicate version that never gets tagged. This merges main into each such PR after first matching
+# main's version, so only real conflicts remain. The push re-runs Auto Version Bump on the PR, which
+# re-bumps from the new main.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - package.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: resync-version-bumps
+  cancel-in-progress: false
+
+jobs:
+  resync:
+    # Without the app, pushes come from GITHUB_TOKEN and the PR's CI would not start on its own.
+    if: vars.VERSION_BUMP_APP_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.VERSION_BUMP_APP_ID }}
+          private-key: ${{ secrets.VERSION_BUMP_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Merge main into PRs with a stale version bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          version_at() {
+            git show "$1:package.json" | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0,'utf8')).version)"
+          }
+          # Edits the JSON directly rather than running npm, so no script from the PR branch runs here.
+          set_version() {
+            node -e '
+              const fs = require("fs");
+              const v = process.argv[1];
+              const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+              p.version = v;
+              fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");
+              if (fs.existsSync("package-lock.json")) {
+                const l = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+                l.version = v;
+                if (l.packages && l.packages[""]) l.packages[""].version = v;
+                fs.writeFileSync("package-lock.json", JSON.stringify(l, null, 2) + "\n");
+              }
+            ' "$1"
+          }
+
+          MAIN_VERSION=$(version_at origin/main)
+          echo "## main is at $MAIN_VERSION" >> "$GITHUB_STEP_SUMMARY"
+
+          gh pr list --repo "$GITHUB_REPOSITORY" --state open --base main --limit 200 \
+            --json number,headRefName,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository | not) | "\(.number) \(.headRefName)"' > "$RUNNER_TEMP/prs.txt"
+
+          while read -r NUMBER HEAD_REF; do
+            git fetch -q origin "+refs/heads/$HEAD_REF:refs/remotes/origin/$HEAD_REF" || continue
+            MERGE_BASE=$(git merge-base origin/main "origin/$HEAD_REF")
+            BASE_VERSION=$(version_at "$MERGE_BASE")
+            HEAD_VERSION=$(version_at "origin/$HEAD_REF")
+            # Skip PRs that never bumped, and PRs whose bump was computed from main's current version.
+            if [ "$HEAD_VERSION" = "$BASE_VERSION" ] || [ "$BASE_VERSION" = "$MAIN_VERSION" ]; then
+              continue
+            fi
+
+            git checkout -q -B resync "origin/$HEAD_REF"
+            set_version "$MAIN_VERSION"
+            git add package.json package-lock.json
+            git diff --cached --quiet || git commit -q -m "chore: match main's version $MAIN_VERSION before merging main"
+
+            if ! git merge -q -m "Merge main into $HEAD_REF" origin/main; then
+              git merge --abort
+              echo "- #$NUMBER: conflicts beyond the version, left for the author" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+
+            if git push -q origin "HEAD:refs/heads/$HEAD_REF"; then
+              echo "- #$NUMBER: merged main ($HEAD_VERSION was bumped from $BASE_VERSION)" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- #$NUMBER: push rejected (branch moved, or the merge touches workflow files)" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done < "$RUNNER_TEMP/prs.txt"
