@@ -294,6 +294,24 @@ describe('cabuAskTool', () => {
     expect(result.content[0].text).toContain(expected);
   });
 
+  it('tells the client to start a new conversation when CES says the conversationId is invalid', async () => {
+    // CES's real response to an unknown or expired conversation.
+    mocks.mockAskUtterance.mockRejectedValue(
+      new AxiosError('failed', '400', undefined, undefined, {
+        status: 400,
+        data: { errorMsg: '400 Invalid conversationId', errorCode: 'UNKNOWN_ERROR' },
+      } as never),
+    );
+
+    const result = await getToolResult({ conversationToken: VALID_TOKEN, question: 'q' });
+
+    expect(result.isError).toBe(true);
+    invariant(result.content[0].type === 'text');
+    expect(result.content[0].text).toContain(
+      'Start a new one with tableau-agent-start-conversation',
+    );
+  });
+
   it('does not treat a non-403 CES failure as Tableau Agent being disabled', async () => {
     mocks.mockAskUtterance.mockRejectedValue(
       new AxiosError('Server error', '500', undefined, undefined, { status: 500 } as never),
@@ -455,6 +473,31 @@ describe('cabuAskTool', () => {
         siteId: 'test-site-id',
         workbookId: workbookLuid,
       });
+      expect(mocks.mockAskUtterance).toHaveBeenCalled();
+    });
+
+    it('asks when the workbook connection is named with its project', async () => {
+      mocks.mockQueryDatasource.mockResolvedValue({
+        id: datasourceLuid,
+        name: 'Superstore',
+        project: { id: 'project-1', name: 'Sales' },
+      });
+      mocks.mockQueryWorkbookConnections.mockResolvedValue([
+        {
+          id: 'connection-1',
+          datasource: { id: 'connection-ds-1', name: 'Superstore | Project : Sales' },
+        },
+      ]);
+
+      const result = await getToolResult({
+        conversationToken: tokenWith({
+          workbookLuid,
+          datasources: [{ datasourceLuid, vdsDatasourceLuid: 'connection-ds-1' }],
+        }),
+        question: 'q',
+      });
+
+      expect(result.isError).toBe(false);
       expect(mocks.mockAskUtterance).toHaveBeenCalled();
     });
 

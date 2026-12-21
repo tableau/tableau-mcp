@@ -5,7 +5,11 @@ import { pathParam } from '../../routeSafety/ids.js';
 import { paginationSchema } from '../types/pagination.js';
 import { workbookPermissionsSchema } from '../types/permissions.js';
 import { tagsSchema } from '../types/tags.js';
-import { workbookConnectionSchema, workbookSchema } from '../types/workbook.js';
+import {
+  workbookConnectionEmbedStateSchema,
+  workbookConnectionSchema,
+  workbookSchema,
+} from '../types/workbook.js';
 import { paginationParameters } from './paginationParameters.js';
 
 const getWorkbookEndpoint = makeEndpoint({
@@ -78,7 +82,9 @@ const queryWorkbookConnectionsEndpoint = makeEndpoint({
   parameters: [pathParam('siteId', 'segment'), pathParam('workbookId')],
   response: z.object({
     connections: z.object({
-      connection: z.optional(z.array(workbookConnectionSchema)),
+      connection: z.optional(
+        z.array(workbookConnectionSchema.extend(workbookConnectionEmbedStateSchema.shape)),
+      ),
     }),
   }),
 });
