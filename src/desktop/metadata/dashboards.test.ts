@@ -5,7 +5,6 @@ import {
   extractDashboardXml,
   listDashboardRefs,
   listWorkbookDashboards,
-  resolveDashboardRef,
 } from './dashboards.js';
 import { normalizeArray, parseXML } from './parser.js';
 
@@ -83,7 +82,7 @@ describe('listWorkbookDashboards', () => {
   });
 });
 
-describe('listDashboardRefs / resolveDashboardRef', () => {
+describe('listDashboardRefs', () => {
   const WORKBOOK = `<?xml version='1.0' encoding='utf-8' ?>
 <workbook>
   <dashboards>
@@ -101,18 +100,6 @@ describe('listDashboardRefs / resolveDashboardRef', () => {
 
   it('drops a dashboard that carries no simple-id — a Desktop document always has one', () => {
     expect(listDashboardRefs(WORKBOOK_WITH_USER_NAMESPACE)).toEqual([]);
-  });
-
-  it('resolves by simple-id first (id identifies across a rename)', () => {
-    expect(resolveDashboardRef(WORKBOOK, '{DB-0002}')).toEqual({ id: '{DB-0002}', name: 'P&L' });
-  });
-
-  it('falls back to the display name, decoding XML entities', () => {
-    expect(resolveDashboardRef(WORKBOOK, 'P&L')).toEqual({ id: '{DB-0002}', name: 'P&L' });
-  });
-
-  it('returns null when neither an id nor a name matches', () => {
-    expect(resolveDashboardRef(WORKBOOK, 'No Such Dashboard')).toBeNull();
   });
 });
 

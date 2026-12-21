@@ -30,7 +30,6 @@ const DISPOSITIONS: Readonly<Record<string, readonly string[]>> = {
   'src/tools/desktop/authoring/binder/bindTemplate.ts': ['loadWorkbookXml:artifact'],
   'src/tools/desktop/api/applyDashboard.ts': ['loadDashboardXml:artifact'],
   'src/tools/desktop/api/applyWorksheetArtifact.ts': ['loadWorksheetXml:artifact'],
-  'src/tools/desktop/authoring/sheets/composeDashboardCore.ts': ['loadWorkbookXml:artifact'],
   'src/tools/desktop/authoring/sheets/runDashboardBatch.ts': ['loadWorkbookXml:none'],
   'src/tools/desktop/authoring/datasource/applyAndVerify.ts': ['loadWorkbookXml:restore'],
   'src/tools/desktop/api/applyWorkbook.ts': ['loadWorkbookXml:restore'],

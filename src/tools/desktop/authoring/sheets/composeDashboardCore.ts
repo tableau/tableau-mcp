@@ -1,30 +1,11 @@
 import { DOMParser, type Element as XmlElement } from '@xmldom/xmldom';
 
-import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/executorTypes.js';
-import { isSessionFatalError } from '../../../../desktop/externalApi/sessionFatalError.js';
-import {
-  deleteDashboard,
-  listWorkbookDashboards,
-  resolveDashboardRef,
-} from '../../../../desktop/metadata/dashboards.js';
 import { classifyWorkbookWorksheets } from '../../../../desktop/metadata/worksheetRenderState.js';
 import { injectTemplate } from '../../../../desktop/templates/injectTemplate.js';
 import { targetDashboardInvariantIssues } from '../../../../desktop/validation/targetDashboardInvariant.js';
-import { getWorkbookXml } from '../../../../desktop/wrappers/getWorkbookXml.js';
 import { injectViewpoints } from '../../../../desktop/wrappers/injectViewpoints.js';
-import {
-  loadWorkbookXml,
-  type LoadWorkbookXmlError,
-} from '../../../../desktop/wrappers/loadWorkbookXml.js';
-import { pollReadback } from '../../../../desktop/wrappers/pollReadback.js';
 import { parsedXmlNamesEqual, xmlNamesEqual } from '../../../../desktop/xmlElement.js';
-import {
-  DesktopCommandExecutionError,
-  getSessionFatalError,
-  IncompleteOperationError,
-} from '../../../../errors/mcpToolError.desktop.js';
-import { ArgsValidationError, type McpToolError } from '../../../../errors/mcpToolError.js';
-import { getExceptionMessage } from '../../../../utils/getExceptionMessage.js';
+import { ArgsValidationError } from '../../../../errors/mcpToolError.js';
 import { buildDashboardXml, computeZones, escapeXml } from './dashboardZones.js';
 
 export interface ComposeDashboardLayout {
@@ -33,35 +14,13 @@ export interface ComposeDashboardLayout {
   kpiWorksheetNames?: string[];
 }
 
-export interface ComposeDashboardCoreArgs {
-  dashboardName: string;
-  worksheetNames: string[];
-  title?: string;
-  layout?: ComposeDashboardLayout;
-  executor: ExternalApiToolExecutor;
-  signal: AbortSignal;
-}
-
-export interface ComposeDashboardReceipt {
-  dashboard: string;
-  worksheets: string[];
-  replaced: boolean;
-  verification: { status: 'passed'; issues: [] };
-  warnings?: string[];
-}
-
 export interface BuildDashboardCandidateXmlArgs {
   baselineXml: string;
   dashboardName: string;
   canonicalWorksheetNames: string[];
-  title?: ComposeDashboardCoreArgs['title'];
-  layout?: ComposeDashboardCoreArgs['layout'];
+  title?: string;
+  layout?: ComposeDashboardLayout;
 }
-
-export type ComposeDashboardOutcome =
-  | { state: 'applied'; retrySafe: false; receipt: ComposeDashboardReceipt }
-  | { state: 'failed'; retrySafe: boolean; stage: string; error: McpToolError }
-  | { state: 'unknown'; retrySafe: false; stage: string; error: McpToolError };
 
 export function buildDashboardCandidateXml({
   baselineXml,
@@ -116,192 +75,6 @@ export function dashboardCandidateReadbackIssues(
     );
   }
   return issues;
-}
-
-export async function composeDashboardCore({
-  dashboardName,
-  worksheetNames,
-  title,
-  layout,
-  executor,
-  signal,
-}: ComposeDashboardCoreArgs): Promise<ComposeDashboardOutcome> {
-  const inputError = validateComposeDashboardInput(worksheetNames, layout);
-  if (inputError) return failed('input-validation', inputError);
-
-  const workbookResult = await getWorkbookXml({ executor, signal });
-  if (workbookResult.isErr()) {
-    return failed('workbook-read', new DesktopCommandExecutionError(workbookResult.error));
-  }
-
-  const pristineXml = workbookResult.value;
-  const resolved = resolveLiveWorksheetNames(pristineXml, worksheetNames);
-  const missing = worksheetNames.filter((_, index) => !resolved[index]);
-  if (missing.length > 0) {
-    return failed(
-      'input-validation',
-      new ArgsValidationError(
-        `Missing live worksheet name(s): ${missing.map((name) => `"${name}"`).join(', ')}.`,
-      ),
-    );
-  }
-  const canonicalWorksheetNames = resolved as string[];
-  const emptyWorksheetNames = findBlankWorksheetNames(pristineXml, canonicalWorksheetNames);
-  const existingDashboardName = listWorkbookDashboards(pristineXml).find((name) =>
-    xmlNamesEqual(name, dashboardName),
-  );
-
-  return await createDashboard({
-    candidateBaselineXml: existingDashboardName
-      ? deleteDashboard(pristineXml, existingDashboardName)
-      : pristineXml,
-    validationBaselineXml: pristineXml,
-    expectedWorkbookXml: pristineXml,
-    dashboardName,
-    worksheetNames: canonicalWorksheetNames,
-    title,
-    layout,
-    executor,
-    signal,
-    replaced: existingDashboardName !== undefined,
-    emptyWorksheetNames,
-  });
-}
-
-async function createDashboard({
-  candidateBaselineXml,
-  validationBaselineXml,
-  expectedWorkbookXml,
-  dashboardName,
-  worksheetNames,
-  title,
-  layout,
-  executor,
-  signal,
-  replaced,
-  emptyWorksheetNames,
-}: Omit<ComposeDashboardCoreArgs, 'worksheetNames'> & {
-  candidateBaselineXml: string;
-  validationBaselineXml: string;
-  expectedWorkbookXml: string;
-  worksheetNames: string[];
-  replaced: boolean;
-  emptyWorksheetNames: string[];
-}): Promise<ComposeDashboardOutcome> {
-  let candidateXml: string;
-  try {
-    candidateXml = buildDashboardCandidateXml({
-      baselineXml: candidateBaselineXml,
-      dashboardName,
-      canonicalWorksheetNames: worksheetNames,
-      title,
-      layout,
-    });
-  } catch (error) {
-    const composeError = new ArgsValidationError(
-      `Could not compose dashboard candidate: ${getExceptionMessage(error)}`,
-    );
-    return failed('candidate-build', composeError);
-  }
-
-  const candidateIssues = targetDashboardInvariantIssues(
-    candidateXml,
-    dashboardName,
-    worksheetNames,
-  );
-  if (candidateIssues.length > 0) {
-    return failed(
-      'preflight-invariant',
-      recoveryError({
-        applied: false,
-        retrySafe: true,
-        dashboard: dashboardName,
-        worksheets: worksheetNames,
-        stage: 'preflight-invariant',
-        verificationIssues: candidateIssues.map((issue) => issue.message),
-      }),
-    );
-  }
-
-  const applyResult = await loadWorkbookXml({
-    xml: candidateXml,
-    baselineXml: validationBaselineXml,
-    expectedWorkbookXml,
-    focus: {
-      navigate: 'artifact',
-      sheetId: resolveDashboardRef(candidateXml, dashboardName)?.id,
-      sheetName: dashboardName,
-    },
-    executor,
-    signal,
-  });
-  if (applyResult.isErr()) {
-    return loadFailureOutcome({
-      error: applyResult.error,
-      dashboardName,
-      worksheetNames,
-      retryableStage: 'pre-dispatch-workbook-drift',
-      uncertainStage: 'apply',
-    });
-  }
-
-  const readbackResult = await pollReadback({
-    read: () => getWorkbookXml({ executor, signal }),
-    settled: (xml) =>
-      dashboardCandidateReadbackIssues(xml, candidateXml, dashboardName, worksheetNames).length ===
-      0,
-    signal,
-  });
-  if (!readbackResult.ok) {
-    const fatal = getSessionFatalError(readbackResult.error);
-    if (fatal) return unknown('post-apply-read', fatal);
-    const error = recoveryError({
-      applied: 'unknown',
-      retrySafe: false,
-      dashboard: dashboardName,
-      worksheets: worksheetNames,
-      stage: 'post-apply-read',
-      applyError: new DesktopCommandExecutionError(readbackResult.error).getErrorText(),
-      guidance:
-        'Inspect the live workbook before retrying; the dashboard write may already have landed.',
-    });
-    return unknown('post-apply-read', error);
-  }
-
-  const readbackIssues = dashboardCandidateReadbackIssues(
-    readbackResult.value,
-    candidateXml,
-    dashboardName,
-    worksheetNames,
-  );
-  if (!readbackResult.settled || readbackIssues.length > 0) {
-    const error = recoveryError({
-      applied: 'unknown',
-      retrySafe: false,
-      dashboard: dashboardName,
-      worksheets: worksheetNames,
-      stage: 'readback-verification',
-      applyError: 'Post-apply structural verification did not match the request.',
-      verificationIssues: readbackIssues,
-      guidance:
-        'Call get-sheets to inspect live state before retrying; use activate-sheet to inspect the target dashboard.',
-    });
-    return unknown('readback-verification', error);
-  }
-
-  return {
-    state: 'applied',
-    retrySafe: false,
-    receipt: {
-      dashboard: dashboardName,
-      worksheets: worksheetNames,
-      replaced,
-      verification: { status: 'passed', issues: [] },
-      ...(emptyWorksheetNames.length > 0
-        ? { warnings: [emptyWorksheetWarning(emptyWorksheetNames)] }
-        : {}),
-    },
-  };
 }
 
 const DASHBOARD_SHAPE_ATTRIBUTES = [
@@ -409,58 +182,6 @@ function dashboardShapesEqual(
   });
 }
 
-function loadFailureOutcome({
-  error,
-  dashboardName,
-  worksheetNames,
-  retryableStage,
-  uncertainStage,
-}: {
-  error: Awaited<ReturnType<typeof loadWorkbookXml>> extends infer R
-    ? R extends { error: infer E }
-      ? E
-      : never
-    : never;
-  dashboardName: string;
-  worksheetNames: string[];
-  retryableStage: string;
-  uncertainStage: string;
-}): ComposeDashboardOutcome {
-  const fatal = getSessionFatalError(error);
-  if (fatal) return unknown(uncertainStage, fatal);
-  if (
-    error.type === 'load-workbook-xml-error' &&
-    (error.error.type === 'workbook-drift' || error.error.type !== 'load-rejected')
-  ) {
-    const stage =
-      error.error.type === 'workbook-drift' ? retryableStage : 'pre-dispatch-validation';
-    return failed(
-      stage,
-      recoveryError({
-        applied: false,
-        retrySafe: true,
-        dashboard: dashboardName,
-        worksheets: worksheetNames,
-        stage,
-        applyError: describeWorkbookLoadError(error.error),
-      }),
-    );
-  }
-  return unknown(
-    uncertainStage,
-    recoveryError({
-      applied: 'unknown',
-      retrySafe: false,
-      dashboard: dashboardName,
-      worksheets: worksheetNames,
-      stage: uncertainStage,
-      applyError: describeApplyError(error),
-      guidance:
-        'Call get-sheets to inspect live state before retrying; use activate-sheet to inspect the target dashboard.',
-    }),
-  );
-}
-
 export function validateComposeDashboardInput(
   worksheetNames: string[],
   layout?: ComposeDashboardLayout,
@@ -556,33 +277,4 @@ export function emptyWorksheetWarning(worksheetNames: string[]): string {
     return `Worksheet "${worksheetNames[0]}" is empty and will display as an empty tile on the dashboard.`;
   }
   return `${worksheetNames.length} worksheets are empty and will display as empty tiles on the dashboard.`;
-}
-
-function describeApplyError(error: Parameters<typeof loadFailureOutcome>[0]['error']): string {
-  return error.type === 'load-workbook-xml-error'
-    ? describeWorkbookLoadError(error.error)
-    : JSON.stringify(error.error);
-}
-
-function describeWorkbookLoadError(error: LoadWorkbookXmlError): string {
-  if (error.type === 'validation-failed') {
-    return error.issues.map((issue) => issue.message).join('; ');
-  }
-  if (error.type === 'load-rejected') return error.message;
-  if (error.type === 'workbook-drift') {
-    return 'The workbook changed while the dashboard was being prepared. Re-read and retry.';
-  }
-  return 'Invalid workbook content.';
-}
-
-function recoveryError(payload: Record<string, unknown>): McpToolError {
-  return new IncompleteOperationError(payload);
-}
-
-function failed(stage: string, error: McpToolError): ComposeDashboardOutcome {
-  return { state: 'failed', retrySafe: !isSessionFatalError(error), stage, error };
-}
-
-function unknown(stage: string, error: McpToolError): ComposeDashboardOutcome {
-  return { state: 'unknown', retrySafe: false, stage, error };
 }
