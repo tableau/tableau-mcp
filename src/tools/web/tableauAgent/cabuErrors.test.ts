@@ -22,6 +22,21 @@ describe('asTableauAgentError', () => {
     expect(error?.type).toBe('tableau-agent-not-enabled');
   });
 
+  it.each(['start', 'ask'] as const)('maps a not-licensed 403 on %s to not-licensed', (tool) => {
+    const error = asTableauAgentError(
+      cesError(403, {
+        errorId: 'e1',
+        errorMsg: 'Tableau Agent is not licensed for this site.',
+        errorCode: 'UNKNOWN_ERROR',
+      }),
+      { tool },
+    );
+
+    expect(error?.type).toBe('tableau-agent-not-licensed');
+    expect(error?.getErrorText()).toContain('not licensed');
+    expect(error?.getErrorText()).not.toContain('administrator must turn it on');
+  });
+
   it.each([
     ['another errorMsg', { errorMsg: '403 FORBIDDEN "CABU worksheet viewing is disabled"' }],
     ['a workbook authorization error', { errorCode: 'WORKBOOK_AUTHORIZATION_ERROR' }],
