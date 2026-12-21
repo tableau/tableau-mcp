@@ -203,6 +203,8 @@ type Removal = {
 
 const MAX_DYNAMIC_TEXT_LENGTH = 384;
 const MAX_BATCH_WORKSHEETS = 7;
+const BATCH_WORKSHEET_COUNT_ERROR =
+  'A dashboard batch requires 1-7 combined worksheets, including KPI roles.';
 
 export const getRunDashboardBatchTool = (
   server: DesktopMcpServer,
@@ -331,6 +333,19 @@ export const getRunDashboardBatchTool = (
               reservations.push(reservation);
             }
 
+            const explicitCount = requestedExistingIds.length + reservations.length;
+            if (
+              explicitCount > MAX_BATCH_WORKSHEETS ||
+              explicitCount + (kpiWorksheetIds?.length ?? 0) < 1
+            ) {
+              return preflightInputFailure(
+                steps,
+                orderedArtifactIds,
+                dashboardName,
+                BATCH_WORKSHEET_COUNT_ERROR,
+              );
+            }
+
             const workbookResult = await executor.getWorkbookDocument(extra.signal);
             if (workbookResult.isErr()) {
               const fatal = getSessionFatalError(workbookResult.error);
@@ -376,7 +391,7 @@ export const getRunDashboardBatchTool = (
                 steps,
                 orderedArtifactIds,
                 dashboardName,
-                'A dashboard batch requires 1-7 combined worksheets, including KPI roles.',
+                BATCH_WORKSHEET_COUNT_ERROR,
               );
             }
             const existingDashboardName = listWorkbookDashboards(workbookXml).find((name) =>

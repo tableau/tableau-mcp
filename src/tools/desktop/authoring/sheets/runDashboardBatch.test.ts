@@ -611,6 +611,29 @@ describe('runDashboardBatchTool', () => {
     expect(conflictHarness.posts).toHaveLength(0);
   });
 
+  it('rejects more than seven explicit worksheets before reading the workbook', async () => {
+    const artifactIds = ['a1', 'a2', 'a3', 'a4'];
+    const harness = statefulExecutor();
+
+    const result = await callBatch(artifactIds, {
+      store: artifactStore(artifactIds),
+      existingWorksheetIds: ['Existing A', 'Existing B', 'Existing C', 'Existing D'],
+      executor: harness.executor,
+    });
+
+    expect(bodyOf(result)).toMatchObject({
+      applied: false,
+      retrySafe: true,
+      steps: expect.arrayContaining([
+        expect.objectContaining({
+          stage: 'inputValidation',
+          error: 'A dashboard batch requires 1-7 combined worksheets, including KPI roles.',
+        }),
+      ]),
+    });
+    expect(harness.executor.getWorkbookDocument).not.toHaveBeenCalled();
+  });
+
   it('counts implicit KPI role references toward the seven-worksheet batch limit', async () => {
     const names = [
       'Chart 1',
