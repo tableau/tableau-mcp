@@ -35,6 +35,8 @@ export class AuthenticationMethods extends Methods<typeof authenticationApis> {
           },
           ...(await (async () => {
             switch (authConfig.type) {
+              case 'jwt':
+                return { jwt: authConfig.jwt };
               case 'pat':
                 return {
                   personalAccessTokenName: authConfig.patName,

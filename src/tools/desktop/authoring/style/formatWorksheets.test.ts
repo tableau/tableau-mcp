@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Err, Ok } from 'ts-results-es';
 
 import {
@@ -244,7 +244,7 @@ describe('format-worksheets tool', () => {
     expect(tool.name).toBe('format-worksheets');
     expect(tool.annotations).toMatchObject({
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: true,
     });
     expect(Object.keys(tool.paramsSchema)).toEqual(['session', 'worksheets']);

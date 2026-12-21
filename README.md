@@ -32,7 +32,7 @@ See [Popular Client Integrations](https://tableau.github.io/tableau-mcp/docs/hos
 The `@tableau/mcp-server` npm package contains the Web server for Tableau Cloud and Tableau
 Server. It does not contain the Tableau Desktop authoring server or its data.
 
-This is the quickest way to run Tableau MCP locally. It requires [Node.js](https://nodejs.org/en/download) 22.7.5 or later — no cloning or building needed. Configure your AI tool (MCP client) with:
+This is the quickest way to run Tableau MCP locally. It requires [Node.js](https://nodejs.org/en/download) 22.7.5 or later — no cloning or building needed. Use 22.20.0 or later for post-quantum TLS to Tableau. Configure your AI tool (MCP client) with:
 
 ```json
 {
@@ -55,8 +55,8 @@ For Docker, building from source, and other self-hosted options, see the [Gettin
 
 ### Tableau Desktop Authoring Server
 
-The npm package is Web-only. The Desktop authoring server is a separate build from this repo; see
-[`docs/README.desktop.md`](docs/README.desktop.md) for the quickstart.
+The npm package is Web-only. The Desktop authoring server is a separate build from this repo; see the
+[Desktop quickstart](https://tableau.github.io/tableau-mcp/docs/getting-started/desktop).
 
 ## Standalone Binaries (SEA)
 

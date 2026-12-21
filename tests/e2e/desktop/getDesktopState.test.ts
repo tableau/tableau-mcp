@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResultSchema } from '@modelcontextprotocol/core';
 
 import {
   desktopStateSchema,
@@ -490,7 +490,7 @@ describe('get-desktop-state real stdio MCP boundary', () => {
         await waitUntil(() =>
           requests.some(({ method, url }) => method === 'POST' && url === '/v0/workbook:save'),
         );
-        const listed = await requireClient().callTool('list-operations', {
+        const listed = await requireClient().callTool('get-operations', {
           schema: operationListSchema,
           toolArgs: { session: SESSION },
         });
@@ -499,12 +499,12 @@ describe('get-desktop-state real stdio MCP boundary', () => {
         expect(operationId).toBe(origin.operation.id);
         expect(listed.operations[0].kind).toBe('save-workbook');
         const readOperation = async (): Promise<OperationEnvelope> =>
-          await requireClient().callTool('get-operation', {
+          await requireClient().callTool('get-operations', {
             schema: operationEnvelopeSchema,
             toolArgs: { session: SESSION, operationId },
           });
         const readInventory = async (): Promise<WorkbookInventory> =>
-          await requireClient().callTool('get-workbook-inventory', {
+          await requireClient().callTool('get-sheets', {
             schema: workbookInventorySchema,
             toolArgs: { session: SESSION },
           });
@@ -640,14 +640,13 @@ describe('get-desktop-state real stdio MCP boundary', () => {
     expect(JSON.stringify(stateRequests)).not.toContain(DECOY_TOKEN);
   });
 
-  it('maps a missing app-state route without disclosing discovery credentials', async () => {
+  it('surfaces a missing app-state route without disclosing discovery credentials', async () => {
     mode = 'not-found';
 
     const result = await rawStateCall(SESSION);
     const text = toolErrorText(result);
 
-    expect(text).toContain('Desktop state endpoint');
-    expect(text).toContain('too old for this read');
+    expect(text).toContain('No route matches GET /v0/app/state');
     expect(text).not.toContain(INITIAL_TOKEN);
     expect(text).not.toContain(REFRESHED_TOKEN);
     expect(text).not.toContain(DECOY_TOKEN);
@@ -676,14 +675,13 @@ describe('get-desktop-state real stdio MCP boundary', () => {
     expect(targetStateRequests()).toHaveLength(2);
   });
 
-  it('propagates an MCP request timeout to the hanging External API read', async () => {
+  it('propagates an MCP request timeout to the hanging External Client API read', async () => {
     mode = 'hang';
     let thrown: unknown;
 
     try {
       await requireClient().client.callTool(
         { name: 'get-desktop-state', arguments: { session: SESSION } },
-        undefined,
         { timeout: 100 },
       );
     } catch (error) {
@@ -696,7 +694,7 @@ describe('get-desktop-state real stdio MCP boundary', () => {
     await waitUntil(() => abortedRequests > 0);
   });
 
-  it('propagates explicit MCP cancellation to the hanging External API read', async () => {
+  it('propagates explicit MCP cancellation to the hanging External Client API read', async () => {
     mode = 'hang';
     const controller = new AbortController();
     const cancellation = setTimeout(() => controller.abort(), 50);
@@ -705,7 +703,6 @@ describe('get-desktop-state real stdio MCP boundary', () => {
     try {
       await requireClient().client.callTool(
         { name: 'get-desktop-state', arguments: { session: SESSION } },
-        undefined,
         { signal: controller.signal, timeout: 5000 },
       );
     } catch (error) {
@@ -1040,7 +1037,9 @@ async function waitUntil(predicate: () => boolean, timeoutMs = 2000): Promise<vo
   const deadline = Date.now() + timeoutMs;
   while (!predicate()) {
     if (Date.now() >= deadline) {
-      throw new Error('Timed out waiting for the hanging External API request to be aborted.');
+      throw new Error(
+        'Timed out waiting for the hanging External Client API request to be aborted.',
+      );
     }
     await new Promise((resolve) => setTimeout(resolve, 20));
   }

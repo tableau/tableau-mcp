@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { resolve } from 'path';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
@@ -126,13 +126,14 @@ export const getReadCachedXmlTool = (
 
           // Optional slice selectors keep large cached files out of context.
           let slice = fileContent;
+          let bytes: number | undefined;
           let sliceLabel = '';
           if (worksheetSelector !== undefined) {
             const match = findElement(fileContent, 'worksheet', worksheetSelector);
             if (!match) {
               return new ArgsValidationError(
                 `No <worksheet name="${worksheetSelector}"> element found in ${filePath}. ` +
-                  'The selector is the plain worksheet name (A & B), not the XML-escaped form from the raw file (A &amp; B); use list-worksheets to get exact names.',
+                  'The selector is the plain worksheet name (A & B), not the XML-escaped form from the raw file (A &amp; B); use get-sheets to get exact names.',
               ).toErr();
             }
             slice = match.text;
@@ -142,17 +143,22 @@ export const getReadCachedXmlTool = (
             if (!match) {
               return new ArgsValidationError(
                 `No <dashboard name="${dashboardSelector}"> element found in ${filePath}. ` +
-                  'The selector is the plain dashboard name (A & B), not the XML-escaped form from the raw file (A &amp; B); use list-dashboards to get exact names.',
+                  'The selector is the plain dashboard name (A & B), not the XML-escaped form from the raw file (A &amp; B); use get-sheets to get exact names.',
               ).toErr();
             }
             slice = match.text;
             sliceLabel = ` (dashboard "${dashboardSelector}")`;
           } else if (startByte !== undefined || endByte !== undefined) {
-            slice = sliceBytes(fileContent, startByte, endByte);
+            ({ text: slice, bytes } = sliceBytes(fileContent, startByte, endByte));
             sliceLabel = ` (bytes ${startByte ?? 0}-${endByte ?? 'end'})`;
           }
 
-          return new Ok({ filePath, bytes: slice.length, xml: slice, sliceLabel });
+          return new Ok({
+            filePath,
+            bytes: bytes ?? Buffer.byteLength(slice, 'utf8'),
+            xml: slice,
+            sliceLabel,
+          });
         },
         getSuccessResult: ({ filePath, bytes, xml, sliceLabel }) => ({
           content: [

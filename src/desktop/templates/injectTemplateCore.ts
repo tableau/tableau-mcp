@@ -247,8 +247,7 @@ function spliceHistogramBinSize(templateXml: string, binSize: number | undefined
  * Structural failures inside injectTemplate THROW and propagate to the caller.
  */
 export type InjectTemplateCoreResult =
-  | { ok: true; xml: string; warnings?: string[] }
-  | { ok: false; issues: string[] };
+  { ok: true; xml: string; warnings?: string[] } | { ok: false; issues: string[] };
 
 /**
  * True when any `<zone>` element ANYWHERE in the parsed workbook carries the sheet
@@ -316,9 +315,7 @@ export function workbookHasSheetNamed(workbookXml: string, name: string): boolea
     const container = root?.[containerName];
     if (!container || typeof container !== 'object') return false;
     const sheets = (container as Record<string, unknown>)[sheetName] as
-      | Record<string, unknown>
-      | Record<string, unknown>[]
-      | undefined;
+      Record<string, unknown> | Record<string, unknown>[] | undefined;
     return normalizeArray<Record<string, unknown>>(sheets).some((sheet) => {
       const sheetName = sheet['@_name'];
       return typeof sheetName === 'string' && parsedXmlNamesEqual(sheetName, name);
@@ -403,6 +400,15 @@ export function buildInjectedWorkbookXml({
   const baseWorkbookXml =
     sheetType === 'worksheet' ? removeSameNamedWorksheet(workbookXml, title) : workbookXml;
 
+  let targetPosition: InsertPosition | number = insertPosition ?? 'end';
+  if (baseWorkbookXml !== workbookXml && insertPosition === undefined) {
+    const windows = normalizeArray<ParsedWindow>(parseXML(workbookXml).workbook?.windows?.window);
+    const replacedIndex = windows.findIndex(
+      (window) => window['@_class'] === 'worksheet' && parsedXmlNamesEqual(window['@_name'], title),
+    );
+    if (replacedIndex !== -1) targetPosition = replacedIndex;
+  }
+
   let processed = spliceHistogramBinSize(templateXml, histogramBinSize).replace(
     /\{\{TITLE\}\}/g,
     () => AUTHORED_TITLE_SENTINEL,
@@ -471,7 +477,7 @@ export function buildInjectedWorkbookXml({
     baseWorkbookXml,
     processed,
     sheetType,
-    insertPosition ?? 'end',
+    targetPosition,
     relativeSheetName,
   );
 
