@@ -10,20 +10,24 @@ import { DesktopMcpServer } from '../../../../server.desktop.js';
 import { sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import {
-  applyWorksheetEdits,
   COLOR_PALETTES,
   type ColorPaletteId,
+  type FormatControl,
+  type NumberFormatPart,
+  setColorPalette,
+  setMarkColor,
+} from './fineTuneControls.js';
+import {
+  applyWorksheetEdits,
   type FormattedWorksheet,
   formatWorksheetDocument,
   type FormatWorksheetDocumentResult,
-  type NumberFormatPart,
   numberFormatSchema,
   type WorksheetEdit,
 } from './formatWorksheets.js';
 import {
   controlWorksheetId,
   type DatasourceReads,
-  type FormatControl,
   readWorksheetControls,
 } from './getFormatOptions.js';
 import { applyMemberColors, type SetMemberColorsResult } from './setMemberColors.js';
@@ -184,12 +188,12 @@ export function planChanges(
         break;
       case 'markColor':
         if (typeof value === 'string') {
-          edits.push((xml) => formatWorksheetDocument(xml, { markColor: value }));
+          edits.push((xml) => setMarkColor(xml, value));
         }
         break;
       case 'colorPalette':
         if (isPaletteValue(value)) {
-          edits.push((xml) => formatWorksheetDocument(xml, { colorPalette: value }));
+          edits.push((xml) => setColorPalette(xml, value));
         }
         break;
       case 'numberFormat':

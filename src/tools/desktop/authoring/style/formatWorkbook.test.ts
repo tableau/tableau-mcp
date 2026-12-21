@@ -10,15 +10,17 @@ import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
 import { TOOL_ERROR_SUBTYPE_META_KEY } from '../../../../utils/toolErrorMeta.js';
 import { getMockRequestHandlerExtra } from '../../toolContext.mock.js';
-import { getFormatWorkbookTool } from './formatWorkbook.js';
 import {
-  applyWorksheetEdits,
   ChoiceFormatControl,
   COLOR_PALETTES,
-  formatWorksheetDocument,
+  FormatControl,
   NumberFormatPart,
-} from './formatWorksheets.js';
-import { FormatControl, readWorksheetControls, sheetControlId } from './getFormatOptions.js';
+  setColorPalette,
+  setMarkColor,
+} from './fineTuneControls.js';
+import { getFormatWorkbookTool } from './formatWorkbook.js';
+import { applyWorksheetEdits, formatWorksheetDocument } from './formatWorksheets.js';
+import { readWorksheetControls, sheetControlId } from './getFormatOptions.js';
 import { applyMemberColors } from './setMemberColors.js';
 
 const STALE = FormatWorkbookSubtype.StaleControl;
@@ -28,6 +30,11 @@ vi.mock('./formatWorksheets.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./formatWorksheets.js')>()),
   applyWorksheetEdits: vi.fn(),
   formatWorksheetDocument: vi.fn(),
+}));
+vi.mock('./fineTuneControls.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./fineTuneControls.js')>()),
+  setColorPalette: vi.fn(),
+  setMarkColor: vi.fn(),
 }));
 vi.mock('./setMemberColors.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./setMemberColors.js')>()),
@@ -68,6 +75,8 @@ describe('format-workbook tool', () => {
       Ok({ formatted: [{ worksheetId: 'ws-1', worksheetName: 'Sales', verified: true }] }),
     );
     vi.mocked(formatWorksheetDocument).mockImplementation((xml) => ({ ok: true, xml }));
+    vi.mocked(setColorPalette).mockImplementation((xml) => ({ ok: true, xml }));
+    vi.mocked(setMarkColor).mockImplementation((xml) => ({ ok: true, xml }));
     vi.mocked(applyMemberColors).mockResolvedValue(Ok(MEMBER_COLORS_RESULT));
   });
 
@@ -159,11 +168,14 @@ describe('format-workbook tool', () => {
       { id: MARK_COLOR, value: '#7b4fb8' },
     ]);
 
-    expect(vi.mocked(applyWorksheetEdits).mock.calls[0][0].edits).toHaveLength(1);
-    expect(formatterRequests()).toEqual([
-      { colorPalette: { palette: 'red_blue_diverging_10_0', reversed: true } },
-      { markColor: '#7b4fb8' },
-    ]);
+    const { edits } = vi.mocked(applyWorksheetEdits).mock.calls[0][0];
+    expect(edits).toHaveLength(1);
+    edits[0].edit('<worksheet/>');
+    expect(setColorPalette).toHaveBeenCalledWith('<worksheet/>', {
+      palette: 'red_blue_diverging_10_0',
+      reversed: true,
+    });
+    expect(setMarkColor).toHaveBeenCalledWith('<worksheet/>', '#7b4fb8');
   });
 
   it('stops a worksheet edit at the first change that cannot be made', async () => {
@@ -176,7 +188,7 @@ describe('format-workbook tool', () => {
     vi.mocked(formatWorksheetDocument).mockReturnValueOnce({ ok: false, message: 'No pane.' });
 
     expect(edit('<worksheet/>')).toEqual({ ok: false, message: 'No pane.' });
-    expect(formatWorksheetDocument).toHaveBeenCalledTimes(1);
+    expect(setMarkColor).not.toHaveBeenCalled();
   });
 
   it('applies changes for each worksheet their controls belong to', async () => {

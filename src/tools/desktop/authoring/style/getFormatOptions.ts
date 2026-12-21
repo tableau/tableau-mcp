@@ -9,18 +9,14 @@ import { decodedId } from '../../../../desktop/wrappers/readColorMapsBack.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { McpToolError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { DistributiveOmit } from '../../../../utils/types.js';
 import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import {
-  type ChoiceFormatControl,
   type ColorFormatControl,
-  type ContinuousColorsControl,
-  type RangeFormatControl,
-  readFormatOptions,
-  type SliderFormatControl,
-  type ToggleFormatControl,
-} from './formatWorksheets.js';
+  type FormatControl,
+  type OfferedFormatControl,
+  readFineTuneControls,
+} from './fineTuneControls.js';
 import { readDataMembers } from './memberColorsData.js';
 import { attrOf } from './memberColorsSplice.js';
 import { resolveColorTarget } from './memberColorsTarget.js';
@@ -31,16 +27,6 @@ const paramsSchema = {
 };
 
 const MEMBER_LIMIT = 24;
-
-export type FormatControl =
-  | ToggleFormatControl
-  | ChoiceFormatControl
-  | SliderFormatControl
-  | RangeFormatControl
-  | ColorFormatControl
-  | ContinuousColorsControl;
-
-export type OfferedFormatControl = DistributiveOmit<FormatControl, 'target'>;
 
 export type WorksheetFormatControls = {
   worksheetId: string;
@@ -124,7 +110,7 @@ export async function readWorksheetControls({
   if (document.isErr()) return new DesktopCommandExecutionError(document.error).toErr();
   const worksheetXml = document.value.xml;
   const { showLabels, continuousColors, markColor, numberFormats } =
-    readFormatOptions(worksheetXml);
+    readFineTuneControls(worksheetXml);
   const colors = continuousColors
     ? [continuousColors]
     : markColor
