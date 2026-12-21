@@ -27,6 +27,8 @@ export function toListServersResult(
     return new Err(new FeatureDisabledError('No server list is configured for this MCP server.'));
   }
 
+  // The default is SERVER: tools target it when no server is given. SERVER is validated to be in the
+  // list at startup, so exactly one entry is the default. Both sides are normalized before comparing.
   const defaultUrl = normalizeServerUrl(config.server);
   return Ok({
     servers: config.serverList.servers.map(({ id, url, description }) => ({

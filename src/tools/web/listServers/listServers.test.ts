@@ -32,6 +32,19 @@ const serverList: ServerList = {
 
 describe('toListServersResult', () => {
   it('returns every server in file order, marking SERVER as the default', () => {
+    const result = toListServersResult({ server: SERVER, serverList });
+
+    expect(result.unwrap()).toEqual({
+      servers: [
+        { id: 'finance', url: 'https://finance.example.com', isDefault: false },
+        { id: 'prod', url: SERVER, description: 'Production', isDefault: true },
+        { id: 'dev', url: 'http://dev.example.com:8080', isDefault: false },
+      ],
+    });
+  });
+
+  it('still marks the default when SERVER has a trailing slash', () => {
+    // List URLs are stored normalized; SERVER is not, so the comparison must normalize it too.
     const result = toListServersResult({ server: `${SERVER}/`, serverList });
 
     expect(result.unwrap()).toEqual({

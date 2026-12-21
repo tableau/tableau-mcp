@@ -619,6 +619,8 @@ export class Config extends BaseConfig {
 /**
  * External JWT OAuth (M1): TMCP forwards the user's IdP JWT to Tableau. validateOAuthExternal
  * guarantees OAUTH_ISSUER is set and the embedded authz server is off whenever `oauth.external` is.
+ * `oauth.external` is an object or null, not a flag. AUTH tells the two external modes apart:
+ * "oauth" forwards the JWT, "direct-trust" is the legacy username-claim mapping.
  */
 export function isExternalJwtAuth(config: Pick<Config, 'auth' | 'oauth'>): boolean {
   return config.auth === 'oauth' && config.oauth.external !== null;
