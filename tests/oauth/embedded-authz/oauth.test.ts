@@ -1,3 +1,4 @@
+import { AxiosError } from 'axios';
 import express from 'express';
 import http from 'http';
 import { Ok } from 'ts-results-es';
@@ -149,6 +150,8 @@ describe('OAuth', () => {
         'tableau:mcp:content:read',
         'tableau:mcp:datasource:read',
         'tableau:mcp:workbook:read',
+        'tableau:mcp:workbook:write',
+        'tableau:mcp:workbook:create',
         'tableau:mcp:view:read',
         'tableau:mcp:view:download',
         'tableau:mcp:pulse:read',
@@ -161,7 +164,7 @@ describe('OAuth', () => {
         'tableau:mcp:content:delete',
       ]),
     );
-    expect(response.body.scopes_supported).toHaveLength(13);
+    expect(response.body.scopes_supported).toHaveLength(15);
   });
 
   it('should provide a authorization server metadata endpoint for the OAuth 2.1 flow', async () => {
@@ -187,6 +190,8 @@ describe('OAuth', () => {
         'tableau:mcp:content:read',
         'tableau:mcp:datasource:read',
         'tableau:mcp:workbook:read',
+        'tableau:mcp:workbook:write',
+        'tableau:mcp:workbook:create',
         'tableau:mcp:view:read',
         'tableau:mcp:view:download',
         'tableau:mcp:pulse:read',
@@ -199,7 +204,7 @@ describe('OAuth', () => {
         'tableau:mcp:content:delete',
       ]),
     );
-    expect(response.body.scopes_supported).toHaveLength(13);
+    expect(response.body.scopes_supported).toHaveLength(15);
     expect(response.body.token_endpoint_auth_methods_supported).toEqual([
       'none',
       'client_secret_basic',
@@ -230,6 +235,8 @@ describe('OAuth', () => {
         'tableau:mcp:content:read',
         'tableau:mcp:datasource:read',
         'tableau:mcp:workbook:read',
+        'tableau:mcp:workbook:write',
+        'tableau:mcp:workbook:create',
         'tableau:mcp:view:read',
         'tableau:mcp:view:download',
         'tableau:mcp:pulse:read',
@@ -242,7 +249,7 @@ describe('OAuth', () => {
         'tableau:mcp:content:delete',
       ]),
     );
-    expect(response.body.scopes_supported).toHaveLength(13);
+    expect(response.body.scopes_supported).toHaveLength(15);
     expect(response.body.token_endpoint_auth_methods_supported).toEqual(['none']);
     expect(response.body.subject_types_supported).toEqual(['public']);
     expect(response.body.client_id_metadata_document_supported).toBe(true);
@@ -344,20 +351,19 @@ describe('OAuth', () => {
     const sessionId = initResponse.headers['mcp-session-id'];
 
     // The authorization callback builds one RestApi to read the signed-in user; make it user B.
-    vi.mocked(RestApi).mockImplementationOnce(
-      () =>
-        ({
-          setCredentials: vi.fn(),
-          authenticatedServerMethods: {
-            getCurrentServerSession: vi.fn().mockResolvedValue(
-              Ok({
-                site: { id: 'site_id', name: 'mcp-test', contentUrl: 'mcp-test' },
-                user: { id: 'other_user_id', name: 'other-user' },
-              }),
-            ),
-          },
-        }) as unknown as RestApi,
-    );
+    vi.mocked(RestApi).mockImplementationOnce(function () {
+      return {
+        setCredentials: vi.fn(),
+        authenticatedServerMethods: {
+          getCurrentServerSession: vi.fn().mockResolvedValue(
+            Ok({
+              site: { id: 'site_id', name: 'mcp-test', contentUrl: 'mcp-test' },
+              user: { id: 'other_user_id', name: 'other-user' },
+            }),
+          ),
+        },
+      } as unknown as RestApi;
+    });
     const userB = await exchangeAuthzCodeForAccessToken(app);
 
     const response = await request(app)
@@ -575,6 +581,81 @@ describe('OAuth', () => {
     expect(lines[0]).toBe('event: message');
     const data = JSON.parse(lines[1].substring(lines[1].indexOf('data: ') + 6));
     expect(data).toMatchObject({ result: { tools: expect.any(Array) } });
+  });
+
+  describe('when Tableau rejects the caller token while reading site settings', () => {
+    const initializeBody = {
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'tableau-mcp-tests', version: '1.0.0' },
+      },
+      jsonrpc: '2.0',
+      id: 0,
+    };
+
+    beforeEach(() => {
+      const defaultRestApi = vi.mocked(RestApi).getMockImplementation()!;
+      vi.mocked(RestApi).mockImplementation(function (this: unknown, ...args) {
+        const restApi: RestApi = Reflect.apply(defaultRestApi, this, args);
+        restApi.mcpSettingsMethods.getMcpSiteSettings = vi
+          .fn()
+          .mockRejectedValue(
+            new AxiosError('Unauthorized', '401', undefined, undefined, { status: 401 } as never),
+          );
+        return restApi;
+      });
+      onTestFinished(() => {
+        vi.mocked(RestApi).mockImplementation(defaultRestApi);
+      });
+    });
+
+    it('answers 401 with the OAuth challenge, so the client signs in again', async () => {
+      const { app } = await startServer();
+
+      mocks.mockGetTokenResult.mockResolvedValue({
+        // A site part of its own, so settings cached by earlier tests don't answer.
+        accessToken: 'part0|part1|site-settings-401|part3',
+        refreshToken: 'test-refresh-token',
+        expiresInSeconds: 3600,
+        originHost: '10ax.online.tableau.com',
+      });
+
+      const { access_token } = await exchangeAuthzCodeForAccessToken(app);
+
+      const response = await request(app)
+        .post(`/${serverName}`)
+        .set('Authorization', `Bearer ${access_token}`)
+        .set('Content-Type', 'application/json')
+        .set('Accept', 'application/json, text/event-stream')
+        .send(initializeBody);
+
+      expect(response.status).toBe(401);
+      expect(response.headers['www-authenticate']).toMatch(
+        /^Bearer realm="MCP", resource_metadata="http:\/\/127\.0\.0\.1:(\d+)\/.well-known\/oauth-protected-resource"/,
+      );
+      expect(response.body).toMatchObject({ error: 'invalid_token' });
+    });
+
+    it('answers 401 with the passthrough invalid-token body', async () => {
+      vi.stubEnv('ENABLE_PASSTHROUGH_AUTH', 'true');
+
+      const { app } = await startServer();
+
+      const response = await request(app)
+        .post(`/${serverName}`)
+        .set('X-Tableau-Auth', 'part0|part1|passthrough-401|part3')
+        .set('Content-Type', 'application/json')
+        .set('Accept', 'application/json, text/event-stream')
+        .send(initializeBody);
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual({
+        error: 'invalid_token',
+        error_description: 'Invalid or expired Tableau session token',
+      });
+    });
   });
 
   it('should reject token exchange when redirect_uri does not match authorization request', async () => {

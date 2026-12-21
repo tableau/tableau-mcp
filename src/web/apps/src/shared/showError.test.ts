@@ -167,14 +167,23 @@ describe('showError', () => {
     expect(document.querySelector('.mcp-app-error')).toBeNull();
   });
 
-  it('reports telemetry with scenario and cause as the detail arg when app is provided', () => {
+  it('forwards only the telemetryDetail to telemetry, never the raw cause', () => {
+    const app = {} as unknown as App;
+    const cause = new Error('JSON parse failed');
+
+    showError('PARSE_ERROR', cause, app, 'parse-error');
+
+    // Only telemetryDetail reaches the wire; the raw cause is shown in the UI but never forwarded.
+    expect(vi.mocked(recordEvent)).toHaveBeenCalledWith(app, 'PARSE_ERROR', 'parse-error');
+  });
+
+  it('records the event with no detail when telemetryDetail is omitted', () => {
     const app = {} as unknown as App;
     const cause = new Error('JSON parse failed');
 
     showError('PARSE_ERROR', cause, app);
 
-    // cause is passed as the event detail, which populates the telemetry message field.
-    expect(vi.mocked(recordEvent)).toHaveBeenCalledWith(app, 'PARSE_ERROR', cause);
+    expect(vi.mocked(recordEvent)).toHaveBeenCalledWith(app, 'PARSE_ERROR', undefined);
   });
 
   it('does not report telemetry when app is not provided', () => {

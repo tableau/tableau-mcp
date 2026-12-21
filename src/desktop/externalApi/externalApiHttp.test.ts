@@ -1,4 +1,5 @@
 import pkg from '../../../package.json';
+import { MIN_SUPPORTED_API_VERSION } from './apiVersion.js';
 import { ExternalApiHttp } from './externalApiHttp.js';
 import { MockExternalApiServer, startMockExternalApiServer } from './mockExternalApiServer.js';
 import {
@@ -9,6 +10,8 @@ import {
   dashboardListSchema,
   dashboardRoute,
   datasourceListSchema,
+  dataTableSchema,
+  DialogRequestStatus,
   EXTERNAL_API_ROUTES,
   ExternalApiInstance,
   InvokeDialogActionRequest,
@@ -21,7 +24,6 @@ import {
   storyboardItemSchema,
   storyboardListSchema,
   storyboardRoute,
-  summaryDataSchema,
   validationResultSchema,
   workbookInventorySchema,
   worksheetDocumentRoute,
@@ -43,20 +45,31 @@ const makeInstance = (baseUrl: string, token = 'valid-token'): ExternalApiInstan
   apiVersion: '1.0',
 });
 
-const invokeBody = (
-  namespace: string,
-  command: string,
-  parameters: Record<string, unknown> = {},
-): Record<string, unknown> => ({ namespace, command, parameters });
-
 const invokeDialogActionRequest: InvokeDialogActionRequest = {
+  requestId: 'request-1',
   dialog: {
     objectName: 'saveChangesDialog',
     title: 'Save Changes',
     className: 'QMessageBox',
+    sessionId: 'dialog-session-1',
+    revision: 1,
   },
   action: { kind: 'button', label: 'Discard' },
 };
+
+function dialogStatus(
+  request: InvokeDialogActionRequest,
+  state = 'completed',
+  effect = 'dialog-dismissed',
+): DialogRequestStatus {
+  return {
+    sessionId: request.dialog.sessionId,
+    revision: request.dialog.revision,
+    requestId: request.requestId,
+    state,
+    effect,
+  };
+}
 
 describe('ExternalApiHttp', () => {
   let server: MockExternalApiServer;
@@ -143,7 +156,7 @@ describe('ExternalApiHttp', () => {
     expect(result.isOk()).toBe(true);
     const value = result.unwrap();
     expect(value.xml).toBe('<workbook><sheet /></workbook>');
-    expect(value.applicationVersion).toBe('2026.1');
+    expect(value.applicationVersion).toBe('2026.1.0');
     expect(value.xsdPayloadVersion).toBe('2026.1.0');
   });
 
@@ -186,23 +199,6 @@ describe('ExternalApiHttp', () => {
     } else {
       throw new Error(`expected problem error, got ${error.type}`);
     }
-  });
-
-  it('invokes a command and surfaces the operation envelope result and state', async () => {
-    const result = await http.postJsonEnvelope(
-      EXTERNAL_API_ROUTES.invokeCommand,
-      invokeBody('tabdoc', 'undo', { steps: 1 }),
-    );
-    expect(result.isOk()).toBe(true);
-    const envelope = result.unwrap();
-    expect(envelope.state).toBe('succeeded');
-    expect(envelope.result).toEqual({
-      namespace: 'tabdoc',
-      command: 'undo',
-      echoedParameters: { steps: 1 },
-    });
-    expect(envelope.createdAt).toBe('2026-07-07T10:00:00Z');
-    expect(envelope.completedAt).toBe('2026-07-07T10:00:01Z');
   });
 
   describe('start-page visibility contract', () => {
@@ -284,41 +280,13 @@ describe('ExternalApiHttp', () => {
     });
   });
 
-  it('maps a command-not-found problem', async () => {
-    const result = await http.postJsonEnvelope(
-      EXTERNAL_API_ROUTES.invokeCommand,
-      invokeBody('tabdoc', 'missing-command'),
-    );
-    expect(result.isErr()).toBe(true);
-    const error = result.unwrapErr();
-    if (error.type === 'problem') {
-      expect(error.status).toBe(404);
-      expect(error.code).toBe('command-not-found');
-    } else {
-      throw new Error(`expected problem error, got ${error.type}`);
-    }
-  });
-
-  it('maps an invalid-command-parameter problem', async () => {
-    const result = await http.postJsonEnvelope(
-      EXTERNAL_API_ROUTES.invokeCommand,
-      invokeBody('tabdoc', 'bad-param', { nope: true }),
-    );
-    const error = result.unwrapErr();
-    if (error.type === 'problem') {
-      expect(error.code).toBe('invalid-command-parameter');
-    } else {
-      throw new Error(`expected problem error, got ${error.type}`);
-    }
-  });
-
   it('gets the API root from GET /v0/', async () => {
     const result = await http.getJson(EXTERNAL_API_ROUTES.root, apiRootSchema);
 
     expect(result.isOk()).toBe(true);
     expect(result.unwrap()).toMatchObject({
-      apiVersion: '0.1.0',
-      applicationVersion: '2026.1',
+      apiVersion: MIN_SUPPORTED_API_VERSION,
+      applicationVersion: '2026.1.0',
       links: expect.objectContaining({
         health: '/v0/health',
         workbook: '/v0/workbook',
@@ -342,37 +310,6 @@ describe('ExternalApiHttp', () => {
     const last = server.requests.at(-1);
     expect(last?.method).toBe('GET');
     expect(last?.path).toBe('/v0/workbook/worksheets');
-  });
-
-  it('accepts the live 0.2.4 worksheet item shape without 0.2.5 state fields', async () => {
-    server.setOverride('GET /v0/workbook/worksheets', {
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        worksheets: [
-          {
-            datasources: ['Sample - Superstore'],
-            hidden: false,
-            id: 'sheet-sales',
-            index: 0,
-            name: 'Sales by Region',
-          },
-        ],
-      }),
-    });
-
-    const result = await http.getJson(EXTERNAL_API_ROUTES.workbookWorksheets, worksheetListSchema);
-
-    expect(result.isOk()).toBe(true);
-    expect(result.unwrap().worksheets).toEqual([
-      {
-        datasources: ['Sample - Superstore'],
-        hidden: false,
-        id: 'sheet-sales',
-        index: 0,
-        name: 'Sales by Region',
-      },
-    ]);
   });
 
   it('polls an overflowed (202) JSON read and returns the terminal result body', async () => {
@@ -497,9 +434,8 @@ describe('ExternalApiHttp', () => {
     );
 
     expect(result.isOk()).toBe(true);
-    // The HTTP layer passes the wire shape through verbatim: a real luid, an explicit
-    // null (embedded/federated), and an absent luid (legacy build) all round-trip
-    // as-is — the nullish() schema accepts string | null | undefined.
+    // The HTTP layer passes the wire shape through verbatim: a real luid and an explicit
+    // null (embedded/federated) both round-trip as-is.
     expect(result.unwrap().datasources).toEqual([
       {
         id: 'wb-ds-superstore',
@@ -519,7 +455,6 @@ describe('ExternalApiHttp', () => {
         isExtract: false,
         hasDownloadFilePermission: null,
       },
-      { id: 'wb-ds-legacy', name: 'Legacy Extract', caption: 'Legacy Extract' },
     ]);
 
     const last = server.requests.at(-1);
@@ -620,7 +555,7 @@ describe('ExternalApiHttp', () => {
 
     expect(result.isOk()).toBe(true);
     expect(result.unwrap()).toMatchObject({
-      applicationVersion: '2026.1',
+      applicationVersion: '2026.1.0',
       build: '20261.26.0701.1234',
       edition: 'Professional',
       os: 'macOS',
@@ -634,12 +569,11 @@ describe('ExternalApiHttp', () => {
   it('gets worksheet summary data, repeating columnsToIncludeByFieldName per column', async () => {
     const route = worksheetSummaryDataRoute('sheet-sales', {
       maxRows: 25,
-      ignoreAliases: true,
       ignoreSelection: true,
       columnsToIncludeByFieldName: ['Sales', 'Profit'],
     });
 
-    const result = await http.getJson(route, summaryDataSchema, new AbortController().signal);
+    const result = await http.getJson(route, dataTableSchema, new AbortController().signal);
 
     expect(result.isOk()).toBe(true);
     expect(result.unwrap()).toEqual({
@@ -772,7 +706,7 @@ describe('ExternalApiHttp', () => {
       columnsToIncludeByFieldName: ['Region, State', 'Sales'],
     });
 
-    const result = await http.getJson(route, summaryDataSchema, new AbortController().signal);
+    const result = await http.getJson(route, dataTableSchema, new AbortController().signal);
 
     expect(result.isOk()).toBe(true);
     const query = new URL(route, 'http://localhost').searchParams;
@@ -866,7 +800,7 @@ describe('ExternalApiHttp', () => {
     );
 
     expect(result.isOk()).toBe(true);
-    expect(result.unwrap()).toEqual({ isValid: true, validationIssues: [] });
+    expect(result.unwrap()).toEqual({ isValid: true, issues: [] });
 
     const last = server.requests.at(-1);
     expect(last?.method).toBe('POST');
@@ -877,10 +811,13 @@ describe('ExternalApiHttp', () => {
 
   it('posts exact dialog identity and action as JSON and parses the direct result', async () => {
     const exactRequest: InvokeDialogActionRequest = {
+      requestId: 'exact-request-1',
       dialog: {
         objectName: ' save-dialog ',
         title: 'Save “Regional Sales”?',
         className: 'QMessageBox',
+        sessionId: 'exact-dialog-session',
+        revision: 2,
       },
       action: { kind: 'button', label: ' &Discard ' },
     };
@@ -888,9 +825,10 @@ describe('ExternalApiHttp', () => {
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        outcome: 'dismissed',
+        outcome: 'completed',
         dialog: exactRequest.dialog,
-        action: exactRequest.action,
+        status: dialogStatus(exactRequest),
+        uiSnapshotAvailable: true,
         dialogs: [],
       }),
     });
@@ -902,9 +840,10 @@ describe('ExternalApiHttp', () => {
 
     expect(result.isOk()).toBe(true);
     expect(result.unwrap()).toEqual({
-      outcome: 'dismissed',
+      outcome: 'completed',
       dialog: exactRequest.dialog,
-      action: exactRequest.action,
+      status: dialogStatus(exactRequest),
+      uiSnapshotAvailable: true,
       dialogs: [],
     });
     const posted = server.requests.at(-1);
@@ -914,7 +853,7 @@ describe('ExternalApiHttp', () => {
     expect(posted?.body).toBe(JSON.stringify(exactRequest));
   });
 
-  it('preserves all fields in an action-invoked-dialog-remains response', async () => {
+  it('preserves all fields in a dispatched-pending response', async () => {
     const remainingDialog = {
       ...invokeDialogActionRequest.dialog,
       messageText: ' Save this workbook? ',
@@ -934,9 +873,10 @@ describe('ExternalApiHttp', () => {
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        outcome: 'action-invoked-dialog-remains',
+        outcome: 'dispatched-pending',
         dialog: invokeDialogActionRequest.dialog,
-        action: invokeDialogActionRequest.action,
+        status: dialogStatus(invokeDialogActionRequest, 'pending', 'none'),
+        uiSnapshotAvailable: true,
         dialogs: [remainingDialog],
         responseExtension: true,
       }),
@@ -949,9 +889,10 @@ describe('ExternalApiHttp', () => {
     );
 
     expect(result.unwrap()).toEqual({
-      outcome: 'action-invoked-dialog-remains',
+      outcome: 'dispatched-pending',
       dialog: invokeDialogActionRequest.dialog,
-      action: invokeDialogActionRequest.action,
+      status: dialogStatus(invokeDialogActionRequest, 'pending', 'none'),
+      uiSnapshotAvailable: true,
       dialogs: [remainingDialog],
       responseExtension: true,
     });

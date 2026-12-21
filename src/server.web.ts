@@ -3,14 +3,12 @@ import {
   registerAppTool,
   RESOURCE_MIME_TYPE,
 } from '@modelcontextprotocol/ext-apps/server';
-import { McpServer, ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import {
   CallToolResult,
+  McpServer,
   ReadResourceResult,
-  ServerNotification,
-  ServerRequest,
-} from '@modelcontextprotocol/sdk/types.js';
+  ServerContext,
+} from '@modelcontextprotocol/server';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { z } from 'zod';
@@ -24,14 +22,20 @@ import { getTableauServerInfo } from './getTableauServerInfo.js';
 import { log } from './logging/logger.js';
 import { registerPrompts } from './prompts/index.js';
 import { RestApiArgs } from './restApiInstance';
-import { roleRequiresEnforcement, siteRoleMeetsMinimum } from './sdks/tableau/types/user.js';
+import {
+  MIN_ADMIN_SITE_ROLE,
+  roleRequiresEnforcement,
+  siteRoleMeetsMinimum,
+} from './sdks/tableau/types/user.js';
 import { ClientInfo, Server } from './server.js';
 import { ClientCapabilitiesWithUiExtension } from './server/mcpUiCapability.js';
 import { getTableauAuthInfo } from './server/oauth/getTableauAuthInfo.js';
 import { TableauAuthInfo } from './server/oauth/schemas.js';
+import { getScopeGrantChecker } from './server/oauth/scopes.js';
 import { getRequestOverridesFromHeader, X_TABLEAU_MCP_CONFIG_HEADER } from './server/requestUtils';
 import { registerSkills } from './skills/index.js';
 import { getClientDisplayName } from './telemetry/clientDisplayName.js';
+import { getRequestFields, toStandardSchema } from './tools/toolContext.js';
 import { getCurrentUserSiteRole } from './tools/web/adminGate.js';
 import {
   checkRegistrationConditions,
@@ -84,6 +88,11 @@ export type LoadWebToolsResult = {
   notes?: string[];
 };
 
+export type WebToolRegistrationCallback = (
+  args: unknown,
+  extra: ServerContext,
+) => Promise<CallToolResult>;
+
 type CollectedMessage = { message: string; toolNames: string[] };
 
 type CollectedTools = {
@@ -109,11 +118,13 @@ const BASE_INSTRUCTIONS =
   'Tableau MCP exposes tools for exploring and querying Tableau Cloud/Server content: ' +
   'datasources, workbooks, views, Pulse metrics, and content search.';
 
-// Admin/site-health guidance. Appended in registerTools only when admin tools are enabled.
-// This is safe with no role lookup: the per-call assertAdmin gate still rejects any non-admin at execution,
+// Admin/site-health guidance. Appended in registerTools only when admin tools are enabled AND at least
+// one admin-role tool was actually registered (eager path), so a session whose admin tools were
+// omitted (low role, failed role lookup, INCLUDE/EXCLUDE_TOOLS) is never told to use them. This is safe
+// with no role lookup: the per-call assertAdmin gate still rejects any non-admin at execution,
 // so listing the capability menu leaks nothing. Tied to GENERIC admin-health intent so a generic prompt
 // (e.g. "what should I watch as an admin?") elicits these instead of only by-name requests.
-const ADMIN_INSTRUCTIONS =
+const ADMIN_WORKFLOW_INSTRUCTIONS =
   'This server also has site-administration capabilities, exposed as named MCP prompts that package ' +
   'multi-step admin workflows with their built-in safety scaffolding. Each workflow is also readable ' +
   'as an MCP resource at tableau-mcp://admin-workflows/<prompt-name>. For general admin/site-health, ' +
@@ -127,26 +138,55 @@ const ADMIN_INSTRUCTIONS =
   'stale-content-cleanup-apply (stale workbooks/datasources); job-optimization-inform (job & ' +
   'extract-refresh performance) and extract-optimization-apply (reschedule or delete extract-refresh ' +
   'tasks); user-license-reclamation-inform and user-license-reclamation-apply (downgrade inactive ' +
-  'licensed users to Unlicensed). Use the query-admin-insights tool (e.g. stale-content, ' +
-  'job-performance, ts-users) for supporting data — even when the user asks broadly rather than ' +
-  'naming a specific tool. ' +
+  'licensed users to Unlicensed).';
+
+// Only included when query-admin-insights itself was registered (or on the lazy path, where it may be).
+const QUERY_ADMIN_INSIGHTS_INSTRUCTIONS =
+  'Use the query-admin-insights tool for supporting data (kinds: ' +
+  'ts-events audit events, ts-users logins/last access, site-content metadata/size, ' +
+  'job-performance refresh history, stale-content stale report) — even when the user asks ' +
+  'broadly rather than naming a specific tool.';
+
+const ADMIN_USAGE_INSTRUCTIONS =
   'Do not require the user to state or re-confirm admin status before using these prompts or tools — ' +
   'invoke them whenever the task warrants; the server authorizes each call and cleanly rejects ' +
   'non-admins. When rendering admin/list results (users, admin-insights, etc.) to a chat or Slack ' +
   'surface, present them as Markdown tables.';
 
-// Appended to the initialize instructions when the caller's site role could not be fetched (after
-// retries) and that failure hid one or more role-gated tools. Signals that the incomplete tool set
-// is a transient error, not a permissions decision, so the user can reconnect to retry.
+const buildAdminInstructions = ({
+  includeQueryAdminInsights,
+}: {
+  includeQueryAdminInsights: boolean;
+}): string =>
+  [
+    ADMIN_WORKFLOW_INSTRUCTIONS,
+    ...(includeQueryAdminInsights ? [QUERY_ADMIN_INSIGHTS_INSTRUCTIONS] : []),
+    ADMIN_USAGE_INSTRUCTIONS,
+  ].join(' ');
+
+// Appended to the initialize instructions when the caller's site role could not be fetched and that
+// failure hid one or more role-gated tools. Names the omitted tools (so the model doesn't offer them)
+// and signals that the incomplete tool set is a transient error, not a permissions decision, so the
+// user can reconnect to retry.
 const RECONNECT_ADVICE =
   'Disconnect and reconnect to retry; if it persists, contact your Tableau administrator.';
 const RELOAD_ADVICE =
   'Call load-web-tools again to retry; if it persists, contact your Tableau administrator.';
 
-const siteRoleUnavailableWarning = (retryAdvice: string): string =>
-  "WARNING: Some tools were omitted from this session because the current user's Tableau site " +
-  'role could not be determined after multiple attempts. This is likely a transient error rather ' +
-  `than a permissions problem. ${retryAdvice}`;
+const siteRoleUnavailableWarning = (omittedToolNames: string[], retryAdvice: string): string =>
+  "WARNING: The current user's Tableau site role could not be determined, so these tools were " +
+  `omitted from this session: ${omittedToolNames.join(', ')}. This is likely a transient error ` +
+  `rather than a permissions problem. ${retryAdvice}`;
+
+// Appended to the initialize instructions when the caller's OAuth token lacks the scopes some tools
+// require, so those tools were omitted. Neutral by design: a stale connection should reconnect, but a
+// deliberately-limited one is working as intended — so the copy names the omitted tools as a fact and
+// offers reconnect without demanding it. Tool names, never scope strings, keep it user-facing.
+const buildMissingScopesNote = (omittedToolNames: string[]): string =>
+  "This Tableau connection doesn't include access to these tools: " +
+  `${omittedToolNames.join(', ')}. ` +
+  'If you expected them, reconnect Tableau to grant access. ' +
+  'If your organization limits Tableau access, no action is needed.';
 
 /**
  * Base `initialize` instructions for the web server. Admin guidance is not included here: it depends
@@ -190,23 +230,49 @@ export class WebMcpServer extends Server {
     // No resources to register
   };
 
-  registerTools = async (tableauAuthInfo?: TableauAuthInfo): Promise<void> => {
+  registerTools = async (
+    tableauAuthInfo?: TableauAuthInfo,
+    grantedScopes?: ReadonlyArray<string>,
+  ): Promise<void> => {
     const config = getConfig();
 
-    // Appended before tool filtering so any registration warnings follow the admin guidance.
-    if (await isAdminToolsEnabled(config)) {
-      this.appendInstructions(ADMIN_INSTRUCTIONS);
-    }
+    const adminToolsEnabled = await isAdminToolsEnabled(config);
 
     // Only a shared combined server can retain tools loaded after startup.
     const statelessHttp = config.transport === 'http' && config.disableSessionManagement;
     const sharedStatefulServer = !this.ownsMcpServer && !statelessHttp;
     if (config.toolProfile === 'combined-lean' && sharedStatefulServer) {
+      // Lazy path: which admin tools a later load-web-tools call registers is not known yet.
+      if (adminToolsEnabled) {
+        this.appendInstructions(buildAdminInstructions({ includeQueryAdminInsights: true }));
+      }
       this._registerLoadWebToolsTool();
     } else {
+      const { tools, warnings, notes } = await this._collectToolsToRegister(
+        tableauAuthInfo,
+        RECONNECT_ADVICE,
+        grantedScopes,
+      );
+
+      // The admin guidance comes before any registration warnings, and only when an admin-role tool
+      // is actually in this session, so the instructions never recommend a tool that was omitted.
+      if (
+        adminToolsEnabled &&
+        tools.some((tool) => siteRoleMeetsMinimum(tool.minRequiredRole, MIN_ADMIN_SITE_ROLE))
+      ) {
+        this.appendInstructions(
+          buildAdminInstructions({
+            includeQueryAdminInsights: tools.some((tool) => tool.name === 'query-admin-insights'),
+          }),
+        );
+      }
+      for (const { message } of [...warnings, ...notes]) {
+        this.appendInstructions(message);
+      }
+
       // Read once per pass so a mid-loop flag flip cannot split one session's tools.
       const mcpAppsEnabled = await getFeatureGate().isFeatureEnabled('mcp-apps');
-      for (const tool of await this._getToolsToRegister(tableauAuthInfo)) {
+      for (const tool of tools) {
         await this._registerWebTool(tool, mcpAppsEnabled);
       }
     }
@@ -225,12 +291,15 @@ export class WebMcpServer extends Server {
   loadWebTools = (
     group: LoadableWebToolGroupName,
     tableauAuthInfo?: TableauAuthInfo,
+    grantedScopes?: ReadonlyArray<string>,
   ): Promise<LoadWebToolsResult> => {
     // Serialize loads: two overlapping calls for the same group would both pass
     // the loaded-set check and the second registerTool would throw on the
     // duplicate name. The chain never rejects (failures are surfaced on the
     // caller's promise, swallowed on the chain) so one bad load can't wedge it.
-    const run = this._loadWebToolsChain.then(() => this._loadWebToolsInner(group, tableauAuthInfo));
+    const run = this._loadWebToolsChain.then(() =>
+      this._loadWebToolsInner(group, tableauAuthInfo, grantedScopes),
+    );
     this._loadWebToolsChain = run.then(
       () => undefined,
       () => undefined,
@@ -243,6 +312,7 @@ export class WebMcpServer extends Server {
   private _loadWebToolsInner = async (
     group: LoadableWebToolGroupName,
     tableauAuthInfo?: TableauAuthInfo,
+    grantedScopes?: ReadonlyArray<string>,
   ): Promise<LoadWebToolsResult> => {
     const groupNames: readonly WebToolGroupName[] = group === 'all' ? webToolGroupNames : [group];
 
@@ -254,7 +324,11 @@ export class WebMcpServer extends Server {
       groupNames.flatMap((groupName) => [...webToolGroups[groupName]]),
     );
 
-    const collected = await this._collectToolsToRegister(tableauAuthInfo, RELOAD_ADVICE);
+    const collected = await this._collectToolsToRegister(
+      tableauAuthInfo,
+      RELOAD_ADVICE,
+      grantedScopes,
+    );
     const forRequested = (entries: CollectedMessage[]): string[] =>
       entries
         .filter((entry) =>
@@ -311,7 +385,7 @@ export class WebMcpServer extends Server {
       {
         title: 'Load Web Tools',
         description: buildLoadWebToolsDescription(),
-        inputSchema: loadWebToolsParamsSchema,
+        inputSchema: z.object(loadWebToolsParamsSchema),
         annotations: {
           title: 'Load Web Tools',
           readOnlyHint: true,
@@ -322,7 +396,7 @@ export class WebMcpServer extends Server {
       },
       async (
         args: { group: LoadableWebToolGroupName },
-        extra: RequestHandlerExtra<ServerRequest, ServerNotification>,
+        ctx: ServerContext,
       ): Promise<CallToolResult> => {
         const config = getConfig();
         if (config.breakGlassDisableGlobally) {
@@ -330,7 +404,11 @@ export class WebMcpServer extends Server {
             'The Tableau MCP server is temporarily unavailable. Please try again later.',
           );
         }
-        const result = await this.loadWebTools(args.group, getTableauAuthInfo(extra.authInfo));
+        const result = await this.loadWebTools(
+          args.group,
+          getTableauAuthInfo(ctx.http?.authInfo),
+          ctx.http?.authInfo?.scopes,
+        );
         return { content: [{ type: 'text', text: JSON.stringify(result) }] };
       },
     );
@@ -341,12 +419,11 @@ export class WebMcpServer extends Server {
     mcpAppsEnabled: boolean,
   ): Promise<boolean> => {
     const config = getConfig();
-    const isKnownIncompatibleClient = getClientDisplayName(this.clientId) === 'Claude';
+    const isKnownIncompatibleClient =
+      getClientDisplayName(this.clientId) === 'Claude' &&
+      !(await getFeatureGate().isFeatureEnabled('mcp-apps-for-claude'));
 
-    const toolCallback: ToolCallback<typeof tool.paramsSchema> = async (
-      args: typeof tool.paramsSchema,
-      extra: RequestHandlerExtra<ServerRequest, ServerNotification>,
-    ) => {
+    const toolCallback = async (args: unknown, extra: ServerContext): Promise<CallToolResult> => {
       if (config.breakGlassDisableGlobally) {
         throw new ServiceUnavailableError(
           'The Tableau MCP server is temporarily unavailable. Please try again later.',
@@ -354,21 +431,23 @@ export class WebMcpServer extends Server {
       }
 
       const requestOverridesHeader =
-        extra.requestInfo?.headers[X_TABLEAU_MCP_CONFIG_HEADER]?.toString() ?? '';
+        extra.http?.req?.headers.get(X_TABLEAU_MCP_CONFIG_HEADER) ?? '';
       const requestOverrides = getRequestOverridesFromHeader(requestOverridesHeader);
       const tableauToolCallback = await Provider.from(tool.callback);
       const tableauRequestHandlerExtra: TableauWebRequestHandlerExtra = {
-        ...extra,
+        ...getRequestFields(extra),
         config,
         server: this,
         get tableauAuthInfo() {
-          return getTableauAuthInfo(extra.authInfo);
+          return getTableauAuthInfo(extra.http?.authInfo);
         },
         _userLuid: undefined,
         _siteLuid: undefined,
         getUserLuid() {
           return (
-            tableauRequestHandlerExtra._userLuid ?? getTableauAuthInfo(extra.authInfo)?.userId ?? ''
+            tableauRequestHandlerExtra._userLuid ??
+            getTableauAuthInfo(extra.http?.authInfo)?.userId ??
+            ''
           );
         },
         setUserLuid(userLuid: string) {
@@ -376,14 +455,16 @@ export class WebMcpServer extends Server {
         },
         getSiteLuid() {
           return (
-            tableauRequestHandlerExtra._siteLuid ?? getTableauAuthInfo(extra.authInfo)?.siteId ?? ''
+            tableauRequestHandlerExtra._siteLuid ??
+            getTableauAuthInfo(extra.http?.authInfo)?.siteId ??
+            ''
           );
         },
         setSiteLuid(siteLuid: string) {
           tableauRequestHandlerExtra._siteLuid = siteLuid;
         },
         getSiteName() {
-          return getTableauAuthInfo(extra.authInfo)?.siteName ?? config.siteName;
+          return getTableauAuthInfo(extra.http?.authInfo)?.siteName ?? config.siteName;
         },
         getConfigWithOverrides: async () =>
           getConfigWithOverrides({ restApiArgs: tableauRequestHandlerExtra, requestOverrides }),
@@ -405,22 +486,10 @@ export class WebMcpServer extends Server {
     return true;
   };
 
-  protected _getToolsToRegister = async (
-    tableauAuthInfo?: TableauAuthInfo,
-  ): Promise<Array<WebTool<any>>> => {
-    const { tools, warnings, notes } = await this._collectToolsToRegister(
-      tableauAuthInfo,
-      RECONNECT_ADVICE,
-    );
-    for (const { message } of [...warnings, ...notes]) {
-      this.appendInstructions(message);
-    }
-    return tools;
-  };
-
   private _collectToolsToRegister = async (
     tableauAuthInfo?: TableauAuthInfo,
     retryAdvice: string = RECONNECT_ADVICE,
+    grantedScopes?: ReadonlyArray<string>,
   ): Promise<CollectedTools> => {
     const config = getConfig();
     const warnings: CollectedMessage[] = [];
@@ -446,42 +515,52 @@ export class WebMcpServer extends Server {
       webToolFactories.map((toolFactory) => toolFactory(this, tableauServerInfo.productVersion)),
     );
 
-    // The registration-time role check is gated behind `enforce-role-requirements`. When it's off
-    // (the default), tools register regardless of the caller's site role and no /users call is made.
-    const enforceRoleRequirements = await getFeatureGate().isFeatureEnabled(
-      'enforce-role-requirements',
-    );
-
-    // When this feature is off, no conditions are checked before registering a tool.
-    const enforceRegistrationConditions = await getFeatureGate().isFeatureEnabled(
-      'enforce-registration-conditions',
-    );
-
-    // Stores context that is used for determining if registration conditions have been met.
-    // Registration context is uninitialized, but then gets populated with each condition checked.
-    const registrationContext: RegistrationContext = {};
-
-    // Fetching site role for user
-    if (enforceRoleRequirements) {
-      registrationContext.siteRole = await getCurrentUserSiteRole(restApiArgs);
-    }
+    // Share role and capability results across this registration pass.
+    const registrationContext: RegistrationContext = {
+      siteRole: await getCurrentUserSiteRole(restApiArgs),
+    };
 
     // Names of role-gated tools hidden specifically because the role fetch FAILED
     // rather than because the caller's role was genuinely too low.
     const toolsOmittedForRoleFetchFailure: string[] = [];
     const toolsOmittedFromUnmetConditions = new Map<RegistrationCondition, string[]>();
     const toolsOmittedForIndeterminateConditions = new Map<RegistrationCondition, string[]>();
+    // Tools hidden because the caller's OAuth token was not granted the scopes they require.
+    const toolsOmittedForMissingScopes: string[] = [];
+
+    // Omit tools the caller's token isn't authorized for, so we don't register an unusable tool: a tool
+    // whose MCP scopes aren't granted (no MCP-layer access) or whose required Tableau API scopes aren't
+    // granted (its REST calls would 403). An explicit, non-empty scope grant means we can tell what the
+    // caller is authorized for; an absent or empty list means the grant is unknown (PAT, stdio,
+    // X-Tableau-Auth passthrough, which carries scopes:[]) — assume full access and omit nothing.
+    // With enforceScopes off the operator opted out of scope-based access control, so the grant isn't
+    // authoritative — a caller can still present a non-empty grant that carries only API scopes and no
+    // MCP scopes (e.g. requesting just tableau:mcp_site_settings:read), which must not omit every tool.
+    // requiredMcpScopes already handles this: getRequiredMcpScopesForTool returns [] when enforcement is
+    // off, so an empty set never omits and the MCP check needs no separate gate. requiredApiScopes does
+    // NOT self-gate, so gate the API check explicitly to mirror request-time, which only enforces API
+    // scopes when enforceScopes AND advertiseApiScopes are on (see authMiddleware) — otherwise that
+    // API-only grant would omit every tool on its API scopes.
+    const hasExplicitScopeGrant = grantedScopes !== undefined && grantedScopes.length > 0;
+    const checkMcpScopes = hasExplicitScopeGrant;
+    const checkApiScopes =
+      hasExplicitScopeGrant && config.oauth.enforceScopes && config.oauth.advertiseApiScopes;
+    // API scope enforcement also covers permissions needed to check tool availability. The MCP
+    // wildcard and group scopes count as granting what they cover, as they do at request time.
+    const isGranted = await getScopeGrantChecker(grantedScopes ?? []);
+    const isMissing = (scope: string): boolean => !isGranted(scope);
 
     const toolsToRegister: typeof allTools = [];
     for (const tool of allTools) {
       if (await Provider.from(tool.disabled)) continue;
+      // Combined registers Desktop's scaffold-data-app on this same server. Standalone web keeps its own.
+      if (!this.ownsMcpServer && tool.name === 'scaffold-data-app') continue;
       if (includeTools.length > 0 && !includeTools.includes(tool.name)) continue;
       if (excludeTools.length > 0 && excludeTools.includes(tool.name)) continue;
-      if (enforceRoleRequirements && roleRequiresEnforcement(tool.minRequiredRole)) {
+      if (roleRequiresEnforcement(tool.minRequiredRole)) {
         const siteRole = registrationContext.siteRole;
         if (!siteRoleMeetsMinimum(siteRole, tool.minRequiredRole)) {
-          // When the enforce-role-requirements feature flag is enabled, tools with role requirements are ommited during
-          // registration if a user does not have the minimum role or if their role is unable to be fetched.
+          // Omit tools when the caller is below the minimum role or their role cannot be fetched.
           // An `undefined` role means the fetch failed.
           if (siteRole === undefined) {
             toolsOmittedForRoleFetchFailure.push(tool.name);
@@ -489,7 +568,18 @@ export class WebMcpServer extends Server {
           continue;
         }
       }
-      if (enforceRegistrationConditions && tool.registrationConditions.length > 0) {
+      // Scope omission runs before the registration-condition checks so we never spend REST calls
+      // probing conditions for a tool the caller's token already can't use — including the probe
+      // scopes themselves, so a tool is omitted up front rather than failing its condition check.
+      const missingScope =
+        (checkMcpScopes && tool.requiredMcpScopes.some(isMissing)) ||
+        (checkApiScopes && tool.requiredApiScopes.some(isMissing)) ||
+        (checkApiScopes && tool.requiredConditionApiScopes.some(isMissing));
+      if (missingScope) {
+        toolsOmittedForMissingScopes.push(tool.name);
+        continue;
+      }
+      if (tool.registrationConditions.length > 0) {
         const conditionCheckResult = await checkRegistrationConditions(
           tool.registrationConditions,
           registrationContext,
@@ -509,6 +599,23 @@ export class WebMcpServer extends Server {
       toolsToRegister.push(tool);
     }
 
+    if (toolsOmittedForMissingScopes.length > 0) {
+      log({
+        level: 'warning',
+        logger: 'server',
+        message:
+          `${toolsOmittedForMissingScopes.length} tool(s) were omitted from this session because ` +
+          "the caller's access token lacks their required scopes: " +
+          `${toolsOmittedForMissingScopes.join(', ')}.`,
+      });
+      // A note, not a warning: the connection simply lacks these scopes — reconnect to grant them, or
+      // leave it if the limit is deliberate. Scope omissions stay out of transientlyOmittedToolNames.
+      notes.push({
+        message: buildMissingScopesNote(toolsOmittedForMissingScopes),
+        toolNames: toolsOmittedForMissingScopes,
+      });
+    }
+
     if (toolsOmittedForRoleFetchFailure.length > 0) {
       log({
         level: 'warning',
@@ -520,7 +627,7 @@ export class WebMcpServer extends Server {
       });
 
       warnings.push({
-        message: siteRoleUnavailableWarning(retryAdvice),
+        message: siteRoleUnavailableWarning(toolsOmittedForRoleFetchFailure, retryAdvice),
         toolNames: toolsOmittedForRoleFetchFailure,
       });
     }
@@ -576,14 +683,14 @@ export class WebMcpServer extends Server {
 
   private _registerTool = async (
     tool: WebTool<any>,
-    toolCallback: ToolCallback<typeof tool.paramsSchema>,
+    toolCallback: WebToolRegistrationCallback,
   ): Promise<void> => {
     this.mcpServer.registerTool(
       tool.name,
       {
         title: await Provider.from(tool.title),
         description: await Provider.from(tool.description),
-        inputSchema: await Provider.from(tool.paramsSchema),
+        inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
         annotations: await Provider.from(tool.annotations),
         _meta: await Provider.from(tool.meta),
       },
@@ -593,7 +700,7 @@ export class WebMcpServer extends Server {
 
   private _registerAppTool = async (
     tool: WebTool<any>,
-    toolCallback: ToolCallback<typeof tool.paramsSchema>,
+    toolCallback: WebToolRegistrationCallback,
   ): Promise<void> => {
     invariant(tool.app, `Tool ${tool.name} is an app but no app details were provided`);
 
@@ -608,7 +715,7 @@ export class WebMcpServer extends Server {
       {
         title: (await Provider.from(tool.annotations)).title,
         description: await Provider.from(tool.description),
-        inputSchema: await Provider.from(tool.paramsSchema),
+        inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
         annotations: await Provider.from(tool.annotations),
         _meta: {
           ui: {
@@ -626,7 +733,8 @@ export class WebMcpServer extends Server {
     const cspDomains = config.cspAllowedDomains;
 
     registerAppResource(
-      // @ts-expect-error -- harmless type mismatch in registerAppResource; ext-apps uses MCP SDK v1.25.2. Should go away when MCP SDK is updated.
+      // @ts-expect-error -- ext-apps is ESM, so it types McpServer from the SDK's .d.mts while this
+      // CommonJS project gets the .d.cts; the two ResourceTemplate classes don't match.
       this.mcpServer,
       tool.name,
       resourceUri,

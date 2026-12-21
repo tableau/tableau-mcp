@@ -1,9 +1,10 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs';
 import os from 'os';
 import { join } from 'path';
 import { Err, Ok } from 'ts-results-es';
 
+import pkg from '../../../package.json';
 import { Config } from '../../config.desktop.js';
 import { createCallDeadline } from '../../desktop/callDeadline.js';
 import * as episodeEvents from '../../desktop/episode-events.js';
@@ -12,6 +13,7 @@ import { sessionRouteState } from '../../desktop/route/route-state.js';
 import { McpToolError } from '../../errors/mcpToolError.js';
 import * as loggerModule from '../../logging/logger.js';
 import { DesktopMcpServer } from '../../server.desktop.js';
+import { ClientInfo } from '../../server.js';
 import { Provider } from '../../utils/provider.js';
 import { DesktopTool } from './tool.js';
 import { getMockRequestHandlerExtra } from './toolContext.mock.js';
@@ -128,7 +130,7 @@ describe('DesktopTool episode telemetry', () => {
 
         await makeTool().logAndExecute({
           extra,
-          args,
+          args: args as { session: string },
           callback: async () => {
             if (fails) throw new Error('boom');
             return new Ok({ ok: true });
@@ -336,7 +338,7 @@ describe('DesktopTool episode telemetry', () => {
 });
 
 describe('DesktopTool worksheet orientation', () => {
-  it('executes get-worksheet-xml before authoring and records ordinary success telemetry', async () => {
+  it('executes get-xml before authoring and records ordinary success telemetry', async () => {
     const dir = tmpDir();
     const extra = {
       ...getMockRequestHandlerExtra(),
@@ -349,7 +351,7 @@ describe('DesktopTool worksheet orientation', () => {
     const begin = await beginEpisode(extra.config, { sessionId: 'S1' });
     const callback = vi.fn(async () => new Ok({ worksheetXml: '<worksheet/>' }));
 
-    const result = await makeTool('get-worksheet-xml').logAndExecute({
+    const result = await makeTool('get-xml').logAndExecute({
       extra,
       args: { session: 'S1' },
       callback,
@@ -364,13 +366,13 @@ describe('DesktopTool worksheet orientation', () => {
           type: 'tool_start',
           session_id: 'S1',
           episode_id: begin.episode_id,
-          tool: 'get-worksheet-xml',
+          tool: 'get-xml',
         },
         {
           type: 'tool_end',
           session_id: 'S1',
           episode_id: begin.episode_id,
-          tool: 'get-worksheet-xml',
+          tool: 'get-xml',
           success: true,
           outcome: 'succeeded',
         },
@@ -381,6 +383,22 @@ describe('DesktopTool worksheet orientation', () => {
 
 describe('DesktopTool product telemetry', () => {
   const guid = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+
+  it.each(['2025-11-25', '2026-07-28'])(
+    'includes the protocol version on successful tool calls (%s)',
+    async (protocolVersion) => {
+      await makeTool().logAndExecute({
+        extra: { ...getMockRequestHandlerExtra(), protocolVersion },
+        args: { session: 'S1' },
+        callback: async () => new Ok({ ok: true }),
+      });
+
+      expect(mockTelemetrySend).toHaveBeenCalledExactlyOnceWith(
+        'tool_call',
+        expect.objectContaining({ mcp_protocol_version: protocolVersion, success: true }),
+      );
+    },
+  );
 
   function extraWithConfig(
     overrides: Partial<Config>,
@@ -400,23 +418,59 @@ describe('DesktopTool product telemetry', () => {
     });
 
     expect(mockTelemetrySend).toHaveBeenCalledTimes(1);
+    expect(mockTelemetrySend).toHaveBeenCalledWith('tool_call', {
+      tool_name: 'ask-user',
+      request_id: '2',
+      session_id: guid,
+      site_luid: '',
+      user_luid: '',
+      chat_id: '',
+      success: true,
+      error_code: '',
+      error_message: '',
+      error_subtype: '',
+      oauth_client_id: '',
+      oauth_client_display_name: '',
+      auth_type: 'desktop',
+      mcp_protocol_version: 'unknown',
+      parameters: '',
+      mcp_version: pkg.version,
+      // stdio fallback: the global McpServer mock's getClientVersion()
+      client_name: 'test-client',
+      client_version: '1.0.0',
+    });
+  });
+
+  it('tags tool_call with the server version and the MCP clientInfo name and version', async () => {
+    await makeTool('ask-user', { name: 'tableau-studio', version: '2.3.4' }).logAndExecute({
+      extra: extraWithConfig({}),
+      args: { session: 'S1' },
+      callback: async () => new Ok({ ok: true }),
+    });
+
     expect(mockTelemetrySend).toHaveBeenCalledWith(
       'tool_call',
-      {
-        tool_name: 'ask-user',
-        request_id: '2',
-        session_id: guid,
-        site_luid: '',
-        user_luid: '',
-        chat_id: '',
-        success: true,
-        error_code: '',
-        error_message: '',
-        oauth_client_id: '',
-        oauth_client_display_name: '',
-        auth_type: 'desktop',
-      },
-      { includeHostName: false },
+      expect.objectContaining({
+        mcp_version: pkg.version,
+        client_name: 'tableau-studio',
+        client_version: '2.3.4',
+      }),
+    );
+  });
+
+  it('caps client_name and client_version at 200 characters', async () => {
+    await makeTool('ask-user', { name: 'n'.repeat(500), version: 'v'.repeat(500) }).logAndExecute({
+      extra: extraWithConfig({}),
+      args: { session: 'S1' },
+      callback: async () => new Ok({ ok: true }),
+    });
+
+    expect(mockTelemetrySend).toHaveBeenCalledWith(
+      'tool_call',
+      expect.objectContaining({
+        client_name: 'n'.repeat(200),
+        client_version: 'v'.repeat(200),
+      }),
     );
   });
 
@@ -436,7 +490,6 @@ describe('DesktopTool product telemetry', () => {
         site_luid: '11111111-1111-1111-1111-111111111111',
         user_luid: '22222222-2222-2222-2222-222222222222',
       }),
-      { includeHostName: false },
     );
   });
 
@@ -450,7 +503,6 @@ describe('DesktopTool product telemetry', () => {
     expect(mockTelemetrySend).toHaveBeenCalledWith(
       'tool_call',
       expect.objectContaining({ chat_id: 'chat-abc-123' }),
-      { includeHostName: false },
     );
   });
 
@@ -479,7 +531,7 @@ describe('DesktopTool product telemetry', () => {
     expect(result.content).toEqual([{ type: 'text', text: JSON.stringify({ ok: true }) }]);
   });
 
-  it('sends no host_name on Desktop tool calls', async () => {
+  it('sends no host_name or top-level pod on Desktop tool calls', async () => {
     const { exportedForTesting } = await vi.importActual<
       typeof import('../../telemetry/productTelemetry/telemetryForwarder.js')
     >('../../telemetry/productTelemetry/telemetryForwarder.js');
@@ -507,6 +559,7 @@ describe('DesktopTool product telemetry', () => {
       expect(body).not.toContain('sentinel-host');
       const [event] = JSON.parse(body) as Array<Record<string, unknown>>;
       expect(event).not.toHaveProperty('host_name');
+      expect(event).not.toHaveProperty('pod');
       expect(event).toHaveProperty('type', 'tool_call');
       expect(hostnameSpy).not.toHaveBeenCalled();
     } finally {
@@ -538,7 +591,6 @@ describe('DesktopTool product telemetry', () => {
     expect(mockTelemetrySend).toHaveBeenCalledWith(
       'tool_call',
       expect.objectContaining({ session_id: '', success: true }),
-      { includeHostName: false },
     );
   });
 
@@ -563,7 +615,6 @@ describe('DesktopTool product telemetry', () => {
         error_code: '400',
         error_message: 'args-validation',
       }),
-      { includeHostName: false },
     );
   });
 
@@ -587,7 +638,32 @@ describe('DesktopTool product telemetry', () => {
         error_code: '400',
         error_message: 'args-validation',
       }),
-      { includeHostName: false },
+    );
+  });
+
+  it('forwards the McpToolError sub-code as error_subtype', async () => {
+    await makeTool().logAndExecute({
+      extra: extraWithConfig({ desktopSessionLuid: guid }),
+      args: { session: 'S1' },
+      callback: async () =>
+        new Err(
+          new McpToolError({
+            type: 'query-validation',
+            subtype: 'filter-value-invalid',
+            message: 'invalid filter',
+            statusCode: 400,
+          }),
+        ),
+    });
+
+    expect(mockTelemetrySend).toHaveBeenCalledWith(
+      'tool_call',
+      expect.objectContaining({
+        success: false,
+        error_code: '400',
+        error_message: 'query-validation',
+        error_subtype: 'filter-value-invalid',
+      }),
     );
   });
 
@@ -607,7 +683,6 @@ describe('DesktopTool product telemetry', () => {
         error_code: '',
         error_message: '',
       }),
-      { includeHostName: false },
     );
   });
 
@@ -632,7 +707,6 @@ describe('DesktopTool product telemetry', () => {
         error_code: '',
         error_message: '',
       }),
-      { includeHostName: false },
     );
   });
 
@@ -664,7 +738,6 @@ describe('DesktopTool product telemetry', () => {
         error_code: '',
         error_message: '',
       }),
-      { includeHostName: false },
     );
 
     expect(loggerModule.log).toHaveBeenCalledWith(
@@ -677,9 +750,12 @@ describe('DesktopTool product telemetry', () => {
   });
 });
 
-function makeTool(name: DesktopToolName = 'ask-user'): DesktopTool<{ session: any }> {
+function makeTool(
+  name: DesktopToolName = 'ask-user',
+  clientInfo?: ClientInfo,
+): DesktopTool<{ session: any }> {
   return new DesktopTool({
-    server: new DesktopMcpServer(),
+    server: new DesktopMcpServer({ clientInfo }),
     name,
     title: 'Ask User',
     description: 'Test tool',

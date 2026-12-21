@@ -1,26 +1,26 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { Err, Ok, Result } from 'ts-results-es';
-import { z } from 'zod';
 
 import { log } from '../../logging/logger.js';
 import {
   BLOCKING_DIALOG_GUIDANCE,
   desktopCallTimeoutMessage,
+  DIALOG_REQUEST_TRACKING_GUIDANCE,
   INVOKE_DIALOG_ACTION_INDETERMINATE_GUIDANCE,
   INVOKE_DIALOG_ACTION_REPLAY_GUIDANCE,
   isDesktopCallTimeout,
 } from '../callDeadline.js';
 import {
+  externalApiDisabledMessage,
   noInstanceFoundMessage,
   unknownInstanceUnreachableMessage,
+  UNPINNED_NO_INSTANCE_HINT,
   unreachableInstanceMessage,
 } from '../session/unreachableInstance.js';
 import { runAlwaysBlockingValidation } from '../validation/registry.js';
-import { apiVersionAtLeast, SCREENSHOT_MIN_API_VERSION } from './apiVersion.js';
 import {
   ApplyWorkbookDocumentOptions,
-  ExecuteCommandArgs,
   ExecuteCommandError,
   ExecuteCommandResult,
   GetCommandStatusResponse,
@@ -31,8 +31,14 @@ import { classifySessionFatalError, isSessionFatalError } from './sessionFatalEr
 import {
   ApiRoot,
   apiRootSchema,
+  appExtensionReloadRoute,
   AppInfo,
   appInfoSchema,
+  AppScreenshot,
+  appScreenshotRoute,
+  appScreenshotSchema,
+  CapabilityMatrix,
+  capabilityMatrixSchema,
   dashboardDocumentRoute,
   dashboardImageRoute,
   DashboardItem,
@@ -43,14 +49,18 @@ import {
   dashboardRefreshNowRoute,
   type DashboardRefreshOutcome,
   dashboardRefreshOutcomeSchema,
+  dashboardReloadExtensionsRoute,
   dashboardResumeAutoUpdatesRoute,
   dashboardRoute,
   DatasourceItem,
   datasourceItemSchema,
   DatasourceList,
   datasourceListSchema,
+  DatasourceLogicalTableDataQuery,
   datasourceRefreshDataRoute,
   datasourceRefreshExtractRoute,
+  DataTable,
+  dataTableSchema,
   DesktopState,
   desktopStateSchema,
   DialogList,
@@ -69,8 +79,11 @@ import {
   LogicalTableList,
   logicalTableListSchema,
   OperationEnvelope,
+  operationEnvelopeSchema,
   OperationError,
-  OperationWarning,
+  OperationList,
+  operationListSchema,
+  operationRoute,
   RefreshExtractRequest,
   sheetActionRoute,
   SheetRef,
@@ -89,16 +102,22 @@ import {
   type StoryboardRefreshOutcome,
   storyboardRefreshOutcomeSchema,
   storyboardRoute,
-  SummaryData,
-  summaryDataSchema,
+  ValidateCalculatedFieldRequest,
+  ValidateCalculatedFieldResponse,
+  validateCalculatedFieldResponseSchema,
   ValidationResult,
   validationResultSchema,
   WindowInfo,
   workbookDashboardsNewRoute,
   workbookDatasourceDocumentRoute,
+  workbookDatasourceLogicalTableDataRoute,
+  workbookDatasourceLogicalTablesRoute,
   workbookDatasourceRoute,
+  workbookDatasourceValidateCalculatedFieldRoute,
   WorkbookDiagnostics,
   workbookDiagnosticsSchema,
+  WorkbookExtensionList,
+  workbookExtensionListSchema,
   WorkbookInventory,
   workbookInventorySchema,
   workbookStoryboardsNewRoute,
@@ -114,6 +133,7 @@ import {
   worksheetLogicalTablesRoute,
   worksheetPauseAutoUpdatesRoute,
   worksheetRefreshNowRoute,
+  worksheetReloadExtensionRoute,
   worksheetResumeAutoUpdatesRoute,
   worksheetRoute,
   worksheetShowMeOptionsRoute,
@@ -124,6 +144,8 @@ import {
   WorksheetSummaryDataQuery,
   worksheetSummaryDataRoute,
   WorksheetUnderlyingDataQuery,
+  WorkspaceExtensionList,
+  workspaceExtensionListSchema,
 } from './types.js';
 
 const LOGGER = 'ExternalApiToolExecutor';
@@ -136,7 +158,7 @@ const SUMMARY_DATA_PENDING_DEFAULT_DELAY_MS = 1_000;
 const SUMMARY_DATA_PENDING_MIN_DELAY_MS = 100;
 const SUMMARY_DATA_PENDING_MAX_WAIT_MS = 5_000;
 
-export type ExternalApiToolExecutorDeps = {
+type ExternalApiToolExecutorDeps = {
   /** Returns candidate live instances, newest-first. Re-invoked on rescan. */
   discover: () => Array<ExternalApiInstance> | Promise<Array<ExternalApiInstance>>;
   /** Preferred instance pid (e.g. the MCP session id). Falls back to newest. */
@@ -161,22 +183,7 @@ export type DesktopRpcTelemetryEvent = {
 
 type NoInstance = { type: 'no-instance'; pinnedPid?: number };
 type InstanceMismatch = { type: 'instance-mismatch'; expected: string; actual: string };
-type ScreenshotCommandBlocked = { type: 'screenshot-command-blocked' };
-type ExecutorOperationError = ExternalApiError | InstanceMismatch | ScreenshotCommandBlocked;
-
-/** Normalized shape shared by document + invokeCommand responses. */
-type RawOutcome = {
-  result: Record<string, unknown> | undefined;
-  state: string | undefined;
-  envelopeError: OperationError | undefined;
-  warnings: OperationWarning[] | undefined;
-  diagnostics: WorkbookDiagnostics | undefined;
-  diagnosticsInvalid: boolean;
-  createdAt: string | undefined;
-  completedAt: string | undefined;
-  operationId: string | undefined;
-  apiVersion: string | undefined;
-};
+type ExecutorOperationError = ExternalApiError | InstanceMismatch;
 
 /**
  * The one executor for Tableau Desktop: every tool call reaches Desktop through the
@@ -184,8 +191,7 @@ type RawOutcome = {
  *
  * This class is the single home of the endpoint surface — each endpoint method is one
  * route (from types.ts) + schema call through the generic {@link ExternalApiHttp}.
- * Command execution uses POST /v0/app:invokeCommand; workbook document round-trips use
- * the dedicated GET/POST document routes.
+ * Workbook document round-trips use the dedicated GET/POST document routes.
  *
  * On a 401 (stale discovery file) the executor rescans discovery exactly once and
  * retries with the fresh instance/token.
@@ -243,107 +249,6 @@ export class ExternalApiToolExecutor {
     return this.http?.apiVersion;
   }
 
-  async executeCommand(
-    args: ExecuteCommandArgs<undefined>,
-  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>>;
-  async executeCommand<Z extends z.ZodTypeAny>(
-    args: ExecuteCommandArgs<Z>,
-  ): Promise<Result<ExecuteCommandResult<Z>, ExecuteCommandError>>;
-  async executeCommand({
-    command,
-    namespace,
-    signal,
-    args,
-    schema,
-    expectedInstanceId,
-  }: ExecuteCommandArgs<z.ZodTypeAny | undefined>): Promise<
-    Result<
-      ExecuteCommandResult<undefined> | ExecuteCommandResult<z.ZodTypeAny>,
-      ExecuteCommandError
-    >
-  > {
-    if (namespace.includes('\0') || command.includes('\0')) {
-      return Err({
-        type: 'command-failed',
-        error: {
-          code: 'invalid-command',
-          message: 'Command namespace and name must not contain NUL characters.',
-          recoverable: false,
-        },
-      });
-    }
-    const resolvedArgs = args ?? {};
-
-    const outcomeResult = await this.withRescan('command', async (http) => {
-      if (isScreenshotCaptureCommand(namespace, command)) {
-        expectedInstanceId ??= http.instanceId;
-      }
-      if (expectedInstanceId !== undefined && http.instanceId !== expectedInstanceId) {
-        return Err({
-          type: 'instance-mismatch' as const,
-          expected: expectedInstanceId,
-          actual: http.instanceId,
-        });
-      }
-      if (
-        isScreenshotCaptureCommand(namespace, command) &&
-        !isSafeScreenshotApiVersion(http.apiVersion)
-      ) {
-        return Err({ type: 'screenshot-command-blocked' as const });
-      }
-      const result = await http.postJsonEnvelope(
-        EXTERNAL_API_ROUTES.invokeCommand,
-        { namespace, command, parameters: resolvedArgs },
-        signal,
-      );
-      if (result.isErr()) {
-        return Err(result.error);
-      }
-      return Ok(normalizeEnvelope(result.value, http.apiVersion));
-    });
-
-    if (outcomeResult.isErr()) {
-      const mapped = mapClientError(outcomeResult.error, this.deps.pid);
-      log({
-        message: `Failed to execute command ${namespace}:${command} via External Client API`,
-        level: 'error',
-        logger: LOGGER,
-        data: mapped,
-      });
-      return Err(mapped);
-    }
-
-    const statusResult = buildCommandStatus(outcomeResult.value, { namespace, command });
-    if (statusResult.isErr()) {
-      log({
-        message: `Command ${namespace}:${command} failed`,
-        level: 'error',
-        logger: LOGGER,
-        data: statusResult.error,
-      });
-      return statusResult;
-    }
-
-    const commandResult = statusResult.value;
-    if (!schema) {
-      return Ok(commandResult);
-    }
-
-    const resultObject = commandResult.result ?? {};
-    const safeParsedResult = schema.safeParse(resultObject);
-    if (!safeParsedResult.success) {
-      log({
-        message: `Failed to parse command result with schema ${schema.toString()}.`,
-        level: 'error',
-        logger: LOGGER,
-        data: safeParsedResult.error,
-      });
-      return Err({ type: 'unknown', error: safeParsedResult.error });
-    }
-
-    return Ok({ ...commandResult, parsedResult: safeParsedResult.data });
-  }
-
   async health(signal: AbortSignal): Promise<Result<{ healthy: boolean }, ExecuteCommandError>> {
     return this.readExternalApi(async (http) => {
       const probe = await http.getOk(EXTERNAL_API_ROUTES.health, signal, {
@@ -365,10 +270,53 @@ export class ExternalApiToolExecutor {
     );
   }
 
+  async getCapabilities(
+    signal: AbortSignal,
+  ): Promise<Result<CapabilityMatrix, ExecuteCommandError>> {
+    return this.readExternalApi((http) =>
+      http.getJson(EXTERNAL_API_ROUTES.capabilities, capabilityMatrixSchema, signal),
+    );
+  }
+
+  async listOperations(signal: AbortSignal): Promise<Result<OperationList, ExecuteCommandError>> {
+    return this.readExternalApi((http) =>
+      http.getJson(EXTERNAL_API_ROUTES.operations, operationListSchema, signal),
+    );
+  }
+
+  async getOperation(
+    operationId: string,
+    signal: AbortSignal,
+  ): Promise<Result<OperationEnvelope, ExecuteCommandError>> {
+    return this.readExternalApi((http) =>
+      http.getJson(operationRoute(operationId), operationEnvelopeSchema, signal),
+    );
+  }
+
   async getActiveDialogs(signal: AbortSignal): Promise<Result<DialogList, ExecuteCommandError>> {
     return this.readExternalApi((http) =>
       http.getJson(EXTERNAL_API_ROUTES.appDialogs, dialogListSchema, signal),
     );
+  }
+
+  async captureAppScreenshot(
+    outputPath: string,
+    signal: AbortSignal,
+  ): Promise<Result<AppScreenshot, ExecuteCommandError>> {
+    let expectedInstanceId: string | undefined;
+    const result = await this.withRescan('read', async (http) => {
+      expectedInstanceId ??= http.instanceId;
+      if (http.instanceId !== expectedInstanceId) {
+        return Err({
+          type: 'instance-mismatch' as const,
+          expected: expectedInstanceId,
+          actual: http.instanceId,
+        });
+      }
+      return await http.getJson(appScreenshotRoute(outputPath), appScreenshotSchema, signal);
+    });
+    if (result.isErr()) return Err(mapClientError(result.error, this.deps.pid));
+    return Ok(result.value);
   }
 
   async getDesktopState(signal: AbortSignal): Promise<Result<DesktopState, ExecuteCommandError>> {
@@ -398,6 +346,22 @@ export class ExternalApiToolExecutor {
   async getWorkbook(signal: AbortSignal): Promise<Result<WorkbookInventory, ExecuteCommandError>> {
     return this.readExternalApi((http) =>
       http.getJson(EXTERNAL_API_ROUTES.workbook, workbookInventorySchema, signal),
+    );
+  }
+
+  async listWorkbookExtensions(
+    signal: AbortSignal,
+  ): Promise<Result<WorkbookExtensionList, ExecuteCommandError>> {
+    return this.readExternalApi((http) =>
+      http.getJson(EXTERNAL_API_ROUTES.workbookExtensions, workbookExtensionListSchema, signal),
+    );
+  }
+
+  async listWorkspaceExtensions(
+    signal: AbortSignal,
+  ): Promise<Result<WorkspaceExtensionList, ExecuteCommandError>> {
+    return this.readExternalApi((http) =>
+      http.getJson(EXTERNAL_API_ROUTES.appExtensions, workspaceExtensionListSchema, signal),
     );
   }
 
@@ -588,12 +552,12 @@ export class ExternalApiToolExecutor {
     worksheetId: string,
     query: WorksheetSummaryDataQuery,
     signal: AbortSignal,
-  ): Promise<Result<SummaryData, ExecuteCommandError>> {
+  ): Promise<Result<DataTable, ExecuteCommandError>> {
     let pendingResponses = 0;
     return this.readExternalApi(async (http) => {
       const route = worksheetSummaryDataRoute(worksheetId, query);
       while (true) {
-        const result = await http.getJson(route, summaryDataSchema, signal);
+        const result = await http.getJson(route, dataTableSchema, signal);
         if (result.isOk() || result.error.type !== 'operation-pending') return result;
         pendingResponses += 1;
         if (pendingResponses === SUMMARY_DATA_PENDING_MAX_RESPONSES) {
@@ -638,11 +602,39 @@ export class ExternalApiToolExecutor {
     logicalTableId: string,
     query: WorksheetUnderlyingDataQuery,
     signal: AbortSignal,
-  ): Promise<Result<SummaryData, ExecuteCommandError>> {
+  ): Promise<Result<DataTable, ExecuteCommandError>> {
     return this.readExternalApi((http) =>
       http.getJson(
         worksheetLogicalTableDataRoute(worksheetId, logicalTableId, query),
-        summaryDataSchema,
+        dataTableSchema,
+        signal,
+      ),
+    );
+  }
+
+  async listDatasourceLogicalTables(
+    datasourceId: string,
+    signal: AbortSignal,
+  ): Promise<Result<LogicalTableList, ExecuteCommandError>> {
+    return this.readExternalApi((http) =>
+      http.getJson(
+        workbookDatasourceLogicalTablesRoute(datasourceId),
+        logicalTableListSchema,
+        signal,
+      ),
+    );
+  }
+
+  async getDatasourceLogicalTableData(
+    datasourceId: string,
+    logicalTableId: string,
+    query: DatasourceLogicalTableDataQuery,
+    signal: AbortSignal,
+  ): Promise<Result<DataTable, ExecuteCommandError>> {
+    return this.readExternalApi((http) =>
+      http.getJson(
+        workbookDatasourceLogicalTableDataRoute(datasourceId, logicalTableId, query),
+        dataTableSchema,
         signal,
       ),
     );
@@ -664,6 +656,21 @@ export class ExternalApiToolExecutor {
       return Err(mapClientError(result.error, this.deps.pid));
     }
     return Ok(result.value);
+  }
+
+  async toggleDataSourcePage(
+    isDataSourcePageActive: boolean,
+    signal: AbortSignal,
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
+    return this.applyDocument(
+      (http) =>
+        http.postJsonEnvelope(
+          EXTERNAL_API_ROUTES.appToggleDataSourcePage,
+          { isDataSourcePageActive },
+          signal,
+        ),
+      'toggle-data-source-page',
+    );
   }
 
   async exportWorksheetImage(
@@ -710,11 +717,26 @@ export class ExternalApiToolExecutor {
     );
   }
 
+  async validateDatasourceCalculatedField(
+    datasourceId: string,
+    request: ValidateCalculatedFieldRequest,
+    signal: AbortSignal,
+  ): Promise<Result<ValidateCalculatedFieldResponse, ExecuteCommandError>> {
+    return this.readExternalApi((http) =>
+      http.postJsonForBody(
+        workbookDatasourceValidateCalculatedFieldRoute(datasourceId),
+        request,
+        validateCalculatedFieldResponseSchema,
+        signal,
+      ),
+    );
+  }
+
   async applyWorkbookDocument(
     xml: string,
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postXmlEnvelope(EXTERNAL_API_ROUTES.workbookDocument, xml, signal),
       'apply-workbook-document',
@@ -726,7 +748,7 @@ export class ExternalApiToolExecutor {
     datasourceId: string,
     xml: string,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postXmlEnvelope(workbookDatasourceDocumentRoute(datasourceId), xml, signal),
       'apply-datasource-document',
@@ -738,7 +760,7 @@ export class ExternalApiToolExecutor {
     xml: string,
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postXmlEnvelope(worksheetDocumentRoute(worksheetId), xml, signal),
       'apply-worksheet-document',
@@ -751,7 +773,7 @@ export class ExternalApiToolExecutor {
     xml: string,
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     const validation = runAlwaysBlockingValidation(xml, 'dashboard');
     if (!validation.valid) {
       return Err({
@@ -777,7 +799,7 @@ export class ExternalApiToolExecutor {
     xml: string,
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postXmlEnvelope(storyboardDocumentRoute(storyboardId), xml, signal),
       'apply-storyboard-document',
@@ -785,18 +807,14 @@ export class ExternalApiToolExecutor {
     );
   }
 
-  async undo(
-    signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  async undo(signal: AbortSignal): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postEnvelope(EXTERNAL_API_ROUTES.workbookUndo, signal),
       'undo',
     );
   }
 
-  async redo(
-    signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  async redo(signal: AbortSignal): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postEnvelope(EXTERNAL_API_ROUTES.workbookRedo, signal),
       'redo',
@@ -807,7 +825,7 @@ export class ExternalApiToolExecutor {
     sheet: SheetRef,
     signal: AbortSignal,
     options?: ApplyWorkbookDocumentOptions,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postEnvelope(sheetActionRoute(sheet, 'delete'), signal),
       'delete-sheet',
@@ -819,7 +837,7 @@ export class ExternalApiToolExecutor {
     sheet: SheetRef,
     name: string,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postJsonEnvelope(sheetActionRoute(sheet, 'rename'), { name }, signal),
       'rename-sheet',
@@ -830,7 +848,7 @@ export class ExternalApiToolExecutor {
     worksheetId: string,
     sort: WorksheetSort,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postJsonEnvelope(worksheetSortRoute(worksheetId), sort, signal),
       'sort-worksheet',
@@ -842,7 +860,7 @@ export class ExternalApiToolExecutor {
     request: WorksheetShowMeRequest,
     signal: AbortSignal,
     expectedInstanceId?: string,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postJsonEnvelope(worksheetShowMeRoute(worksheetId), request, signal),
       'show-me-worksheet',
@@ -853,7 +871,7 @@ export class ExternalApiToolExecutor {
   async goToSheet(
     sheetId: string,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) =>
         http.postJsonEnvelope(EXTERNAL_API_ROUTES.workbookGoToSheet, { id: sheetId }, signal),
@@ -864,7 +882,7 @@ export class ExternalApiToolExecutor {
   async pauseWorksheetAutoUpdates(
     worksheetId: string,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postEnvelope(worksheetPauseAutoUpdatesRoute(worksheetId), signal),
       'pause-worksheet-auto-updates',
@@ -874,7 +892,7 @@ export class ExternalApiToolExecutor {
   async resumeWorksheetAutoUpdates(
     worksheetId: string,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postEnvelope(worksheetResumeAutoUpdatesRoute(worksheetId), signal),
       'resume-worksheet-auto-updates',
@@ -884,10 +902,40 @@ export class ExternalApiToolExecutor {
   async refreshWorksheetNow(
     worksheetId: string,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postEnvelope(worksheetRefreshNowRoute(worksheetId), signal),
       'refresh-worksheet-now',
+    );
+  }
+
+  async reloadWorksheetExtension(
+    worksheetId: string,
+    signal: AbortSignal,
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
+    return this.applyDocument(
+      (http) => http.postEnvelope(worksheetReloadExtensionRoute(worksheetId), signal),
+      'reload-worksheet-extension',
+    );
+  }
+
+  async reloadDashboardExtensions(
+    dashboardId: string,
+    signal: AbortSignal,
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
+    return this.applyDocument(
+      (http) => http.postEnvelope(dashboardReloadExtensionsRoute(dashboardId), signal),
+      'reload-dashboard-extensions',
+    );
+  }
+
+  async reloadWorkspaceExtension(
+    extensionId: string,
+    signal: AbortSignal,
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
+    return this.applyDocument(
+      (http) => http.postEnvelope(appExtensionReloadRoute(extensionId), signal),
+      'reload-workspace-extension',
     );
   }
 
@@ -895,10 +943,7 @@ export class ExternalApiToolExecutor {
     storyboardId: string,
     signal: AbortSignal,
   ): Promise<
-    Result<
-      ExecuteCommandResult<undefined> & { parsedResult?: StoryboardRefreshOutcome },
-      ExecuteCommandError
-    >
+    Result<ExecuteCommandResult & { parsedResult?: StoryboardRefreshOutcome }, ExecuteCommandError>
   > {
     const result = await this.applyDocument(
       (http) => http.postEnvelope(storyboardRefreshNowRoute(storyboardId), signal),
@@ -929,10 +974,7 @@ export class ExternalApiToolExecutor {
     dashboardId: string,
     signal: AbortSignal,
   ): Promise<
-    Result<
-      ExecuteCommandResult<undefined> & { parsedResult?: DashboardRefreshOutcome },
-      ExecuteCommandError
-    >
+    Result<ExecuteCommandResult & { parsedResult?: DashboardRefreshOutcome }, ExecuteCommandError>
   > {
     const result = await this.applyDocument(
       (http) => http.postEnvelope(dashboardRefreshNowRoute(dashboardId), signal),
@@ -962,7 +1004,7 @@ export class ExternalApiToolExecutor {
   async pauseDashboardAutoUpdates(
     dashboardId: string,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postEnvelope(dashboardPauseAutoUpdatesRoute(dashboardId), signal),
       'pause-dashboard-auto-updates',
@@ -972,7 +1014,7 @@ export class ExternalApiToolExecutor {
   async resumeDashboardAutoUpdates(
     dashboardId: string,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postEnvelope(dashboardResumeAutoUpdatesRoute(dashboardId), signal),
       'resume-dashboard-auto-updates',
@@ -982,7 +1024,7 @@ export class ExternalApiToolExecutor {
   async openFile(
     filePath: string,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postJsonEnvelope(EXTERNAL_API_ROUTES.appOpenFile, { filePath }, signal),
       'open-workbook-file',
@@ -992,7 +1034,7 @@ export class ExternalApiToolExecutor {
   async saveWorkbook(
     filePath: string | undefined,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) =>
         http.postJsonEnvelope(
@@ -1004,10 +1046,19 @@ export class ExternalApiToolExecutor {
     );
   }
 
+  async closeWorkbook(
+    signal: AbortSignal,
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
+    return this.applyDocument(
+      (http) => http.postEnvelope(EXTERNAL_API_ROUTES.workbookClose, signal),
+      'close-workbook',
+    );
+  }
+
   async exportWorkbookAs(
     request: ExportAsWorkbookRequest,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postJsonEnvelope(EXTERNAL_API_ROUTES.workbookExportAs, request, signal),
       'export-workbook-as',
@@ -1017,7 +1068,7 @@ export class ExternalApiToolExecutor {
   async refreshDatasourceData(
     datasourceId: string,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postEnvelope(datasourceRefreshDataRoute(datasourceId), signal),
       'datasource-refresh-data',
@@ -1028,7 +1079,7 @@ export class ExternalApiToolExecutor {
     datasourceId: string,
     request: RefreshExtractRequest,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postJsonEnvelope(datasourceRefreshExtractRoute(datasourceId), request, signal),
       'datasource-refresh-extract',
@@ -1038,7 +1089,7 @@ export class ExternalApiToolExecutor {
   async addWorksheet(
     index: number | undefined,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postEnvelope(workbookWorksheetsNewRoute(index), signal),
       'new-worksheet',
@@ -1048,7 +1099,7 @@ export class ExternalApiToolExecutor {
   async addDashboard(
     index: number | undefined,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postEnvelope(workbookDashboardsNewRoute(index), signal),
       'new-dashboard',
@@ -1058,7 +1109,7 @@ export class ExternalApiToolExecutor {
   async addStoryboard(
     index: number | undefined,
     signal: AbortSignal,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     return this.applyDocument(
       (http) => http.postEnvelope(workbookStoryboardsNewRoute(index), signal),
       'new-storyboard',
@@ -1067,15 +1118,15 @@ export class ExternalApiToolExecutor {
 
   /**
    * Shared document-apply pipeline for the whole-workbook and per-sheet POST routes: run the
-   * HTTP call through withRescan, normalize the operation envelope, then fold it into a
-   * command-status result (envelope FAILED / Tableau error → command-failed). `command` labels
-   * the operation for logs and the synthetic command id.
+   * HTTP call through withRescan, then fold the operation envelope into a command-status result
+   * (envelope FAILED / Tableau error → command-failed). `command` labels the operation in logs
+   * and failure messages.
    */
   private async applyDocument(
     call: (http: ExternalApiHttp) => Promise<Result<OperationEnvelope, ExternalApiError>>,
     command: string,
     options?: ApplyWorkbookDocumentOptions,
-  ): Promise<Result<ExecuteCommandResult<undefined>, ExecuteCommandError>> {
+  ): Promise<Result<ExecuteCommandResult, ExecuteCommandError>> {
     const outcomeResult = await this.withRescan('document_apply', async (http) => {
       if (
         options?.expectedInstanceId !== undefined &&
@@ -1092,7 +1143,7 @@ export class ExternalApiToolExecutor {
       if (result.isErr()) {
         return Err(result.error);
       }
-      return Ok(normalizeEnvelope(result.value, http.apiVersion));
+      return Ok(result.value);
     });
 
     if (outcomeResult.isErr()) {
@@ -1106,10 +1157,7 @@ export class ExternalApiToolExecutor {
       return Err(mapped);
     }
 
-    const statusResult = buildCommandStatus(outcomeResult.value, {
-      namespace: 'external-api',
-      command,
-    });
+    const statusResult = buildCommandStatus(outcomeResult.value, command);
     if (statusResult.isErr()) {
       log({
         message: `Document apply failed: ${command}`,
@@ -1228,46 +1276,30 @@ async function runOp<T>(
   }
 }
 
-function normalizeEnvelope(envelope: OperationEnvelope, apiVersion?: string): RawOutcome {
-  const hasDiagnostics = Object.hasOwn(envelope, 'diagnostics');
-  const parsedDiagnostics = hasDiagnostics
-    ? workbookDiagnosticsSchema.safeParse(envelope['diagnostics'])
-    : undefined;
-  const diagnosticsInvalid = parsedDiagnostics !== undefined && !parsedDiagnostics.success;
-  return {
-    result: isRecord(envelope.result) ? envelope.result : undefined,
-    state: envelope.state,
-    envelopeError: envelope.error,
-    warnings: envelope.warnings,
-    diagnostics: parsedDiagnostics?.success ? parsedDiagnostics.data : undefined,
-    diagnosticsInvalid,
-    createdAt: envelope.createdAt,
-    completedAt: envelope.completedAt,
-    operationId: envelope.id,
-    apiVersion,
-  };
-}
-
 function buildCommandStatus(
-  outcome: RawOutcome,
-  { namespace, command }: { namespace: string; command: string },
+  envelope: OperationEnvelope,
+  command: string,
 ): Result<GetCommandStatusResponse, ExecuteCommandError> {
-  const state = outcome.state?.toUpperCase();
-  const failed = state === 'FAILED' || state === 'CANCELLED' || outcome.envelopeError !== undefined;
+  const parsedDiagnostics = Object.hasOwn(envelope, 'diagnostics')
+    ? workbookDiagnosticsSchema.safeParse(envelope.diagnostics)
+    : undefined;
+  const diagnostics = parsedDiagnostics?.success ? parsedDiagnostics.data : undefined;
+  const state = envelope.state.toUpperCase();
+  const failed = state === 'FAILED' || state === 'CANCELLED' || envelope.error !== undefined;
 
   if (failed) {
-    const tableauErrorCode = getTableauErrorCode(outcome.envelopeError);
+    const tableauErrorCode = getTableauErrorCode(envelope.error);
     return Err({
       type: 'command-failed',
       error: classifySessionFatalError({
-        code: outcome.envelopeError?.code ?? 'operation-failed',
-        message: outcome.envelopeError?.message ?? `Command ${namespace}:${command} failed`,
+        code: envelope.error?.code ?? 'operation-failed',
+        message: envelope.error?.message ?? `Command external-api:${command} failed`,
         recoverable: false,
         ...(tableauErrorCode ? { 'tableau-error-code': tableauErrorCode } : {}),
       }),
-      ...(outcome.result !== undefined ? { result: outcome.result } : {}),
-      ...(outcome.warnings ? { warnings: outcome.warnings } : {}),
-      ...(outcome.diagnostics ? { diagnostics: outcome.diagnostics } : {}),
+      ...(envelope.result !== undefined ? { result: envelope.result } : {}),
+      ...(envelope.warnings ? { warnings: envelope.warnings } : {}),
+      ...(diagnostics ? { diagnostics } : {}),
     });
   }
 
@@ -1275,37 +1307,28 @@ function buildCommandStatus(
   // as still running, never as completed (the guard against the old false-success-on-202 bug).
   if (state !== 'SUCCEEDED') {
     return Ok({
-      command_id: outcome.operationId ?? `ext_${namespace}:${command}_${Date.now()}`,
+      command_id: envelope.id,
       status: state === 'QUEUED' ? 'queued' : 'running',
-      submitted_at: outcome.createdAt ?? new Date().toISOString(),
+      submitted_at: envelope.createdAt ?? new Date().toISOString(),
     });
   }
 
   const now = new Date().toISOString();
-  const resultPayload =
-    outcome.result !== undefined || supportsOperationResult(outcome.apiVersion)
-      ? { result: outcome.result }
-      : {};
   return Ok({
-    command_id: outcome.operationId ?? `ext_${namespace}:${command}_${Date.now()}`,
+    command_id: envelope.id,
     status: 'completed',
-    submitted_at: outcome.createdAt ?? now,
-    started_at: outcome.createdAt ?? now,
-    completed_at: outcome.completedAt ?? now,
-    ...resultPayload,
-    ...(outcome.warnings ? { warnings: outcome.warnings } : {}),
-    ...(outcome.diagnostics ? { diagnostics: outcome.diagnostics } : {}),
-    ...(outcome.diagnosticsInvalid ? { diagnosticsInvalid: true } : {}),
+    submitted_at: envelope.createdAt ?? now,
+    started_at: envelope.createdAt ?? now,
+    completed_at: envelope.completedAt ?? now,
+    result: envelope.result,
+    ...(envelope.warnings ? { warnings: envelope.warnings } : {}),
+    ...(diagnostics ? { diagnostics } : {}),
+    ...(parsedDiagnostics?.success === false ? { diagnosticsInvalid: true } : {}),
   });
 }
 
 function getTableauErrorCode(error: OperationError | undefined): string | undefined {
-  const value = error?.tableauErrorCode ?? error?.['tableau-error-code'];
-  return typeof value === 'string' && value.length > 0 ? value : undefined;
-}
-
-function supportsOperationResult(apiVersion: string | undefined): boolean {
-  return apiVersionAtLeast(apiVersion, '0.1.1');
+  return error?.tableauErrorCode || undefined;
 }
 
 function summaryDataRetryDelayMs(retryAfterSeconds: number | undefined): number | undefined {
@@ -1318,25 +1341,6 @@ function summaryDataRetryDelayMs(retryAfterSeconds: number | undefined): number 
     return Math.max(SUMMARY_DATA_PENDING_MIN_DELAY_MS, retryAfterSeconds * 1_000);
   }
   return SUMMARY_DATA_PENDING_DEFAULT_DELAY_MS;
-}
-
-function isScreenshotCaptureCommand(namespace: string, command: string): boolean {
-  return (
-    namespace === 'tabui' &&
-    (command === 'take-all-screenshots' || command === 'take-active-widget-screenshot')
-  );
-}
-
-function isSafeScreenshotApiVersion(apiVersion: string | undefined): boolean {
-  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(apiVersion ?? '');
-  if (
-    match === null ||
-    match[0] !== apiVersion ||
-    !match.slice(1).every((part) => Number.isSafeInteger(Number(part)))
-  ) {
-    return false;
-  }
-  return apiVersionAtLeast(apiVersion, SCREENSHOT_MIN_API_VERSION);
 }
 
 function describeWindows(windows: Array<WindowInfo> | undefined): string {
@@ -1353,27 +1357,26 @@ function describeWindows(windows: Array<WindowInfo> | undefined): string {
 }
 
 function mapClientError(
-  error: ExternalApiError | NoInstance | InstanceMismatch | ScreenshotCommandBlocked,
+  error: ExternalApiError | NoInstance | InstanceMismatch,
   pinnedPid?: number,
 ): ExecuteCommandError {
   switch (error.type) {
-    case 'screenshot-command-blocked':
-      return {
-        type: 'command-failed',
-        error: {
-          code: 'screenshot-command-blocked',
-          message:
-            `Upgrade Tableau Desktop to a build with External Client API ${SCREENSHOT_MIN_API_VERSION} or newer. ` +
-            'Screenshot capture is unavailable because older or unrecognized builds can capture other applications.',
-          recoverable: false,
-        },
-      };
     case 'instance-mismatch':
       return {
         type: 'unknown',
         error: `External Client API instance changed from ${error.expected} to ${error.actual}. Build a fresh artifact for the current Desktop instance.`,
       };
     case 'problem': {
+      if (error.status === 503 && error.code === 'api-disabled') {
+        return {
+          type: 'command-failed',
+          error: classifySessionFatalError({
+            code: 'api-disabled',
+            message: externalApiDisabledMessage(),
+            recoverable: false,
+          }),
+        };
+      }
       // A client-rejected document apply reports the generic `operation-failed` in `code`
       // and the real Tableau code in the RFC-9457 `tableauErrorCode` extension. Surface that
       // extension when present so the agent sees the specific code, not `operation-failed`.
@@ -1417,9 +1420,11 @@ function mapClientError(
             'operation until the dialog is handled and its cause is corrected. Only the dedicated ' +
             'dialog tools can be used while the modal blocks ordinary UI-thread operations: call ' +
             'get-active-dialogs, then, only when the task or user intent makes the choice ' +
-            'unambiguous, copy the exact returned dialog identity and exact returned action ' +
-            'into one invoke-dialog-action call. Do not guess or assume Cancel is safe. Do not retry ' +
-            'invoke-dialog-action after action-invoked-dialog-remains. If either tool is unavailable, ' +
+            'unambiguous, copy the exact returned dialog identity, select an advertised action, ' +
+            'and supply its invocation values to invoke-dialog-action for one logical action. ' +
+            'Do not guess or assume Cancel is safe. ' +
+            DIALOG_REQUEST_TRACKING_GUIDANCE +
+            ' If either tool is unavailable, ' +
             'the identity or intent is ambiguous, or no action is clearly safe, ask the user to ' +
             `dismiss the dialog.${describeWindows(error.blockingWindows)}`,
           recoverable: false,
@@ -1462,7 +1467,7 @@ function mapClientError(
         error:
           error.pinnedPid !== undefined
             ? noInstanceFoundMessage(error.pinnedPid)
-            : unknownInstanceUnreachableMessage(),
+            : `${unknownInstanceUnreachableMessage()} ${UNPINNED_NO_INSTANCE_HINT}`,
       };
   }
 }
@@ -1474,7 +1479,7 @@ function mapClientError(
  * api-disabled 503 is a perimeter rejection that happens before route dispatch and stays definitive.
  */
 function mapInvokeDialogActionError(
-  error: ExternalApiError | NoInstance | InstanceMismatch | ScreenshotCommandBlocked,
+  error: ExternalApiError | NoInstance | InstanceMismatch,
   pinnedPid?: number,
 ): ExecuteCommandError {
   if (error.type === 'invalid-response') {
@@ -1519,10 +1524,8 @@ function mapInvokeDialogActionError(
   ) {
     const mapped = mapClientError(error, pinnedPid);
     if (mapped.type === 'command-failed' && mapped.error !== undefined) {
-      // A session-fatal 5xx must not carry the full indeterminate guidance: its get-active-dialogs
-      // read clause contradicts the stop-all-commands-and-reads contract. But the replay-safety core
-      // (the action may already have run; do not re-invoke it; ask the user about any consequential
-      // choice) still holds — the first outcome is unknown even after a restart — so append only that.
+      // A fatal session forbids inspection. Preserve the replay rules without read guidance;
+      // restarting Desktop cannot make an uncertain request safe in a new session's ledger.
       const guidance = isSessionFatalError(mapped.error)
         ? INVOKE_DIALOG_ACTION_REPLAY_GUIDANCE
         : INVOKE_DIALOG_ACTION_INDETERMINATE_GUIDANCE;
@@ -1588,8 +1591,4 @@ function mapNetworkFailure(
         ? unreachableInstanceMessage(pinnedPid, detail)
         : unknownInstanceUnreachableMessage(detail),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

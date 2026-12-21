@@ -46,8 +46,7 @@ it('does not skip session-fatal worksheet readback or attempt field verification
 });
 const sheetUpsertMock = vi.hoisted(() => ({
   upsertSheetIntoWorkbook: undefined as
-    | undefined
-    | ((workbookXml: string, sheetName: string, editedWorksheetXml: string) => string),
+    undefined | ((workbookXml: string, sheetName: string, editedWorksheetXml: string) => string),
 }));
 
 vi.mock('../metadata/sheets.js', async (importOriginal) => {
@@ -140,33 +139,18 @@ describe('loadWorksheetXml (External Client API transport)', () => {
   function dispatchingExecutor(workbookXml: string): {
     executor: ExternalApiToolExecutor;
     calls: Array<{
-      kind: 'command' | 'apply' | 'goto';
-      namespace?: string;
-      command?: string;
-      args?: Record<string, unknown>;
+      kind: 'apply' | 'goto';
       xml?: string;
       sheetId?: string;
       sheetName?: string;
     }>;
   } {
     const calls: Array<{
-      kind: 'command' | 'apply' | 'goto';
-      namespace?: string;
-      command?: string;
-      args?: Record<string, unknown>;
+      kind: 'apply' | 'goto';
       xml?: string;
       sheetId?: string;
       sheetName?: string;
     }> = [];
-    const executeCommand = vi.fn(async (params: any) => {
-      calls.push({
-        kind: 'command',
-        namespace: params.namespace,
-        command: params.command,
-        args: params.args,
-      });
-      return Ok({ command_id: 'cmd-ok', status: 'completed' as const, submitted_at: '' });
-    });
     let liveXml = workbookXml;
     const sheetItems = (tagName: string): { id: string; name: string; hidden: boolean }[] =>
       Array.from(
@@ -203,27 +187,10 @@ describe('loadWorksheetXml (External Client API transport)', () => {
     });
     return {
       executor: makeExecutorMock({
-        executeCommand,
         getWorkbook,
         goToSheet,
         getWorkbookDocument,
         applyWorkbookDocument,
-        // This double implements the whole-workbook transport (getWorkbookDocument +
-        // applyWorkbookDocument) that flag-off callers (refine-worksheet)
-        // use directly — they never attempt the per-sheet route. Its list route returns `not-found`
-        // so the flag-on route-missing tests below (apply-worksheet, which DOES attempt the per-sheet
-        // route) see `route-missing`. The per-sheet 'applied' path is covered in
-        // perSheetDocumentApply.test.ts.
-        listWorksheets: vi.fn().mockResolvedValue(
-          Err({
-            type: 'command-failed',
-            error: {
-              code: 'not-found',
-              message: 'No route matches GET /v0/workbook/worksheets',
-              recoverable: false,
-            },
-          }),
-        ),
       }),
       calls,
     };
@@ -304,7 +271,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
     const getWorksheetDiagnostics = vi.fn();
     const executor = makeExecutorMock({
       desktopInstanceId: route === 'artifact' ? 'inst-build' : 'inst-test',
-      desktopApiVersion: '0.2.16',
       listWorksheets: vi
         .fn()
         .mockResolvedValue(Ok({ worksheets: [{ id: liveWorksheetId, name: worksheetName }] })),
@@ -379,8 +345,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
     });
 
     expect(result.isOk()).toBe(true);
-    expect(calls.find((c) => c.command === 'delete-sheet')).toBeUndefined();
-
     const applyCall = calls.find((c) => c.kind === 'apply');
     expect(typeof applyCall?.xml).toBe('string');
     expect(applyCall?.xml).toContain('name="Sheet 1"');
@@ -470,7 +434,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
     });
 
     expect(result.isOk()).toBe(true);
-    expect(calls.find((c) => c.command === 'delete-sheet')).toBeUndefined();
     const applyCall = calls.find((c) => c.kind === 'apply');
     expect(applyCall).toBeDefined();
     expect(applyCall?.xml).toContain('class="worksheet" name="Sheet 1"');
@@ -602,7 +565,7 @@ describe('loadWorksheetXml (External Client API transport)', () => {
   // route, so the list route stays untouched for them).
   function absentSheetExecutor(liveWorksheetNames: string[]): {
     executor: ExternalApiToolExecutor;
-    calls: Array<{ kind: 'command' | 'apply' | 'goto'; xml?: string }>;
+    calls: Array<{ kind: 'apply' | 'goto'; xml?: string }>;
   } {
     const { executor, calls } = dispatchingExecutor(liveWorkbook(liveWorksheetNames));
     (executor as unknown as { listWorksheets: unknown }).listWorksheets = vi.fn().mockResolvedValue(
@@ -677,7 +640,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
     );
     const executor = makeExecutorMock({
       desktopInstanceId: 'inst-test',
-      desktopApiVersion: '0.2.16',
       listWorksheets: vi
         .fn()
         .mockResolvedValue(Ok({ worksheets: [{ id: worksheetId, name: worksheetName }] })),
@@ -749,7 +711,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
     );
     const executor = makeExecutorMock({
       desktopInstanceId: 'inst-test',
-      desktopApiVersion: '0.2.16',
       listWorksheets: vi
         .fn()
         .mockResolvedValue(Ok({ worksheets: [{ id: worksheetId, name: worksheetName }] })),
@@ -832,7 +793,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
     );
     const executor = makeExecutorMock({
       desktopInstanceId: 'inst-test',
-      desktopApiVersion: '0.2.16',
       listWorksheets: vi
         .fn()
         .mockResolvedValue(Ok({ worksheets: [{ id: appliedWorksheetId, name: worksheetName }] })),
@@ -889,7 +849,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
     );
     const executor = makeExecutorMock({
       desktopInstanceId: 'inst-test',
-      desktopApiVersion: '0.2.16',
       listWorksheets: vi
         .fn()
         .mockResolvedValue(Ok({ worksheets: [{ id: worksheetId, name: worksheetName }] })),
@@ -951,7 +910,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
       );
       const executor = makeExecutorMock({
         desktopInstanceId: 'inst-test',
-        desktopApiVersion: '0.2.16',
         listWorksheets: vi
           .fn()
           .mockResolvedValue(Ok({ worksheets: [{ id: worksheetId, name: worksheetName }] })),
@@ -1009,7 +967,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
       );
     const executor = makeExecutorMock({
       desktopInstanceId: 'inst-test',
-      desktopApiVersion: '0.2.16',
       listWorksheets: vi
         .fn()
         .mockResolvedValue(Ok({ worksheets: [{ id: worksheetId, name: worksheetName }] })),
@@ -1211,53 +1168,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
     expect(applyCall?.xml).toContain('name="Some Other Sheet"');
   });
 
-  // apply-worksheet is a pure per-sheet apply: any non-`applied` outcome errors and never falls back to
-  // the whole-workbook re-post. When the per-sheet route is unavailable (dispatchingExecutor's list
-  // route returns `not-found` → route-missing) it must NOT quietly whole-workbook apply — even for an
-  // existing sheet.
-  it('errors and never whole-workbook applies when requireExistingSheet is set and the route is missing (absent name)', async () => {
-    const { executor, calls } = dispatchingExecutor(liveWorkbook(['Some Other Sheet']));
-
-    const result = await loadWorksheetXml({
-      worksheetName,
-      xml: validXml,
-      executor,
-      signal: mockSignal,
-      focus: NO_FOCUS,
-      requireExistingSheet: true,
-    });
-
-    expect(result.isErr()).toBe(true);
-    if (result.isErr()) {
-      invariant(result.error.type === 'load-worksheet-xml-error');
-      expect(result.error.error.type).toBe('sheet-absent');
-    }
-    // The whole-workbook apply must NOT have run — apply-worksheet does not create a sheet.
-    expect(calls.find((c) => c.kind === 'apply')).toBeUndefined();
-  });
-
-  it('errors and never whole-workbook applies when requireExistingSheet is set and the route is missing (existing sheet)', async () => {
-    const { executor, calls } = dispatchingExecutor(liveWorkbook(['Sheet 1', 'Other']));
-
-    const result = await loadWorksheetXml({
-      worksheetName,
-      xml: validXml,
-      executor,
-      signal: mockSignal,
-      focus: NO_FOCUS,
-      requireExistingSheet: true,
-    });
-
-    // Even though the sheet exists live, apply-worksheet requires the per-sheet route — it does not
-    // silently re-post the whole workbook instead.
-    expect(result.isErr()).toBe(true);
-    if (result.isErr()) {
-      invariant(result.error.type === 'load-worksheet-xml-error');
-      expect(result.error.error.type).toBe('sheet-absent');
-    }
-    expect(calls.find((c) => c.kind === 'apply')).toBeUndefined();
-  });
-
   describe('refuses to rename', () => {
     const sheetId = '{5804EDA1-BF3C-4000-96FF-E266A3A0FA44}';
     const doc = (name: string): string =>
@@ -1320,14 +1230,14 @@ describe('loadWorksheetXml (External Client API transport)', () => {
         );
         expect(message).toContain('apply-worksheet cannot rename a worksheet');
         expect(message).toContain('call rename-sheet');
-        expect(message).toContain('get-worksheet-xml');
+        expect(message).toContain('get-xml');
         expect(message).not.toContain('back to');
         expect(e.applyWorksheetDocument).not.toHaveBeenCalled();
         expect(e.applyWorkbookDocument).not.toHaveBeenCalled();
       },
     );
 
-    it('refuses a rename-sheet race at the gate with get-worksheet-xml guidance', async () => {
+    it('refuses a rename-sheet race at the gate with get-xml guidance', async () => {
       const e = executorFor('Renamed', doc('Renamed'));
 
       const result = await loadWorksheetXml({
@@ -1343,9 +1253,9 @@ describe('loadWorksheetXml (External Client API transport)', () => {
       expect(message).toContain(
         'worksheetName "Renamed" does not match <worksheet name="Old Name"> in the file',
       );
-      expect(message).toContain('with list-worksheets');
+      expect(message).toContain('with get-sheets');
       expect(message).toContain('pass "Old Name" as worksheetName');
-      expect(message).toContain('get-worksheet-xml');
+      expect(message).toContain('get-xml');
       expect(e.applyWorksheetDocument).not.toHaveBeenCalled();
     });
 
@@ -1394,17 +1304,7 @@ describe('loadWorksheetXml (External Client API transport)', () => {
       error: { code: 'ERROR', message: 'Failed', recoverable: false },
     };
     const mockExecutor = makeExecutorMock({
-      // Route-missing list defers to the whole-workbook path, where the fetch below fails.
-      listWorksheets: vi.fn().mockResolvedValue(
-        Err({
-          type: 'command-failed',
-          error: {
-            code: 'not-found',
-            message: 'No route matches GET /v0/workbook/worksheets',
-            recoverable: false,
-          },
-        }),
-      ),
+      listWorksheets: vi.fn().mockResolvedValue(Err(error)),
       getWorkbookDocument: vi.fn().mockResolvedValue(Err(error)),
     });
 
@@ -1793,7 +1693,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
       );
     const executor = makeExecutorMock({
       desktopInstanceId: 'inst-test',
-      desktopApiVersion: '0.2.16',
       listWorksheets: vi
         .fn()
         .mockResolvedValue(Ok({ worksheets: [{ id: worksheetId, name: worksheetName }] })),
@@ -1841,7 +1740,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
       );
     const executor = makeExecutorMock({
       desktopInstanceId: 'inst-test',
-      desktopApiVersion: '0.2.16',
       getWorkbookDocument: vi.fn().mockResolvedValue(
         Ok({
           xml: liveWorkbook(['Sheet 1']),
@@ -1896,7 +1794,6 @@ describe('loadWorksheetXml (External Client API transport)', () => {
       );
     const executor = makeExecutorMock({
       desktopInstanceId: 'inst-build',
-      desktopApiVersion: '0.2.16',
       getWorkbookDocument: vi.fn(async () =>
         Ok({ xml: baseline, applicationVersion: undefined, xsdPayloadVersion: undefined }),
       ),

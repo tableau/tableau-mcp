@@ -8,6 +8,7 @@ import {
   QueryParameter,
 } from '../../../../sdks/tableau/apis/vizqlDataServiceApi.js';
 import VizqlDataServiceMethods from '../../../../sdks/tableau/methods/vizqlDataServiceMethods.js';
+import { isTableCalcField } from './validateFields.js';
 
 export type FieldValidationError = {
   field: string;
@@ -21,18 +22,32 @@ export type ParameterValidationError = {
 
 export type QueryValidationError = FieldValidationError | ParameterValidationError;
 
+export type ReadMetadataOptions = {
+  bypassMetadataCache?: boolean;
+  withNewSession?: boolean;
+};
+
 export async function validateQueryAgainstDatasourceMetadata(
   query: Query,
   vizqlDataServiceMethods: VizqlDataServiceMethods,
   datasource: Datasource,
+  interpretFieldCaptionsAsFieldNames = false,
+  // The caller's cache and session options, so validation reads what the query will see: a stale
+  // cache or session would otherwise reject a field the query can reach.
+  { bypassMetadataCache, withNewSession }: ReadMetadataOptions = {},
 ): Promise<Result<void, QueryValidationError[]>> {
   const validationErrors: QueryValidationError[] = [];
+  const options = {
+    ...(bypassMetadataCache !== undefined && { bypassMetadataCache }),
+    ...(withNewSession !== undefined && { withNewSession }),
+  };
 
   try {
     const readMetadataResult = await vizqlDataServiceMethods.readMetadata({
       datasource: {
         datasourceLuid: datasource.datasourceLuid,
       },
+      ...(Object.keys(options).length > 0 && { options }),
     });
 
     if (readMetadataResult.isErr() || !readMetadataResult.value.data) {
@@ -44,6 +59,7 @@ export async function validateQueryAgainstDatasourceMetadata(
       query.fields,
       readMetadataResult.value,
       validationErrors,
+      interpretFieldCaptionsAsFieldNames,
     );
 
     if (query.parameters) {
@@ -51,6 +67,7 @@ export async function validateQueryAgainstDatasourceMetadata(
         query.parameters,
         readMetadataResult.value,
         validationErrors,
+        interpretFieldCaptionsAsFieldNames,
       );
     }
   } catch {
@@ -69,13 +86,16 @@ export function validateFieldsAgainstDatasourceMetadata(
   fields: Query['fields'],
   datasourceMetadata: MetadataResponse,
   validationErrors: QueryValidationError[],
+  interpretFieldCaptionsAsFieldNames = false,
 ): void {
   for (const field of fields) {
     // Validate bin fields.
     if ('binSize' in field) {
       // The bin size property is only for new bin fields created as part of the query, it can not be used to override preexisting bin fields.
       const preexistingBinField = datasourceMetadata.data?.find(
-        (f) => f.fieldCaption === field.fieldCaption && f.columnClass === 'BIN',
+        (f) =>
+          (interpretFieldCaptionsAsFieldNames ? f.fieldName : f.fieldCaption) ===
+            field.fieldCaption && f.columnClass === 'BIN',
       );
 
       if (preexistingBinField) {
@@ -88,7 +108,11 @@ export function validateFieldsAgainstDatasourceMetadata(
 
       // In order to create a new bin field, the query must also have the corresponding measure field.
       const measureField = fields.find(
-        (f) => f.fieldCaption === field.fieldCaption && 'function' in f && f.function,
+        (f) =>
+          f.fieldCaption === field.fieldCaption &&
+          !isTableCalcField(f) &&
+          'function' in f &&
+          f.function,
       );
 
       if (!measureField) {
@@ -102,7 +126,8 @@ export function validateFieldsAgainstDatasourceMetadata(
     }
 
     const matchingField = datasourceMetadata.data?.find(
-      (f) => f.fieldCaption === field.fieldCaption,
+      (f) =>
+        (interpretFieldCaptionsAsFieldNames ? f.fieldName : f.fieldCaption) === field.fieldCaption,
     );
 
     // Field must exist in the datasource metadata, unless it's a custom calculation.
@@ -131,7 +156,8 @@ export function validateFieldsAgainstDatasourceMetadata(
     }
 
     // For measure fields, validate that the function applied is valid given the field's data type.
-    if ('function' in field) {
+    // A table calc on a datasource table calc field has no function.
+    if ('function' in field && field.function) {
       switch (matchingField.dataType) {
         case 'INTEGER':
         case 'REAL':
@@ -193,10 +219,13 @@ export function validateParametersAgainstDatasourceMetadata(
   parameters: QueryParameter[],
   datasourceMetadata: MetadataResponse,
   validationErrors: QueryValidationError[],
+  interpretFieldCaptionsAsFieldNames = false,
 ): void {
   for (const parameter of parameters) {
     const matchingParameter = datasourceMetadata.extraData?.parameters?.find(
-      (p) => p.parameterCaption === parameter.parameterCaption,
+      (p) =>
+        (interpretFieldCaptionsAsFieldNames ? p.parameterName : p.parameterCaption) ===
+        parameter.parameterCaption,
     );
 
     // Parameters used in the query must exist in the datasource metadata.

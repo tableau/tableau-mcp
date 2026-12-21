@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { resolve } from 'path';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
@@ -23,8 +23,9 @@ import {
   CONTAINED_CACHE_READ_ISSUE,
   CONTAINED_CACHE_WRITE_ISSUE,
   getCacheDir,
-  isWithinCacheDir,
+  isLexicallyWithinCacheDir,
   readContainedCacheTextFile,
+  unsafeFileReasonLine,
   writeContainedCacheTextFile,
 } from './cachePath.js';
 
@@ -87,7 +88,7 @@ export const getWriteCachedXmlTool = (
           const absolutePath = resolve(filePath);
           const cacheDir = getCacheDir();
 
-          if (!isWithinCacheDir(absolutePath, cacheDir)) {
+          if (!isLexicallyWithinCacheDir(absolutePath, cacheDir)) {
             return new ArgsValidationError(
               `Security error: file path must be within cache directory.\n\nCache directory: ${cacheDir}\nRequested: ${absolutePath}`,
             ).toErr();
@@ -157,7 +158,7 @@ export const getWriteCachedXmlTool = (
                 containedRead.issue === CONTAINED_CACHE_READ_ISSUE.unsafeFile)
             ) {
               return new ArgsValidationError(
-                `Security error: file path must resolve to a regular file within the cache directory.\n\nCache directory: ${cacheDir}\nRequested: ${absolutePath}`,
+                `Security error: file path must resolve to a regular file within the cache directory.\n\nCache directory: ${cacheDir}\nRequested: ${absolutePath}${unsafeFileReasonLine(containedRead)}`,
               ).toErr();
             }
             if (!containedRead.ok) {
@@ -168,7 +169,7 @@ export const getWriteCachedXmlTool = (
             if (spliced === null) {
               return new ArgsValidationError(
                 `No <${selectorTag} name="${selectorName}"> element found in ${filePath}; nothing was written. ` +
-                  `The selector is the plain ${selectorTag} name (A & B), not the XML-escaped form from the raw file (A &amp; B); use list-${selectorTag}s to get exact names.`,
+                  `The selector is the plain ${selectorTag} name (A & B), not the XML-escaped form from the raw file (A &amp; B); use get-sheets to get exact names.`,
               ).toErr();
             }
             contentToWrite = spliced;
@@ -189,7 +190,7 @@ export const getWriteCachedXmlTool = (
               writeResult.issue === CONTAINED_CACHE_WRITE_ISSUE.unsafeFile)
           ) {
             return new ArgsValidationError(
-              `Security error: file path must resolve to a regular file within the cache directory.\n\nCache directory: ${cacheDir}\nRequested: ${absolutePath}`,
+              `Security error: file path must resolve to a regular file within the cache directory.\n\nCache directory: ${cacheDir}\nRequested: ${absolutePath}${unsafeFileReasonLine(writeResult)}`,
             ).toErr();
           }
           if (!writeResult.ok) {
@@ -197,7 +198,7 @@ export const getWriteCachedXmlTool = (
           }
           return new Ok({
             filePath,
-            bytes: contentToWrite.length,
+            bytes: Buffer.byteLength(contentToWrite, 'utf8'),
             spliced: selectorTag !== undefined,
           });
         },

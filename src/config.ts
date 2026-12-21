@@ -46,6 +46,7 @@ export class Config extends BaseConfig {
   server: string;
   sslKey: string;
   sslCert: string;
+  httpHost: string;
   httpPort: number;
   corsOriginConfig: CorsOptions['origin'];
   siteName: string;
@@ -100,9 +101,17 @@ export class Config extends BaseConfig {
   breakGlassDisableGlobally: boolean;
   adminToolsEnabled: boolean;
   pendingDeletionMaxAgeDays: number;
+  // HITL confirmation-token signing secrets (SignedTokenEvidence). Raw values; length is validated at
+  // startup by initializeConfirmationTokenKeys (webRuntime). NEVER log these.
+  mutationTokenSecret: string;
+  mutationTokenSecretPrevious: string;
   flowReadToolsEnabled: boolean | undefined;
   flowWriteToolsEnabled: boolean | undefined;
+  knowledgeToolsEnabled: boolean | undefined;
+  knowledgeWriteToolsEnabled: boolean | undefined;
+  tableauAgentToolsEnabled: boolean | undefined;
   insightsToolsEnabled: boolean;
+  enableScopeGroupings: boolean;
   cspAllowedDomains: string[];
   bucketS3: {
     enabled: boolean;
@@ -123,6 +132,7 @@ export class Config extends BaseConfig {
       TRANSPORT: transport,
       SSL_KEY: sslKey,
       SSL_CERT: sslCert,
+      HTTP_HOST: httpHost,
       HTTP_PORT_ENV_VAR_NAME: httpPortEnvVarName,
       CORS_ORIGIN_CONFIG: corsOriginConfig,
       PAT_NAME: patName,
@@ -161,6 +171,7 @@ export class Config extends BaseConfig {
       OAUTH_CLIENT_ID_SECRET_PAIRS: oauthClientIdSecretPairs,
       OAUTH_CIMD_DNS_SERVERS: dnsServers,
       ADVERTISE_API_SCOPES: advertiseApiScopes,
+      ENABLE_SCOPE_GROUPINGS: enableScopeGroupings,
       OAUTH_AUTHORIZATION_CODE_TIMEOUT_MS: authzCodeTimeoutMs,
       OAUTH_ACCESS_TOKEN_TIMEOUT_MS: accessTokenTimeoutMs,
       OAUTH_REFRESH_TOKEN_TIMEOUT_MS: refreshTokenTimeoutMs,
@@ -179,8 +190,13 @@ export class Config extends BaseConfig {
       BREAK_GLASS_DISABLE_GLOBALLY: breakGlassDisableGlobally,
       ADMIN_TOOLS_ENABLED: adminToolsEnabled,
       PENDING_DELETION_MAX_AGE_DAYS: pendingDeletionMaxAgeDays,
+      MUTATION_TOKEN_SECRET: mutationTokenSecret,
+      MUTATION_TOKEN_SECRET_PREVIOUS: mutationTokenSecretPrevious,
       FLOW_READ_TOOLS_ENABLED: flowReadToolsEnabled,
       FLOW_WRITE_TOOLS_ENABLED: flowWriteToolsEnabled,
+      KNOWLEDGE_TOOLS_ENABLED: knowledgeToolsEnabled,
+      KNOWLEDGE_WRITE_TOOLS_ENABLED: knowledgeWriteToolsEnabled,
+      TABLEAU_AGENT_TOOLS_ENABLED: tableauAgentToolsEnabled,
       INSIGHTS_TOOLS_ENABLED: insightsToolsEnabled,
       CSP_ALLOWED_DOMAINS: cspAllowedDomains,
       MCP_S3_BUCKET: bucketS3Bucket,
@@ -195,6 +211,8 @@ export class Config extends BaseConfig {
 
     this.sslKey = sslKey?.trim() ?? '';
     this.sslCert = sslCert?.trim() ?? '';
+    // Empty means listen on all interfaces (the Node default).
+    this.httpHost = httpHost?.trim() ?? '';
     this.httpPort = parseNumber(cleansedVars[httpPortEnvVarName?.trim() || 'PORT'], {
       defaultValue: 3927,
       minValue: 1,
@@ -404,12 +422,22 @@ export class Config extends BaseConfig {
         maxValue: PENDING_DELETION_MAX_AGE_DAYS_MAX,
       }),
     );
+    // Trimmed: a trailing newline from a mounted secret file (or stray whitespace) must not change
+    // the HKDF input, or replicas configured "with the same secret" would silently disagree.
+    this.mutationTokenSecret = mutationTokenSecret?.trim() ?? '';
+    this.mutationTokenSecretPrevious = mutationTokenSecretPrevious?.trim() ?? '';
     this.flowReadToolsEnabled = parseOptionalBoolean(flowReadToolsEnabled);
     this.flowWriteToolsEnabled = parseOptionalBoolean(flowWriteToolsEnabled);
+    this.knowledgeToolsEnabled = parseOptionalBoolean(knowledgeToolsEnabled);
+    this.knowledgeWriteToolsEnabled = parseOptionalBoolean(knowledgeWriteToolsEnabled);
+    // Tableau Agent tools also need the tableau-agent-tools flag: TABLEAU_AGENT_TOOLS_ENABLED can
+    // only turn them off. See isTableauAgentToolsEnabled.
+    this.tableauAgentToolsEnabled = parseOptionalBoolean(tableauAgentToolsEnabled);
     // Insight-cards tools (generate-insight-cards) are gated off by default while
     // the insights rollout is staged (keeps hosts like Slackbot stable); set
     // INSIGHTS_TOOLS_ENABLED=true to register them.
     this.insightsToolsEnabled = insightsToolsEnabled === 'true';
+    this.enableScopeGroupings = enableScopeGroupings === 'true';
 
     // S3 offload: when MCP_S3_BUCKET is set, view-image and view-data tools
     // upload the payload (rendered image or CSV) to S3 and return a short-lived

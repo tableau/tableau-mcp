@@ -1,13 +1,9 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import type { ExecuteCommandWarning } from '../../../desktop/externalApi/executorTypes.js';
-import {
-  endpointNotInThisBuild,
-  isRouteMissing,
-  resolveItemByNameOrId,
-} from '../../../desktop/externalApi/toolUtils.js';
+import { resolveItemByNameOrId } from '../../../desktop/externalApi/toolUtils.js';
 import { resolveSession } from '../../../desktop/session/sessionResolution.js';
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { DesktopCommandExecutionError } from '../../../errors/mcpToolError.desktop.js';
@@ -47,7 +43,7 @@ class ActivateSheetNotFoundError extends McpToolError {
       availableSheets.length > 0
         ? `Available sheets: ${availableSheets.map((name) => `"${name}"`).join(', ')}.`
         : 'The workbook has no activatable worksheets, dashboards, or storyboards.',
-      'Use list-worksheets or list-dashboards to confirm the current names.',
+      'Use get-sheets to confirm the current names.',
     ].join(' ');
     super({
       type: 'sheet-not-found',
@@ -135,9 +131,6 @@ export const getActivateSheetTool = (
           const executor = await extra.getExecutor(sessionResult.value);
           const result = await executor.goToSheet(resolved.value.id, extra.signal);
           if (result.isErr()) {
-            if (isRouteMissing(result.error)) {
-              return endpointNotInThisBuild('activate-sheet').toErr();
-            }
             return new DesktopCommandExecutionError(result.error).toErr();
           }
 

@@ -1,24 +1,45 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+vi.mock('./skills/repository.js', () => ({
+  fetchSkillFiles: vi.fn(async () => [
+    {
+      directoryName: 'fixture',
+      files: new Map([
+        ['SKILL.md', Buffer.from('---\nname: fixture\ndescription: Test skill\n---\n')],
+      ]),
+    },
+  ]),
+}));
+
+import { McpServer, type ServerContext } from '@modelcontextprotocol/server';
 import type { MockedFunction } from 'vitest';
 
 import features from '../features.json';
 import { ServiceUnavailableError } from './errors/mcpToolError.js';
 import * as logger from './logging/logger.js';
 import { SiteRole } from './sdks/tableau/types/user.js';
-import { buildWebInstructions, serverName, WebMcpServer } from './server.web.js';
+import {
+  buildWebInstructions,
+  serverName,
+  WebMcpServer,
+  type WebToolRegistrationCallback,
+} from './server.web.js';
 import { ClientCapabilitiesWithUiExtension } from './server/mcpUiCapability.js';
 import { TableauAuthInfo } from './server/oauth/schemas.js';
-import { getConditionApiScopesForTool } from './server/oauth/scopes.js';
+import {
+  getConditionApiScopesForTool,
+  getRequiredApiScopesForTool,
+  getRequiredMcpScopesForTool,
+  MCP_WILDCARD_SCOPE,
+} from './server/oauth/scopes.js';
+import { resetSkillRegistry } from './skills/registry.js';
+import { fetchSkillFiles } from './skills/repository.js';
 import { stubDefaultEnvVars, testProductVersion } from './testShared.js';
-import { exportedForTesting } from './tools/web/datasources/listDatasources.js';
+import { toStandardSchema } from './tools/toolContext.js';
 import { getInspectKnowledgeContextTool } from './tools/web/knowledge/inspectKnowledgeContext.js';
 import { getManageKnowledgeContextTool } from './tools/web/knowledge/manageKnowledgeContext.js';
 import { getQueryKnowledgeContextTool } from './tools/web/knowledge/queryKnowledgeContext.js';
 import { getQueryDatasourceTool } from './tools/web/queryDatasource/queryDatasource.js';
 import { REGISTRATION_CONDITION_API_SCOPES } from './tools/web/registrationConditions.js';
 import { WebTool } from './tools/web/tool.js';
-import { TableauWebToolCallback } from './tools/web/toolContext.js';
-import { getMockRequestHandlerExtra } from './tools/web/toolContext.mock.js';
 import { webToolGroups, WebToolName, webToolNames } from './tools/web/toolName.js';
 import { webToolFactories } from './tools/web/tools.js';
 import invariant from './utils/invariant.js';
@@ -58,6 +79,19 @@ vi.mock('./features/init.js', () => ({
   getFeatureGate: vi.fn(() => mocks.mockFeatureGate),
 }));
 
+// No group ships yet, so the group tests run against a stand-in.
+vi.mock('./server/oauth/groupScopes.js', () => ({
+  GROUP_SCOPES: {
+    'tableau:test_group:all': [
+      'tableau:content:read',
+      'tableau:insight_definitions_metrics:read',
+      'tableau:insight_metrics:read',
+      'tableau:insights:read',
+      'tableau:permissions:read',
+    ],
+  },
+}));
+
 vi.mock('fs/promises', () => ({
   readFile: (...args: any[]) => mocks.mockReadFile(...args),
 }));
@@ -85,6 +119,20 @@ vi.mock('./tools/web/registrationConditions.js', async (importOriginal) => {
 
 // Auto-mock the telemetry logger so the registration-time warning is captured as a spy call.
 vi.mock('./logging/logger.js');
+
+// The v2 context a registered tool callback receives.
+function getMockServerContext(): ServerContext {
+  return {
+    sessionId: 'test-session',
+    mcpReq: {
+      id: 2,
+      signal: new AbortController().signal,
+      _meta: undefined,
+      notify: vi.fn(),
+      send: vi.fn(),
+    },
+  } as unknown as ServerContext;
+}
 
 describe('server', () => {
   beforeEach(() => {
@@ -156,6 +204,8 @@ describe('server', () => {
       callback: vi.fn().mockResolvedValue({ content: [] }),
       disabled: false,
       requiredApiScopes: [],
+      requiredMcpScopes: [],
+      requiredConditionApiScopes: [],
       minRequiredRole: SiteRole.VIEWER,
       registrationConditions: [],
       logAndExecute: vi.fn(),
@@ -184,7 +234,7 @@ describe('server', () => {
         {
           title: await Provider.from(tool.title),
           description: await Provider.from(tool.description),
-          inputSchema: await Provider.from(tool.paramsSchema),
+          inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
           annotations: await Provider.from(tool.annotations),
         },
         expect.any(Function),
@@ -213,6 +263,11 @@ describe('server', () => {
       ].sort();
       const mapScopes = [...getConditionApiScopesForTool(tool.name)].sort();
       expect(mapScopes, `condition scope mismatch for ${tool.name}`).toEqual(expectedScopes);
+      // The instance field (used by scope-based tool omission) must carry the same probe scopes.
+      expect(
+        [...tool.requiredConditionApiScopes].sort(),
+        `requiredConditionApiScopes mismatch for ${tool.name}`,
+      ).toEqual(expectedScopes);
     }
   });
 
@@ -240,6 +295,43 @@ describe('server', () => {
     expect(server.mcpServer.server.registerCapabilities).not.toHaveBeenCalled();
   });
 
+  it('registers tools without starting a skills download', async () => {
+    resetSkillRegistry();
+    vi.mocked(fetchSkillFiles).mockClear();
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'skills-over-mcp',
+    );
+    const server = getServer();
+    await server.registerTools();
+    expect(server.mcpServer.registerTool).toHaveBeenCalled();
+    expect(fetchSkillFiles).not.toHaveBeenCalled();
+  });
+
+  it('keeps Tableau tools available when the public skills repository cannot be loaded', async () => {
+    resetSkillRegistry();
+    vi.mocked(fetchSkillFiles).mockRejectedValueOnce(new Error('Repository unavailable'));
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'skills-over-mcp',
+    );
+    const server = getServer();
+    try {
+      await expect(server.registerTools()).resolves.toBeUndefined();
+      expect(server.mcpServer.registerTool).toHaveBeenCalledWith(
+        'list-workbooks',
+        expect.anything(),
+        expect.any(Function),
+      );
+      const call = vi
+        .mocked(server.mcpServer.server.setRequestHandler)
+        .mock.calls.find(([method]) => method === 'skills/list');
+      expect(call).toBeDefined();
+      const handler = call![2] as (params: unknown) => Promise<unknown>;
+      await expect(handler({})).rejects.toThrow('Skills repository unavailable.');
+    } finally {
+      resetSkillRegistry();
+    }
+  });
+
   const adminPromptNamesInInstructions = [
     'stale-content-cleanup-inform',
     'stale-content-cleanup-apply',
@@ -255,8 +347,7 @@ describe('server', () => {
     vi.mocked(McpServer).mockClear();
     const server = getServer();
     const constructorOptions = vi.mocked(McpServer).mock.calls[0]?.[1] as
-      | { instructions?: string }
-      | undefined;
+      { instructions?: string } | undefined;
     const sdkServer = server.mcpServer.server as unknown as { _instructions?: string };
     sdkServer._instructions = constructorOptions?.instructions;
     await server.registerTools();
@@ -294,6 +385,18 @@ describe('server', () => {
       expect(instructions).toContain('site-administration capabilities');
       expect(instructions).toContain('general admin/site-health');
       expect(instructions).toContain('query-admin-insights');
+      // Every query-admin-insights kind must be named with its routing gloss so the model can map
+      // intent to a kind (W-23757366). Assert kind+gloss, not the bare kind: bare kinds collide
+      // with other substrings (e.g. 'stale-content' is inside 'stale-content-cleanup-inform').
+      for (const kindRouting of [
+        'ts-events audit events',
+        'ts-users logins/last access',
+        'site-content metadata/size',
+        'job-performance refresh history',
+        'stale-content stale report',
+      ]) {
+        expect(instructions).toContain(kindRouting);
+      }
       // Every packaged admin prompt must be named by its exact invokable identifier so a fresh
       // session can discover and correctly invoke it without any external doc-feeding (W-23757369).
       // These names are kept in lockstep with the registered prompts in src/prompts/index.ts.
@@ -400,7 +503,7 @@ describe('server', () => {
         vi.stubEnv('MCP_S3_BUCKET', s3 ? 'publish-uploads' : '');
         vi.stubEnv('INCLUDE_TOOLS', publishingNames.join(','));
         mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
-          (featureName: string) => featureName === 'authoring-tools',
+          (featureName: string) => featureName === 'datasource-authoring',
         );
         const server = getServer();
         await server.registerTools(auth);
@@ -410,6 +513,345 @@ describe('server', () => {
         expect(registered.sort()).toEqual([...publishingNames].sort());
       },
     );
+  });
+
+  describe('scope omission', () => {
+    const bearerAuth: TableauAuthInfo = {
+      type: 'Bearer',
+      username: 'user@example.com',
+      userId: 'test-user-id',
+      server: 'https://tableau.example.com',
+      siteId: 'test-site-id',
+      siteName: 'test-site',
+      raw: 'test-token',
+    };
+    // list-datasources and query-datasource share MCP scope tableau:mcp:datasource:read; their API
+    // scopes differ (query-datasource additionally needs viz_data_service:read), so a grant scoped to
+    // list-datasources' API scopes covers list-datasources but not query-datasource.
+    const mcpScopes = (tool: WebToolName): string[] => [...getRequiredMcpScopesForTool(tool)];
+    const apiScopes = (tool: WebToolName): string[] => [...getRequiredApiScopesForTool(tool)];
+    const allScopes = (tool: WebToolName): string[] => [...mcpScopes(tool), ...apiScopes(tool)];
+    const registeredNames = (server: WebMcpServer): string[] =>
+      vi.mocked(server.mcpServer.registerTool).mock.calls.map((call) => call[0]);
+
+    beforeEach(() => {
+      vi.stubEnv('INCLUDE_TOOLS', 'list-datasources,query-datasource');
+    });
+
+    it('omits a tool whose required API scope is not granted', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      const server = getServer();
+      // Covers list-datasources (MCP + API) and query-datasource's shared MCP scope, but not its
+      // viz_data_service:read API scope.
+      await server.registerTools(bearerAuth, allScopes('list-datasources'));
+      const registered = registeredNames(server);
+      expect(registered).toContain('list-datasources');
+      expect(registered).not.toContain('query-datasource');
+    });
+
+    it('omits a tool whose required MCP scope is not granted, even when its API scopes are', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      const server = getServer();
+      // All API scopes for both tools, but NOT the shared tableau:mcp:datasource:read MCP scope.
+      await server.registerTools(bearerAuth, [
+        ...apiScopes('list-datasources'),
+        ...apiScopes('query-datasource'),
+      ]);
+      const registered = registeredNames(server);
+      expect(registered).not.toContain('list-datasources');
+      expect(registered).not.toContain('query-datasource');
+    });
+
+    it('registers a tool when the grant covers all of its required MCP and API scopes', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      const server = getServer();
+      await server.registerTools(bearerAuth, [
+        ...allScopes('list-datasources'),
+        ...allScopes('query-datasource'),
+      ]);
+      const registered = registeredNames(server);
+      expect(registered).toContain('list-datasources');
+      expect(registered).toContain('query-datasource');
+    });
+
+    it('registers a tool whose optional API scope is not granted (optional scopes never gate registration)', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      vi.stubEnv('INCLUDE_TOOLS', 'publish-workbook');
+      const server = getServer();
+      // publish-workbook declares tableau:permissions:read as an OPTIONAL api scope (read by a
+      // separate REST session after publishing). The grant of everything it REQUIRES does not carry
+      // that scope...
+      const grant = allScopes('publish-workbook');
+      expect(grant).not.toContain('tableau:permissions:read');
+      // ...and the tool must still register: optional scopes are advertised, never required, so a
+      // token missing one never causes omission.
+      await server.registerTools(bearerAuth, grant);
+      expect(registeredNames(server)).toContain('publish-workbook');
+    });
+
+    it('treats the MCP wildcard as granting every MCP scope, but not API scopes', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+        (featureName: string) => featureName === 'mcp-wildcard-scope',
+      );
+      const server = getServer();
+      // The wildcard covers both tools' shared MCP scope; only list-datasources' API scopes are granted.
+      await server.registerTools(bearerAuth, [
+        MCP_WILDCARD_SCOPE,
+        ...apiScopes('list-datasources'),
+      ]);
+      const registered = registeredNames(server);
+      expect(registered).toContain('list-datasources');
+      expect(registered).not.toContain('query-datasource');
+    });
+
+    it('does not treat the MCP wildcard as granting MCP scopes when the mcp-wildcard-scope flag is off', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      const server = getServer();
+      await server.registerTools(bearerAuth, [
+        MCP_WILDCARD_SCOPE,
+        ...apiScopes('list-datasources'),
+      ]);
+      const registered = registeredNames(server);
+      expect(registered).not.toContain('list-datasources');
+      expect(registered).not.toContain('query-datasource');
+    });
+
+    describe('with a group scope granted', () => {
+      // list-pulse-metrics-from-metric-ids needs only API scopes inside the group; query-datasource
+      // also needs viz_data_service:read, which is outside it.
+      const grant = [
+        'tableau:mcp:pulse:read',
+        'tableau:mcp:datasource:read',
+        'tableau:test_group:all',
+        'tableau:mcp_site_settings:read',
+      ];
+
+      beforeEach(() => {
+        vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+        vi.stubEnv('INCLUDE_TOOLS', 'list-pulse-metrics-from-metric-ids,query-datasource');
+      });
+
+      it('treats a group scope as granting its member API scopes', async () => {
+        mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+          (featureName: string) => featureName === 'scope-groupings',
+        );
+        const server = getServer();
+        await server.registerTools(bearerAuth, grant);
+        const registered = registeredNames(server);
+        expect(registered).toContain('list-pulse-metrics-from-metric-ids');
+        expect(registered).not.toContain('query-datasource');
+      });
+
+      it('does not treat a group scope as granting its members when scope groupings are off', async () => {
+        const server = getServer();
+        await server.registerTools(bearerAuth, grant);
+        expect(registeredNames(server)).not.toContain('list-pulse-metrics-from-metric-ids');
+      });
+    });
+
+    it('omits nothing when no explicit scope grant is present (e.g. PAT, stdio, passthrough)', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      const server = getServer();
+      // No grantedScopes argument: the grant is unknown, so assume full access.
+      await server.registerTools(bearerAuth);
+      const registered = registeredNames(server);
+      expect(registered).toContain('list-datasources');
+      expect(registered).toContain('query-datasource');
+    });
+
+    it('omits nothing when enforceScopes is off, even for a non-empty grant with no MCP scopes', async () => {
+      // enforceScopes off: the operator opted out of scope-based access control, so the grant is not
+      // an authoritative authorization signal. A caller can still present a non-empty grant that carries
+      // only API scopes and no MCP scopes (here, just tableau:mcp_site_settings:read) — which must NOT
+      // omit every tool. The MCP check passes because requiredMcpScopes is [] when enforcement is off
+      // (getRequiredMcpScopesForTool); the API check is gated off explicitly. Mirrors request-time
+      // enforcement (authMiddleware).
+      vi.stubEnv('OAUTH_DISABLE_SCOPES', 'true');
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      const server = getServer();
+      await server.registerTools(bearerAuth, ['tableau:mcp_site_settings:read']);
+      const registered = registeredNames(server);
+      expect(registered).toContain('list-datasources');
+      expect(registered).toContain('query-datasource');
+    });
+
+    it('omits nothing and adds no missing-scopes note with a full grant', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      const server = getServer();
+      await server.registerTools(bearerAuth, [
+        ...allScopes('list-datasources'),
+        ...allScopes('query-datasource'),
+      ]);
+      const registered = registeredNames(server);
+      expect(registered).toContain('list-datasources');
+      expect(registered).toContain('query-datasource');
+      expect(getInstructions(server)).not.toContain("doesn't include access to these tools");
+    });
+
+    it('omits unusable tools and adds the missing-scopes note with a subset grant', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      const server = getServer();
+      // Covers list-datasources fully but not query-datasource's extra viz_data_service:read scope.
+      await server.registerTools(bearerAuth, allScopes('list-datasources'));
+      const registered = registeredNames(server);
+      expect(registered).toContain('list-datasources');
+      expect(registered).not.toContain('query-datasource');
+      expect(getInstructions(server)).toContain("doesn't include access to these tools");
+    });
+
+    it('still enforces MCP scopes but not API scopes when API scopes are not advertised', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'false');
+      const server = getServer();
+      // Only the shared MCP scope, no API scopes at all: both tools register because the API scope
+      // check is skipped when API scopes are not advertised.
+      await server.registerTools(bearerAuth, mcpScopes('list-datasources'));
+      const registered = registeredNames(server);
+      expect(registered).toContain('list-datasources');
+      expect(registered).toContain('query-datasource');
+    });
+
+    it('adds an initialization note when tools are omitted for missing scopes', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      vi.mocked(McpServer).mockClear();
+      const server = getServer();
+      const constructorOptions = vi.mocked(McpServer).mock.calls[0]?.[1] as
+        { instructions?: string } | undefined;
+      const sdkServer = server.mcpServer.server as unknown as { _instructions?: string };
+      sdkServer._instructions = constructorOptions?.instructions;
+      await server.registerTools(bearerAuth, allScopes('list-datasources'));
+      expect(sdkServer._instructions).toContain("doesn't include access to these tools");
+      expect(sdkServer._instructions).toContain('reconnect Tableau');
+    });
+
+    it('names omitted tools neutrally in the initialize instructions', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      vi.stubEnv('INCLUDE_TOOLS', 'list-datasources,query-datasource');
+      const server = getServer();
+      // Subset grant covers list-datasources but not query-datasource (its extra viz_data_service:read
+      // scope), so only query-datasource is named.
+      await server.registerTools(bearerAuth, allScopes('list-datasources'));
+      const instructions = getInstructions(server);
+      expect(instructions).toContain("doesn't include access to these tools: query-datasource.");
+      // Neutral: no imperative that misfires for a deliberately-limited connection.
+      expect(instructions).not.toContain('you must');
+      // Internal plumbing must never leak into user copy.
+      expect(instructions).not.toMatch(/tableau:mcp:/);
+    });
+
+    it('adds no scope-omission note when nothing is omitted for scopes', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      const server = getServer();
+      await server.registerTools(bearerAuth, [
+        ...allScopes('list-datasources'),
+        ...allScopes('query-datasource'),
+      ]);
+      expect(getInstructions(server)).not.toContain("doesn't include access to these tools");
+    });
+
+    it('read-only grant registers the read tool and omits the write tool (G6, ADVERTISE_API_SCOPES=true)', async () => {
+      // Regression guard: a read-only token lists read tools but not write tools. download-workbook is
+      // read; publish-workbook is write. Grant covers the reader (incl. its API scopes) + mandatory,
+      // but not the writer's scopes — so the writer is omitted at registration.
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      vi.stubEnv('INCLUDE_TOOLS', 'download-workbook,publish-workbook');
+      const server = getServer();
+      await server.registerTools(bearerAuth, [
+        ...allScopes('download-workbook'),
+        'tableau:mcp_site_settings:read',
+      ]);
+      const registered = registeredNames(server);
+      expect(registered).toContain('download-workbook');
+      expect(registered).not.toContain('publish-workbook');
+      expect(getInstructions(server)).toContain("doesn't include access to these tools");
+    });
+
+    it('omits run-flow with the reconnect note for a main-era grant lacking tableau:flow_runs:read (W-25002517)', async () => {
+      // run-flow's signed confirmation token hashes the flow's newest runs into its pre-state, so the
+      // tool now requires tableau:flow_runs:read. A token consented before that change holds run-flow's
+      // old scope set; under subset mode the tool must be omitted (not registered and then 403 on
+      // every call) and the session told to reconnect.
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true');
+      vi.stubEnv('FLOW_WRITE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('INCLUDE_TOOLS', 'run-flow,cancel-flow-run');
+      expect(apiScopes('run-flow')).toContain('tableau:flow_runs:read');
+      const mainEraRunFlowGrant = allScopes('run-flow').filter(
+        (scope) => scope !== 'tableau:flow_runs:read',
+      );
+      const server = getServer();
+
+      await server.registerTools(bearerAuth, [
+        ...mainEraRunFlowGrant,
+        ...allScopes('cancel-flow-run'),
+      ]);
+
+      const registered = registeredNames(server);
+      expect(registered).not.toContain('run-flow');
+      expect(registered).toContain('cancel-flow-run');
+      const instructions = getInstructions(server);
+      expect(instructions).toContain("doesn't include access to these tools: run-flow.");
+      expect(instructions).toContain('reconnect Tableau');
+    });
+
+    it('registers run-flow once the grant includes tableau:flow_runs:read', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      vi.stubEnv('DISABLE_STRICT_SCOPE_MATCH', 'true');
+      vi.stubEnv('FLOW_WRITE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('INCLUDE_TOOLS', 'run-flow');
+      const server = getServer();
+
+      await server.registerTools(bearerAuth, allScopes('run-flow'));
+
+      expect(registeredNames(server)).toContain('run-flow');
+      expect(getInstructions(server)).not.toContain("doesn't include access to these tools");
+    });
+
+    // createMockConditionalTool declares RequiresPulse, whose probe scope is
+    // tableau:insight_definitions_metrics:read (its requiredConditionApiScopes). Its MCP/API scopes
+    // are empty, so only the condition-scope clause can omit it.
+    const probeScope = 'tableau:insight_definitions_metrics:read';
+
+    it('omits a conditional tool when its probe scope is not granted, without running the condition check', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      vi.stubEnv('INCLUDE_TOOLS', 'mock-conditional-tool');
+      const server = getServer();
+      vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockConditionalTool()]);
+
+      // A non-empty grant that omits the probe scope: the tool is hidden up front, so the probe
+      // (which would 4xx and be mislabeled as the feature being absent) never runs.
+      await server.registerTools(bearerAuth, ['tableau:mcp:datasource:read']);
+
+      expect(registeredNames(server)).not.toContain('mock-conditional-tool');
+      expect(mocks.mockCheckRegistrationConditions).not.toHaveBeenCalled();
+      expect(getInstructions(server)).toContain("doesn't include access to these tools");
+    });
+
+    it('does not enforce probe scopes when API scopes are not advertised', async () => {
+      vi.stubEnv('INCLUDE_TOOLS', 'mock-conditional-tool');
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'false');
+      const server = getServer();
+      vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockConditionalTool()]);
+
+      await server.registerTools(bearerAuth, ['tableau:mcp:datasource:read']);
+
+      expect(registeredNames(server)).toContain('mock-conditional-tool');
+      expect(mocks.mockCheckRegistrationConditions).toHaveBeenCalled();
+    });
+
+    it('runs the condition check when the probe scope is granted', async () => {
+      vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+      vi.stubEnv('INCLUDE_TOOLS', 'mock-conditional-tool');
+      mocks.mockCheckRegistrationConditions.mockResolvedValue({ registrationConditionsMet: true });
+      const server = getServer();
+      vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockConditionalTool()]);
+
+      // Probe scope granted: the tool is not pre-omitted, so its availability is decided by the probe.
+      await server.registerTools(bearerAuth, [probeScope]);
+
+      expect(registeredNames(server)).toContain('mock-conditional-tool');
+      expect(mocks.mockCheckRegistrationConditions).toHaveBeenCalled();
+    });
   });
 
   const readFlowToolNames = [
@@ -671,7 +1113,7 @@ describe('server', () => {
       {
         title: await Provider.from(tool.title),
         description: await Provider.from(tool.description),
-        inputSchema: await Provider.from(tool.paramsSchema),
+        inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
         annotations: await Provider.from(tool.annotations),
       },
       expect.any(Function),
@@ -702,7 +1144,7 @@ describe('server', () => {
           {
             title: await Provider.from(tool.title),
             description: await Provider.from(tool.description),
-            inputSchema: await Provider.from(tool.paramsSchema),
+            inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
             annotations: await Provider.from(tool.annotations),
           },
           expect.any(Function),
@@ -732,11 +1174,9 @@ describe('server', () => {
 
     invariant(listDatasourcesRegistration);
     const listDatasourcesCallback =
-      listDatasourcesRegistration[2 /* callback */] as TableauWebToolCallback<
-        Partial<typeof exportedForTesting.listDatasourcesParamsSchema>
-      >;
+      listDatasourcesRegistration[2 /* callback */] as WebToolRegistrationCallback;
 
-    await expect(listDatasourcesCallback({}, getMockRequestHandlerExtra())).rejects.toSatisfy(
+    await expect(listDatasourcesCallback({}, getMockServerContext())).rejects.toSatisfy(
       (error: unknown) =>
         error instanceof ServiceUnavailableError &&
         error.type === 'service-unavailable' &&
@@ -766,7 +1206,7 @@ describe('server', () => {
       {
         title: 'Test App Tool',
         description: 'Test App Tool',
-        inputSchema: {},
+        inputSchema: toStandardSchema({}),
         annotations: {
           title: 'Test App Tool',
           readOnlyHint: true,
@@ -877,20 +1317,29 @@ describe('server', () => {
   it.each([
     {
       clientId: 'https://cursor.com/some/cimd',
+      claudeFlag: false,
       expectedRenderable: true,
       registration: 'app',
     },
     {
       clientId: 'https://claude.ai/some/cimd',
+      claudeFlag: false,
       expectedRenderable: false,
       registration: 'plain',
     },
+    {
+      clientId: 'https://claude.ai/some/cimd',
+      claudeFlag: true,
+      expectedRenderable: true,
+      registration: 'app',
+    },
   ])(
-    'passes mcpAppToolsRenderable=$expectedRenderable through a lazily registered $registration tool',
-    async ({ clientId, expectedRenderable, registration }) => {
+    'passes mcpAppToolsRenderable=$expectedRenderable through a lazily registered $registration tool (clientId=$clientId, mcp-apps-for-claude=$claudeFlag)',
+    async ({ clientId, claudeFlag, expectedRenderable, registration }) => {
       vi.stubEnv('TOOL_PROFILE', 'combined-lean');
       mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
-        (featureName: string) => featureName === 'mcp-apps',
+        (featureName: string) =>
+          featureName === 'mcp-apps' || (claudeFlag && featureName === 'mcp-apps-for-claude'),
       );
 
       const server = getServer({ clientId, shared: true });
@@ -907,7 +1356,7 @@ describe('server', () => {
               .mocked(server.mcpServer.registerTool)
               .mock.calls.find((call) => call[0] === 'delete-content')?.[2];
       invariant(registeredCallback);
-      await registeredCallback({}, getMockRequestHandlerExtra());
+      await registeredCallback({}, getMockServerContext());
 
       expect(mockAppTool.callback).toHaveBeenCalledWith(
         {},
@@ -971,7 +1420,7 @@ describe('server', () => {
     expect(
       vi
         .mocked(server.mcpServer.registerResource)
-        .mock.calls.some(([name]) => String(name).startsWith('skill://')),
+        .mock.calls.some(([name]) => name === 'public-skills'),
     ).toBe(true);
     expect(vi.mocked(server.mcpServer.registerTool).mock.calls.map((call) => call[0])).toEqual([
       'load-web-tools',
@@ -984,7 +1433,6 @@ describe('server', () => {
 
     async function setup(): Promise<WebMcpServer> {
       vi.stubEnv('TOOL_PROFILE', 'combined-lean');
-      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRoleRequirements);
       const server = getServer({ shared: true });
       await server.registerTools();
       return server;
@@ -1065,9 +1513,6 @@ describe('server', () => {
 
     it('retries a Pulse group after an indeterminate condition probe and registers it once the probe succeeds', async () => {
       const server = await setup();
-      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation((name: string) =>
-        enforceRegistrationConditions(name),
-      );
       mocks.mockCheckRegistrationConditions
         .mockResolvedValueOnce({
           registrationConditionsMet: false,
@@ -1092,9 +1537,6 @@ describe('server', () => {
 
     it('reports a definitive unmet condition as a note and closes the group', async () => {
       const server = await setup();
-      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation((name: string) =>
-        enforceRegistrationConditions(name),
-      );
       mocks.mockCheckRegistrationConditions.mockResolvedValue({
         registrationConditionsMet: false,
         failingCondition: 'RequiresPulse',
@@ -1154,6 +1596,8 @@ describe('server', () => {
       minRequiredRole: SiteRole.SITE_ADMINISTRATOR_EXPLORER,
       registrationConditions: [],
       requiredApiScopes: [],
+      requiredMcpScopes: [],
+      requiredConditionApiScopes: [],
       logAndExecute: vi.fn(),
       notifyInvocation: vi.fn(),
     } as unknown as WebTool<any>;
@@ -1178,19 +1622,13 @@ describe('server', () => {
       minRequiredRole: SiteRole.VIEWER,
       registrationConditions: ['RequiresPulse'],
       requiredApiScopes: [],
+      requiredMcpScopes: [],
+      // The probe scope RequiresPulse needs, so condition-scope omission has something to check.
+      requiredConditionApiScopes: ['tableau:insight_definitions_metrics:read'],
       logAndExecute: vi.fn(),
       notifyInvocation: vi.fn(),
     } as unknown as WebTool<any>;
   }
-
-  // The registration-time role check is gated behind the `enforce-role-requirements` flag. With the
-  // flag ON the tool's minRequiredRole is enforced; with it OFF the check is skipped entirely.
-  const enforceRoleRequirements = (name: string): boolean => name === 'enforce-role-requirements';
-
-  // Companion flag for the registration-conditions check (Pulse etc.). ON enforces a tool's
-  // declared `registrationConditions`; OFF skips the check entirely.
-  const enforceRegistrationConditions = (name: string): boolean =>
-    name === 'enforce-registration-conditions';
 
   it.each([
     ['omits Knowledge tools for an unlicensed user', 'Unlicensed', false, []],
@@ -1247,12 +1685,10 @@ describe('server', () => {
       [],
     ],
   ] as const)('%s', async (_, siteRole, knowledgeAvailable, expectedTools) => {
+    vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', undefined);
+    vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', undefined);
     mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
-      (name: string) =>
-        name === 'knowledge-tools' ||
-        name === 'knowledge-write-tools' ||
-        enforceRoleRequirements(name) ||
-        enforceRegistrationConditions(name),
+      (name: string) => name === 'knowledge-tools' || name === 'knowledge-write-tools',
     );
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue(siteRole);
     mocks.mockCheckRegistrationConditions.mockResolvedValue(
@@ -1281,9 +1717,8 @@ describe('server', () => {
   });
 
   it('omits Knowledge tools when the knowledge-tools feature flag is off', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
-      (name: string) => enforceRoleRequirements(name) || enforceRegistrationConditions(name),
-    );
+    vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', undefined);
+    vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', undefined);
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue(SiteRole.CREATOR);
     mocks.mockCheckRegistrationConditions.mockResolvedValue({ registrationConditionsMet: true });
 
@@ -1300,11 +1735,10 @@ describe('server', () => {
   });
 
   it('registers only Knowledge read tools when the write flag is off', async () => {
+    vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', undefined);
+    vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', undefined);
     mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
-      (name: string) =>
-        name === 'knowledge-tools' ||
-        enforceRoleRequirements(name) ||
-        enforceRegistrationConditions(name),
+      (name: string) => name === 'knowledge-tools',
     );
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue(SiteRole.CREATOR);
     mocks.mockCheckRegistrationConditions.mockResolvedValue({ registrationConditionsMet: true });
@@ -1332,7 +1766,6 @@ describe('server', () => {
   });
 
   it('does not register a tool when the caller ranks below minRequiredRole', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRoleRequirements);
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue('Viewer');
 
     const server = getServer();
@@ -1349,7 +1782,6 @@ describe('server', () => {
   });
 
   it('registers a tool when the caller ranks at or above minRequiredRole', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRoleRequirements);
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue('SiteAdministratorCreator');
 
     const server = getServer();
@@ -1366,7 +1798,6 @@ describe('server', () => {
   });
 
   it('does not register a tool when the caller has no site role (fetch failed)', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRoleRequirements);
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue(undefined);
 
     const server = getServer();
@@ -1382,7 +1813,7 @@ describe('server', () => {
     );
   });
 
-  it('registers a below-rank tool when enforce-role-requirements is off and never fetches the site role', async () => {
+  it('enforces role requirements when all feature flags are disabled', async () => {
     mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(false);
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue('Viewer');
 
@@ -1392,13 +1823,12 @@ describe('server', () => {
 
     await server.registerTools();
 
-    expect(server.mcpServer.registerTool).toHaveBeenCalledWith(
+    expect(server.mcpServer.registerTool).not.toHaveBeenCalledWith(
       'mock-admin-tool',
       expect.anything(),
       expect.any(Function),
     );
-    // The gate short-circuits before the role fetch, so no /users call is issued.
-    expect(mocks.mockGetCurrentUserSiteRole).not.toHaveBeenCalled();
+    expect(mocks.mockGetCurrentUserSiteRole).toHaveBeenCalledTimes(1);
   });
 
   // The SDK emits server-level instructions from `mcpServer.server._instructions` at initialize
@@ -1408,7 +1838,6 @@ describe('server', () => {
   }
 
   it('warns in the connect instructions when a role-gated tool is omitted because the role fetch failed', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRoleRequirements);
     // undefined uniquely signals a failed fetch (a successful low-role fetch returns the role string).
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue(undefined);
 
@@ -1426,8 +1855,102 @@ describe('server', () => {
     expect(getInstructions(server)).toContain('site role could not be determined');
   });
 
+  it('names the omitted tools in the role warning and does not claim retries happened', async () => {
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue(undefined);
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    const instructions = getInstructions(server);
+    expect(instructions).toContain('these tools were omitted from this session: mock-admin-tool');
+    expect(instructions).toContain('likely a transient error');
+    expect(instructions).not.toContain('after multiple attempts');
+  });
+
+  // The admin block must not recommend tools that are not in the session (W-24892243).
+  it('omits the admin guidance when no admin-role tool was registered (role fetch failed)', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue(undefined);
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    const instructions = getInstructions(server);
+    expect(instructions).not.toContain('site-administration capabilities');
+    expect(instructions).not.toContain('Use the query-admin-insights tool');
+    expect(instructions).toContain('site role could not be determined');
+  });
+
+  it('omits the admin guidance for a Viewer (admin tools legitimately omitted)', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue('Viewer');
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    expect(getInstructions(server)).not.toContain('site-administration capabilities');
+  });
+
+  it('keeps the admin guidance without the query-admin-insights sentence when only another admin tool registered', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue('SiteAdministratorCreator');
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    const instructions = getInstructions(server);
+    expect(instructions).toContain('site-administration capabilities');
+    expect(instructions).toContain('Do not require the user to state or re-confirm admin status');
+    expect(instructions).not.toContain('Use the query-admin-insights tool');
+  });
+
+  it('includes the query-admin-insights sentence when that tool registered', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', 'true');
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue('SiteAdministratorCreator');
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([
+      { ...createMockAdminTool(), name: 'query-admin-insights' } as WebTool<any>,
+    ]);
+
+    await server.registerTools();
+
+    const instructions = getInstructions(server);
+    expect(instructions).toContain('site-administration capabilities');
+    expect(instructions).toContain('Use the query-admin-insights tool');
+    // Admin guidance precedes the usage guidance, in that order.
+    expect(instructions.indexOf('Use the query-admin-insights tool')).toBeLessThan(
+      instructions.indexOf('Do not require the user'),
+    );
+  });
+
+  it('does not add admin guidance when admin tools are disabled, even if an admin-role tool registered', async () => {
+    vi.stubEnv('ADMIN_TOOLS_ENABLED', undefined);
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(() => false);
+    mocks.mockGetCurrentUserSiteRole.mockResolvedValue('SiteAdministratorCreator');
+
+    const server = getServer();
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAdminTool()]);
+
+    await server.registerTools();
+
+    expect(server.mcpServer.registerTool).toHaveBeenCalledWith(
+      'mock-admin-tool',
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(getInstructions(server)).not.toContain('site-administration capabilities');
+  });
+
   it('does not warn when the role was fetched but ranks too low (legitimate omission)', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRoleRequirements);
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue('Viewer');
 
     const server = getServer();
@@ -1439,7 +1962,7 @@ describe('server', () => {
     expect(getInstructions(server)).not.toContain('site role could not be determined');
   });
 
-  it('does not warn when enforce-role-requirements is off (no role check, nothing omitted)', async () => {
+  it('warns about role fetch failures when all feature flags are disabled', async () => {
     mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(false);
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue(undefined);
 
@@ -1449,11 +1972,10 @@ describe('server', () => {
 
     await server.registerTools();
 
-    expect(getInstructions(server)).not.toContain('site role could not be determined');
+    expect(getInstructions(server)).toContain('site role could not be determined');
   });
 
   it('registers a Viewer-minimum tool even when the role fetch failed (Viewer is never enforced)', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRoleRequirements);
     // Fetch failed (undefined): an above-Viewer tool would be omitted, but a Viewer minimum is
     // satisfied by every authenticated caller, so enforcement is skipped for it entirely.
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue(undefined);
@@ -1484,7 +2006,6 @@ describe('server', () => {
   }
 
   it('logs a telemetry warning when a role-gated tool is omitted because the role fetch failed', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRoleRequirements);
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue(undefined);
 
     const server = getServer();
@@ -1501,7 +2022,6 @@ describe('server', () => {
   });
 
   it('does not log a telemetry warning when the role was fetched but ranks too low', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRoleRequirements);
     mocks.mockGetCurrentUserSiteRole.mockResolvedValue('Viewer');
 
     const server = getServer();
@@ -1514,7 +2034,6 @@ describe('server', () => {
   });
 
   it('logs a telemetry warning naming the tools omitted for unmet conditions and the failing condition', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRegistrationConditions);
     mocks.mockCheckRegistrationConditions.mockResolvedValue({
       registrationConditionsMet: false,
       failingCondition: 'RequiresPulse',
@@ -1539,7 +2058,6 @@ describe('server', () => {
   });
 
   it('registers a conditional tool when its conditions are met', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRegistrationConditions);
     mocks.mockCheckRegistrationConditions.mockResolvedValue({ registrationConditionsMet: true });
 
     const server = getServer();
@@ -1556,8 +2074,170 @@ describe('server', () => {
     expect(getWarningLogs()).toHaveLength(0);
   });
 
-  it('does not check conditions or warn when enforce-registration-conditions is off', async () => {
+  describe('Knowledge environment overrides', () => {
+    const knowledgeToolNames = [
+      'query-knowledge-context',
+      'inspect-knowledge-context',
+      'manage-knowledge-context',
+    ];
+
+    const knowledgeFlag = (readFlag: boolean, writeFlag: boolean) => (name: string) =>
+      (name === 'knowledge-tools' && readFlag) || (name === 'knowledge-write-tools' && writeFlag);
+
+    async function registerKnowledgeTools(): Promise<{
+      server: WebMcpServer;
+      registered: string[];
+    }> {
+      const server = getServer();
+      vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([
+        getQueryKnowledgeContextTool(server),
+        getInspectKnowledgeContextTool(server),
+        getManageKnowledgeContextTool(server),
+      ]);
+      await server.registerTools();
+      const registered: string[] = vi
+        .mocked(server.mcpServer.registerTool)
+        .mock.calls.map((call) => call[0]);
+      return { server, registered };
+    }
+
+    it.each(
+      [undefined, false, true].flatMap((readEnv) =>
+        [false, true].flatMap((readFlag) =>
+          [undefined, false, true].flatMap((writeEnv) =>
+            [false, true].map((writeFlag) => ({ readEnv, readFlag, writeEnv, writeFlag })),
+          ),
+        ),
+      ),
+    )(
+      'registers Knowledge tools for read env=$readEnv, read FF=$readFlag, write env=$writeEnv, write FF=$writeFlag',
+      async ({ readEnv, readFlag, writeEnv, writeFlag }) => {
+        vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', readEnv?.toString());
+        vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', writeEnv?.toString());
+        mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+          knowledgeFlag(readFlag, writeFlag),
+        );
+
+        const { registered } = await registerKnowledgeTools();
+
+        const readEnabled = readEnv ?? readFlag;
+        const writeEnabled = readEnabled && (writeEnv ?? writeFlag);
+        expect(registered.includes('query-knowledge-context')).toBe(readEnabled);
+        expect(registered.includes('inspect-knowledge-context')).toBe(readEnabled);
+        expect(registered.includes('manage-knowledge-context')).toBe(writeEnabled);
+      },
+    );
+
+    it('registers read tools when KNOWLEDGE_TOOLS_ENABLED=true and the flag is off', async () => {
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', undefined);
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(knowledgeFlag(false, false));
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(registered).toEqual(['query-knowledge-context', 'inspect-knowledge-context']);
+    });
+
+    it('registers no Knowledge tools when KNOWLEDGE_TOOLS_ENABLED=false even with both flags on', async () => {
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'false');
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(knowledgeFlag(true, true));
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(registered).toEqual([]);
+    });
+
+    it('checks Knowledge availability when enabled by the environment with all feature flags disabled', async () => {
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(knowledgeFlag(false, false));
+      mocks.mockCheckRegistrationConditions.mockResolvedValue({ registrationConditionsMet: true });
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(mocks.mockCheckRegistrationConditions).toHaveBeenCalledTimes(3);
+      for (const call of mocks.mockCheckRegistrationConditions.mock.calls) {
+        expect(call[0]).toEqual(['RequiresKnowledge']);
+      }
+      expect(registered).toEqual(knowledgeToolNames);
+      expect(getWarningLogs()).toHaveLength(0);
+    });
+
+    it('omits Knowledge tools with the Knowledge note when KNOWLEDGE_TOOLS_ENABLED=true and the site lacks Knowledge', async () => {
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(knowledgeFlag(false, false));
+      mocks.mockCheckRegistrationConditions.mockResolvedValue({
+        registrationConditionsMet: false,
+        failingCondition: 'RequiresKnowledge',
+      });
+
+      const { server, registered } = await registerKnowledgeTools();
+
+      expect(registered).toEqual([]);
+      expect(getInstructions(server)).toContain(
+        'Tableau Knowledge tools were omitted because they could not be confirmed as available',
+      );
+      expect(getInstructions(server)).toContain(
+        'could not be confirmed as available. The site may not have Tableau Knowledge',
+      );
+      const warnings = getWarningLogs();
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0].message).toContain('RequiresKnowledge');
+      for (const toolName of knowledgeToolNames) {
+        expect(warnings[0].message).toContain(toolName);
+      }
+    });
+
+    it('omits Knowledge tools with the indeterminate warning when KNOWLEDGE_TOOLS_ENABLED=true and the probe fails transiently', async () => {
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(knowledgeFlag(false, false));
+      mocks.mockCheckRegistrationConditions.mockResolvedValue({
+        registrationConditionsMet: false,
+        failingCondition: 'RequiresKnowledge',
+        indeterminate: true,
+      });
+
+      const { server, registered } = await registerKnowledgeTools();
+
+      expect(registered).toEqual([]);
+      expect(getInstructions(server)).toContain(
+        'Tableau Knowledge tools were omitted from this session because their availability could not be confirmed',
+      );
+      expect(getInstructions(server)).not.toContain(
+        'could not be confirmed as available. The site may not have Tableau Knowledge',
+      );
+    });
+
+    it('checks Knowledge availability when enabled by feature flags', async () => {
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', undefined);
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', undefined);
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(knowledgeFlag(true, true));
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(mocks.mockCheckRegistrationConditions).toHaveBeenCalledTimes(3);
+      expect(registered).toEqual(knowledgeToolNames);
+    });
+
+    it('does not check Knowledge availability when KNOWLEDGE_TOOLS_ENABLED=false', async () => {
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'false');
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(knowledgeFlag(true, true));
+
+      await registerKnowledgeTools();
+
+      expect(mocks.mockCheckRegistrationConditions).not.toHaveBeenCalled();
+    });
+  });
+
+  it('omits tools with unmet conditions when all feature flags are disabled', async () => {
     mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(false);
+    mocks.mockCheckRegistrationConditions.mockResolvedValue({
+      registrationConditionsMet: false,
+      failingCondition: 'RequiresPulse',
+    });
 
     const server = getServer();
     const mockConditionalTool = createMockConditionalTool();
@@ -1565,18 +2245,16 @@ describe('server', () => {
 
     await server.registerTools();
 
-    // With the flag off, conditions are not evaluated: the tool registers and nothing is logged.
-    expect(server.mcpServer.registerTool).toHaveBeenCalledWith(
+    expect(server.mcpServer.registerTool).not.toHaveBeenCalledWith(
       'mock-conditional-tool',
       expect.anything(),
       expect.any(Function),
     );
-    expect(mocks.mockCheckRegistrationConditions).not.toHaveBeenCalled();
-    expect(getWarningLogs()).toHaveLength(0);
+    expect(mocks.mockCheckRegistrationConditions).toHaveBeenCalledTimes(1);
+    expect(getWarningLogs()).toHaveLength(1);
   });
 
   it('explains in the connect instructions why Pulse tools were omitted', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRegistrationConditions);
     mocks.mockCheckRegistrationConditions.mockResolvedValue({
       registrationConditionsMet: false,
       failingCondition: 'RequiresPulse',
@@ -1596,7 +2274,6 @@ describe('server', () => {
   });
 
   it('does not mention Pulse in the connect instructions when conditions are met', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(enforceRegistrationConditions);
     mocks.mockCheckRegistrationConditions.mockResolvedValue({ registrationConditionsMet: true });
 
     const server = getServer();
@@ -1622,7 +2299,7 @@ describe('server', () => {
       {
         title: 'Test App Tool',
         description: 'Test App Tool',
-        inputSchema: {},
+        inputSchema: toStandardSchema({}),
         annotations: {
           title: 'Test App Tool',
           readOnlyHint: true,
@@ -1658,7 +2335,9 @@ describe('server', () => {
   });
 
   it('should register as standard tool for a known-incompatible client (claude.ai) despite UI support', async () => {
-    mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(true);
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'mcp-apps',
+    );
 
     // Flag on + UI-capable, but clientId resolves to 'Claude' via getClientDisplayName → plain tool.
     const server = getServer({
@@ -1700,8 +2379,29 @@ describe('server', () => {
     expect(mocks.mockRegisterAppResource).toHaveBeenCalled();
   });
 
-  it('should not register a hideWhenUnsupported app tool for the known-incompatible client (claude.ai)', async () => {
+  it('should register as app tool for claude.ai when mcp-apps-for-claude is on', async () => {
     mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(true);
+
+    const server = getServer({
+      capabilities: uiCapableClientCapabilities,
+      clientId: 'https://claude.ai/some/cimd',
+    });
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([createMockAppTool()]);
+
+    await server.registerTools();
+
+    expect(mocks.mockRegisterAppTool).toHaveBeenCalledWith(
+      server.mcpServer,
+      'mock-app-tool',
+      expect.anything(),
+      expect.any(Function),
+    );
+  });
+
+  it('should not register a hideWhenUnsupported app tool for the known-incompatible client (claude.ai)', async () => {
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'mcp-apps',
+    );
 
     // UI-capable but claude.ai → app path is blocked; hideWhenUnsupported means no plain fallback either.
     const server = getServer({
@@ -1745,4 +2445,36 @@ describe('server', () => {
       expect.anything(),
     );
   });
+  it.each([
+    { mcpApps: true, interactiveViz: false, vizToolsPresent: false, recordEventPresent: true },
+    { mcpApps: true, interactiveViz: true, vizToolsPresent: true, recordEventPresent: true },
+    { mcpApps: false, interactiveViz: true, vizToolsPresent: false, recordEventPresent: false },
+  ])(
+    'gates the interactive-viz tools and app resource (mcp-apps=$mcpApps, interactive-viz=$interactiveViz)',
+    async ({ mcpApps, interactiveViz, vizToolsPresent, recordEventPresent }) => {
+      // render-interactive-viz is otherwise disabled under the default PAT auth.
+      vi.stubEnv('AUTH', 'uat');
+      vi.stubEnv('UAT_TENANT_ID', 'test-tenant-id');
+      vi.stubEnv('UAT_ISSUER', 'https://tableau-mcp.local/uat');
+      vi.stubEnv('UAT_USERNAME_CLAIM', 'test@example.com');
+      vi.stubEnv('UAT_PRIVATE_KEY', 'test-private-key');
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+        (name: string) =>
+          (name === 'mcp-apps' && mcpApps) || (name === 'interactive-viz' && interactiveViz),
+      );
+
+      const server = getServer({ capabilities: uiCapableClientCapabilities });
+      await server.registerTools();
+
+      const registeredNames = [
+        ...vi.mocked(server.mcpServer.registerTool).mock.calls.map((call) => call[0]),
+        ...mocks.mockRegisterAppTool.mock.calls.map((call) => call[1]),
+      ];
+      const resourceNames = mocks.mockRegisterAppResource.mock.calls.map((call) => call[1]);
+      expect(registeredNames.includes('render-interactive-viz')).toBe(vizToolsPresent);
+      expect(registeredNames.includes('get-embed-token')).toBe(vizToolsPresent);
+      expect(resourceNames.includes('render-interactive-viz')).toBe(vizToolsPresent);
+      expect(registeredNames.includes('record-event')).toBe(recordEventPresent);
+    },
+  );
 });

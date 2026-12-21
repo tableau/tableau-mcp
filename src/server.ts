@@ -1,9 +1,11 @@
 import {
+  InitializeRequest,
   McpServer,
+  ProtocolError,
+  ProtocolErrorCode,
   ReadResourceTemplateCallback,
   ResourceTemplate,
-} from '@modelcontextprotocol/sdk/server/mcp.js';
-import { ErrorCode, InitializeRequest, McpError } from '@modelcontextprotocol/sdk/types.js';
+} from '@modelcontextprotocol/server';
 import { existsSync, readFileSync } from 'fs';
 
 import { getFeatureGate } from './features/init.js';
@@ -83,7 +85,8 @@ export abstract class Server {
           capabilities: {
             logging: {},
             tools: {},
-            prompts: {},
+            // No `prompts` here: the SDK advertises it when the first prompt is registered.
+            // Declaring it with no prompts makes clients' prompts/list fail with -32601.
           },
           ...(instructions ? { instructions } : {}),
         },
@@ -155,7 +158,10 @@ export abstract class Server {
   }
 
   abstract registerResources: () => Promise<void>;
-  abstract registerTools: (tableauAuthInfo?: TableauAuthInfo) => Promise<void>;
+  abstract registerTools: (
+    tableauAuthInfo?: TableauAuthInfo,
+    grantedScopes?: ReadonlyArray<string>,
+  ) => Promise<void>;
 
   registerResource = (
     args:
@@ -191,7 +197,7 @@ export abstract class Server {
     } else if ('path' in args) {
       const { name, title, description, uri, path, mimeType } = args;
       if (!existsSync(path)) {
-        throw new McpError(ErrorCode.InternalError, `File not found: ${path}`);
+        throw new ProtocolError(ProtocolErrorCode.InternalError, `File not found: ${path}`);
       }
       const text = readFileSync(path, 'utf-8');
       this.mcpServer.registerResource(name, uri, { title, description, mimeType }, (uri) => {

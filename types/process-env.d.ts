@@ -19,6 +19,7 @@ export interface ProcessEnvWeb extends ProcessEnvBase {
   AUTH: string | undefined;
   SSL_KEY: string | undefined;
   SSL_CERT: string | undefined;
+  HTTP_HOST: string | undefined;
   HTTP_PORT_ENV_VAR_NAME: string | undefined;
   CORS_ORIGIN_CONFIG: string | undefined;
   SERVER: string | undefined;
@@ -65,6 +66,7 @@ export interface ProcessEnvWeb extends ProcessEnvBase {
   OAUTH_JWE_PRIVATE_KEY_PASSPHRASE: string | undefined;
   OAUTH_CIMD_DNS_SERVERS: string | undefined;
   ADVERTISE_API_SCOPES: string | undefined;
+  ENABLE_SCOPE_GROUPINGS: string | undefined;
   OAUTH_REDIRECT_URI: string | undefined;
   OAUTH_RESOURCE_URI: string | undefined;
   OAUTH_GLOBAL_RESOURCE_URIS: string | undefined;
@@ -80,9 +82,14 @@ export interface ProcessEnvWeb extends ProcessEnvBase {
   BREAK_GLASS_DISABLE_GLOBALLY: string | undefined;
   ADMIN_TOOLS_ENABLED: string | undefined;
   PENDING_DELETION_MAX_AGE_DAYS: string | undefined;
+  MUTATION_TOKEN_SECRET: string | undefined;
+  MUTATION_TOKEN_SECRET_PREVIOUS: string | undefined;
   FLOW_READ_TOOLS_ENABLED: string | undefined;
   FLOW_WRITE_TOOLS_ENABLED: string | undefined;
+  KNOWLEDGE_TOOLS_ENABLED: string | undefined;
+  KNOWLEDGE_WRITE_TOOLS_ENABLED: string | undefined;
   INSIGHTS_TOOLS_ENABLED: string | undefined;
+  PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED: string | undefined;
   ADMIN_GATE_CACHE_TTL_MINUTES: string | undefined;
   STALE_CONTENT_MIN_AGE_DAYS: string | undefined;
   STALE_CONTENT_MAX_ROWS: string | undefined;
@@ -99,9 +106,8 @@ export interface ProcessEnvDesktop extends ProcessEnvBase {
   IMAGE_EXPORT_TIMEOUT_MS: string | undefined;
   TABLEAU_DESKTOP_CALL_TIMEOUT_MS: string | undefined;
   TABLEAU_EXTERNAL_API_DISCOVERY_DIR: string | undefined;
-  TABLEAU_COMMANDS_REGISTRY_DIR: string | undefined;
   TABLEAU_USER_AGENT_PREFIX: string | undefined;
-  TABLEAU_KNOWLEDGE_DIR: string | undefined;
+  TABLEAU_EXPERTISE_DIR: string | undefined;
   TEMPLATES_DIR: string | undefined;
   TABLEAU_REPOSITORY_DIR: string | undefined;
   WORKBOOK_XSD_PATH: string | undefined;

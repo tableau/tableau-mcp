@@ -1,5 +1,5 @@
 import { DesktopMcpServer } from '../../server.desktop.js';
-import { getGetWorkbookXmlTool } from '../../tools/desktop/api/getWorkbookXml.js';
+import { getXmlTool } from '../../tools/desktop/api/getXml.js';
 import { getMockRequestHandlerExtra } from '../../tools/desktop/toolContext.mock.js';
 import { Provider } from '../../utils/provider.js';
 import { ExternalApiToolExecutor } from './externalApiToolExecutor.js';
@@ -21,7 +21,7 @@ describe('ExternalApiToolExecutor session-fatal errors', () => {
           token: 'valid-token',
           pid: 999,
           instanceId: 'session-fatal-test',
-          apiVersion: '0.2.22',
+          apiVersion: '0.2.34',
         },
       ],
     });
@@ -33,24 +33,20 @@ describe('ExternalApiToolExecutor session-fatal errors', () => {
   });
 
   it.each(['E71AE512', '0xE71AE512', '0xe71ae512'])(
-    'classifies a command failure with Tableau code %s as session-fatal',
+    'classifies an undo failure with Tableau code %s as session-fatal',
     async (tableauErrorCode) => {
-      server.setOverride('POST /v0/app:invokeCommand', {
+      server.setOverride('POST /v0/workbook:undo', {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          id: 'failed-command',
-          kind: 'command.invoke',
+          id: 'failed-undo',
+          kind: 'tabdoc:undo',
           state: 'FAILED',
           error: { code: 'operation-failed', message: 'Internal Error', tableauErrorCode },
         }),
       });
 
-      const result = await executor.executeCommand({
-        namespace: 'tabdoc',
-        command: 'undo',
-        signal,
-      });
+      const result = await executor.undo(signal);
 
       expect(result.unwrapErr()).toMatchObject({
         type: 'command-failed',
@@ -62,7 +58,7 @@ describe('ExternalApiToolExecutor session-fatal errors', () => {
         },
       });
       expect(
-        server.requests.filter((request) => request.path === '/v0/app:invokeCommand'),
+        server.requests.filter((request) => request.path === '/v0/workbook:undo'),
       ).toHaveLength(1);
     },
   );
@@ -78,7 +74,7 @@ describe('ExternalApiToolExecutor session-fatal errors', () => {
         error: {
           code: 'operation-failed',
           message: 'Internal Error',
-          'tableau-error-code': 'E71AE512',
+          tableauErrorCode: 'E71AE512',
         },
         result: { changed: false },
         warnings: [{ code: 'apply-warning', message: 'Desktop warning' }],
@@ -135,44 +131,48 @@ describe('ExternalApiToolExecutor session-fatal errors', () => {
     },
   );
 
-  it.each([
-    ['json', 'tableauErrorCode'],
-    ['xml', 'tableau-error-code'],
-  ])('preserves the Tableau code from a failed polled %s read', async (kind, errorKey) => {
-    const path = kind === 'json' ? '/v0/workbook' : '/v0/workbook/document';
-    server.setOverride(`GET ${path}`, {
-      status: 202,
-      contentType: 'application/json',
-      headers: { location: '/v0/operations/failed-read', 'retry-after': '0' },
-      body: JSON.stringify({ id: 'failed-read', kind: 'workbook.read', state: 'RUNNING' }),
-    });
-    server.setOperation('failed-read', {
-      retryAfterSeconds: 0,
-      poll: [
-        {
-          id: 'failed-read',
-          kind: 'workbook.read',
-          state: 'FAILED',
-          error: { code: 'operation-failed', message: 'Internal Error', [errorKey]: 'E71AE512' },
+  it.each(['json', 'xml'])(
+    'preserves the Tableau code from a failed polled %s read',
+    async (kind) => {
+      const path = kind === 'json' ? '/v0/workbook' : '/v0/workbook/document';
+      server.setOverride(`GET ${path}`, {
+        status: 202,
+        contentType: 'application/json',
+        headers: { location: '/v0/operations/failed-read', 'retry-after': '0' },
+        body: JSON.stringify({ id: 'failed-read', kind: 'workbook.read', state: 'RUNNING' }),
+      });
+      server.setOperation('failed-read', {
+        retryAfterSeconds: 0,
+        poll: [
+          {
+            id: 'failed-read',
+            kind: 'workbook.read',
+            state: 'FAILED',
+            error: {
+              code: 'operation-failed',
+              message: 'Internal Error',
+              tableauErrorCode: 'E71AE512',
+            },
+          },
+        ],
+      });
+
+      const result =
+        kind === 'json'
+          ? await executor.getWorkbook(signal)
+          : await executor.getWorkbookDocument(signal);
+
+      expect(result.unwrapErr()).toMatchObject({
+        type: 'command-failed',
+        error: {
+          recoverable: false,
+          'tableau-error-code': 'E71AE512',
+          message: expect.stringContaining('restart Tableau Desktop'),
         },
-      ],
-    });
-
-    const result =
-      kind === 'json'
-        ? await executor.getWorkbook(signal)
-        : await executor.getWorkbookDocument(signal);
-
-    expect(result.unwrapErr()).toMatchObject({
-      type: 'command-failed',
-      error: {
-        recoverable: false,
-        'tableau-error-code': 'E71AE512',
-        message: expect.stringContaining('restart Tableau Desktop'),
-      },
-    });
-    expect(server.requests.filter((request) => request.path === path)).toHaveLength(1);
-  });
+      });
+      expect(server.requests.filter((request) => request.path === path)).toHaveLength(1);
+    },
+  );
 
   it('delivers restart guidance through the MCP error funnel for workbook reads', async () => {
     server.setOverride('GET /v0/workbook/document', {
@@ -184,10 +184,16 @@ describe('ExternalApiToolExecutor session-fatal errors', () => {
         tableauErrorCode: 'E71AE512',
       }),
     });
-    const callback = await Provider.from(getGetWorkbookXmlTool(new DesktopMcpServer()).callback);
+    const callback = await Provider.from(getXmlTool(new DesktopMcpServer()).callback);
 
     const result = await callback(
-      { session: '999', mode: 'inline' },
+      {
+        session: '999',
+        kind: undefined,
+        sheetId: undefined,
+        datasourceId: undefined,
+        mode: 'inline',
+      },
       {
         ...getMockRequestHandlerExtra(),
         getExecutor: vi.fn().mockResolvedValue(executor),

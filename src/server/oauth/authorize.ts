@@ -3,12 +3,12 @@ import express from 'express';
 import { isIP } from 'net';
 import { isSSRFSafeURL } from 'ssrfcheck';
 import { Err, Ok, Result } from 'ts-results-es';
-import { fromError } from 'zod-validation-error/v3';
 
 import { getConfig } from '../../config.js';
 import { log } from '../../logging/logger.js';
 import type { SessionStore } from '../../sessionStore/sessionStore.js';
 import { axios, AxiosResponse, getStringResponseHeader, isAxiosError } from '../../utils/axios.js';
+import { formatZodError } from '../../utils/formatZodError.js';
 import { milliseconds } from '../../utils/milliseconds.js';
 import { parseUrl } from '../../utils/parseUrl.js';
 import { retry } from '../../utils/retry.js';
@@ -21,7 +21,14 @@ import { isValidRedirectUri } from './isValidRedirectUri.js';
 import { matchesRegisteredRedirectUri } from './matchesRegisteredRedirectUri.js';
 import { TABLEAU_CLOUD_SERVER_URL } from './provider.js';
 import { cimdMetadataSchema, ClientMetadata, mcpAuthorizeSchema } from './schemas.js';
-import { getSupportedScopes, parseScopes, validateScopes } from './scopes.js';
+import {
+  getAdvertisedScopes,
+  getSupportedScopes,
+  MCP_SITE_SETTINGS_READ_SCOPE,
+  parseScopes,
+  validateScopes,
+} from './scopes.js';
+import { isSiteSettingsScopeRequired } from './siteSettingsScope.js';
 import { ClientRegistration, PendingAuthorization } from './types.js';
 
 /**
@@ -44,7 +51,7 @@ export function authorize(
     if (!result.success) {
       res.status(400).json({
         error: 'invalid_request',
-        error_description: fromError(result.error).toString(),
+        error_description: formatZodError(result.error),
       });
       return;
     }
@@ -135,8 +142,22 @@ export function authorize(
       validScopes.length > 0
         ? validScopes
         : enforceScopes
-          ? await getSupportedScopes({ includeApiScopes: advertiseApiScopes, clientId: client_id })
+          ? await getAdvertisedScopes({ includeApiScopes: advertiseApiScopes, clientId: client_id })
           : [];
+
+    // The grant is frozen at the pending-auth .set below and the token.ts auth-code branch replays it
+    // verbatim, so this is the only place to stop an auth-code grant missing the scope the
+    // connection gate (authMiddleware) would reject.
+    if (
+      isSiteSettingsScopeRequired(config) &&
+      !scopesToGrant.includes(MCP_SITE_SETTINGS_READ_SCOPE)
+    ) {
+      res.status(400).json({
+        error: 'invalid_scope',
+        error_description: `${MCP_SITE_SETTINGS_READ_SCOPE} is required when MCP site settings are enabled`,
+      });
+      return;
+    }
 
     // Redirect URI security enforcement for opaque client_ids (runs after baseline param
     // validation, before storing pending auth). The CIMD path enforces its own allowlist above.
@@ -300,7 +321,9 @@ async function getClientFromMetadataDoc(
         client.get(clientMetadataUrl.toString(), {
           timeout: 5000,
           maxContentLength: 5 * 1024, // 5 KB
-          maxRedirects: 3,
+          // A redirect hop would skip the SSRF check and DNS pinning above. The document's
+          // client_id must equal this URL anyway, so a legitimate client never needs one.
+          maxRedirects: 0,
           headers: {
             Accept: 'application/json',
             Host: originalHostname,
@@ -354,7 +377,7 @@ async function getClientFromMetadataDoc(
   if (!clientMetadataResult.success) {
     return Err({
       error: 'invalid_client_metadata',
-      error_description: `Client metadata is invalid: ${fromError(clientMetadataResult.error).toString()}`,
+      error_description: `Client metadata is invalid: ${formatZodError(clientMetadataResult.error)}`,
     });
   }
 

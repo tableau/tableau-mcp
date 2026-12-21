@@ -33,6 +33,18 @@ export const SESSION_RESOLUTION_TEXT_UNPINNED =
 export const SESSION_RESOLUTION_TEXT_PINNED =
   'Session defaults to the current Tableau Desktop; use list-instances to see all open Desktops and pass session to target another.';
 
+export const EXPERTISE_TOOL_NAMES: ReadonlySet<DesktopToolName> = new Set<DesktopToolName>([
+  'search-expertise',
+  'read-expertise-resource',
+]);
+
+const CONSULT_EXPERTISE_SENTENCE =
+  'Before authoring, consult the expertise docs via search-expertise. ';
+
+export const TEMPLATE_FALLBACK_SEQUENCE =
+  'list-templates -> list-available-fields -> build-worksheets-from-templates -> apply-worksheet';
+
+// Claude Code shows only the first 4,096 characters of server instructions by default, so the entries every client needs are ordered first.
 export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
   {
     kind: 'prose',
@@ -41,8 +53,37 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
   },
   {
     kind: 'prose',
-    id: 'plan-before-build',
-    text: 'Before dashboards, plan MAGNITUDE vs MEMBERSHIP; MEMBERSHIP uses buckets, not gradients. State plan, build.',
+    id: 'ask-user-ambiguity',
+    text: 'If ambiguity changes workbook content, call ask-user with urgency=blocking; stop.',
+  },
+  {
+    kind: 'prose',
+    id: 'analytical-question-no-write',
+    text: 'Do not create or change workbook content for an analytical question alone.',
+  },
+  {
+    kind: 'route',
+    id: 'data-value-question',
+    trigger: 'a data-value question',
+    action: 'on a populated worksheet, call get-summary-data; answer only from returned rows.',
+    toolSequence: ['get-summary-data'],
+    stopConditions: ['answer only from returned rows'],
+    requiredEvidence: ['get-summary-data returned rows'],
+  },
+  {
+    kind: 'prose',
+    id: 'no-native-tool-escape',
+    text: 'If no native or sanctioned cached-file route covers the ask, say so plainly; never invent an unsupported path.',
+  },
+  {
+    kind: 'prose',
+    id: SESSION_RESOLUTION_ID,
+    text: SESSION_RESOLUTION_TEXT_UNPINNED,
+  },
+  {
+    kind: 'prose',
+    id: 'preflight-rejection',
+    text: 'If preflight rejects apply, fix per FIX lines. Prefer file mode',
   },
   {
     kind: 'route',
@@ -66,8 +107,7 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     id: 'plain-chart',
     trigger:
       'a single-view visualization request with enough analytic intent or field cues to recognize, including explicit chart names and common semantic asks',
-    action:
-      "route precedence: Preview/no-change or open multi-chart asks skip bind-template and use the artifact flow. An explicitly named existing blank worksheet is a chart-creation target, not an edit: call bind-template with target_worksheet set to that sheet. Existing-sheet edits on populated worksheets stay on the edit-in-place route. Unnamed derived metrics stay on the derived-metric route. Otherwise call bind-template with the user's exact ask and auto_apply:true first; an explicit chart name may bind immediately, while a semantic ask may return one bounded proposal. If call 1 proposes, make one second bind-template call with one exact call_2_contract proposal. Call 2 must preserve every named measure, breakdown, and filter from the exact ask; if the contract cannot resolve one, call ask-user instead of substituting a measure or dropping a filter. On a blocked Call 2 with retained filters, call ask-user and keep the proposal. Use the guarded artifact fallback only for a block without retained filters, or when Call 2 still proposes or escalates: list-templates -> list-available-fields -> build-worksheets-from-templates -> apply-worksheet. Terminal only with applied:true plus clean host verification, or a verified fallback apply receipt (passed or warnings); Never rephrase or resubmit the bare ask. Put named channels in requiredChannels. Preview artifacts stop before apply-worksheet; artifacts coexist. Open intent builds several distinct worksheets. Apply exact templatePlan sequentially; never replay uncertain apply.",
+    action: `route precedence: Preview/no-change or open multi-chart asks skip bind-template and use the artifact flow. An explicitly named existing blank worksheet is a chart-creation target, not an edit: call bind-template with target_worksheet set to that sheet. Existing-sheet edits on populated worksheets stay on the edit-in-place route. Unnamed derived metrics stay on the derived-metric route. Otherwise call bind-template with the user's exact ask and auto_apply:true first; an explicit chart name may bind immediately, while a semantic ask may return one bounded proposal. If call 1 proposes, make one second bind-template call with one exact call_2_contract proposal. Call 2 must preserve every named measure, breakdown, and filter from the exact ask; if the contract cannot resolve one, call ask-user instead of substituting a measure or dropping a filter. On a blocked Call 2 with retained filters, call ask-user and keep the proposal. Use the guarded artifact fallback only for a block without retained filters, or when Call 2 still proposes or escalates: ${TEMPLATE_FALLBACK_SEQUENCE}. Terminal only with applied:true plus clean host verification, or a verified fallback apply receipt (passed or warnings); Never rephrase or resubmit the bare ask. Put named channels in requiredChannels. Preview artifacts stop before apply-worksheet; artifacts coexist. Open intent builds several distinct worksheets. Apply exact templatePlan sequentially; never replay uncertain apply.`,
     toolSequence: [
       'bind-template',
       'ask-user',
@@ -88,15 +128,19 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
   {
     kind: 'prose',
     id: 'dense-scatter-bubble',
-    text: 'Dense scatter/bubble + categorical color overrides terminal bind: get-worksheet-xml(mode:inline) → list-available-fields → add-field → apply-worksheet. Replace/supplement with bounded semantic discrete Detail finer than Color; use exact column_ref. None: report/ask-user; never invent. Skip one-mark-per-category or continuous color. Readback: claim only Detail/Color persisted; mark density unverified.',
+    text: 'Dense scatter/bubble + categorical color overrides terminal bind: get-xml(kind:worksheet, mode:inline) → list-available-fields → add-field → apply-worksheet. Replace/supplement with bounded semantic discrete Detail finer than Color; use exact column_ref. None: report/ask-user; never invent. Skip one-mark-per-category or continuous color. Readback: claim only Detail/Color persisted; mark density unverified.',
+  },
+  {
+    kind: 'prose',
+    id: 'plan-before-build',
+    text: 'Before dashboards, plan MAGNITUDE vs MEMBERSHIP; MEMBERSHIP uses buckets, not gradients. State plan, build.',
   },
   {
     kind: 'route',
     id: 'derived-metric',
     trigger:
       'an explicit request to create or change a conventional derived metric, or a visualization using one, with no named chart type (margin %, ratio/rate/per, growth/change %)',
-    action:
-      "Do not create or change workbook content for an analytical question alone. Author the conventional calculation with author-calc. For a field-only request, stop after the requested field's readback. For a visualization request, then use list-templates -> list-available-fields -> build-worksheets-from-templates -> apply-worksheet.",
+    action: `Do not create or change workbook content for an analytical question alone. Author the conventional calculation with author-calc. For a field-only request, stop after the requested field's readback. For a visualization request, then use ${TEMPLATE_FALLBACK_SEQUENCE}.`,
     toolSequence: [
       'author-calc',
       'list-templates',
@@ -115,14 +159,14 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
   },
   {
     kind: 'route',
-    id: 'knowledge-consult',
+    id: 'expertise-consult',
     trigger:
       'an unfamiliar or non-trivial authoring ask (calc-heavy, uncertain which chart fits, formatting/design)',
     action:
-      'FIRST search-knowledge; use read-knowledge-resource to read the top hit once, then proceed.',
-    toolSequence: ['search-knowledge', 'read-knowledge-resource'],
+      'FIRST search-expertise; use read-expertise-resource to read the top hit once, then proceed.',
+    toolSequence: ['search-expertise', 'read-expertise-resource'],
     stopConditions: ['read the top hit once, then proceed'],
-    requiredEvidence: ['one targeted knowledge module or no search hit'],
+    requiredEvidence: ['one targeted expertise module or no search hit'],
   },
   {
     kind: 'route',
@@ -155,11 +199,11 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     id: 'dashboard-edit-fallback',
     trigger: 'an existing dashboard edit the bounded batch cannot express',
     action:
-      'use list-dashboards -> format-worksheets for constituent worksheet properties; reserve cached dashboard editing for dashboard-level properties: get-dashboard-xml -> read-cached-xml -> write-cached-xml -> apply-dashboard; stay on the scoped dashboard path.',
+      'use get-sheets(kind:dashboard) -> format-worksheets for constituent worksheet properties; reserve cached dashboard editing for dashboard-level properties: get-xml(kind:dashboard) -> read-cached-xml -> write-cached-xml -> apply-dashboard; stay on the scoped dashboard path.',
     toolSequence: [
-      'list-dashboards',
+      'get-sheets',
       'format-worksheets',
-      'get-dashboard-xml',
+      'get-xml',
       'read-cached-xml',
       'write-cached-xml',
       'apply-dashboard',
@@ -175,10 +219,10 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     id: 'story-edit-fallback',
     trigger: 'an existing story edit',
     action:
-      'use compose-story for ordered dashboard points and matching size. Set replaceExisting only after an explicit rebuild/replace request; otherwise use get-storyboard-xml -> read-cached-xml -> write-cached-xml -> apply-storyboard; stay on the scoped story path.',
+      'use compose-story for ordered dashboard points and matching size. Set replaceExisting only after an explicit rebuild/replace request; otherwise use get-xml(kind:storyboard) -> read-cached-xml -> write-cached-xml -> apply-storyboard; stay on the scoped story path.',
     toolSequence: [
       'compose-story',
-      'get-storyboard-xml',
+      'get-xml',
       'read-cached-xml',
       'write-cached-xml',
       'apply-storyboard',
@@ -191,8 +235,8 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     id: 'whole-workbook-fallback',
     trigger: 'a datasource-definition or cross-artifact change no scoped apply can express',
     action:
-      'use get-workbook-xml -> read-cached-xml -> write-cached-xml -> apply-workbook; use only for datasource definitions or cross-artifact changes, and prefer a scoped apply whenever possible.',
-    toolSequence: ['get-workbook-xml', 'read-cached-xml', 'write-cached-xml', 'apply-workbook'],
+      'use get-xml (no kind) -> read-cached-xml -> write-cached-xml -> apply-workbook; use only for datasource definitions or cross-artifact changes, and prefer a scoped apply whenever possible.',
+    toolSequence: ['get-xml', 'read-cached-xml', 'write-cached-xml', 'apply-workbook'],
     stopConditions: [
       'use only for datasource definitions or cross-artifact changes',
       'prefer a scoped apply whenever possible',
@@ -201,20 +245,11 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
   },
   {
     kind: 'route',
-    id: 'data-value-question',
-    trigger: 'a data-value question',
-    action: 'on a populated worksheet, call get-summary-data; answer only from returned rows.',
-    toolSequence: ['get-summary-data'],
-    stopConditions: ['answer only from returned rows'],
-    requiredEvidence: ['get-summary-data returned rows'],
-  },
-  {
-    kind: 'route',
     id: 'rounded-corners',
     trigger: 'rounded corners on dashboard objects or containers',
     action:
-      'For dashboard or container corners, call list-dashboards, then call format-dashboard-zones. If the tool refuses, report the reason and stop. Never claim dashboard or container rounded corners are impossible before the typed tool refuses. Never use shell commands, raw whole-workbook XML, or cached XML for this ask.',
-    toolSequence: ['list-dashboards', 'format-dashboard-zones'],
+      'For dashboard or container corners, call get-sheets with kind=dashboard, then call format-dashboard-zones. If the tool refuses, report the reason and stop. Never claim dashboard or container rounded corners are impossible before the typed tool refuses. Never use shell commands, raw whole-workbook XML, or cached XML for this ask.',
+    toolSequence: ['get-sheets', 'format-dashboard-zones'],
     stopConditions: [
       'If the tool refuses, report the reason and stop',
       'Never claim dashboard or container rounded corners are impossible before the typed tool refuses',
@@ -227,10 +262,9 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     id: 'dynamic-authoring',
     trigger:
       'an explicit request to create or change a dynamic construct or non-conventional calculated field, or a visualization using one (examples include running total, LOD, and interactivity on mark interaction such as by selecting or hovering over marks or selecting a link in a tooltip menu)',
-    action:
-      'Do not create or change workbook content for an analytical question alone. Before authoring, consult the knowledge docs via search-knowledge. Use only the author-* verbs the request needs: author-parameter, author-set, author-calc, author-action, and format-worksheets. When a requested construct depends on a parameter, author and verify that parameter before its dependents. For an author-only request, verify every requested author-* result and stop after all requested constructs have read back successfully. For a visualization request, then use list-templates -> list-available-fields -> build-worksheets-from-templates -> apply-worksheet.',
+    action: `Do not create or change workbook content for an analytical question alone. ${CONSULT_EXPERTISE_SENTENCE}Use only the author-* verbs the request needs: author-parameter, author-set, author-calc, author-action, and format-worksheets. When a requested construct depends on a parameter, author and verify that parameter before its dependents. For an author-only request, verify every requested author-* result and stop after all requested constructs have read back successfully. For a visualization request, then use ${TEMPLATE_FALLBACK_SEQUENCE}.`,
     toolSequence: [
-      'search-knowledge',
+      'search-expertise',
       'author-parameter',
       'author-set',
       'author-calc',
@@ -250,19 +284,13 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     requiredEvidence: ["each author-* verb's readback-verified result object"],
   },
   {
-    kind: 'prose',
-    id: 'ask-user-ambiguity',
-    text: 'If ambiguity changes workbook content, call ask-user with urgency=blocking; stop.',
-  },
-  {
     kind: 'route',
     id: 'edit-in-place',
     trigger: 'an edit to a populated current/existing sheet/chart/view',
     action:
-      'use existing-sheet tools only: list-worksheets -> list-dashboards -> ask-user if ambiguous. Use refine-worksheet for top-N, sort, explicit mark-type changes, or operation=round_bar on compatible ordinary vertical or horizontal simple or stacked bars; grouped, dual-axis, and specialty bars are excluded. Use set-member-colors to color specific members; add-field -> apply-worksheet for color, size, detail, Rows, or Columns. Never use shell commands or raw whole-workbook XML where refine-worksheet applies. Never create new sheets unless asked.',
+      'use existing-sheet tools only: get-sheets -> ask-user if ambiguous. Use refine-worksheet for top-N, sort, explicit mark-type changes, or operation=round_bar on compatible ordinary vertical or horizontal simple or stacked bars; grouped, dual-axis, and specialty bars are excluded. Use set-member-colors to color specific members; add-field -> apply-worksheet for color, size, detail, Rows, or Columns. Never use shell commands or raw whole-workbook XML where refine-worksheet applies. Never create new sheets unless asked.',
     toolSequence: [
-      'list-worksheets',
-      'list-dashboards',
+      'get-sheets',
       'ask-user',
       'refine-worksheet',
       'set-member-colors',
@@ -275,22 +303,7 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
   {
     kind: 'prose',
     id: 'command-census',
-    text: 'Command census: activate-sheet switches sheets; author-* tools author semantics; refine-worksheet edits top-N/sort/mark type or compatible rounded ordinary bars; format-dashboard-zones rounds dashboard objects; set-member-colors sets colors for members of the field on Color; add-field + apply-worksheet change encodings. Use search-commands ONLY for unlisted commands.',
-  },
-  {
-    kind: 'prose',
-    id: SESSION_RESOLUTION_ID,
-    text: SESSION_RESOLUTION_TEXT_UNPINNED,
-  },
-  {
-    kind: 'prose',
-    id: 'preflight-rejection',
-    text: 'If preflight rejects apply, fix per FIX lines. Prefer file mode',
-  },
-  {
-    kind: 'prose',
-    id: 'no-native-tool-escape',
-    text: 'If no native or sanctioned cached-file route covers the ask, say so plainly; never invent an unsupported path.',
+    text: 'Command census: activate-sheet switches sheets; author-* tools author semantics; refine-worksheet edits top-N/sort/mark type or compatible rounded ordinary bars; format-dashboard-zones rounds dashboard objects; set-member-colors sets colors for members of the field on Color; add-field + apply-worksheet change encodings.',
   },
 ];
 
@@ -308,22 +321,20 @@ const DEMO_PROFILE_INSTRUCTIONS = [
   'For a dashboard, use bind-template to place views, then call run-dashboard-batch compose-only with existingWorksheetNames set to the live worksheet names.',
 ] as const;
 
-const SPEC_LOOP_PROFILE_INSTRUCTIONS = [
-  'You control Tableau Desktop. Use Tableau terms: workbook/viz/sheet/field, Columns/Rows.',
-  'Use execute-tableau-command for supported authoring operations and the list tools for discovery and readback.',
-] as const;
-
 /**
  * Instructions for a given session-pinning state. When pinned, the session-resolution
  * prose switches to the pinned variant (pin is the default; the agent can still target
- * another open Desktop via list-instances) rather than being dropped.
+ * another open Desktop via list-instances) rather than being dropped. Without an expertise
+ * corpus the expertise tools are not registered, so routes stop naming them.
  */
 export function buildDesktopInstructions({
   sessionPinned,
   profile = '',
+  expertiseAvailable,
 }: {
   sessionPinned: boolean;
   profile?: string;
+  expertiseAvailable: boolean;
 }): string {
   const normalizedProfile = profile.trim().toLowerCase();
   if (normalizedProfile === 'demo') {
@@ -332,19 +343,25 @@ export function buildDesktopInstructions({
       sessionPinned ? SESSION_RESOLUTION_TEXT_PINNED : SESSION_RESOLUTION_TEXT_UNPINNED,
     ].join('\n\n');
   }
-  if (normalizedProfile === 'spec-loop') {
-    return [
-      ...SPEC_LOOP_PROFILE_INSTRUCTIONS,
-      sessionPinned ? SESSION_RESOLUTION_TEXT_PINNED : SESSION_RESOLUTION_TEXT_UNPINNED,
-    ].join('\n\n');
-  }
 
-  const table = sessionPinned
+  const pinAware = sessionPinned
     ? DESKTOP_ROUTE_TABLE.map((entry) =>
         entry.id === SESSION_RESOLUTION_ID
           ? { ...entry, text: SESSION_RESOLUTION_TEXT_PINNED }
           : entry,
       )
     : DESKTOP_ROUTE_TABLE;
-  return generateDesktopInstructions(table);
+  return generateDesktopInstructions(expertiseAvailable ? pinAware : withoutExpertise(pinAware));
+}
+
+function withoutExpertise(table: readonly DesktopInstructionEntry[]): DesktopInstructionEntry[] {
+  return table.flatMap((entry) => {
+    if (entry.kind !== 'route' || !entry.toolSequence.some((t) => EXPERTISE_TOOL_NAMES.has(t))) {
+      return [entry];
+    }
+    const toolSequence = entry.toolSequence.filter((t) => !EXPERTISE_TOOL_NAMES.has(t));
+    return toolSequence.length === 0
+      ? []
+      : [{ ...entry, action: entry.action.replace(CONSULT_EXPERTISE_SENTENCE, ''), toolSequence }];
+  });
 }

@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 
 import { ExternalApiToolExecutor } from '../../../desktop/externalApi/externalApiToolExecutor.js';
@@ -554,7 +554,11 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
           ),
       );
       expect(got).toHaveLength(1);
-      expect(got[0].searchParams).toMatchObject({ maxRows: '50', includeAllColumns: 'true' });
+      expect(got[0].searchParams).toMatchObject({
+        maxRows: '50',
+        ignoreSelection: 'true',
+        includeAllColumns: 'true',
+      });
     } finally {
       await harness.close();
     }
@@ -581,9 +585,17 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     }
   });
 
-  it('get-worksheet-underlying-data qualifies a bare column name with the datasource caption', async () => {
+  it('get-worksheet-underlying-data qualifies a bare column name with the datasource internal name', async () => {
     const harness = await startHarness(getWorksheetUnderlyingDataTool);
     try {
+      harness.server.setOverride(`GET /v0/workbook/worksheets/${WORKSHEET_ID}/document`, {
+        status: 200,
+        contentType: 'application/xml',
+        body: WORKSHEET_DOCUMENT_XML.replace(
+          '<datasource name="Sample - Superstore" />',
+          '<datasource caption="Sample - Superstore" name="federated.abc" />',
+        ),
+      });
       const { result } = await run(harness, {
         worksheet: WORKSHEET_NAME,
         logicalTable: LOGICAL_TABLE_ID,
@@ -599,7 +611,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
       );
       expect(got).toHaveLength(1);
       expect(got[0].searchParams).toMatchObject({
-        columnsToIncludeByFieldName: '[Sample - Superstore].[Sales]',
+        columnsToIncludeByFieldName: '[federated.abc].[Sales]',
       });
     } finally {
       await harness.close();
@@ -650,6 +662,7 @@ async function run(
 
 async function startHarness(
   makeTool: (server: DesktopMcpServer) => DesktopTool<any>,
+  apiVersion = '0.2.4',
 ): Promise<Harness> {
   const server = await startMockExternalApiServer();
   server.setOverride(`GET /v0/workbook/worksheets/${WORKSHEET_ID}/document`, {
@@ -657,7 +670,9 @@ async function startHarness(
     contentType: 'application/xml',
     body: WORKSHEET_DOCUMENT_XML,
   });
-  const executor = new ExternalApiToolExecutor({ discover: () => [instanceFor(server)] });
+  const executor = new ExternalApiToolExecutor({
+    discover: () => [instanceFor(server, apiVersion)],
+  });
   await executor.start();
   const tool = makeTool(new DesktopMcpServer());
   const callback = (await Provider.from(tool.callback)) as (
@@ -736,12 +751,12 @@ async function expectMutationWaitsForApplyLock(
   }
 }
 
-function instanceFor(server: MockExternalApiServer): ExternalApiInstance {
+function instanceFor(server: MockExternalApiServer, apiVersion: string): ExternalApiInstance {
   return {
     baseUrl: server.baseUrl,
     token: 'valid-token',
     pid: 999,
     instanceId: 'inst-sheet-tools',
-    apiVersion: '0.2.4',
+    apiVersion,
   };
 }

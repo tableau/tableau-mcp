@@ -1,9 +1,5 @@
-import {
-  objectFromShape,
-  safeParse,
-  ZodRawShapeCompat,
-} from '@modelcontextprotocol/sdk/server/zod-compat.js';
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
+import { z } from 'zod';
 
 import { useRestApi } from '../../../restApiInstance.js';
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
@@ -73,6 +69,44 @@ describe('manageKnowledgeContextTool', () => {
     expect(await Provider.from(getTool().disabled)).toBe(disabled);
   });
 
+  it.each(
+    [undefined, 'false', 'true'].flatMap((readEnv) =>
+      [false, true].flatMap((readFlag) =>
+        [undefined, 'false', 'true'].flatMap((writeEnv) =>
+          [false, true].map((writeFlag) => ({ readEnv, readFlag, writeEnv, writeFlag })),
+        ),
+      ),
+    ),
+  )(
+    'requires both resolved Knowledge settings (read env=$readEnv, read FF=$readFlag, write env=$writeEnv, write FF=$writeFlag)',
+    async ({ readEnv, readFlag, writeEnv, writeFlag }) => {
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', readEnv);
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', writeEnv);
+      mocks.isFeatureEnabled.mockImplementation(
+        async (name: string) =>
+          (name === 'knowledge-tools' && readFlag) ||
+          (name === 'knowledge-write-tools' && writeFlag),
+      );
+
+      const readEnabled = readEnv === undefined ? readFlag : readEnv === 'true';
+      const writeEnabled = writeEnv === undefined ? writeFlag : writeEnv === 'true';
+      expect(await Provider.from(getTool().disabled)).toBe(!(readEnabled && writeEnabled));
+    },
+  );
+
+  it('blocks writes at call time when KNOWLEDGE_WRITE_TOOLS_ENABLED is false even if the flag is on', async () => {
+    vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'false');
+
+    const result = await (
+      await Provider.from(getTool().callback)
+    )({ action: 'delete', contextId: 'ctx-1' } as never, getMockRequestHandlerExtra());
+
+    expect(result.isError).toBe(true);
+    invariant(result.content[0].type === 'text');
+    expect(result.content[0].text).toContain('Knowledge write tools are disabled.');
+    expect(useRestApi).not.toHaveBeenCalled();
+  });
+
   it.each([
     { action: 'create', statements: [{ statement: 'AOV = revenue / orders' }], isGlobal: true },
     { action: 'update', contextId: 'ctx-1', statements: [{ statement: 'Updated definition' }] },
@@ -98,7 +132,7 @@ describe('manageKnowledgeContextTool', () => {
     // converts to `{"type":"object","properties":{}}` because it has no top-level `.shape`; the
     // flat raw shape this tool now uses does not have that problem.
     const paramsSchema = await Provider.from(getTool().paramsSchema);
-    const jsonSchema = advertisedInputSchema(paramsSchema as ZodRawShapeCompat);
+    const jsonSchema = advertisedInputSchema(paramsSchema);
     const properties = jsonSchema.properties as Record<string, { enum?: unknown }> | undefined;
 
     expect(properties).toBeTruthy();
@@ -108,13 +142,13 @@ describe('manageKnowledgeContextTool', () => {
 
   it('enforces the one-to-100 statement array bound at the schema level', async () => {
     const paramsSchema = await Provider.from(getTool().paramsSchema);
-    const objectSchema = objectFromShape(paramsSchema as ZodRawShapeCompat);
+    const objectSchema = z.object(paramsSchema);
 
     expect(
-      safeParse(objectSchema, { action: 'create', statements: [], isGlobal: true }).success,
+      objectSchema.safeParse({ action: 'create', statements: [], isGlobal: true }).success,
     ).toBe(false);
     expect(
-      safeParse(objectSchema, {
+      objectSchema.safeParse({
         action: 'create',
         statements: [{ statement: 'AOV = revenue / orders' }],
         isGlobal: true,

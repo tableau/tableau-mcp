@@ -1,22 +1,31 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import features from '../../features.json';
 import pkg from '../../package.json';
 import { Config } from '../../src/config.js';
+import { EXPERTISE_TOOL_NAMES } from '../../src/desktop/instructions.js';
 import { DYNAMIC_AUTHORING_TOOL_PROFILE } from '../../src/server.desktop.js';
 import { desktopToolNames } from '../../src/tools/desktop/toolName.js';
 import { WebToolName, webToolNames } from '../../src/tools/web/toolName.js';
-import { getAdminToolsEnv, resetEnv, setEnv } from '../testEnv.js';
+import { getAdminToolsEnv, getDefaultEnv, resetEnv, setEnv } from '../testEnv.js';
 import { buildVariant } from './build.js';
 import { McpClient } from './mcpClient.js';
 
 const serverVersion = pkg.version;
-const authoringToolsEnabled = Boolean(features['authoring-tools']);
+const datasourceAuthoringEnabled = Boolean(features['datasource-authoring']);
 const flowReadToolsEnabled = Boolean(features['flow-read-tools']);
 const flowWriteToolsEnabled = Boolean(features['flow-write-tools']);
 let flowReadExpected: boolean;
 let flowWriteExpected: boolean;
 const knowledgeToolsEnabled = Boolean(features['knowledge-tools']);
-const tableauDataAppsEnabled = Boolean(features['data-apps']);
+const knowledgeWriteToolsEnabled = Boolean(features['knowledge-write-tools']);
+let knowledgeReadExpected: boolean;
+let knowledgeWriteExpected: boolean;
 const adminToolsFlagEnabled = Boolean(features['admin-tools']);
+const tableauAgentToolsFlagEnabled = Boolean(features['tableau-agent-tools']);
+let tableauAgentToolsExpected: boolean;
 const flowWriteTools: ReadonlyArray<WebToolName> = ['run-flow', 'run-flow-task', 'cancel-flow-run'];
 
 describe('server', () => {
@@ -25,6 +34,11 @@ describe('server', () => {
     const config = new Config();
     flowReadExpected = config.flowReadToolsEnabled ?? flowReadToolsEnabled;
     flowWriteExpected = config.flowWriteToolsEnabled ?? flowWriteToolsEnabled;
+    knowledgeReadExpected = config.knowledgeToolsEnabled ?? knowledgeToolsEnabled;
+    knowledgeWriteExpected =
+      knowledgeReadExpected && (config.knowledgeWriteToolsEnabled ?? knowledgeWriteToolsEnabled);
+    tableauAgentToolsExpected =
+      tableauAgentToolsFlagEnabled && (config.tableauAgentToolsEnabled ?? true);
   });
   afterAll(resetEnv);
 
@@ -38,7 +52,7 @@ describe('server', () => {
     });
 
     afterAll(async () => {
-      await client.close();
+      await client?.close();
     });
 
     it('should get server version', async () => {
@@ -79,21 +93,22 @@ describe('server', () => {
       ];
       // insights tools are gated off by default (INSIGHTS_TOOLS_ENABLED)
       const insightsTools: ReadonlyArray<WebToolName> = ['generate-insight-cards'];
-      // authoring tools are gated off by default (authoring-tools feature flag)
-      const authoringTools: ReadonlyArray<WebToolName> = [
-        'request-workbook-upload',
+      // datasource publishing tools are gated off by default (datasource-authoring feature flag)
+      const datasourceAuthoringTools: ReadonlyArray<WebToolName> = [
         'request-datasource-upload',
-        'publish-workbook',
         'publish-datasource',
       ];
-      // knowledge tools are gated off by default (knowledge-tools feature flag)
+      // Knowledge tools follow KNOWLEDGE_TOOLS_ENABLED / KNOWLEDGE_WRITE_TOOLS_ENABLED when set, otherwise their flags.
       const knowledgeTools: ReadonlyArray<WebToolName> = [
         'query-knowledge-context',
         'inspect-knowledge-context',
         'manage-knowledge-context',
       ];
-      // data-app tools are gated off by default (data-apps feature flag)
-      const dataAppTools: ReadonlyArray<WebToolName> = ['scaffold-data-app', 'move-workbook'];
+      // Tableau Agent tools need the tableau-agent-tools flag; TABLEAU_AGENT_TOOLS_ENABLED=false turns them off.
+      const tableauAgentTools: ReadonlyArray<WebToolName> = [
+        'tableau-agent-start-conversation',
+        'tableau-agent-ask',
+      ];
 
       let expectedToolNames = [...webToolNames];
 
@@ -117,18 +132,17 @@ describe('server', () => {
         expectedToolNames = expectedToolNames.filter((name) => !insightsTools.includes(name));
       }
 
-      if (!authoringToolsEnabled) {
-        expectedToolNames = expectedToolNames.filter((name) => !authoringTools.includes(name));
+      if (!datasourceAuthoringEnabled) {
+        expectedToolNames = expectedToolNames.filter(
+          (name) => !datasourceAuthoringTools.includes(name),
+        );
       }
 
-      // Filter out knowledge tools if they are not enabled (knowledge-tools feature flag)
-      if (!knowledgeToolsEnabled) {
+      if (!knowledgeReadExpected) {
         expectedToolNames = expectedToolNames.filter((name) => !knowledgeTools.includes(name));
       }
-
-      // Filter out data-app tools if they are not enabled (data-apps feature flag)
-      if (!tableauDataAppsEnabled) {
-        expectedToolNames = expectedToolNames.filter((name) => !dataAppTools.includes(name));
+      if (!knowledgeWriteExpected) {
+        expectedToolNames = expectedToolNames.filter((name) => name !== 'manage-knowledge-context');
       }
 
       // Write tools follow FLOW_WRITE_TOOLS_ENABLED when set, otherwise their flag.
@@ -138,8 +152,9 @@ describe('server', () => {
 
       // Filter out mcp-apps tools (mcp-apps is disabled by default in features.json)
       expectedToolNames = expectedToolNames.filter((name) => !mcpAppsTools.includes(name));
-      if (!authoringToolsEnabled) {
-        expectedToolNames = expectedToolNames.filter((name) => name !== 'download-workbook');
+
+      if (!tableauAgentToolsExpected) {
+        expectedToolNames = expectedToolNames.filter((name) => !tableauAgentTools.includes(name));
       }
 
       expect(names).toEqual(expect.arrayContaining(expectedToolNames));
@@ -175,7 +190,7 @@ describe('server', () => {
     });
 
     afterAll(async () => {
-      await client.close();
+      await client?.close();
     });
 
     // The substrings here are kept in lockstep with the unit test in src/server.web.test.ts.
@@ -208,7 +223,7 @@ describe('server', () => {
     });
 
     afterAll(async () => {
-      await client.close();
+      await client?.close();
     });
 
     it('should get server version', async () => {
@@ -220,12 +235,51 @@ describe('server', () => {
 
     it('should list tools', async () => {
       const names = await client.listTools();
-      const expectedToolNames = desktopToolNames.filter((name) =>
-        DYNAMIC_AUTHORING_TOOL_PROFILE.has(name),
+      const expectedToolNames = desktopToolNames.filter(
+        (name) => DYNAMIC_AUTHORING_TOOL_PROFILE.has(name) && !EXPERTISE_TOOL_NAMES.has(name),
       );
       expect(expectedToolNames).toContain('bind-template');
       expect(names).toEqual(expect.arrayContaining(expectedToolNames));
       expect(names).toHaveLength(expectedToolNames.length);
+    });
+
+    it('should not mention expertise in instructions', async () => {
+      expect(await client.getInstructions()).not.toContain('search-expertise');
+    });
+  });
+
+  describe('desktop variant with an expertise folder', () => {
+    let client: McpClient;
+    let expertiseDir: string;
+
+    beforeAll(async () => {
+      await buildVariant('desktop');
+      expertiseDir = await mkdtemp(join(tmpdir(), 'tableau-mcp-expertise-'));
+      await writeFile(join(expertiseDir, 'chart-selection.md'), '# Chart selection\nPick a chart.');
+      client = new McpClient({
+        variant: 'desktop',
+        env: { ...getDefaultEnv(), TABLEAU_EXPERTISE_DIR: expertiseDir },
+      });
+      await client.connect();
+    });
+
+    afterAll(async () => {
+      await client?.close();
+      await rm(expertiseDir, { recursive: true, force: true });
+    });
+
+    it('should list the expertise tools', async () => {
+      const names = await client.listTools();
+      const expectedToolNames = desktopToolNames.filter((name) =>
+        DYNAMIC_AUTHORING_TOOL_PROFILE.has(name),
+      );
+      expect(expectedToolNames).toEqual(expect.arrayContaining([...EXPERTISE_TOOL_NAMES]));
+      expect(names).toEqual(expect.arrayContaining(expectedToolNames));
+      expect(names).toHaveLength(expectedToolNames.length);
+    });
+
+    it('should mention expertise in instructions', async () => {
+      expect(await client.getInstructions()).toContain('search-expertise');
     });
   });
 
@@ -239,7 +293,7 @@ describe('server', () => {
     });
 
     afterAll(async () => {
-      await client.close();
+      await client?.close();
     });
 
     it('should get server version', async () => {
@@ -280,21 +334,22 @@ describe('server', () => {
       ];
       // insights tools are gated off by default (INSIGHTS_TOOLS_ENABLED)
       const insightsTools: ReadonlyArray<WebToolName> = ['generate-insight-cards'];
-      // authoring tools are gated off by default (authoring-tools feature flag)
-      const authoringTools: ReadonlyArray<WebToolName> = [
-        'request-workbook-upload',
+      // datasource publishing tools are gated off by default (datasource-authoring feature flag)
+      const datasourceAuthoringTools: ReadonlyArray<WebToolName> = [
         'request-datasource-upload',
-        'publish-workbook',
         'publish-datasource',
       ];
-      // knowledge tools are gated off by default (knowledge-tools feature flag)
+      // Knowledge tools follow KNOWLEDGE_TOOLS_ENABLED / KNOWLEDGE_WRITE_TOOLS_ENABLED when set, otherwise their flags.
       const knowledgeTools: ReadonlyArray<WebToolName> = [
         'query-knowledge-context',
         'inspect-knowledge-context',
         'manage-knowledge-context',
       ];
-      // data-app tools are gated off by default (data-apps feature flag)
-      const dataAppTools: ReadonlyArray<WebToolName> = ['scaffold-data-app', 'move-workbook'];
+      // Tableau Agent tools need the tableau-agent-tools flag; TABLEAU_AGENT_TOOLS_ENABLED=false turns them off.
+      const tableauAgentTools: ReadonlyArray<WebToolName> = [
+        'tableau-agent-start-conversation',
+        'tableau-agent-ask',
+      ];
 
       let expectedWebToolNames = [...webToolNames];
 
@@ -322,22 +377,21 @@ describe('server', () => {
         expectedWebToolNames = expectedWebToolNames.filter((name) => !insightsTools.includes(name));
       }
 
-      if (!authoringToolsEnabled) {
+      if (!datasourceAuthoringEnabled) {
         expectedWebToolNames = expectedWebToolNames.filter(
-          (name) => !authoringTools.includes(name),
+          (name) => !datasourceAuthoringTools.includes(name),
         );
       }
 
-      // Filter out knowledge tools if they are not enabled (knowledge-tools feature flag)
-      if (!knowledgeToolsEnabled) {
+      if (!knowledgeReadExpected) {
         expectedWebToolNames = expectedWebToolNames.filter(
           (name) => !knowledgeTools.includes(name),
         );
       }
-
-      // Filter out data-app tools if they are not enabled (data-apps feature flag)
-      if (!tableauDataAppsEnabled) {
-        expectedWebToolNames = expectedWebToolNames.filter((name) => !dataAppTools.includes(name));
+      if (!knowledgeWriteExpected) {
+        expectedWebToolNames = expectedWebToolNames.filter(
+          (name) => name !== 'manage-knowledge-context',
+        );
       }
 
       // Write tools follow FLOW_WRITE_TOOLS_ENABLED when set, otherwise their flag.
@@ -349,15 +403,21 @@ describe('server', () => {
 
       // Filter out mcp-apps tools (mcp-apps is disabled by default in features.json)
       expectedWebToolNames = expectedWebToolNames.filter((name) => !mcpAppsTools.includes(name));
-      if (!authoringToolsEnabled) {
-        expectedWebToolNames = expectedWebToolNames.filter((name) => name !== 'download-workbook');
+
+      if (!tableauAgentToolsExpected) {
+        expectedWebToolNames = expectedWebToolNames.filter(
+          (name) => !tableauAgentTools.includes(name),
+        );
       }
 
-      const expectedDesktopToolNames = desktopToolNames.filter((name) =>
-        DYNAMIC_AUTHORING_TOOL_PROFILE.has(name),
+      const expectedDesktopToolNames = desktopToolNames.filter(
+        (name) => DYNAMIC_AUTHORING_TOOL_PROFILE.has(name) && !EXPERTISE_TOOL_NAMES.has(name),
       );
       expect(expectedDesktopToolNames).toContain('bind-template');
-      const expectedToolNames = [...expectedDesktopToolNames, ...expectedWebToolNames];
+      // Both variants define scaffold-data-app; the combined server exposes Desktop's tool once.
+      const expectedToolNames = [
+        ...new Set([...expectedDesktopToolNames, ...expectedWebToolNames]),
+      ];
       expect(names).toEqual(expect.arrayContaining(expectedToolNames));
       expect(names).toHaveLength(expectedToolNames.length);
     });

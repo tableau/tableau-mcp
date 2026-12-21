@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { writeFileSync } from 'fs';
 import { Ok } from 'ts-results-es';
 
@@ -148,6 +148,47 @@ describe('export-image tools', () => {
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain('/tmp/sales.png');
       expect(harness.server.requests.at(-1)?.searchParams.filePath).toBe('/tmp/sales.png');
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it.each([
+    {
+      tool: exportWorksheetImageTool,
+      args: { worksheetName: 'sheet-sales' },
+      path: '/v0/workbook/worksheets/sheet-sales/image',
+    },
+    {
+      tool: exportDashboardImageTool,
+      args: { dashboardName: 'Executive Dashboard' },
+      path: '/v0/workbook/dashboards/dash-exec/image',
+    },
+  ])('reports no pixel size for an SVG written to $path', async ({ tool, args, path }) => {
+    const harness = await startHarness(tool, (server) => {
+      server.setOverride(`GET ${path}`, {
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          filePath: '/tmp/out.svg',
+          width: -1,
+          height: -1,
+          effectiveMimeType: 'image/svg+xml',
+        }),
+      });
+    });
+    try {
+      const result = await harness.callTool({
+        ...args,
+        filePath: '/tmp/out.svg',
+        mimeType: 'image/svg+xml',
+      });
+
+      expect(result.isError).toBe(false);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('/tmp/out.svg');
+      expect(result.content[0].text).toContain('pixel size not applicable');
+      expect(result.content[0].text).not.toContain('-1');
     } finally {
       await harness.close();
     }
@@ -333,9 +374,7 @@ describe('export-image tools', () => {
   });
 
   it('defaults to a single image/png block when effectiveMimeType is absent (accepted no-fallback default)', async () => {
-    // Older Desktop builds that predate the effectiveMimeType field omit it. With no byte-sniff
-    // fallback, SVG-looking bytes and no declaration are labelled image/png — the documented
-    // degradation on such builds.
+    // With no byte-sniff fallback, SVG-looking bytes and no declaration are labelled image/png.
     const svgBase64 = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64');
     const harness = await startHarness(exportWorksheetImageTool, (server) => {
       server.setOverride('GET /v0/workbook/worksheets/sheet-sales/image', {
@@ -379,8 +418,11 @@ describe('export-image tools', () => {
       expect(result.content[0].text).toContain('Do not blindly retry the originating operation');
       expect(result.content[0].text).toContain('get-active-dialogs');
       expect(result.content[0].text).toContain('exact returned dialog identity');
-      expect(result.content[0].text).toContain('exact returned action');
-      expect(result.content[0].text).toContain('at most one invoke-dialog-action call');
+      expect(result.content[0].text).toContain('advertised action');
+      expect(result.content[0].text).toContain('invoke-dialog-action for one logical action');
+      expect(result.content[0].text).toContain(
+        'replay only the identical request with the same requestId',
+      );
       expect(result.content[0].text).toContain('Do not guess or assume Cancel is safe');
       expect(result.content[0].text).toContain('ask the user to handle the dialog');
     } finally {
@@ -415,7 +457,7 @@ describe('export-image tools', () => {
     }
   });
 
-  it('surfaces a 409 viz-not-ready as a command error (not a too-new endpoint)', async () => {
+  it('surfaces a 409 viz-not-ready as a command error', async () => {
     const harness = await startHarness(exportWorksheetImageTool, (server) => {
       server.setOverride('GET /v0/workbook/worksheets/sheet-sales/image', {
         status: 409,
@@ -435,8 +477,6 @@ describe('export-image tools', () => {
       expect(result.isError).toBe(true);
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain('not ready to render');
-      // A 409 is a live-endpoint condition, NOT the too-new-endpoint signal.
-      expect(result.content[0].text).not.toContain('Do not retry');
     } finally {
       await harness.close();
     }
@@ -507,53 +547,6 @@ describe('export-image tools', () => {
       await harness.close();
     }
   });
-
-  it.each([
-    {
-      makeTool: exportWorksheetImageTool,
-      args: { worksheetName: 'sheet-sales' },
-      overrideKey: 'GET /v0/workbook/worksheets/sheet-sales/image',
-      expectedMessage: 'does not serve the worksheet image endpoint',
-    },
-    {
-      makeTool: exportDashboardImageTool,
-      args: { dashboardName: 'dash-exec' },
-      overrideKey: 'GET /v0/workbook/dashboards/dash-exec/image',
-      expectedMessage: 'does not serve the dashboard image endpoint',
-    },
-    {
-      makeTool: exportStoryboardImageTool,
-      args: { storyboardName: 'story-qbr' },
-      overrideKey: 'GET /v0/workbook/storyboards/story-qbr/image',
-      expectedMessage: 'does not serve the storyboard image endpoint',
-    },
-  ])(
-    'reports an honest too-new endpoint 404 for $expectedMessage',
-    async ({ makeTool, args, overrideKey, expectedMessage }) => {
-      const harness = await startHarness(makeTool, (server) => {
-        server.setOverride(overrideKey, {
-          status: 404,
-          body: JSON.stringify({
-            code: 'not-found',
-            status: 404,
-            instance: '/v0/mock',
-            title: `No route matches ${overrideKey}`,
-            detail: `No route matches ${overrideKey}`,
-          }),
-        });
-      });
-      try {
-        const result = await harness.callTool(args);
-
-        expect(result.isError).toBe(true);
-        invariant(result.content[0].type === 'text');
-        expect(result.content[0].text).toContain(expectedMessage);
-        expect(result.content[0].text).toContain('Do not retry');
-      } finally {
-        await harness.close();
-      }
-    },
-  );
 
   it.each([
     {

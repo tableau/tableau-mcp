@@ -1,18 +1,28 @@
-import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
+import { isInitializeRequest } from '@modelcontextprotocol/server';
 import { NextFunction, RequestHandler, Response } from 'express';
 
 import { getConfig } from '../../config.js';
+import { isMcpWildcardScopeEnabled } from '../../features/mcpWildcardScope.js';
+import { isScopeGroupingsEnabled } from '../../features/scopeGroupings.js';
 import { log } from '../../logging/logger.js';
-import { OAUTH_AUTH_CHALLENGE_GUIDANCE } from '../../utils/authErrorMessage.js';
+import {
+  OAUTH_AUTH_CHALLENGE_GUIDANCE,
+  OAUTH_INSUFFICIENT_SCOPE_GUIDANCE,
+} from '../../utils/authErrorMessage.js';
 import { getToolNameFromRequestBody } from '../requestUtils.js';
 import { AccessTokenValidator } from './accessTokenValidator.js';
 import {
+  collapseGroupScopes,
+  collapseMcpScopes,
   formatScopes,
   getRequiredApiScopesForTool,
-  getRequiredScopesForTool,
+  getRequiredMcpScopesForTool,
+  getScopeGrantChecker,
   getSupportedApiScopes,
   getSupportedMcpScopes,
+  MCP_SITE_SETTINGS_READ_SCOPE,
 } from './scopes.js';
+import { isSiteSettingsScopeRequired } from './siteSettingsScope.js';
 import { AuthenticatedRequest } from './types.js';
 
 const protectedResourceMetadataPath = '/.well-known/oauth-protected-resource';
@@ -52,21 +62,9 @@ export function authMiddleware(accessTokenValidator: AccessTokenValidator): Requ
         return;
       }
 
-      const { enforceScopes, advertiseApiScopes, resourceUri } = getConfig().oauth;
-      const baseUrl = new URL(resourceUri).origin;
-      const resourceMetadataUrl = `${baseUrl}${protectedResourceMetadataPath}`;
-      const requiredMcpScopes = await getRequiredMcpScopesForRequest(req.body);
-      const requiredApiScopes = await getRequiredApiScopesForRequest(req.body, advertiseApiScopes);
-      const scopeParam =
-        enforceScopes && requiredMcpScopes.length > 0
-          ? `, scope="${formatScopes([...requiredMcpScopes, ...requiredApiScopes])}"`
-          : '';
       res
         .status(401)
-        .header(
-          'WWW-Authenticate',
-          `Bearer realm="MCP", resource_metadata="${resourceMetadataUrl}"${scopeParam}`,
-        )
+        .header('WWW-Authenticate', await getOAuthChallenge(req.body))
         .json({
           error: 'unauthorized',
           // Keep the WWW-Authenticate challenge (above) intact so the re-auth flow still works, but
@@ -81,12 +79,14 @@ export function authMiddleware(accessTokenValidator: AccessTokenValidator): Requ
     const result = await accessTokenValidator.validate(token);
 
     if (result.isErr()) {
+      const wwwAuthenticate = await getOAuthChallenge(req.body, { invalidToken: true });
       // For SSE requests (GET), provide proper SSE error response
       if (req.method === 'GET' && req.headers.accept?.includes('text/event-stream')) {
         res.writeHead(401, {
           'Content-Type': 'text/event-stream',
           'Cache-Control': 'no-cache',
           Connection: 'keep-alive',
+          'WWW-Authenticate': wwwAuthenticate,
         });
         res.write('event: error\n');
         res.write(`data: {"error": "invalid_token", "error_description": "${result.error}"}\n\n`);
@@ -100,46 +100,74 @@ export function authMiddleware(accessTokenValidator: AccessTokenValidator): Requ
         logger: 'oauth',
         data: result.error,
       });
-      res.status(401).json({
-        error: 'invalid_token',
-        // Same shared guidance for an invalid/expired token so it is not misread as a missing
-        // feature (W-23757363). The underlying validation detail is preserved first.
-        error_description: `${result.error}. ${OAUTH_AUTH_CHALLENGE_GUIDANCE}`,
-      });
+      res
+        .status(401)
+        .header('WWW-Authenticate', wwwAuthenticate)
+        .json({
+          error: 'invalid_token',
+          // Same shared guidance for an invalid/expired token so it is not misread as a missing
+          // feature (W-23757363). The underlying validation detail is preserved first.
+          error_description: `${result.error}. ${OAUTH_AUTH_CHALLENGE_GUIDANCE}`,
+        });
       return;
     }
     const authInfo = result.value;
-    const { enforceScopes, advertiseApiScopes } = getConfig().oauth;
+    const config = getConfig();
+    const { enforceScopes, advertiseApiScopes } = config.oauth;
     if (enforceScopes) {
-      const requiredMcpScopes = await getRequiredMcpScopesForRequest(req.body, authInfo.clientId);
-      const requiredApiScopes = await getRequiredApiScopesForRequest(
-        req.body,
-        advertiseApiScopes,
-        authInfo.clientId,
-      );
-      const missingMcpScopes = requiredMcpScopes.filter(
-        (scope) => !authInfo.scopes.includes(scope),
-      );
+      // Connections may hold a subset of scopes; enforce the scopes needed by each tool call.
+      const toolName = getToolNameFromRequestBody(req.body);
+      const requiredMcpScopes = toolName === undefined ? [] : getRequiredMcpScopesForTool(toolName);
+      const requiredApiScopes =
+        advertiseApiScopes && toolName !== undefined ? getRequiredApiScopesForTool(toolName) : [];
+      const isGranted = await getScopeGrantChecker(authInfo.scopes);
+      const missingMcpScopes = requiredMcpScopes.filter((scope) => !isGranted(scope));
       const shouldCheckApiScopes = advertiseApiScopes;
       const missingApiScopes = shouldCheckApiScopes
-        ? requiredApiScopes.filter((scope) => !authInfo.scopes.includes(scope))
+        ? requiredApiScopes.filter((scope) => !isGranted(scope))
         : [];
-      const missingScopes = [...missingMcpScopes, ...missingApiScopes];
+      // Checked on every request, including initialize: registration reads the site's settings for
+      // every session, and a token without the scope would read them as empty.
+      const missingMandatory =
+        isSiteSettingsScopeRequired(config) && !isGranted(MCP_SITE_SETTINGS_READ_SCOPE)
+          ? [MCP_SITE_SETTINGS_READ_SCOPE]
+          : [];
+      // Dedupe: many tools also list the mandatory scope among their own API scopes.
+      const missingScopes = [
+        ...new Set([...missingMcpScopes, ...missingApiScopes, ...missingMandatory]),
+      ];
 
       if (missingScopes.length > 0) {
+        // A tools/call that is under-scoped is an error (the client asked to run a specific tool it
+        // cannot); a startup request (initialize / tools/list) that comes in under-scoped is routine
+        // with a limited grant, so log it at info to avoid alarming operators on every connect.
+        const isToolCall = toolName !== undefined;
         log({
-          message: `Insufficient scopes: missing [${missingScopes.join(', ')}]`,
-          level: 'error',
+          message: isToolCall
+            ? `Insufficient scopes for tool ${toolName}: missing [${missingScopes.join(', ')}]`
+            : `Insufficient scopes: missing [${missingScopes.join(', ')}]`,
+          level: isToolCall ? 'error' : 'info',
           logger: 'oauth',
         });
         const { resourceUri } = getConfig().oauth;
         const baseUrl = new URL(resourceUri).origin;
         const resourceMetadataUrl = `${baseUrl}${protectedResourceMetadataPath}`;
+        // Dedupe so the mandatory scope is not listed twice when advertiseApiScopes is on and it is
+        // already part of the advertised API set. The token's existing scopes are unioned in last so a
+        // re-auth keeps what it already holds instead of narrowing to only the newly-required scopes.
         const requiredScopesForChallenge = [
-          ...requiredMcpScopes,
-          ...(shouldCheckApiScopes ? requiredApiScopes : []),
+          ...new Set([
+            ...requiredMcpScopes,
+            ...(shouldCheckApiScopes ? requiredApiScopes : []),
+            ...missingMandatory,
+            ...authInfo.scopes,
+          ]),
         ];
-        const scopeParam = `scope="${formatScopes(requiredScopesForChallenge)}"`;
+        const scopeParam = `scope="${await formatChallengeScopes(requiredScopesForChallenge, authInfo.clientId)}"`;
+        // Name the specific missing scopes and append the shared 403 guidance so the failure is not
+        // misread as a missing feature. The challenge header keeps a static error_description (it is a
+        // header value); the richer text goes in the response body.
+        const errorDescription = `Missing required scopes: ${formatScopes(missingScopes)}. ${OAUTH_INSUFFICIENT_SCOPE_GUIDANCE}`;
         const wwwAuthenticate = `Bearer realm="MCP", error="insufficient_scope", error_description="Missing required scopes", resource_metadata="${resourceMetadataUrl}", ${scopeParam}`;
 
         if (req.method === 'GET' && req.headers.accept?.includes('text/event-stream')) {
@@ -150,8 +178,9 @@ export function authMiddleware(accessTokenValidator: AccessTokenValidator): Requ
             'WWW-Authenticate': wwwAuthenticate,
           });
           res.write('event: error\n');
+          // JSON.stringify so the interpolated scope list is escaped safely in the SSE data frame.
           res.write(
-            'data: {"error": "insufficient_scope", "error_description": "Missing required scopes"}\n\n',
+            `data: ${JSON.stringify({ error: 'insufficient_scope', error_description: errorDescription })}\n\n`,
           );
           res.end();
           return;
@@ -159,7 +188,7 @@ export function authMiddleware(accessTokenValidator: AccessTokenValidator): Requ
 
         res.status(403).header('WWW-Authenticate', wwwAuthenticate).json({
           error: 'insufficient_scope',
-          error_description: 'Missing required scopes',
+          error_description: errorDescription,
         });
         return;
       }
@@ -170,36 +199,63 @@ export function authMiddleware(accessTokenValidator: AccessTokenValidator): Requ
   };
 }
 
-async function getRequiredMcpScopesForRequest(body: unknown, clientId?: string): Promise<string[]> {
-  if (isInitializeRequest(body)) {
-    return getSupportedMcpScopes(clientId);
-  }
-
-  const toolName = getToolNameFromRequestBody(body);
-  if (toolName === undefined) {
-    return getSupportedMcpScopes(clientId);
-  }
-
-  const scopes = new Set<string>();
-  for (const scope of getRequiredScopesForTool(toolName)) {
-    scopes.add(scope);
-  }
-
-  return Array.from(scopes);
+/**
+ * The 401 `WWW-Authenticate` challenge that sends a client through the OAuth flow. Pass
+ * `invalidToken` when the request carried a token that was rejected: RFC 6750 §3 says to name the
+ * error then, and to leave it out when no token was sent.
+ */
+export async function getOAuthChallenge(
+  body: unknown,
+  { invalidToken = false }: { invalidToken?: boolean } = {},
+): Promise<string> {
+  const { enforceScopes, advertiseApiScopes, resourceUri } = getConfig().oauth;
+  const baseUrl = new URL(resourceUri).origin;
+  const resourceMetadataUrl = `${baseUrl}${protectedResourceMetadataPath}`;
+  // A fresh client can request the full supported set even though connections accept subsets.
+  const requiredMcpScopes = await getChallengeMcpScopes(body);
+  const requiredApiScopes = await getChallengeApiScopes(body, advertiseApiScopes);
+  const scopeParam =
+    enforceScopes && requiredMcpScopes.length > 0
+      ? `, scope="${await formatChallengeScopes([...requiredMcpScopes, ...requiredApiScopes])}"`
+      : '';
+  // A fixed description: header values can't safely carry the validator's free-form error text.
+  const errorParam = invalidToken
+    ? ', error="invalid_token", error_description="The access token is invalid or expired"'
+    : '';
+  return `Bearer realm="MCP", resource_metadata="${resourceMetadataUrl}"${scopeParam}${errorParam}`;
 }
 
-async function getRequiredApiScopesForRequest(
+async function formatChallengeScopes(scopes: string[], clientId?: string): Promise<string> {
+  let collapsed = scopes;
+  if (await isMcpWildcardScopeEnabled()) {
+    collapsed = collapseMcpScopes(collapsed, await getSupportedMcpScopes(clientId));
+  }
+  if (await isScopeGroupingsEnabled(getConfig())) {
+    collapsed = collapseGroupScopes(collapsed);
+  }
+
+  return formatScopes(collapsed);
+}
+
+async function getChallengeMcpScopes(body: unknown): Promise<ReadonlyArray<string>> {
+  const toolName = getToolNameFromRequestBody(body);
+  if (toolName === undefined) {
+    return getSupportedMcpScopes();
+  }
+
+  return getRequiredMcpScopesForTool(toolName);
+}
+
+async function getChallengeApiScopes(
   body: unknown,
   includeApiScopes: boolean,
-  clientId?: string,
-): Promise<string[]> {
+): Promise<ReadonlyArray<string>> {
   if (!includeApiScopes) {
     return [];
   }
 
   if (isInitializeRequest(body)) {
-    // Optional post-publish reads must not prevent clients from initializing or publishing.
-    return getSupportedApiScopes(clientId, { includeOptionalScopes: false });
+    return getSupportedApiScopes(undefined, { includeOptionalScopes: false });
   }
 
   const toolName = getToolNameFromRequestBody(body);
@@ -207,10 +263,5 @@ async function getRequiredApiScopesForRequest(
     return [];
   }
 
-  const scopes = new Set<string>();
-  for (const scope of getRequiredApiScopesForTool(toolName)) {
-    scopes.add(scope);
-  }
-
-  return Array.from(scopes);
+  return getRequiredApiScopesForTool(toolName);
 }

@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 
 import { ExternalApiToolExecutor } from '../../../desktop/externalApi/externalApiToolExecutor.js';
@@ -46,6 +46,19 @@ describe('add-worksheet / add-dashboard / add-storyboard tools', () => {
       await harness.close();
     }
   });
+
+  it.each([
+    { makeTool: getAddWorksheetTool },
+    { makeTool: getAddDashboardTool },
+    { makeTool: getAddStoryboardTool },
+  ])(
+    'tells the caller the new sheet becomes active and its id must be looked up',
+    ({ makeTool }) => {
+      const { description } = makeTool(new DesktopMcpServer());
+      expect(description).toContain('becomes the active sheet');
+      expect(description).toContain('get-sheets');
+    },
+  );
 
   it.each([
     { makeTool: getAddWorksheetTool, path: '/v0/workbook/worksheets:new' },

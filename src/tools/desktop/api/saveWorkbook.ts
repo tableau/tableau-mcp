@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
@@ -18,7 +18,7 @@ const paramsSchema = {
     .min(1)
     .optional()
     .describe(
-      'Absolute .twb/.twbx path to save a copy to; omit to save in place at the current path.',
+      'Absolute .twb/.twbx path to Save As; the open workbook then points at it. Omit to save in place.',
     ),
 };
 const title = 'Save Workbook';
@@ -27,12 +27,14 @@ export const getSaveWorkbookTool = (server: DesktopMcpServer): DesktopTool<typeo
   const saveWorkbookTool = new DesktopTool({
     server,
     name: 'save-workbook',
-    minApiVersion: '0.2.6',
     title,
     description:
-      'Save the open workbook in place, or pass an absolute .twb/.twbx path to save a copy there. ' +
-      'A workbook that has never been saved has no path, so omitting filePath then opens the ' +
-      'Save As dialog and blocks until a person responds — pass filePath to save it headlessly.',
+      'Save the open workbook in place, or pass an absolute .twb/.twbx path to Save As: the workbook is ' +
+      'written there and becomes the open document (use workbook-export-as for a copy). ' +
+      'Omitting filePath opens the Save As dialog and blocks until a person responds when the ' +
+      'workbook has no writable path: it was never saved, its file cannot be written, or it was ' +
+      'recovered from an autosave draft. Saving a workbook from an older version may also show an ' +
+      'upgrade prompt. Pass filePath to save headlessly.',
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
@@ -95,7 +97,7 @@ export const getSaveWorkbookTool = (server: DesktopMcpServer): DesktopTool<typeo
 
               const subject =
                 filePath !== undefined
-                  ? `Saved a copy to "${filePath}"`
+                  ? `Saved the workbook as "${filePath}"; it is now the open document`
                   : 'Saved the open workbook';
               return new Ok(commandOk({ message: `${subject}.` }, result.value, subject));
             },

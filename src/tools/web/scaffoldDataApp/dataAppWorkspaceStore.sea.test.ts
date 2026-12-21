@@ -41,9 +41,18 @@ vi.mock('fs/promises', async (importOriginal) => {
 });
 
 vi.mock('@aws-sdk/client-s3', () => ({
-  S3Client: vi.fn().mockImplementation(() => ({ send: mocks.send })),
-  PutObjectCommand: vi.fn().mockImplementation((input) => ({ __command: 'put', input })),
-  GetObjectCommand: vi.fn().mockImplementation((input) => ({ __command: 'get', input })),
+  S3Client: vi.fn().mockImplementation(function () {
+    return { send: mocks.send };
+  }),
+  PutObjectCommand: vi.fn().mockImplementation(function (input) {
+    return { __command: 'put', input };
+  }),
+  GetObjectCommand: vi.fn().mockImplementation(function (input) {
+    return { __command: 'get', input };
+  }),
+  DeleteObjectCommand: vi.fn().mockImplementation(function (input) {
+    return { __command: 'delete', input };
+  }),
 }));
 
 vi.mock('@aws-sdk/s3-request-presigner', () => ({ getSignedUrl: mocks.getSignedUrl }));
@@ -67,6 +76,7 @@ function installSea(assets: Record<string, Buffer>): void {
 async function create(): ReturnType<typeof createDataAppWorkspace> {
   return createDataAppWorkspace({
     datappName: 'Sales Demo',
+    productVersion: { value: '2026.3.2', build: '20263.26.1027.1340' },
     allowedOrigins: [],
     config: getConfig(),
   });

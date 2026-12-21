@@ -1,6 +1,7 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
+import { EXTERNAL_API_ACCESS_HOW_TO_FIX } from '../../../errors/externalApiAccess.js';
 import { NoDesktopInstancesFoundError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
 import invariant from '../../../utils/invariant.js';
@@ -12,7 +13,8 @@ const mocks = vi.hoisted(() => ({
   discoverInstances: vi.fn(),
 }));
 
-vi.mock('../../../desktop/externalApi/discovery.js', () => ({
+vi.mock('../../../desktop/externalApi/discovery.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../desktop/externalApi/discovery.js')>()),
   discoverInstances: mocks.discoverInstances,
 }));
 
@@ -24,6 +26,7 @@ describe('listInstancesTool', () => {
         sessionId: z.string(),
         pid: z.number(),
         baseUrl: z.string(),
+        applicationVersion: z.string().optional(),
         apiVersion: z.string().optional(),
         hasToken: z.boolean(),
       }),
@@ -50,6 +53,12 @@ describe('listInstancesTool', () => {
     expect(result.content[0].text).toBe(new NoDesktopInstancesFoundError().message);
   });
 
+  it('tells the user how to turn on External Client API access when no instances are found', () => {
+    const { message } = new NoDesktopInstancesFoundError();
+    expect(message).toContain(EXTERNAL_API_ACCESS_HOW_TO_FIX);
+    expect(message).toContain('This Tableau Desktop version supports the External Client API');
+  });
+
   it('should successfully list instances', async () => {
     mocks.discoverInstances.mockReturnValue([
       {
@@ -57,6 +66,7 @@ describe('listInstancesTool', () => {
         baseUrl: 'http://127.0.0.1:8765',
         token: '1234567890',
         instanceId: 'a',
+        applicationVersion: '2026.3.1',
         apiVersion: '1.0',
       },
       {
@@ -78,6 +88,7 @@ describe('listInstancesTool', () => {
           sessionId: '77700',
           pid: 77700,
           baseUrl: 'http://127.0.0.1:8765',
+          applicationVersion: '2026.3.1',
           apiVersion: '1.0',
           hasToken: true,
         },

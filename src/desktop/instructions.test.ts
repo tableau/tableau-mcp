@@ -1,8 +1,11 @@
+import { buildCombinedInstructions } from '../instructions.combined.js';
 import { desktopToolNames } from '../tools/desktop/toolName.js';
+import { TOOL_PROFILE_NAMES } from './episode-events.js';
 import {
   buildDesktopInstructions,
   DESKTOP_ROUTE_TABLE,
   DesktopInstructionRoute,
+  EXPERTISE_TOOL_NAMES,
   generateDesktopInstructions,
   renderInstructionEntry,
   SESSION_RESOLUTION_ID,
@@ -87,10 +90,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
   it('ships a compact command census for the common semantic path', () => {
     const rendered = generateDesktopInstructions(DESKTOP_ROUTE_TABLE);
     expect(rendered).toContain('Command census:');
-    expect(rendered).not.toContain('tabdoc:generate-viz-from-notional-spec');
-    expect(rendered).not.toContain('tabdoc:goto-sheet');
     expect(rendered).toContain('activate-sheet');
-    expect(rendered).toContain('Use search-commands ONLY for unlisted commands.');
   });
 
   it('requires explicit requested encodings to participate in template discovery', () => {
@@ -128,7 +128,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(rendered).toContain('Dense scatter/bubble + categorical color');
     expect(rendered).toContain('overrides terminal bind');
     expect(rendered).toContain(
-      'get-worksheet-xml(mode:inline) → list-available-fields → add-field → apply-worksheet',
+      'get-xml(kind:worksheet, mode:inline) → list-available-fields → add-field → apply-worksheet',
     );
     expect(rendered).toContain('Replace/supplement with bounded semantic discrete Detail');
     expect(rendered).toContain('finer than Color');
@@ -140,7 +140,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(rendered).toContain('mark density unverified');
   });
 
-  it('recognizes a filter action in the trigger and defers scope detail to knowledge', () => {
+  it('recognizes a filter action in the trigger and defers scope detail to expertise', () => {
     const guidance = routes.find((route) => route.id === 'dynamic-authoring');
 
     expect(guidance).toBeDefined();
@@ -150,7 +150,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
 
     const rendered = renderInstructionEntry(guidance!);
     expect(rendered).toContain('author-action');
-    expect(rendered).toContain('Before authoring, consult the knowledge docs via search-knowledge');
+    expect(rendered).toContain('Before authoring, consult the expertise docs via search-expertise');
   });
 
   it('names add-field then apply-worksheet as the encoding edit path', () => {
@@ -162,8 +162,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(editInPlace?.action).toContain('explicit mark-type changes');
     expect(editInPlace?.action).toContain('Never use shell commands or raw whole-workbook XML');
     expect(editInPlace?.toolSequence).toEqual([
-      'list-worksheets',
-      'list-dashboards',
+      'get-sheets',
       'ask-user',
       'refine-worksheet',
       'set-member-colors',
@@ -189,7 +188,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(roundedCorners?.trigger).toContain('rounded corners');
     expect(roundedCorners?.action).toContain('If the tool refuses, report the reason and stop');
     expect(roundedCorners?.action).toContain(
-      'dashboard or container corners, call list-dashboards, then call format-dashboard-zones',
+      'dashboard or container corners, call get-sheets with kind=dashboard, then call format-dashboard-zones',
     );
     expect(roundedCorners?.action).toContain(
       'Never claim dashboard or container rounded corners are impossible before the typed tool refuses',
@@ -197,7 +196,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(roundedCorners?.action).toContain(
       'Never use shell commands, raw whole-workbook XML, or cached XML for this ask',
     );
-    expect(roundedCorners?.toolSequence).toEqual(['list-dashboards', 'format-dashboard-zones']);
+    expect(roundedCorners?.toolSequence).toEqual(['get-sheets', 'format-dashboard-zones']);
     expect(roundedCorners?.requiredEvidence).toEqual([
       'dashboard-zone readback receipt when dashboard corners were requested',
     ]);
@@ -222,7 +221,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(dynamicAuthoring?.action).toContain('format-worksheets');
     expect(dynamicAuthoring?.action).not.toContain('format-labels');
     expect(dynamicAuthoring?.toolSequence).toEqual([
-      'search-knowledge',
+      'search-expertise',
       'author-parameter',
       'author-set',
       'author-calc',
@@ -261,21 +260,21 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     expect(rendered).not.toContain('tableau-agent-debug');
   });
 
-  it('caps targeted knowledge consultation at one read before authoring proceeds', () => {
-    const knowledge = routes.find((route) => route.id === 'knowledge-consult');
+  it('caps targeted expertise consultation at one read before authoring proceeds', () => {
+    const expertise = routes.find((route) => route.id === 'expertise-consult');
 
-    expect(knowledge).toMatchObject({
+    expect(expertise).toMatchObject({
       trigger:
         'an unfamiliar or non-trivial authoring ask (calc-heavy, uncertain which chart fits, formatting/design)',
-      toolSequence: ['search-knowledge', 'read-knowledge-resource'],
+      toolSequence: ['search-expertise', 'read-expertise-resource'],
       stopConditions: ['read the top hit once, then proceed'],
     });
   });
 
-  it('places the deterministic plain-chart route before knowledge consultation', () => {
+  it('places the deterministic plain-chart route before expertise consultation', () => {
     const routeIds = routes.map((route) => route.id);
 
-    expect(routeIds.indexOf('plain-chart')).toBeLessThan(routeIds.indexOf('knowledge-consult'));
+    expect(routeIds.indexOf('plain-chart')).toBeLessThan(routeIds.indexOf('expertise-consult'));
   });
 
   it('allows direct and open-intent modern template choices', () => {
@@ -446,15 +445,15 @@ describe('DESKTOP_ROUTE_TABLE', () => {
       'an existing dashboard edit the bounded batch cannot express',
     );
     expect(dashboardEdit?.action).toContain(
-      'list-dashboards -> format-worksheets for constituent worksheet properties',
+      'get-sheets(kind:dashboard) -> format-worksheets for constituent worksheet properties',
     );
     expect(dashboardEdit?.action).toContain(
       'reserve cached dashboard editing for dashboard-level properties',
     );
     expect(dashboardEdit?.toolSequence).toEqual([
-      'list-dashboards',
+      'get-sheets',
       'format-worksheets',
-      'get-dashboard-xml',
+      'get-xml',
       'read-cached-xml',
       'write-cached-xml',
       'apply-dashboard',
@@ -475,7 +474,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
       trigger: 'an existing story edit',
       toolSequence: [
         'compose-story',
-        'get-storyboard-xml',
+        'get-xml',
         'read-cached-xml',
         'write-cached-xml',
         'apply-storyboard',
@@ -493,7 +492,7 @@ describe('DESKTOP_ROUTE_TABLE', () => {
 
     expect(workbookFallback).toMatchObject({
       trigger: 'a datasource-definition or cross-artifact change no scoped apply can express',
-      toolSequence: ['get-workbook-xml', 'read-cached-xml', 'write-cached-xml', 'apply-workbook'],
+      toolSequence: ['get-xml', 'read-cached-xml', 'write-cached-xml', 'apply-workbook'],
       stopConditions: [
         'use only for datasource definitions or cross-artifact changes',
         'prefer a scoped apply whenever possible',
@@ -540,14 +539,14 @@ describe('buildDesktopInstructions', () => {
   );
 
   it('keeps the unpinned session-resolution guidance when no session is pinned', () => {
-    const unpinned = buildDesktopInstructions({ sessionPinned: false });
+    const unpinned = buildDesktopInstructions({ sessionPinned: false, expertiseAvailable: true });
     expect(unpinned).toBe(generateDesktopInstructions(DESKTOP_ROUTE_TABLE));
     expect(unpinned).toContain(SESSION_RESOLUTION_TEXT_UNPINNED);
     expect(unpinned).toContain('list-instances');
   });
 
   it('swaps in pin-aware session guidance when a session is pinned', () => {
-    const pinned = buildDesktopInstructions({ sessionPinned: true });
+    const pinned = buildDesktopInstructions({ sessionPinned: true, expertiseAvailable: true });
     expect(sessionResolutionEntry?.kind).toBe('prose');
     expect(pinned).toContain(SESSION_RESOLUTION_TEXT_PINNED);
     // Still names list-instances — the pin is a default, and the agent may target another Desktop.
@@ -558,7 +557,11 @@ describe('buildDesktopInstructions', () => {
   });
 
   it('uses binder-first explicit charts with a guarded artifact fallback for the default profile', () => {
-    const instructions = buildDesktopInstructions({ sessionPinned: false, profile: '' });
+    const instructions = buildDesktopInstructions({
+      sessionPinned: false,
+      profile: '',
+      expertiseAvailable: true,
+    });
 
     expect(instructions).toContain(
       'list-templates -> list-available-fields -> build-worksheets-from-templates -> apply-worksheet',
@@ -580,22 +583,63 @@ describe('buildDesktopInstructions', () => {
     );
   });
 
-  it('keeps legacy template guidance only for demo and makes spec-loop no template claims', () => {
-    const demo = buildDesktopInstructions({ sessionPinned: false, profile: 'demo' });
-    const specLoop = buildDesktopInstructions({ sessionPinned: false, profile: 'spec-loop' });
+  it.each([false, true])(
+    'names no expertise tool when the corpus is empty, sessionPinned=%s',
+    (sessionPinned) => {
+      const instructions = buildDesktopInstructions({ sessionPinned, expertiseAvailable: false });
+
+      expect(instructions).not.toMatch(/expertise/i);
+      expect(instructions).toContain(
+        'Do not create or change workbook content for an analytical question alone. Use only the author-* verbs the request needs',
+      );
+      expect(instructions).toContain(
+        sessionPinned ? SESSION_RESOLUTION_TEXT_PINNED : SESSION_RESOLUTION_TEXT_UNPINNED,
+      );
+    },
+  );
+
+  it('keeps every non-expertise entry when the corpus is empty', () => {
+    const withCorpus = buildDesktopInstructions({ sessionPinned: false, expertiseAvailable: true });
+    const withoutCorpus = buildDesktopInstructions({
+      sessionPinned: false,
+      expertiseAvailable: false,
+    });
+    const expertiseEntryIds = new Set(
+      routes
+        .filter((route) => route.toolSequence.some((tool) => EXPERTISE_TOOL_NAMES.has(tool)))
+        .map((route) => route.id),
+    );
+
+    expect([...expertiseEntryIds].sort()).toEqual(['dynamic-authoring', 'expertise-consult']);
+    for (const entry of DESKTOP_ROUTE_TABLE.filter((e) => !expertiseEntryIds.has(e.id))) {
+      expect(withoutCorpus).toContain(renderInstructionEntry(entry));
+    }
+    expect(withCorpus).toContain('FIRST search-expertise');
+    expect(withoutCorpus).not.toContain('FIRST search-expertise');
+  });
+
+  it('keeps legacy template guidance only for demo', () => {
+    const demo = buildDesktopInstructions({
+      sessionPinned: false,
+      profile: 'demo',
+      expertiseAvailable: true,
+    });
 
     expect(demo).toContain('bind-template');
     expect(demo).toContain('run-dashboard-batch');
     expect(demo).toContain('compose-only');
     expect(demo).toContain('live worksheet names');
     expect(demo).not.toContain('build-worksheets-from-templates');
-    expect(specLoop).not.toMatch(/template/i);
   });
 
   it.each(['dynamic-authoring', 'full', 'combined-lean'])(
     'serves binder-first charts with the modern artifact fallback for profile %s',
     (profile) => {
-      const instructions = buildDesktopInstructions({ sessionPinned: false, profile });
+      const instructions = buildDesktopInstructions({
+        sessionPinned: false,
+        profile,
+        expertiseAvailable: true,
+      });
       expect(instructions).toContain('build-worksheets-from-templates');
       expect(instructions).toContain('bind-template');
     },
@@ -604,7 +648,11 @@ describe('buildDesktopInstructions', () => {
   it.each(['', 'dynamic-authoring', 'full'])(
     'advertises explicit workbook-change scope for profile %s',
     (profile) => {
-      const instructions = buildDesktopInstructions({ sessionPinned: false, profile });
+      const instructions = buildDesktopInstructions({
+        sessionPinned: false,
+        profile,
+        expertiseAvailable: true,
+      });
 
       expect(instructions).toContain(
         'For an explicit request to create or change a conventional derived metric, or a visualization using one',
@@ -618,4 +666,100 @@ describe('buildDesktopInstructions', () => {
       );
     },
   );
+});
+
+// Claude Code CLI 2.1.307 shows only this many UTF-16 units of server instructions by default.
+const CLAUDE_CODE_DEFAULT_INSTRUCTIONS_LIMIT = 4_096;
+// The limit TAS sets for its own Claude Code sessions.
+const CLAUDE_CODE_RAISED_INSTRUCTIONS_LIMIT = 16_384;
+
+const CORE_ENTRY_IDS = [
+  'preamble',
+  'ask-user-ambiguity',
+  'analytical-question-no-write',
+  'data-value-question',
+  'no-native-tool-escape',
+  SESSION_RESOLUTION_ID,
+  'preflight-rejection',
+  'rounded-bar',
+  'plain-chart',
+  'dense-scatter-bubble',
+];
+
+const PROFILES_WITHOUT_TABLE = ['demo'];
+const TABLE_PROFILES = ['', 'not-a-profile', ...TOOL_PROFILE_NAMES].filter(
+  (profile) => !PROFILES_WITHOUT_TABLE.includes(profile),
+);
+
+const visibleUnderCliCut = (text: string, limit: number): string => {
+  if (text.length <= limit) return text;
+  const kept = text.slice(0, limit);
+  const last = kept.charCodeAt(kept.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? kept.slice(0, -1) : kept;
+};
+
+type Variant = { name: string; text: string; profile: string; sessionPinned: boolean };
+
+const variants = (profiles: readonly string[]): Variant[] =>
+  profiles.flatMap((profile) =>
+    [false, true].flatMap((sessionPinned) => {
+      const desktop = buildDesktopInstructions({
+        sessionPinned,
+        profile,
+        expertiseAvailable: true,
+      });
+      return [
+        { name: 'standalone', text: desktop },
+        {
+          name: 'combined',
+          text: buildCombinedInstructions({ sessionPinned, profile, expertiseAvailable: true }),
+        },
+      ].map(({ name, text }) => ({
+        name: `${name} profile=${JSON.stringify(profile)} pinned=${sessionPinned}`,
+        text,
+        profile,
+        sessionPinned,
+      }));
+    }),
+  );
+
+describe('instruction visibility under the Claude Code default cut', () => {
+  it('puts the core entries first, in order', () => {
+    expect(DESKTOP_ROUTE_TABLE.slice(0, CORE_ENTRY_IDS.length).map((entry) => entry.id)).toEqual(
+      CORE_ENTRY_IDS,
+    );
+  });
+
+  it.each(variants(TABLE_PROFILES).map((v) => [v.name, v] as const))(
+    'shows every core entry whole in %s',
+    (_name, { text, sessionPinned }) => {
+      const visible = visibleUnderCliCut(text, CLAUDE_CODE_DEFAULT_INSTRUCTIONS_LIMIT);
+      for (const id of CORE_ENTRY_IDS) {
+        const entry = DESKTOP_ROUTE_TABLE.find((e) => e.id === id)!;
+        const rendered =
+          sessionPinned && id === SESSION_RESOLUTION_ID
+            ? SESSION_RESOLUTION_TEXT_PINNED
+            : renderInstructionEntry(entry);
+        const end = text.indexOf(rendered) + rendered.length;
+        expect(
+          end,
+          `${id} ends at ${end}, ${end - CLAUDE_CODE_DEFAULT_INSTRUCTIONS_LIMIT} over the limit`,
+        ).toBeLessThanOrEqual(CLAUDE_CODE_DEFAULT_INSTRUCTIONS_LIMIT);
+        expect(visible, `${id} is cut`).toContain(rendered);
+      }
+    },
+  );
+
+  it.each(variants(PROFILES_WITHOUT_TABLE).map((v) => [v.name, v] as const))(
+    'fits demo whole within the default limit in %s',
+    (_name, { text }) => {
+      expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_DEFAULT_INSTRUCTIONS_LIMIT);
+    },
+  );
+
+  it.each(
+    variants([...TABLE_PROFILES, ...PROFILES_WITHOUT_TABLE]).map((v) => [v.name, v] as const),
+  )('fits within the raised limit in %s', (_name, { text }) => {
+    expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_RAISED_INSTRUCTIONS_LIMIT);
+  });
 });

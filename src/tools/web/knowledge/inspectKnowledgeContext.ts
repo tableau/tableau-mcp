@@ -1,9 +1,10 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
+import { getConfig } from '../../../config.js';
 import { ArgsValidationError } from '../../../errors/mcpToolError.js';
-import { getFeatureGate } from '../../../features/init.js';
+import { isKnowledgeToolsEnabled } from '../../../features/knowledgeTools.js';
 import { useRestApi } from '../../../restApiInstance.js';
 import { severitySchema } from '../../../sdks/tableau/types/knowledge.js';
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
@@ -14,6 +15,7 @@ import {
   flattenKnowledgeStatements,
   getKnowledgeResultLimit,
   graphIdSchema,
+  MAX_KNOWLEDGE_RESULTS,
   resultLimitSchema,
 } from './knowledgeToolUtils.js';
 
@@ -21,7 +23,7 @@ const optionalGraphIdSchema = graphIdSchema
   .optional()
   .describe("Knowledge graph ID. Omit to use the site's primary graph.");
 const limitSchema = resultLimitSchema.describe(
-  'Maximum graphs, statements, or suggestions returned (default 25, max 100). When ' +
+  `Maximum graphs, statements, or suggestions returned (default 25, max ${MAX_KNOWLEDGE_RESULTS}). When ` +
     'resultInfo.truncated is true, raise it or filter before claiming the list is complete.',
 );
 
@@ -107,12 +109,11 @@ export function validateInspectArgs(args: InspectArgs): string | null {
 export const getInspectKnowledgeContextTool = (
   server: WebMcpServer,
 ): WebTool<typeof paramsSchema> => {
+  const config = getConfig();
   const tool = new WebTool({
     server,
     name: 'inspect-knowledge-context',
-    disabled: new Provider(
-      async () => !(await getFeatureGate().isFeatureEnabled('knowledge-tools')),
-    ),
+    disabled: new Provider(async () => !(await isKnowledgeToolsEnabled(config))),
     minRequiredRole: SiteRole.VIEWER,
     registrationConditions: ['RequiresKnowledge'],
     description: `

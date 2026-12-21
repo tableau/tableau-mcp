@@ -1,3 +1,5 @@
+import { ProductVersion } from '../../../sdks/tableau/types/serverInfo.js';
+
 /**
  * Single source of truth for turning a `datappName` into a data app's identity
  * (package id / display name) and for describing how the committed
@@ -38,6 +40,7 @@ const PLACEHOLDER_DISPLAY_NAME = 'TODO App Name';
 const PLACEHOLDER_SHEET_NAME = 'TODO Sheet Name';
 const PLACEHOLDER_VERSION = 'TODO-MANIFEST-VERSION';
 const PLACEHOLDER_AUTHOR = 'TODO Author Name';
+const PLACEHOLDER_SOURCE_BUILD = 'TODO-SOURCE-BUILD';
 
 /** Every scaffolded app starts at this version, authored as this name. */
 export const DEFAULT_VERSION = '1.0.0';
@@ -94,13 +97,38 @@ export function slug(name: string): string {
 }
 
 /**
+ * Publish fails when the package folder's name has more than 32 characters after its last dot.
+ */
+const MAX_PACKAGE_ID_PART_LENGTH = 32;
+
+/**
+ * Splits a slug at hyphens into package id parts of at most 32 characters.
+ */
+export function packageIdParts(slugged: string): string[] {
+  const words = slugged
+    .split('-')
+    .flatMap((word) => word.match(new RegExp(`.{1,${MAX_PACKAGE_ID_PART_LENGTH}}`, 'g')) ?? []);
+  const parts: string[] = [];
+  for (let i = words.length - 1; i >= 0; i--) {
+    const word = words[i];
+    if (parts.length && word.length + 1 + parts[0].length <= MAX_PACKAGE_ID_PART_LENGTH) {
+      parts[0] = `${word}-${parts[0]}`;
+    } else {
+      parts.unshift(word);
+    }
+  }
+  return parts;
+}
+
+/**
  * Derives the data app identity from the requested name. `displayName` is the
- * name verbatim; `packageId` is a deterministic `com.tableau.mcp.<slug>`; `version`
- * and `author` are the fixed defaults.
+ * name verbatim; `packageId` is a deterministic `com.tableau.mcp.<slug>`, with a slug longer than
+ * 32 characters split into dot-separated parts (see `packageIdParts`); `version` and `author` are
+ * the fixed defaults.
  */
 export function deriveIdentity(datappName: string): DataAppIdentity {
   return {
-    packageId: `com.tableau.mcp.${slug(datappName)}`,
+    packageId: `com.tableau.mcp.${packageIdParts(slug(datappName)).join('.')}`,
     displayName: datappName,
     version: DEFAULT_VERSION,
     author: DEFAULT_AUTHOR,
@@ -135,10 +163,17 @@ function escapeJsonString(value: string): string {
  * the .twb/.trex and JSON-escaped for manifest.json. `packageId` (a slug) and `version` contain no
  * characters needing escaping.
  */
-export function buildTextReplacements(identity: DataAppIdentity): Record<string, Replacement[]> {
+export function buildTextReplacements(
+  identity: DataAppIdentity,
+  productVersion: ProductVersion,
+): Record<string, Replacement[]> {
   const displayNameXml = escapeXmlText(identity.displayName);
   return {
     [TWB_RELPATH]: [
+      {
+        find: PLACEHOLDER_SOURCE_BUILD,
+        replace: escapeXmlText(`${productVersion.value} (${productVersion.build})`),
+      },
       { find: PLACEHOLDER_PACKAGE_ID, replace: identity.packageId },
       { find: PLACEHOLDER_DISPLAY_NAME, replace: displayNameXml },
       { find: PLACEHOLDER_SHEET_NAME, replace: displayNameXml },
@@ -165,9 +200,12 @@ export function buildTextReplacements(identity: DataAppIdentity): Record<string,
  * first, then the `renames` in order (deepest paths first, the root dir last).
  * Paths are relative to the unzip directory and include the template root dir.
  */
-export function buildPostUnzipPlan(identity: DataAppIdentity): PostUnzipPlan {
+export function buildPostUnzipPlan(
+  identity: DataAppIdentity,
+  productVersion: ProductVersion,
+): PostUnzipPlan {
   const root = TEMPLATE_ROOT_DIRNAME;
-  const edits: FileEdit[] = Object.entries(buildTextReplacements(identity)).map(
+  const edits: FileEdit[] = Object.entries(buildTextReplacements(identity, productVersion)).map(
     ([relPath, replacements]) => ({ file: `${root}/${relPath}`, replacements }),
   );
   const renames: Rename[] = [

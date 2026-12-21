@@ -1,8 +1,8 @@
 {
   "mcp-apps": false,
-  "enforce-role-requirements": false,
-  "enforce-registration-conditions": false,
-  "authoring-tools": true,
+  "interactive-viz": false,
+  "mcp-apps-for-claude": false,
+  "datasource-authoring": false,
   "flow-read-tools": true,
   "flow-write-tools": true,
   "knowledge-tools": false,
@@ -10,9 +10,13 @@
   "view-file-mode": false,
   "view-data-file-mode": false,
   "workbook-file-mode": true,
-  "data-apps": false,
+  "view-all-data": false,
   "skills-over-mcp": false,
   "authoring-with-slack": false,
   "activity-log": false,
-  "admin-tools": false
+  "admin-tools": false,
+  "mcp-wildcard-scope": true,
+  "mcp-protocol-2026": false,
+  "scope-groupings": false,
+  "tableau-agent-tools": false
 }

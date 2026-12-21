@@ -20,8 +20,9 @@ import { withApplyLock } from './applyMutex.js';
 import { sourceSha256 } from './cacheFingerprint.js';
 import { tryApplyViaPerSheetRoute } from './perSheetDocumentApply.js';
 import { pollReadback } from './pollReadback.js';
+import { qualifyDatasourceColumn } from './qualifyDatasourceColumn.js';
 
-export type ApplyRoundedStackedBarOutcome =
+type ApplyRoundedStackedBarOutcome =
   | {
       state: 'applied';
       mutation: 'sent';
@@ -86,7 +87,7 @@ export async function applyRoundedStackedBar({
 
     const summary = await executor.getWorksheetSummaryData(
       contract.worksheetId,
-      { maxRows: 1000, ignoreAliases: true, ignoreSelection: true },
+      { maxRows: 1000, ignoreSelection: true },
       signal,
     );
     if (summary.isErr()) {
@@ -126,22 +127,19 @@ export async function applyRoundedStackedBar({
       );
     }
 
+    const qualify = (column: string): string =>
+      qualifyDatasourceColumn(contract.datasource.internalName, column);
     const requestedUnderlyingColumns = unique([
-      qualifyField(contract.datasource.caption, contract.category.column),
-      ...(contract.segment
-        ? [qualifyField(contract.datasource.caption, contract.segment.column)]
-        : []),
-      qualifyField(contract.datasource.caption, contract.measure.column),
-      ...(contract.filter
-        ? [qualifyField(contract.datasource.caption, contract.filter.column)]
-        : []),
+      qualify(contract.category.column),
+      ...(contract.segment ? [qualify(contract.segment.column)] : []),
+      qualify(contract.measure.column),
+      ...(contract.filter ? [qualify(contract.filter.column)] : []),
     ]);
     const underlying = await executor.getWorksheetUnderlyingData(
       contract.worksheetId,
       logicalTableId,
       {
         maxRows: 10_000,
-        ignoreAliases: true,
         ignoreSelection: true,
         columnsToIncludeByFieldName: requestedUnderlyingColumns,
       },
@@ -253,7 +251,7 @@ export async function applyRoundedStackedBar({
             if (workbookDocument.isErr()) return Err(workbookDocument.error);
             const postSummary = await executor.getWorksheetSummaryData(
               applyOutcome.id,
-              { maxRows: 1000, ignoreAliases: true, ignoreSelection: true },
+              { maxRows: 1000, ignoreSelection: true },
               signal,
             );
             if (postSummary.isErr()) return Err(postSummary.error);
@@ -361,14 +359,6 @@ function afterMutationUnknown(
     ...(error ? { error } : {}),
     ...(findings ? { findings } : {}),
   };
-}
-
-function qualifyField(datasourceCaption: string, fieldColumn: string): string {
-  const sourceName =
-    fieldColumn.startsWith('[') && fieldColumn.endsWith(']')
-      ? fieldColumn.slice(1, -1)
-      : fieldColumn;
-  return `[${datasourceCaption}].[${sourceName}]`;
 }
 
 function unique(values: string[]): string[] {

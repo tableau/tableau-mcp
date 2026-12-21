@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { linkSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -166,6 +166,14 @@ describe('runApplyPreamble secure contained cache read', () => {
     });
   });
 
+  it('names the failed check when a cache file is unsafe', () => {
+    const directory = cacheDirectory('reason');
+    writeFileSync(join(directory, 'a.xml'), '<datasource/>');
+    linkSync(join(directory, 'a.xml'), join(directory, 'b.xml'));
+
+    expect(run(join(directory, 'b.xml')).unwrapErr().message).toContain('\nReason: hard-linked');
+  });
+
   it('refuses a fingerprint mismatch from safely read sidecar text', () => {
     const file = join(cacheDirectory('mismatch'), 'datasource.xml');
     writeFileSync(file, '<datasource/>');
@@ -183,7 +191,7 @@ describe('runApplyPreamble secure contained cache read', () => {
 
     expect(result.isErr()).toBe(true);
     expect(result.unwrapErr().type).toBe('cache-session-mismatch');
-    expect(result.unwrapErr().message).toContain('get-datasource-xml');
+    expect(result.unwrapErr().message).toContain('get-xml (kind=datasource)');
   });
 
   it.each(['workbook', 'worksheet', 'dashboard', 'storyboard', 'datasource'] as const)(

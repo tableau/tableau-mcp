@@ -1,3 +1,5 @@
+import { isAbsolute, resolve } from 'node:path';
+
 import { BaseConfig, removeClaudeMcpBundleUserConfigTemplates } from './config.shared.js';
 import {
   DEFAULT_DESKTOP_CALL_TIMEOUT_MS,
@@ -49,9 +51,6 @@ export class Config extends BaseConfig {
    */
   userAgentPrefix: string | undefined;
 
-  /** Optional directory holding the Desktop command-param and codegen registry JSON files. */
-  commandsRegistryDir: string | undefined;
-
   /**
    * Session id (Desktop pid) the launching Tableau Desktop pinned via
    * `TABLEAU_DESKTOP_SESSION_ID`. When set, every session-scoped tool defaults to
@@ -80,7 +79,7 @@ export class Config extends BaseConfig {
   userLuid: string;
 
   /**
-   * The agent's chat (conversation) id for this session, forwarded by tab-agent-south via
+   * The agent's chat (conversation) id for this session, forwarded by Tableau Agent via
    * `TABLEAU_CHAT_ID`. The agent spawns one desktop MCP child per chat, so this is stable for
    * the child's life. Sent as the product-telemetry `chat_id` to correlate a run's desktop tool
    * calls with the conversation that drove them. Empty string when the launcher did not provide it.
@@ -103,8 +102,11 @@ export class Config extends BaseConfig {
    */
   allowSkipValidation: boolean;
 
-  /** Ordered knowledge roots (TABLEAU_KNOWLEDGE_DIR, split on the path delimiter by assets.ts). */
-  knowledgeDir: string | undefined;
+  /** Ordered expertise roots (TABLEAU_EXPERTISE_DIR, split on the path delimiter by assets.ts). */
+  expertiseDir: string | undefined;
+
+  /** TABLEAU_DATA_APP_WORKSPACE_DIR; a relative value is kept unresolved so it can be rejected. */
+  dataAppWorkspaceDir: string | undefined;
 
   // Dev/test overrides for search assets; not user settings.
   workbookXsdPath: string | undefined;
@@ -120,7 +122,6 @@ export class Config extends BaseConfig {
       INLINE_IMAGE_MAX_BYTES: inlineImageMaxBytes,
       IMAGE_EXPORT_TIMEOUT_MS: imageExportTimeoutMs,
       TABLEAU_EXTERNAL_API_DISCOVERY_DIR: externalApiDiscoveryDir,
-      TABLEAU_COMMANDS_REGISTRY_DIR: commandsRegistryDir,
       TABLEAU_USER_AGENT_PREFIX: userAgentPrefix,
       TABLEAU_DESKTOP_SESSION_ID: desktopSessionId,
       TABLEAU_DESKTOP_SESSION_LUID: desktopSessionLuid,
@@ -136,7 +137,6 @@ export class Config extends BaseConfig {
     }
 
     this.externalApiDiscoveryDir = externalApiDiscoveryDir || undefined;
-    this.commandsRegistryDir = commandsRegistryDir?.trim() || undefined;
     this.userAgentPrefix = parseUserAgentPrefix(userAgentPrefix);
     this.desktopSessionId =
       desktopSessionId && parseSessionPid(desktopSessionId) !== undefined
@@ -179,12 +179,17 @@ export class Config extends BaseConfig {
     this.allowSkipValidation = allowSkipValidation === 'true';
 
     const {
-      TABLEAU_KNOWLEDGE_DIR: knowledgeDir,
+      TABLEAU_EXPERTISE_DIR: expertiseDir,
       WORKBOOK_XSD_PATH: workbookXsdPath,
       EXAMPLES_DIR: examplesDir,
       TWB_INDEX_PATH: twbIndexPath,
     } = cleansedVars;
-    this.knowledgeDir = knowledgeDir || undefined;
+    this.expertiseDir = expertiseDir || undefined;
+    const dataAppWorkspaceDir = cleansedVars.TABLEAU_DATA_APP_WORKSPACE_DIR?.trim() || undefined;
+    this.dataAppWorkspaceDir =
+      dataAppWorkspaceDir && isAbsolute(dataAppWorkspaceDir)
+        ? resolve(dataAppWorkspaceDir)
+        : dataAppWorkspaceDir;
     this.workbookXsdPath = workbookXsdPath || undefined;
     // An empty EXAMPLES_DIR still selects the directory route (an empty list), as before.
     this.examplesDir = examplesDir;

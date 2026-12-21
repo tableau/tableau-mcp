@@ -28,6 +28,7 @@ export async function validateFilterValues(
   query: Query,
   vizqlDataServiceMethods: VizqlDataServiceMethods,
   datasource: Datasource,
+  interpretFieldCaptionsAsFieldNames = false,
 ): Promise<Result<void, FilterValidationError[]>> {
   if (!query.filters) {
     return Ok.EMPTY;
@@ -58,12 +59,22 @@ export async function validateFilterValues(
 
     try {
       if (filter.filterType === 'SET') {
-        const result = await validateSetFilter(filter, vizqlDataServiceMethods, datasource);
+        const result = await validateSetFilter(
+          filter,
+          vizqlDataServiceMethods,
+          datasource,
+          interpretFieldCaptionsAsFieldNames,
+        );
         if (result.isErr()) {
           validationErrors.push(result.error);
         }
       } else if (filter.filterType === 'MATCH') {
-        const result = await validateMatchFilter(filter, vizqlDataServiceMethods, datasource);
+        const result = await validateMatchFilter(
+          filter,
+          vizqlDataServiceMethods,
+          datasource,
+          interpretFieldCaptionsAsFieldNames,
+        );
         if (result.isErr()) {
           validationErrors.push(result.error);
         }
@@ -90,13 +101,18 @@ async function validateSetFilter(
   filter: SetFilter,
   vizqlDataServiceMethods: VizqlDataServiceMethods,
   datasource: Datasource,
+  interpretFieldCaptionsAsFieldNames: boolean,
 ): Promise<Result<void, FilterValidationError>> {
   if ('calculation' in filter.field || 'function' in filter.field) {
     return Ok.EMPTY;
   }
 
   const fieldCaption = filter.field.fieldCaption;
-  const filterValues = filter.values.map((v) => String(v));
+  // Null matches the field's null member, which the distinct-values query can't confirm.
+  const filterValues = filter.values.filter((v) => v !== null).map((v) => String(v));
+  if (filterValues.length === 0) {
+    return Ok.EMPTY;
+  }
 
   // Query to get distinct values from the field
   const distinctValuesQuery: Query = {
@@ -115,6 +131,7 @@ async function validateSetFilter(
       returnFormat: 'OBJECTS',
       debug: true,
       disaggregate: false,
+      ...(interpretFieldCaptionsAsFieldNames ? { interpretFieldCaptionsAsFieldNames: true } : {}),
     },
   };
 
@@ -169,6 +186,7 @@ async function validateMatchFilter(
   filter: MatchFilter,
   vizqlDataServiceMethods: VizqlDataServiceMethods,
   datasource: Datasource,
+  interpretFieldCaptionsAsFieldNames: boolean,
 ): Promise<Result<void, FilterValidationError>> {
   if ('calculation' in filter.field) {
     return Ok.EMPTY;
@@ -193,6 +211,7 @@ async function validateMatchFilter(
       returnFormat: 'OBJECTS',
       debug: true,
       disaggregate: false,
+      ...(interpretFieldCaptionsAsFieldNames ? { interpretFieldCaptionsAsFieldNames: true } : {}),
     },
   };
 

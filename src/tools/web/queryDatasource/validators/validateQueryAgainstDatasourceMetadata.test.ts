@@ -672,6 +672,92 @@ describe('validateFieldsAgainstDatasourceMetadata', () => {
       expect(validationErrors).toHaveLength(1);
     });
   });
+
+  describe('table calc fields', () => {
+    const tableCalculation = {
+      tableCalcType: 'RANK' as const,
+      dimensions: [{ fieldCaption: 'Category' }],
+    };
+
+    it('should not add errors for a table calc on an existing field', () => {
+      const fields: Field[] = [
+        { fieldCaption: 'Category' },
+        { fieldCaption: 'Sales', function: 'SUM', tableCalculation },
+      ];
+      const validationErrors: QueryValidationError[] = [];
+
+      validateFieldsAgainstDatasourceMetadata(fields, sampleMetadataResponse, validationErrors);
+
+      expect(validationErrors).toHaveLength(0);
+    });
+
+    it('should add error when the table calc field is not in the datasource', () => {
+      const fields: Field[] = [{ fieldCaption: 'Revenue', function: 'SUM', tableCalculation }];
+      const validationErrors: QueryValidationError[] = [];
+
+      validateFieldsAgainstDatasourceMetadata(fields, sampleMetadataResponse, validationErrors);
+
+      expect(validationErrors).toEqual([
+        {
+          field: 'Revenue',
+          message:
+            "Field 'Revenue' was not found in the datasource. Fields must either belong to the datasource or provide a custom calculation.",
+        },
+      ]);
+    });
+
+    it('should not add errors for a table calc with a calculation and a new caption', () => {
+      const fields: Field[] = [
+        {
+          fieldCaption: 'Sales Rank',
+          calculation: 'RANK(SUM([Sales]))',
+          tableCalculation: { ...tableCalculation, tableCalcType: 'CUSTOM' },
+        },
+      ];
+      const validationErrors: QueryValidationError[] = [];
+
+      validateFieldsAgainstDatasourceMetadata(fields, sampleMetadataResponse, validationErrors);
+
+      expect(validationErrors).toHaveLength(0);
+    });
+
+    it('should not add errors for a table calc without a function on a calculated field', () => {
+      const fields: Field[] = [
+        {
+          fieldCaption: 'Calculation Int',
+          tableCalculation: { ...tableCalculation, tableCalcType: 'CUSTOM' },
+        },
+      ];
+      const validationErrors: QueryValidationError[] = [];
+
+      validateFieldsAgainstDatasourceMetadata(fields, sampleMetadataResponse, validationErrors);
+
+      expect(validationErrors).toHaveLength(0);
+    });
+
+    it('should validate the function against the data type', () => {
+      const fields: Field[] = [{ fieldCaption: 'Category', function: 'SUM', tableCalculation }];
+      const validationErrors: QueryValidationError[] = [];
+
+      validateFieldsAgainstDatasourceMetadata(fields, sampleMetadataResponse, validationErrors);
+
+      expect(validationErrors).toHaveLength(1);
+      expect(validationErrors[0].message).toContain("The 'SUM' function can not be applied");
+    });
+
+    it('should not count a table calc as the measure for a new bin', () => {
+      const fields: Field[] = [
+        { fieldCaption: 'Sales', function: 'SUM', tableCalculation },
+        { fieldCaption: 'Sales', binSize: 100 },
+      ];
+      const validationErrors: QueryValidationError[] = [];
+
+      validateFieldsAgainstDatasourceMetadata(fields, sampleMetadataResponse, validationErrors);
+
+      expect(validationErrors).toHaveLength(1);
+      expect(validationErrors[0].message).toContain('no corresponding measure field was found');
+    });
+  });
 });
 
 describe('validateParametersAgainstDatasourceMetadata', () => {
@@ -1147,5 +1233,86 @@ describe('validateParametersAgainstDatasourceMetadata', () => {
 
       expect(validationErrors).toHaveLength(1);
     });
+  });
+});
+
+describe('internal-name validation', () => {
+  const metadata: MetadataResponse = {
+    data: [
+      {
+        fieldCaption: 'Margin',
+        fieldName: 'Calculation_1003',
+        dataType: 'REAL',
+        formula: '[Amount]',
+      },
+      { fieldCaption: 'Month', fieldName: 'Month (HEADCOUNT)', dataType: 'DATE' },
+      { fieldCaption: 'Margin bin', fieldName: 'Bin 1', columnClass: 'BIN' },
+    ],
+    extraData: {
+      parameters: [
+        {
+          parameterCaption: 'Period',
+          parameterName: 'Parameter 1',
+          value: 1,
+          parameterType: 'ANY_VALUE',
+          dataType: 'INTEGER',
+        },
+      ],
+    },
+  };
+  it('accepts exact internal names and preserves type and calculation validation', () => {
+    const errors: QueryValidationError[] = [];
+    validateFieldsAgainstDatasourceMetadata(
+      [
+        { fieldCaption: 'Calculation_1003', function: 'AVG' },
+        { fieldCaption: 'Month (HEADCOUNT)', function: 'YEAR' },
+      ],
+      metadata,
+      errors,
+      true,
+    );
+    expect(errors).toEqual([]);
+    validateFieldsAgainstDatasourceMetadata(
+      [
+        { fieldCaption: 'Calculation_1003', function: 'YEAR' },
+        { fieldCaption: 'Calculation_1003', calculation: '1' },
+        { fieldCaption: 'Bin 1', binSize: 2 },
+      ],
+      metadata,
+      errors,
+      true,
+    );
+    expect(errors).toHaveLength(3);
+    expect(errors.map((e) => e.message).join(' ')).toContain('fixed bin size');
+  });
+  it('rejects display captions and invented names in internal-name mode', () => {
+    const errors: QueryValidationError[] = [];
+    validateFieldsAgainstDatasourceMetadata(
+      [{ fieldCaption: 'Margin' }, { fieldCaption: 'guessed' }],
+      metadata,
+      errors,
+      true,
+    );
+    expect(errors).toHaveLength(2);
+  });
+  it('uses internal parameter names while retaining value checks', () => {
+    const errors: QueryValidationError[] = [];
+    validateParametersAgainstDatasourceMetadata(
+      [{ parameterCaption: 'Parameter 1', value: 1 }],
+      metadata,
+      errors,
+      true,
+    );
+    expect(errors).toEqual([]);
+    validateParametersAgainstDatasourceMetadata(
+      [
+        { parameterCaption: 'Period', value: 1 },
+        { parameterCaption: 'Parameter 1', value: 'wrong' },
+      ],
+      metadata,
+      errors,
+      true,
+    );
+    expect(errors).toHaveLength(2);
   });
 });

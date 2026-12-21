@@ -391,7 +391,7 @@ describe('clientIdMetadataDocuments', () => {
     expect(response.body).toEqual({
       error: 'invalid_client_metadata',
       error_description:
-        'Client metadata is invalid: Validation error: Required at "client_id"; Required at "redirect_uris"',
+        'Client metadata is invalid: Validation error: Invalid input: expected string, received undefined at "client_id"; Invalid input: expected array, received undefined at "redirect_uris"',
     });
   });
 
@@ -573,6 +573,61 @@ describe('clientIdMetadataDocuments', () => {
       resource: 'http://127.0.0.1:3927/tableau-mcp',
     });
 
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error: 'invalid_request',
+      error_description: 'Unable to fetch client metadata',
+    });
+  });
+
+  it('should not follow redirects when fetching the CIMD URL', async () => {
+    const { app } = await startServer();
+
+    mocks.dnsResolver.mockReturnValue({ resolve4: () => ['1.2.3.4'] });
+    mockAxios.get.mockResolvedValue(mocks.MOCK_AXIOS_GET_RESPONSE);
+
+    await request(app).get('/oauth2/authorize').query({
+      response_type: 'code',
+      client_id: constants.FAKE_CLIENT_METADATA_URL,
+      redirect_uri: 'http://127.0.0.1:6274/oauth/callback/debug',
+      code_challenge: 'fake-code-challenge',
+      code_challenge_method: 'S256',
+      state: 'fake-state',
+      resource: 'http://127.0.0.1:3927/tableau-mcp',
+    });
+
+    expect(mockAxios.get).toHaveBeenCalledWith(
+      'https://1.2.3.4/.well-known/oauth/client-metadata.json',
+      expect.objectContaining({ maxRedirects: 0 }),
+    );
+  });
+
+  it('should reject authorize requests if the CIMD URL responds with a redirect', async () => {
+    const { app } = await startServer();
+
+    mocks.dnsResolver.mockReturnValue({ resolve4: () => ['1.2.3.4'] });
+    // With maxRedirects: 0, axios rejects a 3xx response instead of following it.
+    mockAxios.get.mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 302'), {
+        isAxiosError: true,
+        response: {
+          status: 302,
+          headers: { location: 'http://169.254.169.254/latest/meta-data/' },
+        },
+      }),
+    );
+
+    const response = await request(app).get('/oauth2/authorize').query({
+      response_type: 'code',
+      client_id: constants.FAKE_CLIENT_METADATA_URL,
+      redirect_uri: 'http://127.0.0.1:6274/oauth/callback/debug',
+      code_challenge: 'fake-code-challenge',
+      code_challenge_method: 'S256',
+      state: 'fake-state',
+      resource: 'http://127.0.0.1:3927/tableau-mcp',
+    });
+
+    expect(mockAxios.get).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(400);
     expect(response.body).toEqual({
       error: 'invalid_request',

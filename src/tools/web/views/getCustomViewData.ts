@@ -1,5 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { Ok } from 'ts-results-es';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
 import { CustomViewNotAllowedError } from '../../../errors/mcpToolError.js';
@@ -18,7 +17,7 @@ import {
 const paramsSchema = {
   customViewId: luidSchema,
   viewFilters: z
-    .record(z.string())
+    .record(z.string(), z.string())
     .optional()
     .describe('Optional map of view filter field names to values.'),
 };
@@ -75,15 +74,14 @@ export const getGetCustomViewDataTool = (server: WebMcpServer): WebTool<typeof p
           // Offload to S3 (returning a presigned URL) when configured, otherwise
           // carry the raw CSV for an inline text result. Falls back to inline on
           // any S3 failure.
-          return new Ok(
-            await buildDataToolResult({
-              csv,
-              resourceId: customViewId,
-              config: extra.config,
-              toolName: getCustomViewDataTool.name,
-              keyPrefixSegment: 'custom-view-data/',
-            }),
-          );
+          return await buildDataToolResult({
+            csv,
+            resourceId: customViewId,
+            config: extra.config,
+            toolName: getCustomViewDataTool.name,
+            keyPrefixSegment: 'custom-view-data',
+            tenant: extra,
+          });
         },
         constrainSuccessResult: (dataToolResult) => {
           return {

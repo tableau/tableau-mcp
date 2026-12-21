@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
@@ -25,9 +25,9 @@ export const getAddStoryboardTool = (
   const addStoryboardTool = new DesktopTool({
     server,
     name: 'add-storyboard',
-    minApiVersion: '0.2.6',
     title,
-    description: 'Add a blank storyboard to the open workbook.',
+    description:
+      'Add a blank storyboard to the open workbook. It becomes the active sheet; get its id from get-sheets.',
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,

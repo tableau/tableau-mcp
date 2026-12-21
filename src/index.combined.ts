@@ -1,18 +1,18 @@
 #!/usr/bin/env node
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { SetLevelRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { McpServer } from '@modelcontextprotocol/server';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import dotenv from 'dotenv';
 
 import pkg from '../package.json';
 import { getDesktopConfig } from './config.desktop.js';
 import { getConfig } from './config.js';
-import { buildDesktopInstructions } from './desktop/instructions.js';
+import { getExpertiseCorpusEntryCount } from './desktop/expertise/index.js';
+import { buildCombinedInstructions } from './instructions.combined.js';
 import { FileLogger, setFileLogger } from './logging/fileLogger.js';
 import { log } from './logging/logger';
 import { isNotificationLevel, notifier, setNotificationLevel } from './logging/notification.js';
 import { DesktopMcpServer } from './server.desktop.js';
-import { buildWebInstructions, WebMcpServer } from './server.web.js';
+import { WebMcpServer } from './server.web.js';
 import { initializeWebRuntime } from './server/webRuntime.js';
 
 const serverName = 'tableau-combined-mcp';
@@ -40,14 +40,15 @@ async function startServer(): Promise<void> {
   // The combined bundle supplies its own McpServer to both WebMcpServer and DesktopMcpServer so the
   // web and desktop tools register onto a single server. The SDK takes `instructions` from the
   // McpServer constructor options, so we MUST build it here with both variants' instructions composed
-  // — the web part kept in lockstep with the default path via buildWebInstructions(); the base Server
+  // by buildCombinedInstructions() (the web part kept in lockstep with the default path); the base Server
   // constructor asserts the supplied instructions are contained. Admin guidance is appended later by
   // WebMcpServer.registerTools.
   const desktopConfig = getDesktopConfig();
-  const instructions = `${buildWebInstructions()} ${buildDesktopInstructions({
+  const instructions = buildCombinedInstructions({
     sessionPinned: desktopConfig.desktopSessionId !== undefined,
     profile: desktopConfig.toolProfile,
-  })}`;
+    expertiseAvailable: getExpertiseCorpusEntryCount() > 0,
+  });
   const mcpServer = new McpServer(
     {
       name: serverName,
@@ -69,7 +70,7 @@ async function startServer(): Promise<void> {
   await desktopMcpServer.registerTools();
   await desktopMcpServer.registerResources();
 
-  mcpServer.server.setRequestHandler(SetLevelRequestSchema, async (request) => {
+  mcpServer.server.setRequestHandler('logging/setLevel', async (request) => {
     setNotificationLevel(desktopMcpServer.mcpServer, request.params.level);
     return {};
   });

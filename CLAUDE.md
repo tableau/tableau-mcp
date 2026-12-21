@@ -99,8 +99,8 @@ Configured via `AUTH` env var (see `src/config.ts`):
 - Instances are found via per-instance discovery files
   (`src/desktop/externalApi/discovery.ts`); sessions resolve to an
   `ExternalApiToolExecutor` through `SessionManager`
-- Wrappers around API calls (workbook read gateway, XML load/apply, command
-  guard, read harness) live in `src/desktop/wrappers/`
+- Wrappers around API calls (workbook read gateway, XML load/apply,
+  read harness) live in `src/desktop/wrappers/`
 
 ### Tool Architecture
 
@@ -121,10 +121,10 @@ Key tools include:
 #### Desktop Tools (`src/tools/desktop/`)
 Tools for local Tableau Desktop, organized by how they use the External Client API:
 - `api/`: thin tools over one or two API endpoints (reads, applies, exports,
-  undo/redo, execute-tableau-command)
+  undo/redo)
 - `authoring/`: multi-step orchestration (`binder/`, `fields/`, `templates/`,
   `sheets/`, `datasource/`)
-- `local/`: tools that make no API call (knowledge, search, cached-XML editing,
+- `local/`: tools that make no API call (knowledge, cached-XML editing,
   guides, interaction)
 - Root: `tool.ts` base class, `tools.ts` + `toolName.ts` registration, shared
   helpers, and the cross-tool invariant tests
@@ -234,6 +234,7 @@ Key variables (see `env.example.list` and `.env`):
 
 ### Unit Tests (`vitest.config.ts`)
 - Located in `src/` alongside source files
+- Mocks of classes called with `new` must use `function`, not an arrow (vitest 4+). This also applies to `tests/`, which the unit run does not load.
 - Coverage excludes: scripts, SDKs, server
 - Run with `npx vitest run --config ./vitest.config.ts` (`npm test` watches in an interactive terminal)
 
@@ -322,7 +323,7 @@ Official docs: https://tableau.github.io/tableau-mcp/
 
 Reviewers approve what they can read. When you write a PR title, PR body, commit subject, or review comment:
 
-- **Title:** keep the `type(scope):` prefix, then say plainly what the change does. No invented compound nouns, no slogans, no version number in the title.
-- **Body — decision first:** open with the one thing the reviewer must accept, and say whether it is a rule the codebase now keeps or a one-off for this case. Don't make the reviewer infer the policy from the diff.
+- **Title:** start with the work item (`@W-<digits>`), or `docs:` for a docs-only PR, then the `type(scope):` prefix, then say plainly what the change does. `check-title` fails any other title. No invented compound nouns, no slogans, no version number in the title. Good: "@W-1234567 fix(remove-field): refetch the worksheet before removing a field". Write your own, don't reuse it.
+- **Body — decision first:** open with one or two plain sentences that say what the reviewer is being asked to accept, and whether other code should follow it from now on or it only applies here. Write sentences, not labels: "From now on, every tool that edits a worksheet re-reads it first." or "This only changes how bind-template handles a workbook with no data." Write your own, don't reuse these. Don't make the reviewer work it out from the diff.
 - **One PR, one decision:** if the title needs "and" to join two independent changes, it is probably two PRs.
 - Prefer short words, active voice, and cutting every word you can. Break a rule before writing something unreadable.

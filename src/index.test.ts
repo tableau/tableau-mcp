@@ -2,17 +2,18 @@ const startupState = vi.hoisted(() => ({
   transport: 'http' as 'http' | 'stdio',
   auth: 'pat' as string,
   oauthEnabled: true,
+  httpHost: '',
   connectPromise: Promise.resolve(),
   serverInfoPromise: Promise.resolve({}),
   expressPromise: Promise.resolve({ url: 'http://localhost:3927/tableau-mcp' }),
   events: [] as string[],
 }));
 
-vi.mock('@modelcontextprotocol/sdk/server/stdio.js', () => ({
+vi.mock('@modelcontextprotocol/server/stdio', () => ({
   StdioServerTransport: vi.fn(),
 }));
 
-vi.mock('@modelcontextprotocol/sdk/types.js', () => ({
+vi.mock('@modelcontextprotocol/core', () => ({
   SetLevelRequestSchema: {},
 }));
 
@@ -24,8 +25,11 @@ vi.mock('./config.js', () => ({
   getConfig: vi.fn(() => ({
     transport: startupState.transport,
     server: 'https://tableau.example.com',
+    mutationTokenSecret: '',
+    mutationTokenSecretPrevious: '',
     auth: startupState.auth,
     oauth: { enabled: startupState.oauthEnabled },
+    httpHost: startupState.httpHost,
     defaultNotificationLevel: 'info',
     loggers: new Set<string>(),
     fileLoggerDirectory: '/tmp',
@@ -139,6 +143,7 @@ describe('default entrypoint startup', () => {
     startupState.transport = 'http';
     startupState.auth = 'pat';
     startupState.oauthEnabled = true;
+    startupState.httpHost = '';
     startupState.connectPromise = Promise.resolve();
     startupState.serverInfoPromise = Promise.resolve({});
     startupState.expressPromise = Promise.resolve({
@@ -182,6 +187,21 @@ describe('default entrypoint startup', () => {
       ),
     );
   });
+
+  it.each([
+    ['', ''],
+    ['10.0.0.5', '10.0.0.5'],
+  ])(
+    'passes httpHost %j to the listener as %j (default stays all interfaces)',
+    async (httpHost, expected) => {
+      startupState.httpHost = httpHost;
+
+      await import('./index.js');
+      await vi.waitFor(() => expect(startExpressServer).toHaveBeenCalledOnce());
+
+      expect(startExpressServer).toHaveBeenCalledWith(expect.objectContaining({ host: expected }));
+    },
+  );
 
   it.each([
     ['pat', true],

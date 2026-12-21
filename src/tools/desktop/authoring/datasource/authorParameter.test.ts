@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Err, Ok } from 'ts-results-es';
 
 import { makeExecutorMock } from '../../../../desktop/externalApi/executor.mock.js';
@@ -424,9 +424,6 @@ async function getToolResult({
     start: vi.fn(async () => undefined),
     stop: vi.fn(),
     isAvailable: vi.fn(() => true),
-    executeCommand: vi
-      .fn()
-      .mockResolvedValue(new Ok({ command_id: 'command-1', status: 'completed', result: null })),
     getWorkbookDocument,
     applyWorkbookDocument,
   });

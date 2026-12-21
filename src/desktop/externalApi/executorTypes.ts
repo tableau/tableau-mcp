@@ -19,8 +19,7 @@ export type GetCommandStatusResponse = z.infer<typeof getCommandStatusResponseSc
 
 // Passthrough: carriers add extension keys (e.g. `tableau-error-code`) beyond the required three.
 export type ExecuteCommandResponseError =
-  | ({ code: string; message: string; recoverable: boolean } & Record<string, unknown>)
-  | undefined;
+  ({ code: string; message: string; recoverable: boolean } & Record<string, unknown>) | undefined;
 
 type WithAbortSignal = {
   signal: AbortSignal;
@@ -31,14 +30,6 @@ type WithExecutor = {
 };
 
 export type WithExecutorAndAbortSignal = WithExecutor & WithAbortSignal;
-
-export type ExecuteCommandArgs<Z extends z.ZodTypeAny | undefined = undefined> = {
-  command: string;
-  namespace: 'tabui' | 'tabdoc';
-  args?: Record<string, any>;
-  schema?: Z;
-  expectedInstanceId?: string;
-} & WithAbortSignal;
 
 export type ExecuteCommandError =
   | {
@@ -68,16 +59,8 @@ export type ApplyWorkbookDocumentOptions = {
   onDispatch?: () => void;
 };
 
-export type ExecuteCommandResult<Z extends z.ZodTypeAny | undefined = undefined> =
-  Z extends z.ZodTypeAny
-    ? GetCommandStatusResponse & {
-        parsedResult: z.infer<Z>;
-        warnings?: ExecuteCommandWarning[];
-        diagnostics?: WorkbookDiagnostics;
-        diagnosticsInvalid?: boolean;
-      }
-    : GetCommandStatusResponse & {
-        warnings?: ExecuteCommandWarning[];
-        diagnostics?: WorkbookDiagnostics;
-        diagnosticsInvalid?: boolean;
-      };
+export type ExecuteCommandResult = GetCommandStatusResponse & {
+  warnings?: ExecuteCommandWarning[];
+  diagnostics?: WorkbookDiagnostics;
+  diagnosticsInvalid?: boolean;
+};
