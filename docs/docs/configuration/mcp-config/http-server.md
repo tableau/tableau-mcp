@@ -87,6 +87,10 @@ The path to the SSL key file to use for the HTTP server.
 
 The path to the SSL certificate file to use for the HTTP server.
 
+When `SSL_KEY` and `SSL_CERT` are set, the server uses the Node.js TLS defaults: TLS 1.0 and 1.1
+are rejected, and TLS 1.2 and 1.3 are accepted. On Node.js 22.20.0 or later, or 24.5.0 or later,
+TLS 1.3 also negotiates post-quantum key exchange (`X25519MLKEM768`).
+
 <hr />
 
 ## `CORS_ORIGIN_CONFIG`

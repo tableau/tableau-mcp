@@ -1,6 +1,9 @@
 # Agent-readable documentation map. Coding agents should start here:
 #   https://tableau.github.io/tableau-mcp/llms.txt
-# Contract full text (under 1 MB):
-#   https://tableau.github.io/tableau-mcp/llms/llms-full.txt
+# Then one product index. Each file stays under 1 MB:
+#   https://tableau.github.io/tableau-mcp/llms/web.txt
+#   https://tableau.github.io/tableau-mcp/llms/desktop.txt
+# Shared server pages:
+#   https://tableau.github.io/tableau-mcp/llms/server.txt
 User-agent: *
 Allow: /

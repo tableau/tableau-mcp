@@ -158,7 +158,7 @@ export default function ToolCatalog({ toolType }: { toolType: string }): ReactNo
             </h2>
             <ul className={styles.list}>
               {group.items.map((entry) => (
-                <li key={entry.toolName}>
+                <li key={entry.docPath}>
                   <Link to={entry.docPath} className={styles.title}>
                     {entry.title}
                   </Link>{' '}

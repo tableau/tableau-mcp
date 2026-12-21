@@ -105,7 +105,7 @@ be turned on explicitly.
 - [`ADMIN_GATE_CACHE_TTL_MINUTES`](env-vars.md#admin_gate_cache_ttl_minutes) — how long admin role
   lookups and related metadata are cached. Lower it if role changes need to propagate faster.
 - [`MUTATION_PREVIEW_TTL_MINUTES`](env-vars.md#mutation_preview_ttl_minutes) — lifetime of the
-  single-use confirmation tokens used by two-phase mutation tools (e.g.
+  short-lived confirmation tokens used by two-phase mutation tools (e.g.
   [`delete-content`](../../web-tools/content/delete-content.md)).
 
 :::warning
@@ -185,6 +185,58 @@ your site. For example, exclude every tool group via `EXCLUDE_TOOLS` in Site Set
 [Admin controls](../../hosted-tableau-mcp/README.md#admin-controls) for the exact REST API payload.
 
 :::
+
+## Allowing embedded credentials for published data sources
+
+The [`publish-workbook`](../../web-tools/workbooks/publish-workbook.md) tool can embed the
+publishing user's identity in a workbook's connections to published data sources, like **Embed
+password** in Tableau Desktop. Viewers without a Tableau account of their own, such as On Demand
+Access users of an embedded data app, need this to see the workbook's data.
+
+:::warning
+
+Anyone who can view a workbook published this way queries its published data sources with the
+publishing user's permissions, even without access of their own. Viewers who can also web edit the
+workbook or download full data can run their own queries that way. The embedded identity stays
+with the workbook, also if its owner changes, until it is republished without embedding.
+
+:::
+
+It is off by default, and two settings must both be `true` before the tool accepts
+`embedPublishedDataSourceCredentials`:
+
+1. **The server allows it.** Whoever runs the MCP server sets the environment variable
+   [`PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED`](env-vars.md#publish_embed_published_datasource_credentials_enabled)
+   to `true`. On the hosted service, Tableau controls this variable.
+2. **Your site opts in.** A site administrator sets the same key to `true` in the site's
+   [Site Settings](site-settings.md), using the
+   [Tableau MCP REST API](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_tableau_mcp.htm):
+
+   ```json title="JSON"
+   {
+     "mcpSiteSettings": {
+       "settings": [
+         { "key": "PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED", "value": "true" }
+       ]
+     }
+   }
+   ```
+
+   Send it with `PUT /api/<version>/sites/<site-id>/settings/mcp`, which changes only the keys you
+   send. `POST` to the same path replaces all of the site's MCP settings, so it would remove keys
+   you did not include.
+
+- Unlike other site-overridable variables, the site setting cannot turn this on by itself: it has no
+  effect unless the server also allows it. Request overrides can never set it.
+- These settings control embedding through Tableau MCP only. Users with publish rights can still
+  embed credentials from Tableau Desktop (**Embed password**) or directly through the REST API.
+- To turn it off for your site, set the key to `false`, or remove it. Because of
+  [caching](site-settings.md#mcp_site_settings_check_interval_in_minutes), the change can take a
+  few minutes to apply.
+- Turning it off does not change workbooks that are already published with an embedded identity.
+- Whatever these settings are, `publish-workbook` refuses to overwrite a workbook that embeds the
+  publisher's identity unless the caller says whether to keep it, so republishing never removes it
+  by accident.
 
 ## Allowing per-request overrides (self-hosted)
 

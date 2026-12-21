@@ -1,4 +1,4 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
@@ -94,7 +94,7 @@ export const getFormatWorksheetsTool = (
     paramsSchema,
     annotations: {
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true, // overwrites existing labels and number formats
       idempotentHint: true,
       openWorldHint: false,
     },

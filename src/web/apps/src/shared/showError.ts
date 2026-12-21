@@ -30,15 +30,22 @@ const ERROR_UI: Record<Scenario, { detail: string; logCode: string }> = {
 /**
  * Shows an error message in the tableau viz container
  * @param scenario - The error scenario to display
- * @param cause - Optional error that caused this scenario
+ * @param cause - Optional error that caused this scenario, shown in the UI only
  * @param app - Optional MCP App instance for telemetry reporting
+ * @param telemetryDetail - Optional detail for telemetry (e.g. a stable error slug).
+ *   Only this reaches the wire — never `cause`. Omit it to record the event with no detail.
  */
-export function showError(scenario: Scenario, cause?: unknown, app?: App): void {
+export function showError(
+  scenario: Scenario,
+  cause?: unknown,
+  app?: App,
+  telemetryDetail?: string,
+): void {
   // Report telemetry first (best-effort), so errors are recorded even when the
-  // container is missing and the error UI cannot be rendered. The cause is passed
-  // as the event detail (populates the telemetry `message` field).
+  // container is missing and the error UI cannot be rendered. Only
+  // telemetryDetail populates the telemetry `message` field
   if (app) {
-    recordEvent(app, scenario, cause);
+    recordEvent(app, scenario, telemetryDetail);
   }
 
   const container = document.getElementById(TABLEAU_VIZ_CONTAINER_ID);

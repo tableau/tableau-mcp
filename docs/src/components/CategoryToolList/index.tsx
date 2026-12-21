@@ -21,9 +21,14 @@ type ToolEntry = {
 
 const catalog = rawCatalog as ToolEntry[];
 const byDocPath = new Map(catalog.map((entry) => [entry.docPath, entry]));
-// Tool names are globally unique (they key docs/src/data/toolTaxonomy.json), so the
-// last route segment is a safe fallback join when a docPath does not match exactly.
-const byToolName = new Map(catalog.map((entry) => [entry.toolName, entry]));
+// A name can be registered in both builds. Fall back to the name only when it
+// identifies a single catalog row; otherwise the sidebar href is the join key.
+const byToolName = new Map<string, ToolEntry[]>();
+for (const entry of catalog) {
+  const rows = byToolName.get(entry.toolName) ?? [];
+  rows.push(entry);
+  byToolName.set(entry.toolName, rows);
+}
 
 type ListEntry = { docPath: string; title: string; summary: string };
 
@@ -48,7 +53,9 @@ export default function CategoryToolList({ items }: { items: PropSidebarItem[] }
       const href = 'href' in item ? item.href : undefined;
       if (!href) return [];
       const docPath = base && href.startsWith(`${base}/`) ? href.slice(base.length) : href;
-      const tool = byDocPath.get(docPath) ?? byToolName.get(docPath.split('/').pop() ?? '');
+      const toolName = docPath.split('/').pop() ?? '';
+      const named = byToolName.get(toolName);
+      const tool = byDocPath.get(docPath) ?? (named?.length === 1 ? named[0] : undefined);
       const label = 'label' in item ? item.label : undefined;
       const title = tool?.title ?? label;
       if (!title) return [];

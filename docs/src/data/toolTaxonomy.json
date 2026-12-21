@@ -27,7 +27,7 @@
       "folder": "workspace",
       "label": "Workspace",
       "position": 18,
-      "description": "Tools for listing and reloading workspace extensions installed in Tableau Studio.",
+      "description": "Tools for listing and reloading workspace extensions installed in Tableau Desktop.",
       "collapsed": null,
       "hasOverview": false
     },
@@ -202,6 +202,16 @@
       "hasOverview": false
     },
     {
+      "id": "desktop-tools/data-apps",
+      "section": "desktop-tools",
+      "folder": "data-apps",
+      "label": "Data Apps",
+      "position": 17,
+      "description": "Tools for scaffolding a data app package against the open workbook.",
+      "collapsed": null,
+      "hasOverview": false
+    },
+    {
       "id": "desktop-tools/dashboard",
       "section": "desktop-tools",
       "folder": "dashboard",
@@ -227,7 +237,7 @@
       "folder": "dialogs",
       "label": "Dialogs",
       "position": 16,
-      "description": "Tools for listing modal dialogs in Tableau Studio and invoking a specific dialog action.",
+      "description": "Tools for listing modal dialogs in Tableau Desktop and invoking a specific dialog action.",
       "collapsed": null,
       "hasOverview": false
     },
@@ -235,9 +245,9 @@
       "id": "desktop-tools/external-api",
       "section": "desktop-tools",
       "folder": "external-api",
-      "label": "External API",
+      "label": "External Client API",
       "position": 15,
-      "description": "Passthrough tools that expose the Tableau Studio external API surface (site, dashboard, worksheet, and health info).",
+      "description": "Passthrough tools that expose the Tableau Desktop External Client API surface (capabilities, workbook diagnostics, and operations).",
       "collapsed": null,
       "hasOverview": false
     },
@@ -267,7 +277,7 @@
       "folder": "session",
       "label": "Session",
       "position": 1,
-      "description": "Tools for discovering local Tableau Studio instances and detecting user-made changes for the current session.",
+      "description": "Tools for discovering local Tableau Desktop instances and reading app and session state.",
       "collapsed": null,
       "hasOverview": false
     },
@@ -287,7 +297,7 @@
       "folder": "tableau-agent",
       "label": "Tableau Agent",
       "position": 17,
-      "description": "Tools that control Tableau Agent chrome: refreshing auto-updates and the start-page visibility.",
+      "description": "Tools that control Tableau Agent chrome: the start-page visibility.",
       "collapsed": null,
       "hasOverview": false
     },
@@ -297,7 +307,7 @@
       "folder": "template",
       "label": "Templates",
       "position": 11,
-      "description": "Tools for injecting XML templates into the open workbook.",
+      "description": "Tools for building worksheet artifacts from templates.",
       "collapsed": null,
       "hasOverview": false
     },
@@ -460,7 +470,7 @@
       "sidebarPosition": 1
     },
     "get-app-info": {
-      "category": "desktop-tools/data-source",
+      "category": "desktop-tools/session",
       "sidebarPosition": 7
     },
     "get-capabilities": {
@@ -668,7 +678,7 @@
       "sidebarPosition": 4
     },
     "publish-workbook": {
-      "category": "desktop-tools/workbook",
+      "category": "web-tools/workbooks",
       "sidebarPosition": 18
     },
     "query-admin-insights": {
@@ -696,8 +706,8 @@
       "sidebarPosition": 5
     },
     "refresh-auto-updates": {
-      "category": "desktop-tools/tableau-agent",
-      "sidebarPosition": 1
+      "category": "desktop-tools/workbook",
+      "sidebarPosition": 18
     },
     "refresh-datasource": {
       "category": "desktop-tools/data-source",
@@ -761,7 +771,17 @@
     },
     "scaffold-data-app": {
       "category": "web-tools/data-apps",
-      "sidebarPosition": 1
+      "sidebarPosition": 1,
+      "placements": [
+        {
+          "category": "web-tools/data-apps",
+          "sidebarPosition": 1
+        },
+        {
+          "category": "desktop-tools/data-apps",
+          "sidebarPosition": 1
+        }
+      ]
     },
     "search-content": {
       "category": "web-tools/content-exploration",
