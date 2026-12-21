@@ -75,6 +75,16 @@ export const cabuConversationResponseSchema = z.object({
 });
 export type CabuConversationResponse = z.infer<typeof cabuConversationResponseSchema>;
 
+// --- GET availability ---
+
+// `CABUAvailabilityDTO`. `reason` is a plain string so a reason CES adds later doesn't fail the
+// parse; `enabled` is the answer.
+export const cabuAvailabilityResponseSchema = z.object({
+  enabled: z.boolean(),
+  reason: z.string().nullish(),
+});
+export type CabuAvailabilityResponse = z.infer<typeof cabuAvailabilityResponseSchema>;
+
 // --- POST conversations/{id}/utterances ---
 
 export const cabuUtteranceRequestSchema = z.object({
