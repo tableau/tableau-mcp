@@ -561,11 +561,11 @@ async function callTool(
       const request = args.worksheets.find(({ worksheetId }) => worksheetId === id);
       const prepared =
         options.preformatted && request
-        ? formatWorksheetDocument(transformedSource, {
-            showLabels: request.showLabels,
-            numberFormats: request.numberFormats,
-          })
-        : undefined;
+          ? formatWorksheetDocument(transformedSource, {
+              showLabels: request.showLabels,
+              numberFormats: request.numberFormats,
+            })
+          : undefined;
       return [id, prepared?.ok ? prepared.xml.replaceAll('/>', ' />') : transformedSource];
     }),
   );
