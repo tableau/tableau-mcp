@@ -17,6 +17,11 @@ import { DesktopMcpServer } from '../../server.desktop.js';
 import { getProductTelemetry } from '../../telemetry/productTelemetry/telemetryForwarder.js';
 import { getProtocolVersionForTelemetry } from '../../telemetry/protocolVersion.js';
 import { getExceptionMessage } from '../../utils/getExceptionMessage.js';
+import {
+  TOOL_ERROR_CODE_META_KEY,
+  TOOL_ERROR_SUBTYPE_META_KEY,
+  TOOL_ERROR_TYPE_META_KEY,
+} from '../../utils/toolErrorMeta.js';
 import { getClientTelemetryFields, LogAndExecuteParams, Tool, ToolParams } from '../tool.js';
 import { ToolParamsSchema } from '../toolContext.js';
 import { getStructuredContent } from './structuredContent.js';
@@ -223,6 +228,14 @@ export class DesktopTool<Args extends ZodRawShape | undefined = undefined> exten
       });
       return toolResult;
     } finally {
+      if (toolResult?.isError && errorType) {
+        toolResult._meta = {
+          ...toolResult._meta,
+          [TOOL_ERROR_TYPE_META_KEY]: errorType,
+          ...(errorSubtype ? { [TOOL_ERROR_SUBTYPE_META_KEY]: errorSubtype } : {}),
+          ...(errorCode ? { [TOOL_ERROR_CODE_META_KEY]: errorCode } : {}),
+        };
+      }
       productTelemetryForwarder.send('tool_call', {
         mcp_protocol_version: getProtocolVersionForTelemetry(extra),
         tool_name: this.name,
