@@ -194,6 +194,14 @@ describe('fine-tune-workbook tool', () => {
     expect(setFont).toHaveBeenCalledWith('<worksheet/>', 'title', TITLE_FONT_VALUE, value);
   });
 
+  it('sets a font family that is not in the suggested families', async () => {
+    const value = { ...TITLE_FONT_VALUE, family: 'Comic Sans MS' };
+    await callTool([{ id: TITLE_FONT, value }]);
+
+    vi.mocked(applyWorksheetEdits).mock.calls[0][0].edits[0].edit('<worksheet/>');
+    expect(setFont).toHaveBeenCalledWith('<worksheet/>', 'title', TITLE_FONT_VALUE, value);
+  });
+
   it('stops a worksheet edit at the first change that cannot be made', async () => {
     await callTool([
       { id: SHOW_LABELS, value: true },
@@ -274,8 +282,8 @@ describe('fine-tune-workbook tool', () => {
       undefined,
     ],
     [
-      'names a font family that is not offered',
-      { id: TITLE_FONT, value: { ...TITLE_FONT_VALUE, family: 'Comic Sans' } },
+      'names a blank font family',
+      { id: TITLE_FONT, value: { ...TITLE_FONT_VALUE, family: ' ' } },
       'font',
       undefined,
     ],
@@ -356,7 +364,7 @@ function controlsOn(worksheetId: string): FormatControl[] {
       label: 'Title font',
       target: { property: 'font', element: 'title' },
       value: TITLE_FONT_VALUE,
-      families: ['Tableau Book', 'Tableau Bold'],
+      suggestedFamilies: ['Tableau Book', 'Tableau Bold'],
       sizes: [12, 18],
     },
     numberFormatControl('kind', 'percentage', ['number', 'currency', 'percentage']),

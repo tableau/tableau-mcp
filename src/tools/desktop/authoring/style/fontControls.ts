@@ -22,7 +22,7 @@ export type FontValue = {
 export type FontFormatControl = FormatControlBase & {
   kind: 'font';
   value: FontValue;
-  families: string[];
+  suggestedFamilies: string[];
   sizes: number[];
 };
 
@@ -138,7 +138,7 @@ export function readFontControls(worksheetXml: string): FontFormatControl[] {
         label,
         target: { property: 'font', element },
         value,
-        families: withCurrent(TABLEAU_FONTS, value.family),
+        suggestedFamilies: withCurrent(TABLEAU_FONTS, value.family),
         sizes: withCurrent(FONT_SIZES, value.size).sort((a, b) => a - b),
       };
     },

@@ -279,7 +279,7 @@ function fits(control: FormatControl, value: unknown): boolean {
     case 'font':
       return (
         isFontValue(value) &&
-        (value.family === null || control.families.includes(value.family)) &&
+        (value.family === null || value.family.trim() !== '') &&
         (value.size === null || control.sizes.includes(value.size)) &&
         (value.color === null || HEX_COLOR.test(value.color))
       );

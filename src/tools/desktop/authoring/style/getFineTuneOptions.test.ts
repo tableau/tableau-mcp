@@ -60,7 +60,7 @@ function unsetFontControl(
     label,
     textKey,
     value: { family: null, size: null, bold: null, italic: null, color: null },
-    families: [
+    suggestedFamilies: [
       'Tableau Light',
       'Tableau Book',
       'Tableau Regular',

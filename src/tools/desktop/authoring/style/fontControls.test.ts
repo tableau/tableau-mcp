@@ -88,7 +88,7 @@ describe('readFontControls', () => {
     });
     const control = readFontControls(xml).find(({ id }) => id === 'font:worksheet');
 
-    expect(control?.families.at(-1)).toBe('Georgia');
+    expect(control?.suggestedFamilies.at(-1)).toBe('Georgia');
     expect(control?.sizes).toEqual([8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36]);
   });
 
