@@ -588,8 +588,8 @@ export class TableauAgentBusyError extends McpToolError {
 }
 
 /**
- * CES answers 403 with a recognisable message when Tableau Agent is off for the site, either by
- * site setting or by a server-side feature flag we cannot read ahead of time.
+ * CES answers 403 with a recognisable message when Tableau Agent is off for the site, by site
+ * setting or by server-side feature flag.
  */
 export class TableauAgentNotEnabledError extends McpToolError {
   constructor() {
@@ -602,5 +602,23 @@ export class TableauAgentNotEnabledError extends McpToolError {
 
   override getErrorText(): string {
     return 'Tableau Agent is not enabled for this Tableau site; a site administrator must turn it on before these tools can be used. Do not retry. Tell the user Tableau Agent is unavailable on this site, and offer to answer with `get-datasource-metadata` and `query-datasource` instead.';
+  }
+}
+
+/**
+ * CES answers 403 with a recognisable message when the site lacks the Tableau AI entitlement.
+ * Kept apart from {@link TableauAgentNotEnabledError} because an admin toggle can't fix it.
+ */
+export class TableauAgentNotLicensedError extends McpToolError {
+  constructor() {
+    super({
+      type: 'tableau-agent-not-licensed',
+      message: 'Tableau Agent is not licensed for this Tableau site',
+      statusCode: 403,
+    });
+  }
+
+  override getErrorText(): string {
+    return 'Tableau Agent is not licensed for this Tableau site; the site needs a Tableau license that includes Tableau Agent before these tools can be used. Do not retry. Tell the user Tableau Agent is unavailable on this site, and offer to answer with `get-datasource-metadata` and `query-datasource` instead.';
   }
 }
