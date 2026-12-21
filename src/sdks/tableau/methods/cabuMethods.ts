@@ -7,6 +7,8 @@ import { buildRestPath } from '../../routeSafety/core.js';
 import { createGuardedZodios } from '../../routeSafety/zodios.js';
 import { RestApiCredentials } from '../restApi.js';
 import {
+  CabuAvailabilityResponse,
+  cabuAvailabilityResponseSchema,
   CabuConversationRequest,
   CabuConversationResponse,
   cabuConversationResponseSchema,
@@ -48,6 +50,15 @@ export default class CabuMethods extends AuthenticatedMethods<typeof cabuApis> {
 
   /** A deadline one request timeout from now. */
   newDeadline = (): Deadline => Date.now() + this._timeoutMs;
+
+  /** Whether Tableau Agent is available to the signed-in user on the current site. */
+  getAvailability = async (): Promise<CabuAvailabilityResponse> => {
+    const response = await this._apiClient.axios.get(buildRestPath('availability'), {
+      headers: this.authHeader.headers,
+    });
+
+    return cabuAvailabilityResponseSchema.parse(response.data);
+  };
 
   /** Starts a CABU conversation and returns the server's `conversationId` plus the datasource entries it resolved. */
   startConversation = async (body: CabuConversationRequest): Promise<CabuConversationResponse> => {

@@ -19,7 +19,11 @@ import { retry } from '../../utils/retry.js';
  * then add or update the `registrationConditions` property for all the tools the condition should apply to.
  */
 export type RegistrationCondition =
-  'RequiresKnowledge' | 'RequiresPulse' | 'RequiresPulsePremium' | 'MissingConditionCheck';
+  | 'RequiresKnowledge'
+  | 'RequiresPulse'
+  | 'RequiresPulsePremium'
+  | 'RequiresTableauAgent'
+  | 'MissingConditionCheck';
 
 /**
  * Map of registration conditions to the JWT scopes needed for checking said condition.
@@ -34,6 +38,7 @@ export const REGISTRATION_CONDITION_API_SCOPES: Record<
   RequiresKnowledge: ['tableau:knowledge:read'],
   RequiresPulse: ['tableau:insight_definitions_metrics:read'],
   RequiresPulsePremium: ['tableau:entitlements:read'],
+  RequiresTableauAgent: ['tableau:views:embed_authoring'],
   MissingConditionCheck: [],
 };
 
@@ -46,6 +51,7 @@ export type RegistrationContext = {
   isKnowledgeAvailable?: boolean;
   isPulseEnabled?: boolean;
   hasPulsePremium?: boolean;
+  isTableauAgentAvailable?: boolean;
   // Conditions whose probe failed transiently; a retry could change the answer.
   indeterminateConditions?: Set<RegistrationCondition>;
 };
@@ -115,6 +121,19 @@ export async function checkRegistrationConditions(
         }
         if (!context.hasPulsePremium) {
           return unmet(context, 'RequiresPulsePremium');
+        }
+        continue;
+      }
+      case 'RequiresTableauAgent': {
+        if (context.isTableauAgentAvailable === undefined) {
+          context.isTableauAgentAvailable = recordProbe(
+            context,
+            'RequiresTableauAgent',
+            await checkTableauAgentAvailable(restApiArgs),
+          );
+        }
+        if (!context.isTableauAgentAvailable) {
+          return unmet(context, 'RequiresTableauAgent');
         }
         continue;
       }
@@ -194,6 +213,13 @@ const UNMET_CONDITION_INSTRUCTIONS: Record<RegistrationCondition, string> = {
     'was denied. Basic Pulse metric tools may still be available. Do not offer AI-generated ' +
     'Pulse insights or briefs; if the user asks for them, explain that they are not available ' +
     'in this session and suggest they contact their Tableau administrator.',
+  // Kept generic: CES's reason (license, site setting, allow-list group) isn't passed on, and a
+  // Tableau release without the availability endpoint lands here too.
+  RequiresTableauAgent:
+    'NOTE: Tableau Agent tools were omitted from this session because Tableau Agent is not ' +
+    'available to this user on this site. If the user asks Tableau Agent a question, explain ' +
+    'that Tableau Agent is not available in this session and suggest they contact their Tableau ' +
+    'administrator; offer to answer with `get-datasource-metadata` and `query-datasource` instead.',
   // Developer-facing only: reached when a RegistrationCondition is declared on a tool but has
   // no corresponding case in checkRegistrationConditions. Reconnecting cannot help.
   MissingConditionCheck:
@@ -205,6 +231,7 @@ const CONDITION_TOOL_LABELS: Record<RegistrationCondition, string> = {
   RequiresKnowledge: 'Knowledge',
   RequiresPulse: 'Pulse',
   RequiresPulsePremium: 'AI-powered Pulse insight',
+  RequiresTableauAgent: 'Agent',
   MissingConditionCheck: 'some',
 };
 
@@ -399,6 +426,32 @@ async function checkPulsePremium(
     );
   } catch (error) {
     // Retries exhausted on a retryable error is inconclusive; a 4xx is a definitive no.
+    return isRetryableProbeError(error) ? undefined : false;
+  }
+}
+
+/**
+ * Whether Tableau Agent is available to the caller, per CES's availability endpoint. The answer is
+ * per user, not just per site: CES also checks the site's allow-list group.
+ *
+ * A 404 means a Tableau release without the endpoint, which is treated as unavailable.
+ */
+async function checkTableauAgentAvailable(restApiArgs: RestApiArgs): Promise<boolean | undefined> {
+  try {
+    return await retry(
+      () =>
+        useRestApi({
+          ...restApiArgs,
+          jwtScopes: REGISTRATION_CONDITION_API_SCOPES.RequiresTableauAgent,
+          callback: async (restApi) => (await restApi.cabuMethods.getAvailability()).enabled,
+        }),
+      {
+        maxRetries: MAX_API_RETRY_ATTEMPTS,
+        retryIf: isRetryableProbeError,
+      },
+    );
+  } catch (error) {
+    // Retries exhausted on a retryable error (including CES's 503) is inconclusive; a 4xx is a definitive no.
     return isRetryableProbeError(error) ? undefined : false;
   }
 }
