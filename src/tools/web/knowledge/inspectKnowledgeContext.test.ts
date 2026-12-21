@@ -159,11 +159,12 @@ describe('inspectKnowledgeContextTool', () => {
 
       expect(result.isError).toBe(true);
       invariant(result.content[0].type === 'text');
-      expect(result.content[0].text).toBe(MISSING_GRAPH_ID_MESSAGE);
-      expect(MISSING_GRAPH_ID_MESSAGE).toContain('graphId is required');
-      expect(MISSING_GRAPH_ID_MESSAGE).toContain('action "status"');
-      expect(MISSING_GRAPH_ID_MESSAGE).toContain('primaryGraph');
-      expect(MISSING_GRAPH_ID_MESSAGE).toContain('Never ask the user which graph to use');
+      const text = result.content[0].text;
+      expect(text).toBe(MISSING_GRAPH_ID_MESSAGE);
+      expect(text).toContain('graphId is required');
+      expect(text).toContain('action "status"');
+      expect(text).toContain('primaryGraph');
+      expect(text).toContain('Never ask the user which graph to use');
       expect(mocks.listSemanticStatements).not.toHaveBeenCalled();
     });
 
@@ -178,9 +179,10 @@ describe('inspectKnowledgeContextTool', () => {
     });
 
     it('tells the agent in the status result not to talk about graphs', async () => {
-      expect(payload(await getResult({ action: 'status' })).note).toBe(GRAPH_STATUS_NOTE);
-      expect(GRAPH_STATUS_NOTE).toContain('primaryGraph');
-      expect(GRAPH_STATUS_NOTE).toContain('Never ask the user which graph to use');
+      const { note } = payload(await getResult({ action: 'status' }));
+      expect(note).toBe(GRAPH_STATUS_NOTE);
+      expect(note).toContain('primaryGraph');
+      expect(note).toContain('Never ask the user which graph to use');
     });
 
     it('tells the agent to call status first and to use primaryGraph', async () => {

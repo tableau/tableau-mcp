@@ -1,3 +1,4 @@
+import features from '../../features.json';
 import {
   isKnowledgeGraphIdRequired,
   isKnowledgeToolsEnabled,
@@ -97,5 +98,9 @@ describe('isKnowledgeGraphIdRequired', () => {
     );
 
     await expect(isKnowledgeGraphIdRequired()).resolves.toBe(flag);
+  });
+
+  it('ships with the knowledge-graph-id-required flag off', () => {
+    expect(features['knowledge-graph-id-required']).toBe(false);
   });
 });
