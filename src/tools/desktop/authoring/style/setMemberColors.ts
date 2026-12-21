@@ -3,7 +3,10 @@ import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import type { ExecuteCommandWarning } from '../../../../desktop/externalApi/executorTypes.js';
-import { datasourceIdFromName } from '../../../../desktop/metadata/field-resolver.js';
+import {
+  datasourceIdFromName,
+  decodeDatasourceId,
+} from '../../../../desktop/metadata/field-resolver.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import {
   extractColorMaps,
@@ -15,7 +18,7 @@ import { formatDesktopWarnings } from '../../../../desktop/validation/promise-ch
 import { withApplyLock } from '../../../../desktop/wrappers/applyMutex.js';
 import { sourceSha256 } from '../../../../desktop/wrappers/cacheFingerprint.js';
 import { getWorksheetXml } from '../../../../desktop/wrappers/getWorksheetXml.js';
-import { decodedId, readColorMapsBack } from '../../../../desktop/wrappers/readColorMapsBack.js';
+import { readColorMapsBack } from '../../../../desktop/wrappers/readColorMapsBack.js';
 import {
   DesktopCommandExecutionError,
   GetWorksheetXmlFailedError,
@@ -114,7 +117,8 @@ export const getSetMemberColorsTool = (
             return new DesktopCommandExecutionError(inventory.error).toErr();
           }
           const datasourceId = (inventory.value.datasources ?? []).find(
-            (item) => typeof item.id === 'string' && decodedId(item.id) === target.datasource,
+            (item) =>
+              typeof item.id === 'string' && decodeDatasourceId(item.id) === target.datasource,
           )?.id;
           if (datasourceId === undefined) {
             return new ArgsValidationError(

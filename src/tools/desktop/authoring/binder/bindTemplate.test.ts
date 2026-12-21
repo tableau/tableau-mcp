@@ -7070,7 +7070,7 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       applied: false,
       reused: true,
-      worksheetName: 'Sales by Region',
+      sheetName: 'Sales by Region',
     });
     expect(buildInjectedWorkbookXml).not.toHaveBeenCalled();
   });
@@ -7114,7 +7114,7 @@ describe('bindTemplateTool autoApply gate', () => {
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       applied: false,
       reused: true,
-      worksheetName: 'Sales by Region',
+      sheetName: 'Sales by Region',
     });
     expect(buildInjectedWorkbookXml).not.toHaveBeenCalled();
   });
@@ -8582,7 +8582,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     expect(second.reused).toBe(true);
     expect(second.applied).toBe(false);
     expect(second.worksheetId).toBe('sheet-sales-by-region');
-    expect(second.worksheetName).toBe('Sales by Region');
+    expect(second.sheetName).toBe('Sales by Region');
     expect(second.guidance).toContain('still present');
     expect(second.guidance).toContain('worksheetId:"sheet-sales-by-region"');
     expect(second.guidance).not.toContain('no further tool calls needed');
@@ -8918,7 +8918,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
 
     expect(reused.reused).toBe(true);
     expect(reused.worksheetId).toBe('sheet-sales-by-region');
-    expect(reused.worksheetName).toBe('Sales by Region');
+    expect(reused.sheetName).toBe('Sales by Region');
     expect(reused.guidance).toContain('worksheetId:"sheet-sales-by-region"');
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });

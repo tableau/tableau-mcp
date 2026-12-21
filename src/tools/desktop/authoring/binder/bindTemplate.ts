@@ -44,6 +44,7 @@ import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/ex
 import { TEMPLATE_FALLBACK_SEQUENCE } from '../../../../desktop/instructions.js';
 import {
   datasourceIdFromName,
+  decodeDatasourceId,
   parseCanonicalColumnRef,
   resolveUniqueDatasourceName,
 } from '../../../../desktop/metadata/field-resolver.js';
@@ -105,7 +106,6 @@ import {
   verifyPostApplyWorksheetReadback,
 } from '../../../../desktop/wrappers/loadWorksheetXml.js';
 import { pollReadback } from '../../../../desktop/wrappers/pollReadback.js';
-import { decodedId } from '../../../../desktop/wrappers/readColorMapsBack.js';
 import { decodeXmlEntities } from '../../../../desktop/xmlElement.js';
 import {
   DesktopCommandExecutionError,
@@ -286,7 +286,7 @@ type ReusedSheetResult = {
   reused: true;
   authoredCalcs?: string[];
   worksheetId?: string;
-  worksheetName: string;
+  sheetName: string;
   guidance: string;
   receipt: ReturnType<typeof receipt>;
 };
@@ -3455,7 +3455,7 @@ function reusedSheetResult(
       reused: true,
       ...(authoredCalcs.length > 0 ? { authoredCalcs: authoredCalcs } : {}),
       ...(remembered.worksheetId !== undefined ? { worksheetId: remembered.worksheetId } : {}),
-      worksheetName: remembered.sheetName,
+      sheetName: remembered.sheetName,
       receipt: reuseReceipt,
       guidance:
         renderAuthoredCalcPrefix(authoredCalcs, 'bound') +
@@ -3569,7 +3569,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
       // re-mutation, not a no-op). Honest hints let the host treat repeats as consequential.
       readOnlyHint: false,
       openWorldHint: false,
-      destructiveHint: true, // auto_apply with target_worksheet replaces that sheet
+      destructiveHint: true,
       idempotentHint: false,
     },
     callback: async (
@@ -3659,7 +3659,7 @@ export const getBindTemplateTool = (server: DesktopMcpServer): DesktopTool<typeo
               const retainedDatasourceId = retainedCall2Contract?.arguments.datasourceId;
               const retainedDatasource =
                 retainedDatasourceId !== undefined
-                  ? decodedId(retainedDatasourceId)
+                  ? decodeDatasourceId(retainedDatasourceId)
                   : priorRecovery?.largePieConfirmation?.datasource;
               const requestedDatasource = datasourceId ?? retainedDatasource;
               const isStructuredCorrectionCall =
