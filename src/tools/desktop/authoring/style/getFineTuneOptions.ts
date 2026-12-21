@@ -17,6 +17,7 @@ import {
   type OfferedFormatControl,
   readFineTuneControls,
 } from './fineTuneControls.js';
+import { readFontControls } from './fontControls.js';
 import { readDataMembers } from './memberColorsData.js';
 import { attrOf } from './memberColorsSplice.js';
 import { resolveColorTarget } from './memberColorsTarget.js';
@@ -123,9 +124,12 @@ export async function readWorksheetControls({
           signal,
         });
   return new Ok(
-    [...(showLabels === undefined ? [] : [showLabels]), ...colors, ...numberFormats].map(
-      (control) => ({ ...control, id: sheetControlId(worksheetId, control.id) }),
-    ),
+    [
+      ...(showLabels === undefined ? [] : [showLabels]),
+      ...colors,
+      ...readFontControls(worksheetXml),
+      ...numberFormats,
+    ].map((control) => ({ ...control, id: sheetControlId(worksheetId, control.id) })),
   );
 }
 

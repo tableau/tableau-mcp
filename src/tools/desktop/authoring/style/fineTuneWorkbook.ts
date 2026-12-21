@@ -17,6 +17,7 @@ import {
   setColorPalette,
   setMarkColor,
 } from './fineTuneControls.js';
+import { type FontValue, setFont } from './fontControls.js';
 import {
   applyWorksheetEdits,
   type FormattedWorksheet,
@@ -204,6 +205,12 @@ export function planChanges(
           });
         }
         break;
+      case 'font':
+        if (control.kind === 'font' && target.element !== undefined && isFontValue(value)) {
+          const { element } = target;
+          edits.push((xml) => setFont(xml, element, control.value, value));
+        }
+        break;
       case 'memberColors':
         if (
           typeof value === 'string' &&
@@ -269,7 +276,27 @@ function fits(control: FormatControl, value: unknown): boolean {
       return typeof value === 'string' && HEX_COLOR.test(value);
     case 'continuousColors':
       return isPaletteValue(value) && control.palettes.some(({ id }) => id === value.palette);
+    case 'font':
+      return (
+        isFontValue(value) &&
+        (value.family === null || control.families.includes(value.family)) &&
+        (value.size === null || control.sizes.includes(value.size)) &&
+        (value.color === null || HEX_COLOR.test(value.color))
+      );
   }
+}
+
+function isFontValue(value: unknown): value is FontValue {
+  if (typeof value !== 'object' || value === null) return false;
+  const font: Record<string, unknown> = { ...value };
+  return (
+    Object.keys(font).length === 5 &&
+    (font.family === null || typeof font.family === 'string') &&
+    (font.size === null || typeof font.size === 'number') &&
+    (font.bold === null || typeof font.bold === 'boolean') &&
+    (font.italic === null || typeof font.italic === 'boolean') &&
+    (font.color === null || typeof font.color === 'string')
+  );
 }
 
 function isNumberPair(value: unknown): value is [number, number] {

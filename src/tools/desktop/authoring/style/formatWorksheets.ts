@@ -63,7 +63,16 @@ export const numberFormatSchema = z
   });
 
 export const PANE_PATTERN = /<pane\b[^>]*>[\s\S]*?<\/pane>/g;
-const FORMATTING_ATTRS = new Set(['mark-labels-show', 'text-format', 'mark-color']);
+const FORMATTING_ATTRS = new Set([
+  'mark-labels-show',
+  'text-format',
+  'mark-color',
+  'font-family',
+  'font-size',
+  'font-weight',
+  'font-style',
+  'color',
+]);
 
 const worksheetFormatSchema = z
   .object({
@@ -191,13 +200,21 @@ export async function applyWorksheetEdits({
       worksheetName,
       xml: edited.xml,
       sourceHash: sourceSha256(document.value.xml),
-      alreadyFormatted: hasRequestedFormatting(document.value.xml, edited.xml),
+      removed: removedFormatting(document.value.xml, edited.xml),
+      alreadyFormatted: hasSameFormatting(document.value.xml, edited.xml),
     });
   }
 
   const formatted: FormattedWorksheet[] = [];
   let updatedWorksheetCount = 0;
-  for (const { worksheetId, worksheetName, xml, sourceHash, alreadyFormatted } of prepared) {
+  for (const {
+    worksheetId,
+    worksheetName,
+    xml,
+    sourceHash,
+    removed,
+    alreadyFormatted,
+  } of prepared) {
     if (alreadyFormatted) {
       formatted.push({ worksheetId, worksheetName, verified: true });
       continue;
@@ -229,6 +246,7 @@ export async function applyWorksheetEdits({
       read: async () => await executor.getWorksheetDocument(worksheetId, signal),
       settled: (value) =>
         hasRequestedFormatting(value.xml, xml) &&
+        lacksFormatting(value.xml, removed) &&
         !isReadbackUnsettled(verifyWorksheetReadback(xml, value.xml)),
       signal: signal,
     });
@@ -242,6 +260,7 @@ export async function applyWorksheetEdits({
     const lastFindings = verifyWorksheetReadback(xml, readback.value.xml);
     const onlyWarnings =
       hasRequestedFormatting(readback.value.xml, xml) &&
+      lacksFormatting(readback.value.xml, removed) &&
       !lastFindings.some((finding) => finding.severity === 'error');
     if (!readback.settled && !onlyWarnings) {
       return new XmlModificationError(
@@ -373,7 +392,7 @@ export function formatEntry(format: StyleFormat): StyleEntry {
   const attr = escapeRegExp(format.attr);
   const fieldLookahead = format.field
     ? `(?=[^>]*field=(['"])${escapeRegExp(escapeAttribute(format.field))}\\2)`
-    : '';
+    : '(?![^>]*\\bfield=)';
   return {
     pattern: new RegExp(`<format\\b(?=[^>]*attr=(['"])${attr}\\1)${fieldLookahead}[^>]*\\/>`),
     rendered: renderFormat(format),
@@ -460,6 +479,23 @@ function hasRequestedFormatting(readbackXml: string, intendedXml: string): boole
   const requested = formattingKeys(intendedXml);
   const actual = new Set(formattingKeys(readbackXml));
   return requested.every((format) => actual.has(format));
+}
+
+function removedFormatting(sourceXml: string, intendedXml: string): string[] {
+  const intended = new Set(formattingKeys(intendedXml));
+  return formattingKeys(sourceXml).filter((format) => !intended.has(format));
+}
+
+function hasSameFormatting(sourceXml: string, intendedXml: string): boolean {
+  return (
+    hasRequestedFormatting(sourceXml, intendedXml) &&
+    removedFormatting(sourceXml, intendedXml).length === 0
+  );
+}
+
+function lacksFormatting(readbackXml: string, removed: string[]): boolean {
+  const actual = new Set(formattingKeys(readbackXml));
+  return removed.every((format) => !actual.has(format));
 }
 
 function formattingKeys(xml: string): string[] {

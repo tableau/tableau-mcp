@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { parseCanonicalColumnRef } from '../../../../desktop/metadata/field-resolver.js';
 import { listFields } from '../../../../desktop/metadata/index.js';
 import { DistributiveOmit } from '../../../../utils/types.js';
+import type { FontElement, FontFormatControl } from './fontControls.js';
 import {
   currencySymbolSchema,
   escapeAttribute,
@@ -579,10 +580,11 @@ export type NumberFormatSetting = Omit<z.infer<typeof numberFormatSchema>, 'fiel
 export type NumberFormatPart = 'kind' | 'decimals' | 'displayUnits' | 'currencySymbol';
 
 export type FormatControlTarget = {
-  property: 'showLabels' | 'numberFormat' | 'memberColors' | 'colorPalette' | 'markColor';
+  property: 'showLabels' | 'numberFormat' | 'memberColors' | 'colorPalette' | 'markColor' | 'font';
   field?: string;
   part?: NumberFormatPart;
   member?: string;
+  element?: FontElement;
 };
 
 export type FormatControlField = {
@@ -649,7 +651,8 @@ export type FormatControl =
   | SliderFormatControl
   | RangeFormatControl
   | ColorFormatControl
-  | ContinuousColorsControl;
+  | ContinuousColorsControl
+  | FontFormatControl;
 
 export type OfferedFormatControl = DistributiveOmit<FormatControl, 'target'>;
 
@@ -894,7 +897,7 @@ function colorEncodingEntry(
   };
 }
 
-function readStyleFormat(
+export function readStyleFormat(
   styleOwnerXml: string,
   element: string,
   attr: string,
@@ -909,7 +912,7 @@ function readStyleFormat(
   for (const [rule] of rules) {
     for (const [tag] of rule.matchAll(/<format\b[^>]*\/?\s*>/g)) {
       if (readXmlAttribute(tag, 'attr') !== attr) continue;
-      if (field !== undefined && readXmlAttribute(tag, 'field') !== field) continue;
+      if (readXmlAttribute(tag, 'field') !== field) continue;
       return readXmlAttribute(tag, 'value');
     }
   }

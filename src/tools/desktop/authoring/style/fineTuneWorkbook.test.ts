@@ -19,6 +19,7 @@ import {
   setMarkColor,
 } from './fineTuneControls.js';
 import { getFineTuneWorkbookTool } from './fineTuneWorkbook.js';
+import { setFont } from './fontControls.js';
 import { applyWorksheetEdits, formatWorksheetDocument } from './formatWorksheets.js';
 import { readWorksheetControls, sheetControlId } from './getFineTuneOptions.js';
 import { applyMemberColors } from './setMemberColors.js';
@@ -35,6 +36,10 @@ vi.mock('./fineTuneControls.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./fineTuneControls.js')>()),
   setColorPalette: vi.fn(),
   setMarkColor: vi.fn(),
+}));
+vi.mock('./fontControls.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./fontControls.js')>()),
+  setFont: vi.fn(),
 }));
 vi.mock('./setMemberColors.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./setMemberColors.js')>()),
@@ -62,6 +67,8 @@ const MEMBER_COLORS_RESULT = {
 const SHOW_LABELS = id('showLabels');
 const MARK_COLOR = id('markColor');
 const CONTINUOUS_COLORS = id('continuousColors');
+const TITLE_FONT = id('font:title');
+const TITLE_FONT_VALUE = { family: null, size: 12, bold: null, italic: null, color: null };
 const FURNITURE = id(`memberColors:${CATEGORY}:Furniture`);
 const TECHNOLOGY = id(`memberColors:${CATEGORY}:Technology`);
 
@@ -77,6 +84,7 @@ describe('fine-tune-workbook tool', () => {
     vi.mocked(formatWorksheetDocument).mockImplementation((xml) => ({ ok: true, xml }));
     vi.mocked(setColorPalette).mockImplementation((xml) => ({ ok: true, xml }));
     vi.mocked(setMarkColor).mockImplementation((xml) => ({ ok: true, xml }));
+    vi.mocked(setFont).mockImplementation((xml) => ({ ok: true, xml }));
     vi.mocked(applyMemberColors).mockResolvedValue(Ok(MEMBER_COLORS_RESULT));
   });
 
@@ -178,6 +186,14 @@ describe('fine-tune-workbook tool', () => {
     expect(setMarkColor).toHaveBeenCalledWith('<worksheet/>', '#7b4fb8');
   });
 
+  it('sets a font from the value it was read with', async () => {
+    const value = { ...TITLE_FONT_VALUE, size: 18, bold: true };
+    await callTool([{ id: TITLE_FONT, value }]);
+
+    vi.mocked(applyWorksheetEdits).mock.calls[0][0].edits[0].edit('<worksheet/>');
+    expect(setFont).toHaveBeenCalledWith('<worksheet/>', 'title', TITLE_FONT_VALUE, value);
+  });
+
   it('stops a worksheet edit at the first change that cannot be made', async () => {
     await callTool([
       { id: SHOW_LABELS, value: true },
@@ -257,6 +273,24 @@ describe('fine-tune-workbook tool', () => {
       'continuousColors',
       undefined,
     ],
+    [
+      'names a font family that is not offered',
+      { id: TITLE_FONT, value: { ...TITLE_FONT_VALUE, family: 'Comic Sans' } },
+      'font',
+      undefined,
+    ],
+    [
+      'names a font size that is not offered',
+      { id: TITLE_FONT, value: { ...TITLE_FONT_VALUE, size: 13 } },
+      'font',
+      undefined,
+    ],
+    [
+      'sends a font shaped unlike the control value',
+      { id: TITLE_FONT, value: { size: 12 } },
+      'font',
+      undefined,
+    ],
   ])(
     'rejects a change that %s before applying anything',
     async (_case, change, message, subtype) => {
@@ -314,6 +348,16 @@ function controlsOn(worksheetId: string): FormatControl[] {
         label: palette.label,
         colors: [...palette.colors],
       })),
+    },
+    {
+      id: 'font:title',
+      textKey: 'font_title',
+      kind: 'font',
+      label: 'Title font',
+      target: { property: 'font', element: 'title' },
+      value: TITLE_FONT_VALUE,
+      families: ['Tableau Book', 'Tableau Bold'],
+      sizes: [12, 18],
     },
     numberFormatControl('kind', 'percentage', ['number', 'currency', 'percentage']),
     numberFormatControl('decimals', '1', ['0', '1', '2']),

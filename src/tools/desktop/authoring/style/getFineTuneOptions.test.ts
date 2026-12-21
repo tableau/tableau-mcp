@@ -7,6 +7,7 @@ import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
 import { TableauDesktopToolContext } from '../../toolContext.js';
 import { getMockRequestHandlerExtra } from '../../toolContext.mock.js';
+import type { OfferedFormatControl } from './fineTuneControls.js';
 import {
   controlWorksheetId,
   getGetFineTuneOptionsTool,
@@ -39,6 +40,37 @@ const WORKSHEET_XML = `<worksheet name='Sales by Category'>
 </worksheet>`;
 
 const CATEGORY_MEMBERS = ['Furniture', 'Office Supplies', 'Technology'];
+
+const FONT_CONTROLS = [
+  ['worksheet', 'font_worksheet', 'Worksheet font'],
+  ['title', 'font_title', 'Title font'],
+  ['axis-title', 'font_axisTitle', 'Axis title font'],
+  ['label', 'font_label', 'Header and axis label font'],
+  ['datalabel', 'font_datalabel', 'Mark label font'],
+  ['tooltip', 'font_tooltip', 'Tooltip font'],
+].map(([element, textKey, label]) => ({ element, textKey, label }));
+
+function unsetFontControl(
+  worksheetId: string,
+  { element, textKey, label }: (typeof FONT_CONTROLS)[number],
+): OfferedFormatControl {
+  return {
+    id: `${worksheetId}/font:${element}`,
+    kind: 'font',
+    label,
+    textKey,
+    value: { family: null, size: null, bold: null, italic: null, color: null },
+    families: [
+      'Tableau Light',
+      'Tableau Book',
+      'Tableau Regular',
+      'Tableau Medium',
+      'Tableau Semibold',
+      'Tableau Bold',
+    ],
+    sizes: [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36],
+  };
+}
 
 const SALES_FIELD = { id: '[Sample - Superstore].[sum:Sales:qk]', label: 'Sales' };
 const CATEGORY_FIELD = { id: '[superstore].[none:Category:nk]', label: 'Category' };
@@ -75,6 +107,7 @@ describe('get-fine-tune-options tool', () => {
               textKey: 'markColor',
               value: null,
             },
+            ...FONT_CONTROLS.map((font) => unsetFontControl('worksheet-1', font)),
             {
               id: 'worksheet-1/numberFormat:[Sample - Superstore].[sum:Sales:qk]:kind',
               kind: 'choice',
@@ -139,7 +172,7 @@ describe('get-fine-tune-options tool', () => {
     );
   });
 
-  it('orders controls labels, colors, then number formats', async () => {
+  it('orders controls labels, colors, fonts, then number formats', async () => {
     const sheetXml = worksheetXml().replace(
       '<style />',
       "<style><style-rule element='label'><format attr='text-format' field='[superstore].[sum:Sales:qk]' value='p0%'/></style-rule></style>",
@@ -149,6 +182,7 @@ describe('get-fine-tune-options tool', () => {
     expect(controls(result).map(({ textKey, field }) => [textKey, field?.id])).toEqual([
       ['showLabels', undefined],
       ...CATEGORY_MEMBERS.map(() => ['memberColors', CATEGORY_FIELD.id]),
+      ...FONT_CONTROLS.map(({ textKey }) => [textKey, undefined]),
       ['numberFormat_kind', '[superstore].[sum:Sales:qk]'],
       ['numberFormat_decimals', '[superstore].[sum:Sales:qk]'],
     ]);
@@ -174,6 +208,7 @@ describe('get-fine-tune-options tool', () => {
     expect(controls(result).map(({ id }) => id)).toEqual([
       'worksheet-1/showLabels',
       'worksheet-1/continuousColors:[Sample - Superstore].[sum:Sales:qk]',
+      ...FONT_CONTROLS.map(({ element }) => `worksheet-1/font:${element}`),
       'worksheet-1/numberFormat:[Sample - Superstore].[sum:Sales:qk]:kind',
       'worksheet-1/numberFormat:[Sample - Superstore].[sum:Sales:qk]:decimals',
     ]);
@@ -183,7 +218,7 @@ describe('get-fine-tune-options tool', () => {
       field: SALES_FIELD,
       value: { palette: null, reversed: false },
     });
-    expect(controls(result)[2].field).toEqual(SALES_FIELD);
+    expect(controls(result).at(-1)?.field).toEqual(SALES_FIELD);
     expect(executor.listWorkbookDatasources).not.toHaveBeenCalled();
   });
 
