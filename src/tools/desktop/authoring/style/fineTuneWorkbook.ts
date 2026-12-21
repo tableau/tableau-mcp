@@ -3,7 +3,7 @@ import { Ok, Result } from 'ts-results-es';
 import { z } from 'zod';
 
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
-import { FormatWorkbookSubtype } from '../../../../errors/errorSubtypes.js';
+import { FineTuneWorkbookSubtype } from '../../../../errors/errorSubtypes.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, McpToolError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
@@ -29,7 +29,7 @@ import {
   controlWorksheetId,
   type DatasourceReads,
   readWorksheetControls,
-} from './getFormatOptions.js';
+} from './getFineTuneOptions.js';
 import { applyMemberColors, type SetMemberColorsResult } from './setMemberColors.js';
 
 const paramsSchema = {
@@ -37,7 +37,7 @@ const paramsSchema = {
   changes: z
     .array(
       z.object({
-        id: z.string().min(1).describe('A control id from get-format-options'),
+        id: z.string().min(1).describe('A control id from get-fine-tune-options'),
         value: z.unknown().describe("The control's new value, shaped like its current value"),
       }),
     )
@@ -51,7 +51,7 @@ type MemberColorsChange = { field: string; colors: Array<{ member: string; color
 
 type PlannedChanges = { edit?: WorksheetEdit; memberColors: MemberColorsChange[] };
 
-type FormatWorkbookResult = {
+type FineTuneWorkbookResult = {
   formatted: FormattedWorksheet[];
   memberColors: SetMemberColorsResult[];
 };
@@ -65,14 +65,14 @@ const NUMBER_FORMAT_DEFAULTS: Record<NumberFormatPart, string> = {
   currencySymbol: '$',
 };
 
-export const getFormatWorkbookTool = (
+export const getFineTuneWorkbookTool = (
   server: DesktopMcpServer,
 ): DesktopTool<typeof paramsSchema> => {
   const tool = new DesktopTool({
     server,
-    name: 'format-workbook',
-    title: 'Format Workbook',
-    description: 'Set new values on get-format-options controls.',
+    name: 'fine-tune-workbook',
+    title: 'Fine Tune Workbook',
+    description: 'Set new values on get-fine-tune-options controls.',
     paramsSchema,
     annotations: {
       readOnlyHint: false,
@@ -81,7 +81,7 @@ export const getFormatWorkbookTool = (
       openWorldHint: false,
     },
     callback: async ({ session, changes }, extra): Promise<CallToolResult> => {
-      return await tool.logAndExecute<FormatWorkbookResult>({
+      return await tool.logAndExecute<FineTuneWorkbookResult>({
         extra,
         args: { session, changes },
         callback: async () => {
@@ -113,7 +113,7 @@ export const getFormatWorkbookTool = (
             plans.push({ worksheetId, ...planned.value });
           }
 
-          const result: FormatWorkbookResult = { formatted: [], memberColors: [] };
+          const result: FineTuneWorkbookResult = { formatted: [], memberColors: [] };
           let applied = 0;
           const edits = plans.flatMap(({ worksheetId, edit }) =>
             edit === undefined ? [] : [{ worksheetId, edit }],
@@ -153,7 +153,7 @@ function changesBySheet(
   for (const change of changes) {
     const worksheetId = controlWorksheetId(change.id);
     if (worksheetId === undefined) {
-      return staleControl(`Control "${change.id}" is not a get-format-options control.`);
+      return staleControl(`Control "${change.id}" is not a get-fine-tune-options control.`);
     }
     bySheet.set(worksheetId, [...(bySheet.get(worksheetId) ?? []), change]);
   }
@@ -247,7 +247,7 @@ function composeEdits(edits: WorksheetEdit[]): WorksheetEdit {
 }
 
 function staleControl(message: string): Result<never, McpToolError> {
-  return new ArgsValidationError(message, FormatWorkbookSubtype.StaleControl).toErr();
+  return new ArgsValidationError(message, FineTuneWorkbookSubtype.StaleControl).toErr();
 }
 
 function fits(control: FormatControl, value: unknown): boolean {

@@ -3,7 +3,7 @@ export const QueryValidationSubtype = {
   FilterValueInvalid: 'filter-value-invalid',
 } as const;
 
-export const FormatWorkbookSubtype = {
+export const FineTuneWorkbookSubtype = {
   StaleControl: 'stale-control',
 } as const;
 
@@ -13,5 +13,5 @@ export const FormatWorkbookSubtype = {
  */
 export const ALL_ERROR_SUBTYPE_GROUPS = {
   QueryValidationSubtype,
-  FormatWorkbookSubtype,
+  FineTuneWorkbookSubtype,
 } as const;

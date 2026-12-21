@@ -64,10 +64,10 @@ import { getSearchWorkbookFieldsTool } from './authoring/fields/searchWorkbookFi
 import { getComposeStoryTool } from './authoring/sheets/composeStory.js';
 import { getRefineWorksheetTool } from './authoring/sheets/refineWorksheet.js';
 import { getRunDashboardBatchTool } from './authoring/sheets/runDashboardBatch.js';
+import { getFineTuneWorkbookTool } from './authoring/style/fineTuneWorkbook.js';
 import { getFormatDashboardZonesTool } from './authoring/style/formatDashboardZones.js';
-import { getFormatWorkbookTool } from './authoring/style/formatWorkbook.js';
 import { getFormatWorksheetsTool } from './authoring/style/formatWorksheets.js';
-import { getGetFormatOptionsTool } from './authoring/style/getFormatOptions.js';
+import { getGetFineTuneOptionsTool } from './authoring/style/getFineTuneOptions.js';
 import { getSetMemberColorsTool } from './authoring/style/setMemberColors.js';
 import { getBuildWorksheetsFromTemplatesTool } from './authoring/templates/buildWorksheetsFromTemplates.js';
 import { getAskUserTool } from './local/askUser.js';
@@ -135,8 +135,8 @@ export const desktopToolFactories = [
   getAuthorSetTool,
   getAuthorActionTool,
   getFormatWorksheetsTool,
-  getGetFormatOptionsTool,
-  getFormatWorkbookTool,
+  getGetFineTuneOptionsTool,
+  getFineTuneWorkbookTool,
   getFormatDashboardZonesTool,
   getSetMemberColorsTool,
   getAuthorParameterTool,

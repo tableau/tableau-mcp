@@ -7,7 +7,11 @@ import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
 import { TableauDesktopToolContext } from '../../toolContext.js';
 import { getMockRequestHandlerExtra } from '../../toolContext.mock.js';
-import { controlWorksheetId, getGetFormatOptionsTool, sheetControlId } from './getFormatOptions.js';
+import {
+  controlWorksheetId,
+  getGetFineTuneOptionsTool,
+  sheetControlId,
+} from './getFineTuneOptions.js';
 import { DATA_MAX_ROWS } from './memberColorsData.js';
 import {
   datasourceDoc,
@@ -39,10 +43,10 @@ const CATEGORY_MEMBERS = ['Furniture', 'Office Supplies', 'Technology'];
 const SALES_FIELD = { id: '[Sample - Superstore].[sum:Sales:qk]', label: 'Sales' };
 const CATEGORY_FIELD = { id: '[superstore].[none:Category:nk]', label: 'Category' };
 
-describe('get-format-options tool', () => {
+describe('get-fine-tune-options tool', () => {
   it('is a read-only tool', () => {
-    const tool = getGetFormatOptionsTool(new DesktopMcpServer());
-    expect(tool.name).toBe('get-format-options');
+    const tool = getGetFineTuneOptionsTool(new DesktopMcpServer());
+    expect(tool.name).toBe('get-fine-tune-options');
     expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
   });
 
@@ -312,7 +316,7 @@ async function callTool(
       .fn()
       .mockResolvedValue(executor) as unknown as TableauDesktopToolContext['getExecutor'],
   };
-  const tool = getGetFormatOptionsTool(new DesktopMcpServer());
+  const tool = getGetFineTuneOptionsTool(new DesktopMcpServer());
   const callback = await Provider.from(tool.callback);
   const result = await callback({ session: '12345', worksheetIds }, extra);
   return { result, executor };

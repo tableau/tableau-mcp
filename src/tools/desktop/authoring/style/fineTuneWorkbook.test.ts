@@ -3,7 +3,7 @@ import { Ok } from 'ts-results-es';
 
 import { makeExecutorMock } from '../../../../desktop/externalApi/executor.mock.js';
 import * as sessionResolution from '../../../../desktop/session/sessionResolution.js';
-import { FormatWorkbookSubtype } from '../../../../errors/errorSubtypes.js';
+import { FineTuneWorkbookSubtype } from '../../../../errors/errorSubtypes.js';
 import { ArgsValidationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import invariant from '../../../../utils/invariant.js';
@@ -18,12 +18,12 @@ import {
   setColorPalette,
   setMarkColor,
 } from './fineTuneControls.js';
-import { getFormatWorkbookTool } from './formatWorkbook.js';
+import { getFineTuneWorkbookTool } from './fineTuneWorkbook.js';
 import { applyWorksheetEdits, formatWorksheetDocument } from './formatWorksheets.js';
-import { readWorksheetControls, sheetControlId } from './getFormatOptions.js';
+import { readWorksheetControls, sheetControlId } from './getFineTuneOptions.js';
 import { applyMemberColors } from './setMemberColors.js';
 
-const STALE = FormatWorkbookSubtype.StaleControl;
+const STALE = FineTuneWorkbookSubtype.StaleControl;
 
 vi.mock('../../../../desktop/session/sessionResolution.js');
 vi.mock('./formatWorksheets.js', async (importOriginal) => ({
@@ -40,8 +40,8 @@ vi.mock('./setMemberColors.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./setMemberColors.js')>()),
   applyMemberColors: vi.fn(),
 }));
-vi.mock('./getFormatOptions.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./getFormatOptions.js')>()),
+vi.mock('./getFineTuneOptions.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./getFineTuneOptions.js')>()),
   readWorksheetControls: vi.fn(),
 }));
 
@@ -65,7 +65,7 @@ const CONTINUOUS_COLORS = id('continuousColors');
 const FURNITURE = id(`memberColors:${CATEGORY}:Furniture`);
 const TECHNOLOGY = id(`memberColors:${CATEGORY}:Technology`);
 
-describe('format-workbook tool', () => {
+describe('fine-tune-workbook tool', () => {
   beforeEach(() => {
     vi.mocked(sessionResolution.resolveSession).mockReturnValue(Ok('12345'));
     vi.mocked(readWorksheetControls).mockImplementation(async ({ worksheetId }) =>
@@ -85,8 +85,8 @@ describe('format-workbook tool', () => {
   });
 
   it('is a write tool that takes control ids and values', () => {
-    const tool = getFormatWorkbookTool(new DesktopMcpServer());
-    expect(tool.name).toBe('format-workbook');
+    const tool = getFineTuneWorkbookTool(new DesktopMcpServer());
+    expect(tool.name).toBe('fine-tune-workbook');
     expect(tool.annotations).toMatchObject({
       readOnlyHint: false,
       destructiveHint: true,
@@ -374,7 +374,7 @@ async function callTool(changes: unknown[]): Promise<CallToolResult> {
       }),
     ),
   };
-  const tool = getFormatWorkbookTool(new DesktopMcpServer());
+  const tool = getFineTuneWorkbookTool(new DesktopMcpServer());
   const callback = await Provider.from(tool.callback);
   return await callback({ session: '12345', changes } as never, extra);
 }

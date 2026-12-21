@@ -39,15 +39,15 @@ export type DatasourceReads = {
   documents: Map<string, ReturnType<ExternalApiToolExecutor['getDatasourceDocument']>>;
 };
 
-export const getGetFormatOptionsTool = (
+export const getGetFineTuneOptionsTool = (
   server: DesktopMcpServer,
 ): DesktopTool<typeof paramsSchema> => {
   const tool = new DesktopTool({
     server,
-    name: 'get-format-options',
-    title: 'Get Format Options',
+    name: 'get-fine-tune-options',
+    title: 'Get Fine Tune Options',
     description:
-      'List the formatting controls format-workbook can set on each worksheet, with current values.',
+      'List the formatting controls fine-tune-workbook can set on each worksheet, with current values.',
     paramsSchema,
     annotations: {
       readOnlyHint: true,
