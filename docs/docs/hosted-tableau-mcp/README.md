@@ -72,7 +72,7 @@ See [Popular Client Integrations](./client-integrations.md) for step-by-step ins
 ```
 
 - **Per-user access.** Hosted MCP respects each user's existing site role and permissions; no separate provisioning is required.
-- **Audit.** OAuth sign-ins and tool calls are logged via Tableau's standard activity and audit pipelines.
+- **Audit.** OAuth sign-ins and tool calls are logged via Tableau's standard activity and audit pipelines. Tool calls on the hosted service are described in [Activity logging](activity-logging.md).
 
 ## Data handling
 
@@ -82,3 +82,4 @@ In this section:
 
 - [Architecture](architecture.md): How hosted MCP routes each agent request to the signed-in user's Tableau Cloud pod.
 - [Popular Client Integrations](client-integrations.md): Connect Slack, Claude, ChatGPT, and other MCP clients to `https://mcp.tableau.com`.
+- [Activity logging](activity-logging.md): How hosted tool calls are recorded in Tableau Cloud Activity Log.

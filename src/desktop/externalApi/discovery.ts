@@ -81,7 +81,7 @@ export function discoverInstances(deps: DiscoverInstancesDeps = {}): Array<Exter
   // One summary per scan: Desktop leaves stale <pid>.json files behind, so per-file logs flood the log.
   const logScan = (): void =>
     log({
-      message: 'External API discovery scan',
+      message: 'External Client API discovery scan',
       level: 'debug',
       logger: 'ExternalApiDiscovery',
       data: {

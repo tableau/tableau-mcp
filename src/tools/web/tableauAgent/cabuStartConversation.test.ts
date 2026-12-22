@@ -125,6 +125,47 @@ describe('cabuStartConversationTool', () => {
       });
     });
 
+    it('matches a connection named with its project, and sends CES that name', async () => {
+      // Tableau names a workbook's connection "<name> | Project : <project>" in some workbooks,
+      // and CES only resolves the connection when it gets that exact name.
+      mocks.mockQueryDatasource.mockResolvedValue({
+        id: datasourceLuid,
+        name: 'Superstore',
+        project: { id: 'project-1', name: 'Sales' },
+      });
+      mocks.mockQueryWorkbookConnections.mockResolvedValue([
+        {
+          id: 'connection-1',
+          datasource: { id: 'embedded-copy-luid', name: 'Superstore | Project : Sales' },
+        },
+      ]);
+
+      const result = await getToolResult({ datasourceLuid, workbookLuid });
+
+      expect(result.isError).toBe(false);
+      expect(mocks.mockStartConversation).toHaveBeenCalledWith({
+        workbookLuid,
+        dashboardDatasources: [{ datasourceLuid, name: 'Superstore | Project : Sales' }],
+        embedded: false,
+      });
+    });
+
+    it('does not match a same-named data source from another project', async () => {
+      mocks.mockQueryDatasource.mockResolvedValue({
+        id: datasourceLuid,
+        name: 'Superstore',
+        project: { id: 'project-1', name: 'Sales' },
+      });
+      mocks.mockQueryWorkbookConnections.mockResolvedValue([
+        { id: 'connection-1', datasource: { id: 'other-luid', name: 'Superstore | Project : HR' } },
+      ]);
+
+      const result = await getToolResult({ datasourceLuid, workbookLuid });
+
+      expect(result.isError).toBe(true);
+      expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+    });
+
     it('puts the workbookLuid in the token, so tableau-agent-ask can re-check it', async () => {
       const result = await getToolResult({ datasourceLuid, workbookLuid });
 

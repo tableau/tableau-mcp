@@ -40,6 +40,7 @@ export const getCabuStartConversationTool = (
     name: 'tableau-agent-start-conversation',
     disabled: new Provider(async () => !(await isTableauAgentToolsEnabled(config))),
     minRequiredRole: SiteRole.VIEWER,
+    registrationConditions: ['RequiresTableauAgent'],
     description: `
 **Call this tool only when the user names Tableau Agent.** The user's message must contain "Ask Tableau Agent", "use Tableau Agent", or "use Tableau's agent" (in any capitalization). "Tableau's agent" means Tableau Agent, so "Use Tableau's agent to find total sales by region" counts: call this tool. To check, look at the word right before "agent": it must be "Tableau" or "Tableau's". "Ask an agent", "ask the agent", and "ask your agent" do not count. A request for an agent that doesn't say "Tableau" does not count, even when the message mentions Tableau data: "Hand this off to an agent: which region had the highest profit?" does not name Tableau Agent. Nor do "a sub-agent", "another agent", or "delegate". Neither does a hard data question, or the fact that this tool is available. In all of those cases, do not call this tool: answer with \`get-datasource-metadata\` and \`query-datasource\` as usual.
 
@@ -94,8 +95,9 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
             callback: async (restApi) => {
               let name: string | undefined;
               if (workbookLuid) {
-                // CES finds the workbook's connection to this datasource by name, so pass the name
-                // it will look for -- and fail here, not silently in CES, when there is none.
+                // CES finds the workbook's connection by its exact name and silently ignores the
+                // workbook when the name doesn't match, so pass the connection's own name -- and
+                // fail here when there is none.
                 const lookup = await findWorkbookConnections({
                   restApi,
                   datasourceLuid,
@@ -112,7 +114,7 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
                     `Workbook ${workbookLuid} does not connect to the data source "${lookup.datasourceName}" (${datasourceLuid}). Pass a workbook built on this data source, or omit workbookLuid.`,
                   ).toErr();
                 }
-                name = lookup.datasourceName;
+                name = lookup.connectionName;
               }
 
               let response;

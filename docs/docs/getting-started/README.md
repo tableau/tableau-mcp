@@ -4,7 +4,7 @@ This guide walks you through getting started with Tableau MCP. The easiest way f
 
 ## Run with npx
 
-The quickest way to run Tableau MCP locally. Requires [Node.js](https://nodejs.org/en/download) 22.7.5 or later — no cloning or building needed. Configure your AI tool (MCP client) with:
+The quickest way to run Tableau MCP locally. Requires [Node.js](https://nodejs.org/en/download) 22.7.5 or later — no cloning or building needed. Use 22.20.0 or later for post-quantum TLS to Tableau. Configure your AI tool (MCP client) with:
 
 ```json
 {
@@ -32,8 +32,8 @@ Building from source is appropriate for those working on or contributing to the 
 anyone who wants to use the latest changes in between official releases. Developers need to
 have Git and Node installed.
 
-:::tip[Author in Tableau Studio using your locally built Tableau MCP]
-To get started with using the MCP for authoring in Tableau Studio (Tableau Desktop updated with AI-enabled Tableau Agent), see [Use Tableau Studio Headless](ext://studio/use-tableau-studio-headless.html).
+:::tip[Author in Tableau Desktop using your locally built Tableau MCP]
+To get started with using the MCP for authoring in Tableau Desktop, see [Use Tableau Studio Headless](ext://studio/use-tableau-studio-headless.html).
 :::
 
 ### Work with the source code

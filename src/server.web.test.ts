@@ -1,3 +1,14 @@
+vi.mock('./skills/repository.js', () => ({
+  fetchSkillFiles: vi.fn(async () => [
+    {
+      directoryName: 'fixture',
+      files: new Map([
+        ['SKILL.md', Buffer.from('---\nname: fixture\ndescription: Test skill\n---\n')],
+      ]),
+    },
+  ]),
+}));
+
 import { McpServer, type ServerContext } from '@modelcontextprotocol/server';
 import type { MockedFunction } from 'vitest';
 
@@ -19,6 +30,8 @@ import {
   getRequiredMcpScopesForTool,
   MCP_WILDCARD_SCOPE,
 } from './server/oauth/scopes.js';
+import { resetSkillRegistry } from './skills/registry.js';
+import { fetchSkillFiles } from './skills/repository.js';
 import { stubDefaultEnvVars, testProductVersion } from './testShared.js';
 import { toStandardSchema } from './tools/toolContext.js';
 import { getInspectKnowledgeContextTool } from './tools/web/knowledge/inspectKnowledgeContext.js';
@@ -64,6 +77,19 @@ const uiCapableClientCapabilities: ClientCapabilitiesWithUiExtension = {
 
 vi.mock('./features/init.js', () => ({
   getFeatureGate: vi.fn(() => mocks.mockFeatureGate),
+}));
+
+// No group ships yet, so the group tests run against a stand-in.
+vi.mock('./server/oauth/groupScopes.js', () => ({
+  GROUP_SCOPES: {
+    'tableau:test_group:all': [
+      'tableau:content:read',
+      'tableau:insight_definitions_metrics:read',
+      'tableau:insight_metrics:read',
+      'tableau:insights:read',
+      'tableau:permissions:read',
+    ],
+  },
 }));
 
 vi.mock('fs/promises', () => ({
@@ -267,6 +293,43 @@ describe('server', () => {
     await server.registerTools();
 
     expect(server.mcpServer.server.registerCapabilities).not.toHaveBeenCalled();
+  });
+
+  it('registers tools without starting a skills download', async () => {
+    resetSkillRegistry();
+    vi.mocked(fetchSkillFiles).mockClear();
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'skills-over-mcp',
+    );
+    const server = getServer();
+    await server.registerTools();
+    expect(server.mcpServer.registerTool).toHaveBeenCalled();
+    expect(fetchSkillFiles).not.toHaveBeenCalled();
+  });
+
+  it('keeps Tableau tools available when the public skills repository cannot be loaded', async () => {
+    resetSkillRegistry();
+    vi.mocked(fetchSkillFiles).mockRejectedValueOnce(new Error('Repository unavailable'));
+    mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+      (name: string) => name === 'skills-over-mcp',
+    );
+    const server = getServer();
+    try {
+      await expect(server.registerTools()).resolves.toBeUndefined();
+      expect(server.mcpServer.registerTool).toHaveBeenCalledWith(
+        'list-workbooks',
+        expect.anything(),
+        expect.any(Function),
+      );
+      const call = vi
+        .mocked(server.mcpServer.server.setRequestHandler)
+        .mock.calls.find(([method]) => method === 'skills/list');
+      expect(call).toBeDefined();
+      const handler = call![2] as (params: unknown) => Promise<unknown>;
+      await expect(handler({})).rejects.toThrow('Skills repository unavailable.');
+    } finally {
+      resetSkillRegistry();
+    }
   });
 
   const adminPromptNamesInInstructions = [
@@ -552,6 +615,39 @@ describe('server', () => {
       const registered = registeredNames(server);
       expect(registered).not.toContain('list-datasources');
       expect(registered).not.toContain('query-datasource');
+    });
+
+    describe('with a group scope granted', () => {
+      // list-pulse-metrics-from-metric-ids needs only API scopes inside the group; query-datasource
+      // also needs viz_data_service:read, which is outside it.
+      const grant = [
+        'tableau:mcp:pulse:read',
+        'tableau:mcp:datasource:read',
+        'tableau:test_group:all',
+        'tableau:mcp_site_settings:read',
+      ];
+
+      beforeEach(() => {
+        vi.stubEnv('ADVERTISE_API_SCOPES', 'true');
+        vi.stubEnv('INCLUDE_TOOLS', 'list-pulse-metrics-from-metric-ids,query-datasource');
+      });
+
+      it('treats a group scope as granting its member API scopes', async () => {
+        mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+          (featureName: string) => featureName === 'scope-groupings',
+        );
+        const server = getServer();
+        await server.registerTools(bearerAuth, grant);
+        const registered = registeredNames(server);
+        expect(registered).toContain('list-pulse-metrics-from-metric-ids');
+        expect(registered).not.toContain('query-datasource');
+      });
+
+      it('does not treat a group scope as granting its members when scope groupings are off', async () => {
+        const server = getServer();
+        await server.registerTools(bearerAuth, grant);
+        expect(registeredNames(server)).not.toContain('list-pulse-metrics-from-metric-ids');
+      });
     });
 
     it('omits nothing when no explicit scope grant is present (e.g. PAT, stdio, passthrough)', async () => {
@@ -1355,7 +1451,7 @@ describe('server', () => {
     expect(
       vi
         .mocked(server.mcpServer.registerResource)
-        .mock.calls.some(([name]) => String(name).startsWith('skill://')),
+        .mock.calls.some(([name]) => name === 'public-skills'),
     ).toBe(true);
     expect(vi.mocked(server.mcpServer.registerTool).mock.calls.map((call) => call[0])).toEqual([
       'load-web-tools',

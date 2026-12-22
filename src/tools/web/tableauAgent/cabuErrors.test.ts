@@ -22,6 +22,21 @@ describe('asTableauAgentError', () => {
     expect(error?.type).toBe('tableau-agent-not-enabled');
   });
 
+  it.each(['start', 'ask'] as const)('maps a not-licensed 403 on %s to not-licensed', (tool) => {
+    const error = asTableauAgentError(
+      cesError(403, {
+        errorId: 'e1',
+        errorMsg: 'Tableau Agent is not licensed for this site.',
+        errorCode: 'UNKNOWN_ERROR',
+      }),
+      { tool },
+    );
+
+    expect(error?.type).toBe('tableau-agent-not-licensed');
+    expect(error?.getErrorText()).toContain('not licensed');
+    expect(error?.getErrorText()).not.toContain('administrator must turn it on');
+  });
+
   it.each([
     ['another errorMsg', { errorMsg: '403 FORBIDDEN "CABU worksheet viewing is disabled"' }],
     ['a workbook authorization error', { errorCode: 'WORKBOOK_AUTHORIZATION_ERROR' }],
@@ -39,6 +54,25 @@ describe('asTableauAgentError', () => {
       'tableau-agent-conversation-not-found',
     );
     expect(asTableauAgentError(cesError(404), { tool: 'start' })).toBeUndefined();
+  });
+
+  it('maps a 400 "Invalid conversationId" on ask to conversation-not-found', () => {
+    const invalidConversation = cesError(400, {
+      errorId: 'e1',
+      errorMsg: '400 Invalid conversationId',
+      errorCode: 'UNKNOWN_ERROR',
+    });
+
+    expect(asTableauAgentError(invalidConversation, { tool: 'ask' })?.type).toBe(
+      'tableau-agent-conversation-not-found',
+    );
+  });
+
+  it('leaves other 400s alone', () => {
+    const parseError = cesError(400, { errorMsg: 'There was a problem parsing the request.' });
+
+    expect(asTableauAgentError(parseError, { tool: 'ask' })).toBeUndefined();
+    expect(asTableauAgentError(cesError(400), { tool: 'ask' })).toBeUndefined();
   });
 
   it('maps a 429 to busy', () => {

@@ -33,7 +33,7 @@ describe('remarkExtLinks', () => {
             {
               type: 'link',
               url: 'ext://studio/foo.html',
-              children: [{ type: 'text', value: 'Tableau Studio' }],
+              children: [{ type: 'text', value: 'Tableau Desktop' }],
             },
           ],
         },
@@ -47,7 +47,7 @@ describe('remarkExtLinks', () => {
       { type: 'mdxJsxAttribute', name: 'site', value: 'studio' },
       { type: 'mdxJsxAttribute', name: 'path', value: 'foo.html' },
     ]);
-    assert.deepEqual(jsx.children, [{ type: 'text', value: 'Tableau Studio' }]);
+    assert.deepEqual(jsx.children, [{ type: 'text', value: 'Tableau Desktop' }]);
   });
 
   it('omits path on a home link', () => {
