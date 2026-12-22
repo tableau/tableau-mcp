@@ -8,6 +8,7 @@ import {
   DatasourceNotAllowedError,
   McpToolError,
   TableauAgentResponseError,
+  TableauAgentRlsBlockedError,
   TableauAgentStreamIncompleteError,
   UnknownError,
   WorkbookNotAllowedError,
@@ -29,8 +30,11 @@ import {
   decodeConversationToken,
   encodeConversationToken,
 } from './cabuConversationToken.js';
-import { asTableauAgentError } from './cabuErrors.js';
-import { findWorkbookConnections } from './cabuWorkbookConnection.js';
+import { asTableauAgentError, RLS_BLOCKED_STREAM_ERROR_CODE } from './cabuErrors.js';
+import {
+  findWorkbookConnections,
+  getWorkbookConnectionDatasourceIds,
+} from './cabuWorkbookConnection.js';
 
 const paramsSchema = {
   conversationToken: z.string().trim().nonempty(),
@@ -51,7 +55,7 @@ export const getCabuAskTool = (server: WebMcpServer): WebTool<typeof paramsSchem
     description: `
 **Call this tool only after the user names Tableau Agent.** Use it only in a conversation that \`tableau-agent-start-conversation\` started because the user's message contained "Ask Tableau Agent", "use Tableau Agent", or "use Tableau's agent" ("Tableau's agent" means Tableau Agent). The word right before "agent" must be "Tableau" or "Tableau's": a request for an agent that doesn't say "Tableau", such as "ask an agent" or "hand this off to an agent" does not count. After that, send every follow-up question about that data source here, even when the user doesn't name Tableau Agent again (for example "now just the West region" or "break that down by category"). Do not switch those follow-ups to \`query-datasource\`, and do not start a new conversation for them. Stop using this tool if the user asks to stop using Tableau Agent. Without an open conversation, answer data questions with \`get-datasource-metadata\` and \`query-datasource\`.
 
-Asks Tableau Agent a question in a conversation started by \`tableau-agent-start-conversation\`. Tableau Agent is an agent that answers analytical questions about a published data source, server-side.
+Asks Tableau Agent a question in a conversation started by \`tableau-agent-start-conversation\`. Tableau Agent is an agent that answers analytical questions about a data source, server-side: a published data source, or one embedded in a workbook.
 
 **How it works.** Tableau Agent is like a sub-agent: it sees only the questions you send it in this conversation, not your conversation with the user. Its own LLM interprets the question, queries the data, and writes the answer this tool returns. Tell the user the answer came from Tableau Agent. This call blocks until Tableau Agent finishes, which takes noticeably longer than \`query-datasource\`, often 30 seconds or more. Tableau Agent's LLM runs on the Salesforce LLM gateway, not your token budget.
 
@@ -151,7 +155,7 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
             await progress.flush();
 
             if (streamResult.status === 'error') {
-              return new TableauAgentResponseError(
+              return streamError(
                 streamResult.error.error_code ?? undefined,
                 streamResult.error.error_details ?? undefined,
               ).toErr();
@@ -164,7 +168,7 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
             const { responseComplete } = streamResult;
             // CES can signal an error even inside a nominally-"complete" stream.
             if (responseComplete?.error_code) {
-              return new TableauAgentResponseError(
+              return streamError(
                 responseComplete.error_code,
                 responseComplete.error_details ?? undefined,
               ).toErr();
@@ -239,6 +243,12 @@ function createProgressReporter(extra: TableauWebRequestHandlerExtra): {
   };
 }
 
+function streamError(errorCode?: string, errorDetails?: string): McpToolError {
+  return errorCode === RLS_BLOCKED_STREAM_ERROR_CODE
+    ? new TableauAgentRlsBlockedError(errorDetails)
+    : new TableauAgentResponseError(errorCode, errorDetails);
+}
+
 function nextParentLuid(
   decoded: ConversationTokenFields,
   chatLuid: string | null | undefined,
@@ -264,6 +274,11 @@ async function recheckTokenAccess(
   decoded: ConversationTokenFields,
   extra: TableauWebRequestHandlerExtra,
 ): Promise<McpToolError | undefined> {
+  if (decoded.embeddedDatasource && !decoded.workbookLuid) {
+    return new DatasourceNotAllowedError(
+      `conversationToken is for an embedded data source but has no workbookLuid. ${RESTART_HINT}`,
+    );
+  }
   for (const { datasourceLuid, workbookDatasourceId, vdsDatasourceLuid } of decoded.datasources) {
     if (!datasourceLuid) {
       return new DatasourceNotAllowedError(
@@ -282,9 +297,14 @@ async function recheckTokenAccess(
         `conversationToken carries a vdsDatasourceLuid without a workbookLuid. ${RESTART_HINT}`,
       );
     }
+    // An embedded data source is admitted through its workbook.
     const isDatasourceAllowedResult = await resourceAccessChecker.isDatasourceAllowed({
       datasourceLuid,
       extra,
+      ...(decoded.embeddedDatasource && {
+        workbookLuid: decoded.workbookLuid,
+        supportsWorkbookLuid: true,
+      }),
     });
     if (!isDatasourceAllowedResult.allowed) {
       return new DatasourceNotAllowedError(isDatasourceAllowedResult.message);
@@ -316,6 +336,9 @@ async function recheckWorkbookConnections(
   if (!workbookLuid) {
     return undefined;
   }
+  if (decoded.embeddedDatasource) {
+    return await recheckEmbeddedConnections(decoded, workbookLuid, restApi);
+  }
   for (const { datasourceLuid, vdsDatasourceLuid } of decoded.datasources) {
     if (!datasourceLuid || !vdsDatasourceLuid) {
       continue;
@@ -324,6 +347,28 @@ async function recheckWorkbookConnections(
     if (lookup.status !== 'found' || !lookup.connectionDatasourceIds.includes(vdsDatasourceLuid)) {
       return new DatasourceNotAllowedError(
         `conversationToken's vdsDatasourceLuid is not workbook ${workbookLuid}'s connection to data source ${datasourceLuid}. ${RESTART_HINT}`,
+      );
+    }
+  }
+  return undefined;
+}
+
+/**
+ * An embedded data source's `datasourceLuid` (and `vdsDatasourceLuid`, which CES sets to the same
+ * ID) must be one of the token's workbook's connections, so a token can't point an allowed
+ * workbook at some other workbook's data source.
+ */
+async function recheckEmbeddedConnections(
+  decoded: ConversationTokenFields,
+  workbookLuid: string,
+  restApi: RestApi,
+): Promise<McpToolError | undefined> {
+  const connectionIds = await getWorkbookConnectionDatasourceIds(restApi, workbookLuid);
+  for (const { datasourceLuid, vdsDatasourceLuid } of decoded.datasources) {
+    const ids = [datasourceLuid, vdsDatasourceLuid].filter((id): id is string => !!id);
+    if (!connectionIds || ids.some((id) => !connectionIds.has(id))) {
+      return new DatasourceNotAllowedError(
+        `conversationToken's data source is not one of workbook ${workbookLuid}'s data sources. ${RESTART_HINT}`,
       );
     }
   }

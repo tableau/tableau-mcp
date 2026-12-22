@@ -622,3 +622,47 @@ export class TableauAgentNotLicensedError extends McpToolError {
     return 'Tableau Agent is not licensed for this Tableau site; the site needs a Tableau license that includes Tableau Agent before these tools can be used. Do not retry. Tell the user Tableau Agent is unavailable on this site, and offer to answer with `get-datasource-metadata` and `query-datasource` instead.';
   }
 }
+
+/**
+ * CES answers 400 "A vizql session is required for workbook datasources." when the site can't use
+ * Tableau Agent on a workbook's embedded data source without a VizQL session, which these tools
+ * never have.
+ */
+export class TableauAgentWorkbookDatasourcesNotEnabledError extends McpToolError {
+  constructor() {
+    super({
+      type: 'tableau-agent-workbook-datasources-not-enabled',
+      message:
+        "Tableau Agent can't use data sources embedded in a workbook on this Tableau site. Do not retry with the same input. If the workbook is built on a published data source, start the conversation with that data source's datasourceLuid instead; otherwise tell the user Tableau Agent can't use this workbook's data, and offer to answer with `get-datasource-metadata` and `query-datasource` instead.",
+      statusCode: 400,
+    });
+  }
+}
+
+/**
+ * CES answers 403 `WORKBOOK_RLS_BLOCKED` when the workbook filters rows by user (row-level
+ * security) or by a passthrough function, or when CES could not check that it doesn't.
+ */
+export class TableauAgentRlsBlockedError extends McpToolError {
+  constructor(errorMsg?: string) {
+    super({
+      type: 'tableau-agent-rls-blocked',
+      message:
+        "Tableau Agent can't use this workbook: it may filter data by user (row-level security), and Tableau Agent only answers about workbooks it can confirm don't. Do not retry with the same workbook. Tell the user Tableau Agent can't use this workbook's data.",
+      statusCode: 403,
+      internalErrorDetails: errorMsg,
+    });
+  }
+}
+
+/** CES answers 403 when no connection of the workbook has the embedded data source's name. */
+export class TableauAgentEmbeddedDatasourceUnresolvedError extends McpToolError {
+  constructor() {
+    super({
+      type: 'tableau-agent-embedded-datasource-unresolved',
+      message:
+        "Tableau Agent found no data source with that name in the workbook. embeddedDatasourceName must exactly match the name of one of the workbook's data sources, as `get-workbook` lists it. Check the name, then start the conversation again.",
+      statusCode: 400,
+    });
+  }
+}

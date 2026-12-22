@@ -5,6 +5,7 @@ import * as loggerModule from '../../../logging/logger.js';
 import { WebMcpServer } from '../../../server.web.js';
 import invariant from '../../../utils/invariant.js';
 import { Provider } from '../../../utils/provider.js';
+import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import { decodeConversationToken } from './cabuConversationToken.js';
 import { getCabuStartConversationTool } from './cabuStartConversation.js';
@@ -93,7 +94,11 @@ describe('cabuStartConversationTool', () => {
     const workbookLuid = '22222222-2222-2222-2222-222222222222';
 
     beforeEach(() => {
-      mocks.mockQueryDatasource.mockResolvedValue({ id: datasourceLuid, name: 'Superstore' });
+      mocks.mockQueryDatasource.mockResolvedValue({
+        id: datasourceLuid,
+        name: 'Superstore',
+        project: { id: 'project-1', name: 'Samples' },
+      });
       mocks.mockStartConversation.mockResolvedValue({
         conversationId: 'conversation-1',
         scope: 'tenant-123',
@@ -250,6 +255,159 @@ describe('cabuStartConversationTool', () => {
       expect(result.content[0].text).toContain(
         `Querying the workbook with LUID ${workbookLuid} is not allowed.`,
       );
+      expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('with an embeddedDatasourceName', () => {
+    const embeddedLuid = '33333333-3333-3333-3333-333333333333';
+    const workbookLuid = '22222222-2222-2222-2222-222222222222';
+    const name = 'GDP by County';
+
+    beforeEach(() => {
+      mocks.mockQueryWorkbookConnections.mockResolvedValue([
+        { id: 'connection-1', datasource: { id: embeddedLuid, name } },
+        // A data source with several connections repeats its LUID; that is not ambiguous.
+        { id: 'connection-2', datasource: { id: embeddedLuid, name } },
+        { id: 'connection-3', datasource: { id: 'other-luid', name: 'Other' } },
+      ]);
+      // As returned by CES on dev-dataplane20: the embedded LUID, with sampling under way.
+      mocks.mockStartConversation.mockResolvedValue({
+        conversationId: 'conversation-1',
+        scope: 'tenant-123',
+        datasources: [
+          { datasourceLuid: embeddedLuid, vdsDatasourceLuid: embeddedLuid, datasourceName: name },
+        ],
+      });
+      mocks.mockWaitForSampling.mockResolvedValue({ status: 'complete' });
+    });
+
+    it('sends CES the workbook and the name only, never a datasourceLuid', async () => {
+      const result = await getToolResult({ embeddedDatasourceName: name, workbookLuid });
+
+      expect(result.isError).toBe(false);
+      expect(mocks.mockStartConversation).toHaveBeenCalledWith({
+        workbookLuid,
+        dashboardDatasources: [{ name }],
+        embedded: false,
+      });
+      expect(mocks.mockQueryDatasource).not.toHaveBeenCalled();
+    });
+
+    it('checks access to the embedded data source through its workbook', async () => {
+      const spy = vi.spyOn(resourceAccessChecker, 'isDatasourceAllowed');
+      try {
+        await getToolResult({ embeddedDatasourceName: name, workbookLuid });
+
+        expect(spy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            datasourceLuid: embeddedLuid,
+            workbookLuid,
+            supportsWorkbookLuid: true,
+          }),
+        );
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('marks the token as embedded and keeps the workbookLuid', async () => {
+      const result = await getToolResult({ embeddedDatasourceName: name, workbookLuid });
+
+      invariant(result.content[0].type === 'text');
+      const { conversationToken } = JSON.parse(result.content[0].text);
+      expect(decodeConversationToken(conversationToken)).toMatchObject({
+        workbookLuid,
+        embeddedDatasource: true,
+        datasources: [{ datasourceLuid: embeddedLuid }],
+      });
+      expect(mocks.mockWaitForSampling).toHaveBeenCalled();
+    });
+
+    it('lists the workbook data source names when none matches', async () => {
+      const result = await getToolResult({ embeddedDatasourceName: 'GDP', workbookLuid });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('GDP by County');
+      expect(result.content[0].text).toContain('Other');
+      expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+    });
+
+    it('refuses a name shared by two different data sources', async () => {
+      mocks.mockQueryWorkbookConnections.mockResolvedValue([
+        { id: 'connection-1', datasource: { id: embeddedLuid, name } },
+        { id: 'connection-2', datasource: { id: 'other-luid', name } },
+      ]);
+
+      const result = await getToolResult({ embeddedDatasourceName: name, workbookLuid });
+
+      expect(result.isError).toBe(true);
+      expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+    });
+
+    it('explains a workbook that was not found', async () => {
+      mocks.mockQueryWorkbookConnections.mockRejectedValue(
+        new AxiosError('Not Found', '404', undefined, undefined, {
+          status: 404,
+        } as AxiosError['response']),
+      );
+
+      const result = await getToolResult({ embeddedDatasourceName: name, workbookLuid });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain(`Workbook ${workbookLuid} was not found`);
+      expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+    });
+
+    it('maps the CES gate-off error to a hint to use a published data source', async () => {
+      mocks.mockStartConversation.mockRejectedValue(
+        new AxiosError('Bad Request', '400', undefined, undefined, {
+          status: 400,
+          data: {
+            errorCode: 'UNKNOWN_ERROR',
+            errorMsg: '400 A vizql session is required for workbook datasources.',
+          },
+        } as never),
+      );
+
+      const result = await getToolResult({ embeddedDatasourceName: name, workbookLuid });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('published');
+    });
+  });
+
+  describe('argument validation', () => {
+    const datasourceLuid = '11111111-1111-1111-1111-111111111111';
+    const workbookLuid = '22222222-2222-2222-2222-222222222222';
+
+    it.each([
+      ['neither data source param', { workbookLuid }],
+      ['both data source params', { datasourceLuid, embeddedDatasourceName: 'X', workbookLuid }],
+      ['an embeddedDatasourceName without a workbookLuid', { embeddedDatasourceName: 'X' }],
+    ])('rejects %s and starts no conversation', async (_, params) => {
+      const result = await getToolResult(params);
+
+      expect(result.isError).toBe(true);
+      expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+    });
+
+    it('rejects an embedded data source LUID passed as datasourceLuid', async () => {
+      // CES skips the row-level security scan for a datasourceLuid, so it must be a published one.
+      mocks.mockQueryDatasource.mockResolvedValueOnce({
+        id: datasourceLuid,
+        name: 'GDP by County',
+        parentType: 'Workbook',
+      });
+
+      const result = await getToolResult({ datasourceLuid, workbookLuid });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('embeddedDatasourceName');
       expect(mocks.mockStartConversation).not.toHaveBeenCalled();
     });
   });

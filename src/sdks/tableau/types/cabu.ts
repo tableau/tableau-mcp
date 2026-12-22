@@ -3,7 +3,8 @@ import { z } from 'zod';
 /**
  * Zod schemas for the CES CABU REST surface
  * (`/content-exploration/analytics-assistant/cabu/...`), scoped to what the `tableau-agent-start-conversation`
- * and `tableau-agent-ask` tools actually send/consume for a PDS-backed conversation (see
+ * and `tableau-agent-ask` tools actually send/consume for a conversation without a VizQL session,
+ * on a published or a workbook-embedded data source (see
  * `.work/specs/W-24280234-cabu-tools.md`). Field shapes are read directly from the CES DTOs
  * (`CABUConversationRequestDTO`, `CABUConversationResponseDTO`, `CABUUtteranceRequestDTO`,
  * `CABUUtteranceResponseDTO`, `DatasourceEntry`, `DashboardDatasourceMetadataDTO`,
@@ -11,9 +12,12 @@ import { z } from 'zod';
  * `ResponseNode`/`ResponseFormatter`. Workbook/dashboard-only fields (sessionId, wgSessionId,
  * vizqlRoutingKey, dashboardName, artifacts, requestedClassification, businessPreferences,
  * sampling, charts, the legacy non-WAII `data` field) are intentionally omitted: they are out of
- * scope for the PDS-only demo (see spec Non-goals).
+ * scope for these tools (see spec Non-goals).
  */
 
+// An embedded data source is sent as `{ name }` only: CES resolves it among `workbookLuid`'s
+// connections and scans the workbook for row-level security. A `datasourceLuid` would mark it
+// published and skip that scan.
 export const dashboardDatasourceMetadataSchema = z
   .object({
     workbookDatasourceId: z.string(),

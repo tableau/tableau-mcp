@@ -75,6 +75,50 @@ describe('asTableauAgentError', () => {
     expect(asTableauAgentError(cesError(400), { tool: 'ask' })).toBeUndefined();
   });
 
+  // Bodies as CES sent them in live probes, except the RLS one, which is taken from the CES source.
+  it.each(['start', 'ask'] as const)(
+    'maps the 400 for workbook data sources being off on %s to not-enabled',
+    (tool) => {
+      const error = asTableauAgentError(
+        cesError(400, {
+          errorCode: 'UNKNOWN_ERROR',
+          errorMsg: '400 A vizql session is required for workbook datasources.',
+        }),
+        { tool },
+      );
+
+      expect(error?.type).toBe('tableau-agent-workbook-datasources-not-enabled');
+    },
+  );
+
+  it.each(['start', 'ask'] as const)(
+    'maps a row-level security 403 on %s to rls-blocked',
+    (tool) => {
+      const error = asTableauAgentError(
+        cesError(403, {
+          errorCode: 'WORKBOOK_RLS_BLOCKED',
+          errorMsg: 'Workbook view filters reference user or passthrough functions',
+        }),
+        { tool },
+      );
+
+      expect(error?.type).toBe('tableau-agent-rls-blocked');
+      expect(error?.getErrorText()).toContain('row-level security');
+    },
+  );
+
+  it('maps a 403 for an unmatched embedded data source name to embedded-datasource-unresolved', () => {
+    const error = asTableauAgentError(
+      cesError(403, {
+        errorCode: 'WORKBOOK_AUTHORIZATION_ERROR',
+        errorMsg: 'No workbook connection matches a requested datasource',
+      }),
+      { tool: 'start' },
+    );
+
+    expect(error?.type).toBe('tableau-agent-embedded-datasource-unresolved');
+  });
+
   it('maps a 429 to busy', () => {
     expect(asTableauAgentError(cesError(429), { tool: 'ask' })?.type).toBe('tableau-agent-busy');
   });
