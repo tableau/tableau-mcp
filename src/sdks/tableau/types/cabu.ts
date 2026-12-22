@@ -9,8 +9,8 @@ import { z } from 'zod';
  * `CABUUtteranceResponseDTO`, `DatasourceEntry`, `DashboardDatasourceMetadataDTO`,
  * `LocalizationDTO`, `UtteranceDTO`) and the `response_complete` SSE event assembled by
  * `ResponseNode`/`ResponseFormatter`. Workbook/dashboard-only fields (sessionId, wgSessionId,
- * vizqlRoutingKey, dashboardName, artifacts, requestedClassification, businessPreferences,
- * sampling, charts, the legacy non-WAII `data` field) are intentionally omitted: they are out of
+ * vizqlRoutingKey, dashboardName, artifacts, requestedClassification, sampling,
+ * charts, the legacy non-WAII `data` field) are intentionally omitted: they are out of
  * scope for the PDS-only demo (see spec Non-goals).
  */
 
@@ -99,6 +99,10 @@ export const cabuUtteranceRequestSchema = z.object({
   parentLuid: z.string().optional(),
   dashboardFilterContextEnabled: z.boolean().optional(),
   embedded: z.boolean().optional(),
+  // One preference per line. Without a VizQL session, CES can't read the workbook's own
+  // preferences, so this is their only source. CES ignores it unless the site allows supplied
+  // preferences.
+  businessPreferences: z.string().optional(),
 });
 export type CabuUtteranceRequest = z.infer<typeof cabuUtteranceRequestSchema>;
 

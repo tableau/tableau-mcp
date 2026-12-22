@@ -1,5 +1,6 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
-import { Ok } from 'ts-results-es';
+import { Err, Ok, Result } from 'ts-results-es';
+import { z } from 'zod';
 
 import { getConfig } from '../../../config.js';
 import {
@@ -26,9 +27,15 @@ import { findWorkbookConnections } from './cabuWorkbookConnection.js';
 // signs out when the callback returns. Sampling a data source takes about 2 s.
 const SAMPLING_WAIT_MS = 15_000;
 
+// Supra's limits on caller-supplied preferences (`check_business_preferences`). Total length is
+// in UTF-16 code units, which is what JavaScript's `length` counts.
+export const MAX_BUSINESS_PREFERENCES = 50;
+export const MAX_BUSINESS_PREFERENCES_LENGTH = 8000;
+
 const paramsSchema = {
   datasourceLuid: luidSchema,
   workbookLuid: luidSchema.optional(),
+  businessPreferences: z.array(z.string()).optional(),
 };
 
 export const getCabuStartConversationTool = (
@@ -58,6 +65,7 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
 
 - \`datasourceLuid\` (required): The LUID of the published data source to ask Tableau Agent about.
 - \`workbookLuid\` (optional): The LUID of a published workbook that connects to this data source. With it, Tableau Agent sees sample values of the data source's fields, which helps it match names and other values in a question. Pass it when the user names a workbook, view, or dashboard built on this data source, or when you already know one. A view's LUID is not a workbook LUID: when the user names a view, pass the \`workbook.id\` that \`list-views\` or \`get-view\` returns for it. \`get-workbook\` lists a workbook's data sources: the one to use has this data source as its \`publishedParent\`. Without a workbook, Tableau Agent sees only the data source's fields.
+- \`businessPreferences\` (optional): Rules for how Tableau Agent should interpret questions about this data, one rule per entry, for example \`["When someone asks about \\"year\\", use the fiscal year, which starts on February 1.", "\\"Pipe\\" means open pipeline."]\`. Pass them when the user states such rules, or gives you a workbook's business preferences. They stand in for the business preferences saved in a workbook, which Tableau Agent can't read in this conversation. Don't pass site-wide preferences from Tableau Knowledge: Tableau Agent already applies those. They apply to every question in the conversation; to change them, start a new conversation. Each entry must be a single line. At most ${MAX_BUSINESS_PREFERENCES} entries and ${MAX_BUSINESS_PREFERENCES_LENGTH} characters in total.
 `,
     paramsSchema,
     annotations: {
@@ -67,11 +75,24 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
       idempotentHint: false,
       openWorldHint: false,
     },
-    callback: async ({ datasourceLuid, workbookLuid }, extra): Promise<CallToolResult> => {
+    callback: async (
+      { datasourceLuid, workbookLuid, businessPreferences },
+      extra,
+    ): Promise<CallToolResult> => {
       return await cabuStartConversationTool.logAndExecute<{ conversationToken: string }>({
         extra,
-        args: { datasourceLuid, workbookLuid },
+        // Log how many preferences, not their text.
+        args: {
+          datasourceLuid,
+          workbookLuid,
+          ...(businessPreferences && { businessPreferenceCount: businessPreferences.length }),
+        },
         callback: async () => {
+          const joinedPreferences = joinBusinessPreferences(businessPreferences);
+          if (joinedPreferences.isErr()) {
+            return joinedPreferences;
+          }
+
           const isDatasourceAllowedResult = await resourceAccessChecker.isDatasourceAllowed({
             datasourceLuid,
             extra,
@@ -160,6 +181,7 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
                 embedded: false,
                 // tableau-agent-ask re-checks the workbook and its connection on every turn.
                 ...(workbookLuid && { workbookLuid }),
+                ...(joinedPreferences.value && { businessPreferences: joinedPreferences.value }),
               });
 
               return new Ok({ conversationToken });
@@ -173,6 +195,45 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
 
   return cabuStartConversationTool;
 };
+
+/**
+ * Joins the preferences into CES's format, one per line. CES splits the text on line breaks, so a
+ * multi-line entry would silently become several preferences: reject it instead.
+ */
+export function joinBusinessPreferences(
+  preferences: string[] | undefined,
+): Result<string | undefined, ArgsValidationError> {
+  if (!preferences?.length) {
+    return new Ok(undefined);
+  }
+  if (preferences.length > MAX_BUSINESS_PREFERENCES) {
+    return new Err(
+      new ArgsValidationError(
+        `businessPreferences has ${preferences.length} entries; pass at most ${MAX_BUSINESS_PREFERENCES}.`,
+      ),
+    );
+  }
+  const trimmed = preferences.map((preference) => preference.trim());
+  if (trimmed.some((preference) => !preference)) {
+    return new Err(new ArgsValidationError('businessPreferences entries must not be empty.'));
+  }
+  if (trimmed.some((preference) => /[\r\n]/.test(preference))) {
+    return new Err(
+      new ArgsValidationError(
+        'Each businessPreferences entry must be a single line. Split a multi-line preference into separate entries, or join its lines with spaces.',
+      ),
+    );
+  }
+  const joined = trimmed.join('\n');
+  if (joined.length > MAX_BUSINESS_PREFERENCES_LENGTH) {
+    return new Err(
+      new ArgsValidationError(
+        `businessPreferences totals ${joined.length} characters; pass at most ${MAX_BUSINESS_PREFERENCES_LENGTH}.`,
+      ),
+    );
+  }
+  return new Ok(joined);
+}
 
 /** Best effort: without samples, answers are just less precise, so never fail the start. */
 async function waitForSampling(

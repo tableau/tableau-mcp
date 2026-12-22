@@ -24,6 +24,21 @@ describe('encodeConversationToken / decodeConversationToken', () => {
     );
   });
 
+  it('round-trips businessPreferences, and leaves them out when empty', () => {
+    const withPreferences = {
+      ...fields,
+      businessPreferences: 'Fiscal year starts Feb 1.\nPipe means open pipeline.',
+    };
+    expect(decodeConversationToken(encodeConversationToken(withPreferences))).toEqual(
+      withPreferences,
+    );
+
+    const empty = encodeConversationToken({ ...fields, businessPreferences: '' });
+    expect(JSON.parse(Buffer.from(empty, 'base64url').toString('utf8'))).not.toHaveProperty(
+      'businessPreferences',
+    );
+  });
+
   it('encodes as base64url and leaves out null fields', () => {
     const encoded = encodeConversationToken({
       ...fields,

@@ -26,6 +26,8 @@ const conversationTokenFieldsSchema = z.object({
   // Not sent to CES: lets tableau-agent-ask re-check the workbook behind `vdsDatasourceLuid`.
   workbookLuid: z.string().optional(),
   parentLuid: z.string().optional(),
+  // Sent on every utterance: CES remembers them only in a cookie, which no MCP call keeps.
+  businessPreferences: z.string().optional(),
 });
 export type ConversationTokenFields = z.infer<typeof conversationTokenFieldsSchema>;
 export type DecodedConversationToken = ConversationTokenFields & {
@@ -38,12 +40,13 @@ export type DecodedConversationToken = ConversationTokenFields & {
  * keep it short. Not encrypted: not a secret.
  */
 export function encodeConversationToken(fields: ConversationTokenFields): string {
-  const { localization, embedded, ...rest } = fields;
+  const { localization, embedded, businessPreferences, ...rest } = fields;
   const json = JSON.stringify(
     {
       ...rest,
       ...(localization && !isDefaultLocalization(localization) && { localization }),
       ...(embedded && { embedded }),
+      ...(businessPreferences && { businessPreferences }),
     },
     (_key, value) => (value === null ? undefined : value),
   );
