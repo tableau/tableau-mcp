@@ -174,6 +174,33 @@ describe('flow mutation audit records', () => {
     });
   });
 
+  it('preserves the original tool error when the failed audit record cannot be emitted', async () => {
+    const token = getPreviewToken(await callTool('run-flow'));
+    mocks.mutate.mockRejectedValueOnce(new Error('Tableau rejected the flow run'));
+    const logSpy = vi.mocked(log).mockImplementation(({ message, data }) => {
+      if (message === 'mutation-audit' && (data as FlowMutationAuditRecord).result === 'failed') {
+        throw new Error('Audit sink unavailable');
+      }
+    });
+
+    try {
+      const result = await callTool('run-flow', { confirm: true, confirmationToken: token });
+      expect(result.isError).toBe(true);
+      const [content] = result.content;
+      invariant(content.type === 'text');
+      expect(content.text).toContain('Tableau rejected the flow run');
+      expect(mocks.mutate).toHaveBeenCalledTimes(1);
+      expect(logSpy).toHaveBeenCalledWith({
+        message: 'mutation-audit-emit-failed',
+        level: 'error',
+        logger: 'tool',
+        data: { tool: 'run-flow', result: 'failed' },
+      });
+    } finally {
+      logSpy.mockReset();
+    }
+  });
+
   it.each(tools)(
     '$name records each phase and terminal outcome once',
     async ({ name, action, kind }) => {
