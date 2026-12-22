@@ -22,7 +22,6 @@ import {
   applyWorksheetEdits,
   type FormattedWorksheet,
   formatWorksheetDocument,
-  type FormatWorksheetDocumentResult,
   numberFormatSchema,
   type WorksheetEdit,
 } from './formatWorksheets.js';
@@ -32,6 +31,7 @@ import {
   readWorksheetControls,
 } from './getFineTuneOptions.js';
 import { applyMemberColors, type SetMemberColorsResult } from './setMemberColors.js';
+import { type FormatWorksheetDocumentResult } from './styleXml.js';
 
 const paramsSchema = {
   session: sessionParam(),

@@ -8,7 +8,7 @@ sidebar_position: 7
 <span className="toolAvailability">Available November 2026 and later.</span>
 {/* /availability */}
 
-Sets mark labels and number formats on worksheets in the workbook open in %product_name%. One call can format up to 12 worksheets, and each entry carries its own list of fields to format, so a set of sheets can be brought to one number-format convention in a single request. Every requested worksheet is read and prepared before the first change is written, and a worksheet that already carries the requested formatting is left untouched.
+Sets mark labels, number formats and fonts on worksheets in the workbook open in %product_name%. One call can format up to 12 worksheets, and each entry carries its own list of fields to format, so a set of sheets can be brought to one number-format convention in a single request. Every requested worksheet is read and prepared before the first change is written, and a worksheet that already carries the requested formatting is left untouched.
 
 ## APIs called
 
@@ -19,7 +19,7 @@ This tool acts on worksheets in the workbook open in the running %product_name% 
   - `GET /v<x>/workbook/worksheets` — list the worksheets in the open workbook. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
 - Reads each matched worksheet so the requested formatting can be composed against the fields that worksheet actually uses.
   - `GET /v<x>/workbook/worksheets/{id}/document` — read that worksheet's document. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/getWorksheetDocument)
-- Composes the label and number formatting and matches each requested field to a field the worksheet uses. Done in-process (not an %ecapi_name% call). Every requested worksheet is prepared this way first, so a request that cannot be satisfied is refused before any worksheet is written.
+- Composes the label, number and font formatting and matches each requested field to a field the worksheet uses. Done in-process (not an %ecapi_name% call). Every requested worksheet is prepared this way first, so a request that cannot be satisfied is refused before any worksheet is written.
 - Writes each formatted worksheet back, one worksheet at a time. Immediately before each write the worksheet is re-read and compared against what was prepared, so a worksheet that changed in the meantime is not overwritten. Writes are serialized against other sheet edits so the two cannot interleave.
   - `GET /v<x>/workbook/worksheets/{id}/document` — re-read the worksheet to confirm it has not changed since it was prepared. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/getWorksheetDocument)
   - `POST /v<x>/workbook/worksheets/{id}/document` (`Content-Type: application/xml`) — replace that worksheet with the formatted document. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/applyWorksheetDocument)
@@ -30,7 +30,7 @@ This tool acts on worksheets in the workbook open in the running %product_name% 
 
 ### `worksheets`
 
-The worksheets to format, and the formatting to set on each. Type: array of objects. Range: 1-12 entries. Each entry selects one worksheet by id and sets mark labels, number formats, or both on it; the worksheets are formatted in the order given.
+The worksheets to format, and the formatting to set on each. Type: array of objects. Range: 1-12 entries. Each entry selects one worksheet by id and sets any combination of mark labels, number formats and fonts on it; the worksheets are formatted in the order given.
 
 #### Example
 
@@ -46,7 +46,8 @@ The worksheets to format, and the formatting to set on each. Type: array of obje
     },
     {
       "worksheetId": "sheet-margin",
-      "numberFormats": [{ "field": "Margin", "kind": "percentage", "decimals": 1 }]
+      "numberFormats": [{ "field": "Margin", "kind": "percentage", "decimals": 1 }],
+      "fonts": [{ "element": "title", "size": 18, "bold": true }]
     }
   ]
 }
@@ -91,8 +92,30 @@ The tool refuses, without writing to any worksheet, when:
 - `field` is used by the worksheet but neither as a mark value nor on one of its shelves — `Field "<field>" is not used as a mark value or on a worksheet shelf.`
 :::
 
+#### `fonts`
+
+Fonts to set on text elements of this worksheet. Type: array of objects. Range: 1-6 entries. Optional. Each entry formats one element:
+
+- `element` — the text to format. One of `worksheet` (all text on the worksheet), `title`, `axis-title`, `label` (header and axis labels), `datalabel` (mark labels), or `tooltip`
+- `family` — the font family, for example `Tableau Book` or `Georgia`. At least 1 character after trimming; any installed font may be named
+- `size` — the font size in points. Integer. Range: 1-72
+- `bold` — whether the text is bold
+- `italic` — whether the text is italic
+- `color` — the text color as lowercase hex, `#rrggbb`
+
+Omit a part to keep its current value, or pass `null` to reset it so the element inherits it again. Each entry must set at least one part. Mark label fonts are written to every pane of the worksheet; the other elements are written once for the whole worksheet. A font set for one field only is left alone.
+
+:::note[Some text cannot take a font]
+The tool refuses, without writing to any worksheet, when:
+
+- `element` is `datalabel` and the worksheet has no chart pane — `The worksheet has no pane to format.`
+- `element` is `axis-title` and no shelf holds a continuous field — `The worksheet has no continuous axis.`
+- the worksheet title, mark labels or tooltip already set fonts on individual runs of their text — `The worksheet title sets its font run by run.`, `The worksheet mark labels set their font run by run.`, or `The worksheet tooltip sets its font run by run.`
+- an entry sets no part — `Each font needs family, size, bold, italic, or color.`
+:::
+
 :::note[Every entry must ask for something]
-An entry in `worksheets` that sets neither `showLabels` nor `numberFormats` is rejected with `Each worksheet needs showLabels, numberFormats, or both.`
+An entry in `worksheets` that sets none of `showLabels`, `numberFormats` and `fonts` is rejected with `Each worksheet needs showLabels, numberFormats, fonts, or a combination.`
 :::
 
 ## Optional arguments

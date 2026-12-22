@@ -5,7 +5,7 @@ import {
   READBACK_POLL_MAX_ATTEMPTS,
 } from '../../../../desktop/wrappers/pollReadback.js';
 import invariant from '../../../../utils/invariant.js';
-import { type FontValue, readFontControls, setFont } from './fontControls.js';
+import { type FontValue, formatFont, readFontControls, setFont } from './fontControls.js';
 import { applyWorksheetEdits } from './formatWorksheets.js';
 
 const UNSET: FontValue = { family: null, size: null, bold: null, italic: null, color: null };
@@ -176,6 +176,61 @@ describe('setFont', () => {
 
     invariant(result.ok);
     expect(font(result.xml, 'worksheet')?.family).toBe("O'Neil Sans");
+  });
+});
+
+describe('formatFont', () => {
+  it('changes only the requested parts and keeps the rest', () => {
+    const xml = worksheet({
+      tableStyle:
+        "<style-rule element='title'><format attr='font-family' value='Georgia'/><format attr='font-size' value='12'/></style-rule>",
+    });
+    const result = formatFont(xml, { element: 'title', size: 18, bold: true });
+
+    invariant(result.ok);
+    expect(font(result.xml, 'title')).toEqual({
+      ...UNSET,
+      family: 'Georgia',
+      size: 18,
+      bold: true,
+    });
+  });
+
+  it('resets a part set to null', () => {
+    const xml = worksheet({
+      tableStyle:
+        "<style-rule element='tooltip'><format attr='font-style' value='italic'/></style-rule>",
+    });
+    const result = formatFont(xml, { element: 'tooltip', italic: null });
+
+    invariant(result.ok);
+    expect(font(result.xml, 'tooltip')).toEqual(UNSET);
+  });
+
+  it('writes a mark label font into every pane', () => {
+    const result = formatFont(worksheet({ panes: 2 }), { element: 'datalabel', color: '#333333' });
+
+    invariant(result.ok);
+    expect(result.xml.match(/<format attr='color' value='#333333'\/>/g)).toHaveLength(2);
+  });
+
+  it.each([
+    ['datalabel', worksheet({ panes: 0 }), 'The worksheet has no pane to format.'],
+    [
+      'axis-title',
+      worksheet().replace('[ds].[sum:Sales:qk]', '[ds].[none:Region:nk]'),
+      'The worksheet has no continuous axis.',
+    ],
+    [
+      'title',
+      worksheet({
+        extra:
+          "<layout-options><title><formatted-text><run fontsize='20'>Sales</run></formatted-text></title></layout-options>",
+      }),
+      'The worksheet title sets its font run by run.',
+    ],
+  ] as const)('refuses the %s font when the worksheet cannot take it', (element, xml, message) => {
+    expect(formatFont(xml, { element, bold: true })).toEqual({ ok: false, message });
   });
 });
 

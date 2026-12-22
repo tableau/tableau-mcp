@@ -1,5 +1,6 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
 import { Err, Ok } from 'ts-results-es';
+import { z } from 'zod';
 
 import {
   READBACK_POLL_INTERVAL_MS,
@@ -9,6 +10,7 @@ import { DesktopMcpServer } from '../../../../server.desktop.js';
 import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
 import { getMockRequestHandlerExtra } from '../../toolContext.mock.js';
+import { type FontFormat } from './fontControls.js';
 import { formatWorksheetDocument, getFormatWorksheetsTool } from './formatWorksheets.js';
 
 const WORKSHEET_XML = `<worksheet name='Sales by Category'>
@@ -295,6 +297,46 @@ describe('format-worksheets tool', () => {
     expect(JSON.stringify(tool.paramsSchema)).not.toContain('rawFormat');
   });
 
+  it.each([
+    ['a font with no parts', { element: 'title' }],
+    ['an unknown font element', { element: 'caption', bold: true }],
+    ['a blank font family', { element: 'title', family: ' ' }],
+    ['an uppercase font color', { element: 'title', color: '#FF0000' }],
+  ])('rejects %s', (_case, font) => {
+    const schema = z.object(getFormatWorksheetsTool(new DesktopMcpServer()).paramsSchema);
+
+    expect(
+      schema.safeParse({ worksheets: [{ worksheetId: 'worksheet-1', fonts: [font] }] }).success,
+    ).toBe(false);
+  });
+
+  it('accepts a worksheet that only sets fonts', () => {
+    const schema = z.object(getFormatWorksheetsTool(new DesktopMcpServer()).paramsSchema);
+
+    expect(
+      schema.safeParse({
+        worksheets: [
+          { worksheetId: 'worksheet-1', fonts: [{ element: 'title', size: 18, family: null }] },
+        ],
+      }).success,
+    ).toBe(true);
+  });
+
+  it('applies and verifies a font', async () => {
+    const { result, applyWorksheetDocument } = await callTool({
+      worksheets: [
+        { worksheetId: 'worksheet-1', fonts: [{ element: 'worksheet', family: 'Georgia' }] },
+      ],
+    });
+
+    expect(result.isError).toBe(false);
+    expect(applyWorksheetDocument).toHaveBeenCalledWith(
+      'worksheet-1',
+      expect.stringContaining("<format attr='font-family' value='Georgia'/>"),
+      expect.anything(),
+    );
+  });
+
   it('formats each exact worksheet with its own field contract', async () => {
     const { result, applyWorksheetDocument } = await callTool({
       worksheets: [
@@ -571,6 +613,7 @@ type ToolArgs = {
       displayUnits?: 'none' | 'thousands' | 'millions' | 'billions';
       currencySymbol?: '$' | '€' | '£' | '¥';
     }>;
+    fonts?: FontFormat[];
   }>;
 };
 
@@ -608,6 +651,7 @@ async function callTool(
           ? formatWorksheetDocument(transformedSource, {
               showLabels: request.showLabels,
               numberFormats: request.numberFormats,
+              fonts: request.fonts,
             })
           : undefined;
       return [id, prepared?.ok ? prepared.xml.replaceAll('/>', ' />') : transformedSource];

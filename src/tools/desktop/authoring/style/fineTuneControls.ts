@@ -6,21 +6,24 @@ import { DistributiveOmit } from '../../../../utils/types.js';
 import type { FontElement, FontFormatControl } from './fontControls.js';
 import {
   currencySymbolSchema,
+  isMeasureValues,
+  measureValuesMembers,
+  numberFormatElements,
+  numberFormatSchema,
+} from './formatWorksheets.js';
+import {
   escapeAttribute,
   escapeRegExp,
   firstElementBounds,
   formatEntry,
   type FormatWorksheetDocumentResult,
-  isMeasureValues,
-  measureValuesMembers,
-  numberFormatElements,
-  numberFormatSchema,
   PANE_PATTERN,
+  readStyleFormat,
   readXmlAttribute,
   type StyleEntry,
   upsertStyleEntry,
   upsertTableStyleEntry,
-} from './formatWorksheets.js';
+} from './styleXml.js';
 
 export const COLOR_PALETTES = {
   blue_10_0: {
@@ -895,28 +898,6 @@ function colorEncodingEntry(
       `<encoding attr='color' field='${escapeAttribute(column)}'${range} palette='${palette}'` +
       `${reversed ? " reverse='true'" : ''} type='interpolated' />`,
   };
-}
-
-export function readStyleFormat(
-  styleOwnerXml: string,
-  element: string,
-  attr: string,
-  field?: string,
-): string | undefined {
-  const rules = styleOwnerXml.matchAll(
-    new RegExp(
-      `<style-rule\\b[^>]*element=(['"])${escapeRegExp(element)}\\1[^>]*>[\\s\\S]*?<\\/style-rule>`,
-      'g',
-    ),
-  );
-  for (const [rule] of rules) {
-    for (const [tag] of rule.matchAll(/<format\b[^>]*\/?\s*>/g)) {
-      if (readXmlAttribute(tag, 'attr') !== attr) continue;
-      if (readXmlAttribute(tag, 'field') !== field) continue;
-      return readXmlAttribute(tag, 'value');
-    }
-  }
-  return undefined;
 }
 
 function parseNumberFormat(value: string): NumberFormatSetting | undefined {

@@ -390,6 +390,7 @@ describe('desktop tools/list per-tool byte accounting', () => {
     ['refine-worksheet', 1541], // ratcheted down with innermost nested-sort omit copy; do not grow
     ['build-worksheets-from-templates', 1126], // ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; raised 2026-08-24: explicit Top-N artifact input keeps ranked executive views bounded before composition
     ['run-dashboard-batch', 1272], // remeasured after accepting an empty KPI list
+    ['format-worksheets', 1683], // added 2026-12-21 with sign-off: font formatting reuses the Fine Tune font writer; nullable parts let one call keep or reset each part
     ['author-action', 2721], // raised 2026-12-16: excludeSourceSheetIds and excludeTargetSheetIds describe their items as sheet ids; raised 2026-11-23: caption, sourceField and targetSet get full-sentence describes (#1285); ratcheted down 2026-11-18: zod 4 JSON Schema without additionalProperties/empty-description noise; trimmed while adding identity-based edit/delete; do not grow
   ]);
 

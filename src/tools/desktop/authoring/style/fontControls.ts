@@ -1,15 +1,25 @@
-import { type FormatControlBase, readStyleFormat } from './fineTuneControls.js';
+import { type FormatControlBase } from './fineTuneControls.js';
 import {
   escapeAttribute,
   escapeRegExp,
   formatEntry,
   type FormatWorksheetDocumentResult,
   PANE_PATTERN,
+  readStyleFormat,
   upsertStyleEntry,
   upsertTableStyleEntry,
-} from './formatWorksheets.js';
+} from './styleXml.js';
 
-export type FontElement = 'worksheet' | 'title' | 'axis-title' | 'label' | 'datalabel' | 'tooltip';
+export const FONT_ELEMENTS = [
+  'worksheet',
+  'title',
+  'axis-title',
+  'label',
+  'datalabel',
+  'tooltip',
+] as const;
+
+export type FontElement = (typeof FONT_ELEMENTS)[number];
 
 export type FontValue = {
   family: string | null;
@@ -18,6 +28,8 @@ export type FontValue = {
   italic: boolean | null;
   color: string | null;
 };
+
+export type FontFormat = { element: FontElement } & Partial<FontValue>;
 
 export type FontFormatControl = FormatControlBase & {
   kind: 'font';
@@ -37,48 +49,67 @@ const TABLEAU_FONTS = [
 
 const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36];
 
+const NO_PANE = 'The worksheet has no pane to format.';
+
 const RUN_FONT_ATTRIBUTE = /<run\b[^>]*\b(?:fontname|fontsize|fontcolor|bold|italic)\s*=/;
 
 type FontText = {
   element: FontElement;
   textKey: string;
   label: string;
-  applies: (worksheetXml: string) => boolean;
+  unavailable: (worksheetXml: string) => string | undefined;
 };
 
 const FONT_TEXTS: FontText[] = [
-  { element: 'worksheet', textKey: 'font_worksheet', label: 'Worksheet font', applies: () => true },
+  {
+    element: 'worksheet',
+    textKey: 'font_worksheet',
+    label: 'Worksheet font',
+    unavailable: () => undefined,
+  },
   {
     element: 'title',
     textKey: 'font_title',
     label: 'Title font',
-    applies: (xml) => !hasRunFonts(xml, /<title>[\s\S]*?<\/title>/g),
+    unavailable: (xml) =>
+      hasRunFonts(xml, /<title>[\s\S]*?<\/title>/g)
+        ? 'The worksheet title sets its font run by run.'
+        : undefined,
   },
   {
     element: 'axis-title',
     textKey: 'font_axisTitle',
     label: 'Axis title font',
-    applies: (xml) => /<(rows|cols)>[^<]*(?::qk\]|\[Multiple Values\])/.test(xml),
+    unavailable: (xml) =>
+      /<(rows|cols)>[^<]*(?::qk\]|\[Multiple Values\])/.test(xml)
+        ? undefined
+        : 'The worksheet has no continuous axis.',
   },
   {
     element: 'label',
     textKey: 'font_label',
     label: 'Header and axis label font',
-    applies: () => true,
+    unavailable: () => undefined,
   },
   {
     element: 'datalabel',
     textKey: 'font_datalabel',
     label: 'Mark label font',
-    applies: (xml) =>
-      xml.search(PANE_PATTERN) !== -1 &&
-      !hasRunFonts(xml, /<customized-label\b[\s\S]*?<\/customized-label>/g),
+    unavailable: (xml) => {
+      if (xml.search(PANE_PATTERN) === -1) return NO_PANE;
+      return hasRunFonts(xml, /<customized-label\b[\s\S]*?<\/customized-label>/g)
+        ? 'The worksheet mark labels set their font run by run.'
+        : undefined;
+    },
   },
   {
     element: 'tooltip',
     textKey: 'font_tooltip',
     label: 'Tooltip font',
-    applies: (xml) => !hasRunFonts(xml, /<customized-tooltip\b[\s\S]*?<\/customized-tooltip>/g),
+    unavailable: (xml) =>
+      hasRunFonts(xml, /<customized-tooltip\b[\s\S]*?<\/customized-tooltip>/g)
+        ? 'The worksheet tooltip sets its font run by run.'
+        : undefined,
   },
 ];
 
@@ -115,22 +146,9 @@ const FONT_ATTRIBUTES: FontAttribute[] = [
 ];
 
 export function readFontControls(worksheetXml: string): FontFormatControl[] {
-  const tableScope = beforePanes(worksheetXml);
-  const panes = [...worksheetXml.matchAll(PANE_PATTERN)].map(([pane]) => pane);
-  return FONT_TEXTS.filter(({ applies }) => applies(worksheetXml)).map(
+  return FONT_TEXTS.filter(({ unavailable }) => unavailable(worksheetXml) === undefined).map(
     ({ element, textKey, label }) => {
-      const read = (attr: string): string | undefined =>
-        element === 'datalabel'
-          ? panes
-              .map((pane) => readStyleFormat(pane, element, attr))
-              .find((raw) => raw !== undefined)
-          : readStyleFormat(tableScope, element, attr);
-      const value = Object.fromEntries(
-        FONT_ATTRIBUTES.map(({ key, attr, read: parse }) => {
-          const raw = read(attr);
-          return [key, raw === undefined ? null : parse(raw)];
-        }),
-      ) as FontValue;
+      const value = readFontValue(worksheetXml, element);
       return {
         id: `font:${element}`,
         kind: 'font',
@@ -143,6 +161,21 @@ export function readFontControls(worksheetXml: string): FontFormatControl[] {
       };
     },
   );
+}
+
+export function formatFont(
+  worksheetXml: string,
+  { element, ...parts }: FontFormat,
+): FormatWorksheetDocumentResult {
+  const unavailable = FONT_TEXTS.find((text) => text.element === element)?.unavailable(
+    worksheetXml,
+  );
+  if (unavailable !== undefined) return { ok: false, message: unavailable };
+  const from = readFontValue(worksheetXml, element);
+  const requested = Object.fromEntries(
+    Object.entries(parts).filter(([, value]) => value !== undefined),
+  );
+  return setFont(worksheetXml, element, from, { ...from, ...requested });
 }
 
 export function setFont(
@@ -168,7 +201,7 @@ export function setFont(
     };
   }
   if (worksheetXml.search(PANE_PATTERN) === -1) {
-    return { ok: false, message: 'The worksheet has no pane to format.' };
+    return { ok: false, message: NO_PANE };
   }
   return {
     ok: true,
@@ -182,6 +215,21 @@ export function setFont(
       ),
     ),
   };
+}
+
+function readFontValue(worksheetXml: string, element: FontElement): FontValue {
+  const read = (attr: string): string | undefined =>
+    element === 'datalabel'
+      ? [...worksheetXml.matchAll(PANE_PATTERN)]
+          .map(([pane]) => readStyleFormat(pane, element, attr))
+          .find((raw) => raw !== undefined)
+      : readStyleFormat(beforePanes(worksheetXml), element, attr);
+  return Object.fromEntries(
+    FONT_ATTRIBUTES.map(({ key, attr, read: parse }) => {
+      const raw = read(attr);
+      return [key, raw === undefined ? null : parse(raw)];
+    }),
+  ) as FontValue;
 }
 
 function renderFontValue(attribute: FontAttribute, to: FontValue): string | undefined {
