@@ -50,7 +50,7 @@ describe('refresh-datasource tool', () => {
     try {
       const result = await harness.callTool({ datasourceId: 'ds-1', refreshType: 'data' });
       expect(result.isError).toBeFalsy();
-      expect(messageOf(result)).toBe('Refreshed the live data for datasource "ds-1".');
+      expect(messageOf(result)).toBe('Refreshed the live data for datasource "Orders".');
       expect(refreshPosts(harness.server, 'ds-1', 'refreshData')).toHaveLength(1);
       expect(refreshPosts(harness.server, 'ds-1', 'refreshExtract')).toHaveLength(0);
     } finally {
@@ -63,7 +63,7 @@ describe('refresh-datasource tool', () => {
     try {
       const result = await harness.callTool({ datasourceId: 'ds-1', refreshType: 'extract' });
       expect(result.isError).toBeFalsy();
-      expect(messageOf(result)).toBe('Refreshed the extract for datasource "ds-1".');
+      expect(messageOf(result)).toBe('Refreshed the extract for datasource "Orders".');
 
       const posted = refreshPosts(harness.server, 'ds-1', 'refreshExtract');
       expect(posted).toHaveLength(1);
@@ -109,6 +109,21 @@ describe('refresh-datasource tool', () => {
     }
   });
 
+  it('rejects an unknown datasource id without refreshing and lists the real ones', async () => {
+    const harness = await startHarness();
+    try {
+      const result = await harness.callTool({ datasourceId: 'Orders', refreshType: 'data' });
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain(
+        'Datasource "Orders" was not found. Available datasources: Orders (ds-1), My Data (My%20Data)',
+      );
+      expect(harness.server.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+    } finally {
+      await harness.close();
+    }
+  });
+
   it.each(['data', 'extract'] as const)(
     'puts an already percent-encoded datasource id in the %s route verbatim',
     async (refreshType) => {
@@ -130,7 +145,12 @@ async function startHarness(): Promise<{
   callTool: (args: Record<string, unknown>) => Promise<CallToolResult>;
   close: () => Promise<void>;
 }> {
-  const server = await startMockExternalApiServer();
+  const server = await startMockExternalApiServer({
+    workbookDatasources: [
+      { id: 'ds-1', name: 'federated.orders', caption: 'Orders' },
+      { id: 'My%20Data', name: 'My Data' },
+    ],
+  });
   const executor = new ExternalApiToolExecutor({ discover: () => [instanceFor(server)] });
   await executor.start();
   const tool = getRefreshDatasourceTool(new DesktopMcpServer());

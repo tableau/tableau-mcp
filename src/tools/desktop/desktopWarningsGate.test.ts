@@ -335,7 +335,7 @@ const TOOL_CASES: Record<string, ToolCase> = {
   'refresh-datasource': {
     make: getRefreshDatasourceTool,
     args: { datasourceId: 'ds1', refreshType: 'extract' },
-    clean: { message: 'Refreshed the extract for datasource "ds1".' },
+    clean: { message: 'Refreshed the extract for datasource "Orders".' },
   },
   'set-auto-updates-paused': {
     make: getSetAutoUpdatesPausedTool,
@@ -402,6 +402,9 @@ function executorReturning(
     getWorksheetDocument: vi.fn().mockResolvedValue(Ok({ xml: SORT_XML })),
     getWorkbook: vi.fn().mockResolvedValue(Ok({ title: 'Book1', unsavedChanges: false })),
     getApp: vi.fn().mockResolvedValue(Ok({ isDataSourcePageActive: true })),
+    listWorkbookDatasources: vi
+      .fn()
+      .mockResolvedValue(Ok({ datasources: [{ id: 'ds1', name: 'orders', caption: 'Orders' }] })),
   };
   for (const method of applyBackedMethods()) {
     overrides[method] = vi.fn().mockResolvedValue(Ok(command));
