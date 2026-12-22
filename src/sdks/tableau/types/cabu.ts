@@ -99,7 +99,8 @@ export const cabuUtteranceRequestSchema = z.object({
   parentLuid: z.string().optional(),
   dashboardFilterContextEnabled: z.boolean().optional(),
   embedded: z.boolean().optional(),
-  // One preference per line. Without a VizQL session, CES can't read the workbook's own
+  // Markdown in the workbook's BusinessPreferences.md format: each preference starts with an H1
+  // heading. Without a VizQL session, CES can't read the workbook's own
   // preferences, so this is their only source. CES ignores it unless the site allows supplied
   // preferences.
   businessPreferences: z.string().optional(),

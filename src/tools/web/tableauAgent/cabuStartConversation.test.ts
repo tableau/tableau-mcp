@@ -280,8 +280,9 @@ describe('cabuStartConversationTool', () => {
         dashboardDatasources: [{ datasourceLuid }],
         embedded: false,
       });
+      // CES parses them as a workbook's BusinessPreferences.md, where each preference is an H1 block.
       expect(decodeToken(result).businessPreferences).toBe(
-        'The fiscal year starts on February 1.\nPipe means open pipeline.',
+        '# The fiscal year starts on February 1.\n\n# Pipe means open pipeline.',
       );
     });
 
@@ -302,7 +303,7 @@ describe('cabuStartConversationTool', () => {
 
     it.each([
       ['more than 50 entries', Array.from({ length: 51 }, (_, i) => `Rule ${i}`), 'at most 50'],
-      ['more than 8000 characters', ['a'.repeat(4000), 'b'.repeat(4000)], 'at most 8000'],
+      ['more than 8000 characters', ['a'.repeat(4000), 'b'.repeat(4001)], 'at most 8000'],
       ['an empty entry', ['Rule', '   '], 'must not be empty'],
       ['a multi-line entry', ['Prefer fiscal year\nIt starts in February.'], 'single line'],
     ])('rejects %s and starts no conversation', async (_, businessPreferences, message) => {
@@ -315,12 +316,9 @@ describe('cabuStartConversationTool', () => {
     });
 
     it('accepts exactly 50 entries and 8000 characters', async () => {
-      const entries = Array.from({ length: 50 }, () => 'x'.repeat(159));
-      expect(entries.join('\n')).toHaveLength(8000 - 1);
-
       const result = await getToolResult({
         datasourceLuid,
-        businessPreferences: [...entries.slice(0, 49), `${entries[49]}y`],
+        businessPreferences: Array.from({ length: 50 }, () => 'x'.repeat(160)),
       });
 
       expect(result.isError).toBe(false);

@@ -197,8 +197,9 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
 };
 
 /**
- * Joins the preferences into CES's format, one per line. CES splits the text on line breaks, so a
- * multi-line entry would silently become several preferences: reject it instead.
+ * Formats the preferences as a workbook's BusinessPreferences.md, which CES parses: each preference
+ * is a block that starts with an H1 heading, and text before the first heading is dropped. Each
+ * entry becomes a heading, so a line break could start a stray block: reject it instead.
  */
 export function joinBusinessPreferences(
   preferences: string[] | undefined,
@@ -224,15 +225,15 @@ export function joinBusinessPreferences(
       ),
     );
   }
-  const joined = trimmed.join('\n');
-  if (joined.length > MAX_BUSINESS_PREFERENCES_LENGTH) {
+  const length = trimmed.reduce((total, preference) => total + preference.length, 0);
+  if (length > MAX_BUSINESS_PREFERENCES_LENGTH) {
     return new Err(
       new ArgsValidationError(
-        `businessPreferences totals ${joined.length} characters; pass at most ${MAX_BUSINESS_PREFERENCES_LENGTH}.`,
+        `businessPreferences totals ${length} characters; pass at most ${MAX_BUSINESS_PREFERENCES_LENGTH}.`,
       ),
     );
   }
-  return new Ok(joined);
+  return new Ok(trimmed.map((preference) => `# ${preference}`).join('\n\n'));
 }
 
 /** Best effort: without samples, answers are just less precise, so never fail the start. */

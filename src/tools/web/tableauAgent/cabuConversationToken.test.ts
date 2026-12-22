@@ -27,7 +27,7 @@ describe('encodeConversationToken / decodeConversationToken', () => {
   it('round-trips businessPreferences, and leaves them out when empty', () => {
     const withPreferences = {
       ...fields,
-      businessPreferences: 'Fiscal year starts Feb 1.\nPipe means open pipeline.',
+      businessPreferences: '# Fiscal year starts Feb 1.\n\n# Pipe means open pipeline.',
     };
     expect(decodeConversationToken(encodeConversationToken(withPreferences))).toEqual(
       withPreferences,

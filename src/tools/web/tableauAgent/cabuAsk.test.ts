@@ -166,7 +166,8 @@ describe('cabuAskTool', () => {
       status: 'complete',
       responseComplete: { node: 'response', response: 'Open pipe was $2M.', chatLuid: 'chat-2' },
     });
-    const businessPreferences = 'The fiscal year starts on February 1.\nPipe means open pipeline.';
+    const businessPreferences =
+      '# The fiscal year starts on February 1.\n\n# Pipe means open pipeline.';
     const token = encodeConversationToken({
       ...decodeConversationToken(VALID_TOKEN),
       businessPreferences,
