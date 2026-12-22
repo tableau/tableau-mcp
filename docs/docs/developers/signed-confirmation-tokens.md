@@ -279,7 +279,8 @@ Each preview or confirm that enters a flow tool's audited callback attempts to w
 `mutation-audit` record to the `audit` logger. Requests with schema-rejected arguments or calls to
 disabled or unregistered tools stop before that callback. If record construction, validation, or
 emission throws, the server preserves the tool's result and attempts to log
-`mutation-audit-emit-failed` with the tool name and result.
+`mutation-audit-emit-failed` with the tool name and result on the `tool` logger.
+Consumers must monitor the `tool` stream to detect dropped audit records.
 
 The record has `schemaVersion: 3`, an ISO timestamp, an `actor` with `siteLuid`, `siteName`, and
 optional `userLuid` and `username`, and a `target` with `id` and `kind`.
