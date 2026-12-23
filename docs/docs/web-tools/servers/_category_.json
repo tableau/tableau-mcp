@@ -1,8 +1,0 @@
-{
-  "label": "Servers",
-  "position": 11,
-  "link": {
-    "type": "generated-index",
-    "description": "Tools for finding the Tableau servers this MCP server can connect to."
-  }
-}
