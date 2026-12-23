@@ -304,6 +304,9 @@ may reach the deployment through an environment-wide global URL in addition to t
   [your own identity provider](#use-your-own-identity-provider-self-hosted-only)
   ([`OAUTH_EMBEDDED_AUTHZ_SERVER`](#oauth_embedded_authz_server) is `false`).
 - Each value must be unique to this MCP server: any token whose `aud` matches is accepted.
+- With `AUTH=oauth` and `OAUTH_EXTERNAL_DISCOVERY=true`, the server rejects `tableau` and values
+  starting with `tableau:` in this list at startup. Keep the Tableau audience in the token's `aud`
+  claim alongside the MCP audience.
 
 <hr />
 

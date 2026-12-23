@@ -640,7 +640,7 @@ function validateServer(server: string): void {
 
 function validateOAuthExternal({
   auth,
-  oauth: { enabled, embeddedAuthzServer, issuer },
+  oauth: { enabled, embeddedAuthzServer, issuer, globalResourceUris },
   external: { discovery },
   usernameTemplate,
 }: {
@@ -671,6 +671,16 @@ function validateOAuthExternal({
   if (auth !== 'direct-trust' && auth !== 'oauth') {
     throw new Error(
       'When OAUTH_EXTERNAL_DISCOVERY="true" is set, AUTH must be "direct-trust" or "oauth"',
+    );
+  }
+
+  // The forwarded JWT must target MCP independently of Tableau. Audience matching ignores trailing slashes.
+  if (
+    auth === 'oauth' &&
+    globalResourceUris.some((uri) => /^tableau\/*$/.test(uri) || uri.startsWith('tableau:'))
+  ) {
+    throw new Error(
+      'OAUTH_GLOBAL_RESOURCE_URIS cannot include "tableau" or values starting with "tableau:" when using external OAuth',
     );
   }
 

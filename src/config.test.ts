@@ -1187,6 +1187,26 @@ describe('Config', () => {
           );
         });
 
+        it.each(['tableau', 'tableau/', 'https://mcp.example.com, tableau:site-luid'])(
+          'rejects Tableau audiences in OAUTH_GLOBAL_RESOURCE_URIS=%s',
+          (audiences) => {
+            vi.stubEnv('OAUTH_GLOBAL_RESOURCE_URIS', audiences);
+
+            expect(() => new Config()).toThrow(
+              'OAUTH_GLOBAL_RESOURCE_URIS cannot include "tableau" or values starting with "tableau:" when using external OAuth',
+            );
+          },
+        );
+
+        it('allows MCP-specific global audiences with external OAuth', () => {
+          vi.stubEnv('OAUTH_GLOBAL_RESOURCE_URIS', 'https://mcp.example.com, tableau-mcp-client');
+
+          expect(new Config().oauth.globalResourceUris).toEqual([
+            'https://mcp.example.com',
+            'tableau-mcp-client',
+          ]);
+        });
+
         it('accepts external OAuth without Direct Trust signing material', () => {
           const config = new Config();
 
