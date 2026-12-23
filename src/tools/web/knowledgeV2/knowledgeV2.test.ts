@@ -110,9 +110,16 @@ beforeEach(() => {
 });
 
 const OFFERED_NAMES = Object.keys(OFFERED_KNOWLEDGE_TOOLS);
+const WRITE_NAMES = [
+  'create_semantic_statements',
+  'update_semantic_statements',
+  'delete_semantic_statements',
+];
+const READ_NAMES = OFFERED_NAMES.filter((name) => !WRITE_NAMES.includes(name));
 
 describe('getKnowledgeV2Tools', () => {
-  it('builds every TK read tool this version offers', async () => {
+  it('builds every TK tool this version offers when write tools are on', async () => {
+    vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
     mocks.listTools.mockResolvedValueOnce({
       tools: OFFERED_NAMES.map((name) => createTool(name)),
       instructions: '',
@@ -122,6 +129,49 @@ describe('getKnowledgeV2Tools', () => {
     const tools = await getTools();
 
     expect(tools.map((tool) => tool.name)).toEqual(OFFERED_NAMES);
+  });
+
+  it('builds only the read tools when write tools are off', async () => {
+    vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'false');
+    mocks.listTools.mockResolvedValueOnce({
+      tools: OFFERED_NAMES.map((name) => createTool(name)),
+      instructions: '',
+      version: 'v1',
+    });
+
+    const tools = await getTools();
+
+    expect(tools.map((tool) => tool.name)).toEqual(READ_NAMES);
+  });
+
+  it('builds a write tool with a Creator role and the TK annotations', async () => {
+    vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
+    mocks.listTools.mockResolvedValueOnce({
+      tools: [
+        {
+          ...createTool('delete_semantic_statements', false),
+          annotations: {
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: true,
+            openWorldHint: false,
+          },
+        },
+      ],
+      instructions: '',
+      version: 'v1',
+    });
+
+    const [tool] = await getTools();
+
+    expect(tool.minRequiredRole).toBe('Creator');
+    expect(tool.annotations).toEqual({
+      title: 'delete_semantic_statements',
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
   });
 
   it('builds only the offered tools TK lists, with TK text, annotations and a Viewer role', async () => {
@@ -145,9 +195,10 @@ describe('getKnowledgeV2Tools', () => {
     });
   });
 
-  it('replaces exactly the v1 read tools', () => {
+  it('replaces all 3 v1 tools', () => {
     expect([...REPLACED_KNOWLEDGE_V1_TOOLS].sort()).toEqual([
       'inspect-knowledge-context',
+      'manage-knowledge-context',
       'query-knowledge-context',
     ]);
   });
@@ -171,7 +222,8 @@ describe('getKnowledgeV2Tools', () => {
     expect(tools).toEqual([]);
   });
 
-  it('keeps the read tools when only manage-knowledge-context is excluded', async () => {
+  it('keeps only the read tools when manage-knowledge-context is excluded', async () => {
+    vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
     mocks.listTools.mockResolvedValueOnce({
       tools: OFFERED_NAMES.map((name) => createTool(name)),
       instructions: '',
@@ -180,7 +232,7 @@ describe('getKnowledgeV2Tools', () => {
 
     const tools = await getTools({ includeTools: [], excludeTools: ['manage-knowledge-context'] });
 
-    expect(tools).toHaveLength(OFFERED_NAMES.length);
+    expect(tools.map((tool) => tool.name)).toEqual(READ_NAMES);
   });
 
   it('shows only the tools of an included group', async () => {
@@ -198,7 +250,6 @@ describe('getKnowledgeV2Tools', () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       'list_graphs',
       'search_semantic_statements',
-      'search_suggestions',
     ]);
   });
 
@@ -216,7 +267,7 @@ describe('getKnowledgeV2Tools', () => {
 
   it('does not build a tool that is not in the MCP list, even if TK marks it read-only', async () => {
     mocks.listTools.mockResolvedValueOnce({
-      tools: [createTool('not_offered'), createTool('create_semantic_statements', false)],
+      tools: [createTool('not_offered'), createTool('search_suggestions')],
       instructions: '',
       version: 'v1',
     });
@@ -232,10 +283,7 @@ describe('getKnowledgeV2Tools', () => {
       .map(([entry]) => entry)
       .filter((entry) => entry.level === 'warning')
       .map((entry) => entry.message);
-    expect(warned).toEqual([
-      expect.stringContaining('create_semantic_statements'),
-      expect.stringContaining('not_offered'),
-    ]);
+    expect(warned).toEqual([expect.stringContaining('not_offered')]);
   });
 
   it('builds nothing when the scopes allow none of the offered tools', async () => {
@@ -325,6 +373,24 @@ describe('a built knowledge tool', () => {
       expect.objectContaining({ jwtScopes: ['tableau:knowledge:read'] }),
     );
     expect(result.structuredContent).toEqual({ name: 'Revenue' });
+  });
+
+  it('forwards a write call to TK with the write JWT scope', async () => {
+    vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
+    mocks.listTools.mockResolvedValueOnce({
+      tools: [createTool('create_semantic_statements', false)],
+      instructions: '',
+      version: 'v1',
+    });
+    const [tool] = await getTools();
+    mocks.callTool.mockResolvedValue({ created: 1 });
+
+    await callTool(tool, { node_id: 'n1' });
+
+    expect(mocks.callTool).toHaveBeenCalledWith('create_semantic_statements', { node_id: 'n1' });
+    expect(mocks.useRestApi).toHaveBeenLastCalledWith(
+      expect.objectContaining({ jwtScopes: ['tableau:knowledge:write'] }),
+    );
   });
 
   it('runs the call through logAndExecute and sends product telemetry', async () => {

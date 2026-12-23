@@ -8,6 +8,7 @@ import { z } from 'zod';
 
 import { getConfig } from '../../../config.js';
 import { McpToolError } from '../../../errors/mcpToolError.js';
+import { isKnowledgeWriteToolsEnabled } from '../../../features/knowledgeTools.js';
 import { log } from '../../../logging/logger.js';
 import { useRestApi } from '../../../restApiInstance.js';
 import {
@@ -30,20 +31,19 @@ const MCP_WRITE_SCOPE = 'tableau:mcp:knowledge:write';
 
 // The one list MCP keeps: which TK tools it offers, the MCP scope each needs, and the v1 tool it
 // replaces (so INCLUDE_TOOLS/EXCLUDE_TOOLS keep working with the names admins already use). TK owns
-// each tool's description and schemas. TK offers no write tool on MCP yet, so manage-knowledge-context stays.
+// each tool's description, schemas and annotations.
 export const OFFERED_KNOWLEDGE_TOOLS = {
   get_node: { mcpScope: MCP_READ_SCOPE, group: 'query-knowledge-context' },
-  list_nodes: { mcpScope: MCP_READ_SCOPE, group: 'query-knowledge-context' },
-  search_nodes: { mcpScope: MCP_READ_SCOPE, group: 'query-knowledge-context' },
   search_edges: { mcpScope: MCP_READ_SCOPE, group: 'query-knowledge-context' },
-  search_sources: { mcpScope: MCP_READ_SCOPE, group: 'query-knowledge-context' },
   query_graph: { mcpScope: MCP_READ_SCOPE, group: 'query-knowledge-context' },
   get_lineage: { mcpScope: MCP_READ_SCOPE, group: 'query-knowledge-context' },
   get_node_impact: { mcpScope: MCP_READ_SCOPE, group: 'query-knowledge-context' },
   calculated_field_duplications: { mcpScope: MCP_READ_SCOPE, group: 'query-knowledge-context' },
   list_graphs: { mcpScope: MCP_READ_SCOPE, group: 'inspect-knowledge-context' },
   search_semantic_statements: { mcpScope: MCP_READ_SCOPE, group: 'inspect-knowledge-context' },
-  search_suggestions: { mcpScope: MCP_READ_SCOPE, group: 'inspect-knowledge-context' },
+  create_semantic_statements: { mcpScope: MCP_WRITE_SCOPE, group: 'manage-knowledge-context' },
+  update_semantic_statements: { mcpScope: MCP_WRITE_SCOPE, group: 'manage-knowledge-context' },
+  delete_semantic_statements: { mcpScope: MCP_WRITE_SCOPE, group: 'manage-knowledge-context' },
 } as const satisfies Record<string, { mcpScope: McpScope; group: WebToolName }>;
 
 type KnowledgeToolName = keyof typeof OFFERED_KNOWLEDGE_TOOLS;
@@ -253,11 +253,13 @@ export async function getKnowledgeV2Tools(
     getConfig().oauth.enforceScopes && grantedScopes?.length
       ? await getScopeGrantChecker(grantedScopes)
       : undefined;
+  const writesEnabled = await isKnowledgeWriteToolsEnabled(getConfig());
   const tools = manifest.tools
     .filter((spec): spec is KnowledgeTool & { name: KnowledgeToolName } => isOffered(spec.name))
     .filter(({ name }) => {
       const { mcpScope, group } = OFFERED_KNOWLEDGE_TOOLS[name];
       return (
+        (writesEnabled || !isWriteScope(mcpScope)) &&
         (includeTools.length === 0 || includeTools.includes(group)) &&
         !excludeTools.includes(group) &&
         isAllowedByMcpScopes(mcpScope, isGranted)

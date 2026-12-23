@@ -2168,7 +2168,7 @@ describe('server', () => {
       expect(registered).toEqual([]);
     });
 
-    it('keeps only the v1 write tool when KNOWLEDGE_V2_ENABLED=true', async () => {
+    it('registers no v1 Knowledge tool when KNOWLEDGE_V2_ENABLED=true', async () => {
       vi.stubEnv('KNOWLEDGE_V2_ENABLED', 'true');
       vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
       vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
@@ -2176,12 +2176,10 @@ describe('server', () => {
 
       const { registered } = await registerKnowledgeTools();
 
-      expect(registered.filter((name) => knowledgeToolNames.includes(name))).toEqual([
-        'manage-knowledge-context',
-      ]);
+      expect(registered.filter((name) => knowledgeToolNames.includes(name))).toEqual([]);
     });
 
-    it('keeps only the v1 write tool when the knowledge-v2 flag is on and KNOWLEDGE_V2_ENABLED is unset', async () => {
+    it('registers no v1 Knowledge tool when the knowledge-v2 flag is on and KNOWLEDGE_V2_ENABLED is unset', async () => {
       vi.stubEnv('KNOWLEDGE_V2_ENABLED', undefined);
       vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
       vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
@@ -2191,12 +2189,10 @@ describe('server', () => {
 
       const { registered } = await registerKnowledgeTools();
 
-      expect(registered.filter((name) => knowledgeToolNames.includes(name))).toEqual([
-        'manage-knowledge-context',
-      ]);
+      expect(registered.filter((name) => knowledgeToolNames.includes(name))).toEqual([]);
     });
 
-    it('registers the other tools and says Knowledge is unavailable when the manifest fetch fails', async () => {
+    it('says Knowledge is unavailable when the manifest fetch fails', async () => {
       vi.stubEnv('KNOWLEDGE_V2_ENABLED', 'true');
       vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
       vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
@@ -2205,7 +2201,7 @@ describe('server', () => {
 
       const { server, registered } = await registerKnowledgeTools();
 
-      expect(registered).toContain('manage-knowledge-context');
+      expect(registered.filter((name) => knowledgeToolNames.includes(name))).toEqual([]);
       expect(getInstructions(server)).toContain(
         'Tableau Knowledge tools are unavailable right now.',
       );
