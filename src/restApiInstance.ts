@@ -165,7 +165,7 @@ const getNewRestApiInstanceAsync = async (
       setSiteLuid?.(restApi.siteId);
       setUserLuid?.(restApi.userId);
     } else {
-      // oauth: buildAuthConfig returns null — preserve the existing oauth handling.
+      // Reuse the caller's existing OAuth credentials.
       invariant(tableauAuthInfo, 'Tableau auth info not provided.');
 
       signOutWhenCompleted = false;
@@ -218,8 +218,7 @@ export function signsInWithPat({
 }
 
 /**
- * The lock key for calls that sign in with a PAT, or `undefined` when the call does not sign in with
- * a PAT (oauth/passthrough reuse an existing token; direct-trust/uat mint a fresh JWT per sign-in).
+ * Returns the lock key for calls that sign in with a PAT, or `undefined` otherwise.
  * The PAT secret is never part of the key.
  */
 function getPatSessionLockKey(args: RestApiArgs): string | undefined {
@@ -291,10 +290,9 @@ const runWithRestApi = async <T>(
     if (session) {
       session.active = false;
     }
+    // Don't sign out of a reused OAuth or passthrough session.
+    // Doing so would invalidate the caller's token.
     if (signOutWhenCompleted) {
-      // Sessions created by sign-in (including external JWT OAuth) are ephemeral.
-      // Reused OAuth and passthrough sessions stay valid for subsequent requests.
-      //
       // Isolate the sign-out so a teardown failure can NEVER mask the callback's real result or
       // error. A throw inside `finally` replaces whatever the `try` was returning or throwing, so an
       // un-caught sign-out error would clobber the real outcome — e.g. a callback that 404s on a
