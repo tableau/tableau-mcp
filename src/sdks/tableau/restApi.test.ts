@@ -1,5 +1,9 @@
+import { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
+import { AddressInfo } from 'node:net';
+
 import { AxiosAdapter, AxiosError } from 'axios';
 
+import { SignInRedirectedError } from '../../errors/mcpToolError.js';
 import { maskRequest, maskResponse } from '../../logging/secretMask.js';
 import { axios } from '../../utils/axios.js';
 import { RestApi } from './restApi.js';
@@ -8,6 +12,12 @@ import { RestApi } from './restApi.js';
 vi.unmock('./restApi.js');
 
 const jwtAuth = { type: 'jwt' as const, jwt: 'idp-jwt', siteName: 'my-site' };
+const patAuth = {
+  type: 'pat' as const,
+  patName: 'name',
+  patValue: 'pat-secret',
+  siteName: 'my-site',
+};
 const credentials = {
   token: 'tableau-session-token',
   site: { id: 'site-id' },
@@ -106,6 +116,128 @@ describe('RestApi', () => {
       expect(error).toMatchObject({ statusCode: '401' });
       expect(String(error)).toContain('Tableau request failed');
       expect(String(error)).not.toContain(jwtAuth.jwt);
+    });
+
+    describe('redirects', () => {
+      // Rejects a 3xx the way axios's default validateStatus does once redirects aren't followed.
+      function respondWithRedirect(status: number, location?: string): void {
+        sendRequest.mockImplementationOnce(async (config) => {
+          const response = {
+            status,
+            statusText: '',
+            headers: location === undefined ? {} : { location },
+            data: '',
+            config,
+          };
+          throw new AxiosError('Redirect', undefined, config, undefined, response);
+        });
+      }
+
+      it.each([jwtAuth, patAuth])(
+        'does not follow redirects for a $type sign-in',
+        async (authConfig) => {
+          respondWith(200, { credentials });
+          await new RestApi({ maxRequestTimeoutMs: 1000 }).signIn(authConfig);
+
+          expect(sendRequest.mock.calls[0][0].maxRedirects).toBe(0);
+        },
+      );
+
+      it('reports a PAT sign-in redirect without the PAT secret', async () => {
+        respondWithRedirect(307, 'https://elsewhere.example.com/api/signin');
+
+        const error = await new RestApi({ maxRequestTimeoutMs: 1000 })
+          .signIn(patAuth)
+          .catch((error: unknown) => error);
+
+        expect(error).toBeInstanceOf(SignInRedirectedError);
+        expect(String(error)).toContain('was redirected to https://elsewhere.example.com.');
+        expect(String(error)).not.toContain(patAuth.patValue);
+      });
+
+      it.each([307, 308, 302])(
+        'reports a %i as a redirect that names only the target origin',
+        async (status) => {
+          respondWithRedirect(status, 'https://elsewhere.example.com/api/signin?token=secret');
+
+          const error = await new RestApi({ maxRequestTimeoutMs: 1000 })
+            .signIn(jwtAuth)
+            .catch((error: unknown) => error);
+
+          expect(error).toBeInstanceOf(SignInRedirectedError);
+          expect(error).toMatchObject({ type: 'sign-in-redirected', statusCode: 502 });
+          expect(String(error)).toContain(
+            'Sign-in to the Tableau server https://tableau.example.com was redirected to https://elsewhere.example.com.',
+          );
+          expect(String(error)).not.toContain('secret');
+          expect(String(error)).not.toContain(jwtAuth.jwt);
+        },
+      );
+
+      it('resolves a relative Location against the server', async () => {
+        respondWithRedirect(307, '/other/signin');
+
+        const error = await new RestApi({ maxRequestTimeoutMs: 1000 })
+          .signIn(jwtAuth)
+          .catch((error: unknown) => error);
+
+        expect(String(error)).toContain('was redirected to https://tableau.example.com.');
+      });
+
+      it('reports a redirect with no Location', async () => {
+        respondWithRedirect(307);
+
+        const error = await new RestApi({ maxRequestTimeoutMs: 1000 })
+          .signIn(jwtAuth)
+          .catch((error: unknown) => error);
+
+        expect(String(error)).toContain('was redirected to an unspecified location.');
+      });
+
+      describe('over real HTTP', () => {
+        const servers: Server[] = [];
+        const listen = async (
+          handler: (req: IncomingMessage, res: ServerResponse) => void,
+        ): Promise<string> => {
+          const server = createServer(handler);
+          servers.push(server);
+          await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+          return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        };
+
+        afterEach(async () => {
+          await Promise.all(
+            servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))),
+          );
+        });
+
+        it('never sends the JWT to the redirect target', async () => {
+          axios.defaults.adapter = defaultAdapter;
+          const targetBodies: string[] = [];
+          const target = await listen((req, res) => {
+            let body = '';
+            req.on('data', (chunk: Buffer) => (body += chunk.toString()));
+            req.on('end', () => {
+              targetBodies.push(body);
+              res.writeHead(200, { 'content-type': 'application/json' });
+              res.end(JSON.stringify({ credentials }));
+            });
+          });
+          RestApi.host = await listen((req, res) => {
+            req.resume();
+            res.writeHead(307, { location: `${target}/api/3.24/auth/signin` });
+            res.end();
+          });
+
+          const error = await new RestApi({ maxRequestTimeoutMs: 5000 })
+            .signIn(jwtAuth)
+            .catch((error: unknown) => error);
+
+          expect(error).toBeInstanceOf(SignInRedirectedError);
+          expect(String(error)).toContain(`was redirected to ${target}.`);
+          expect(targetBodies).toEqual([]);
+        });
+      });
     });
   });
 
