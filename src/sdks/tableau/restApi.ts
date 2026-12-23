@@ -385,8 +385,7 @@ export class RestApi {
         ...(await this.authenticationMethods.signIn(authConfig)),
       };
     } catch (error) {
-      const redirectTarget =
-        authConfig.type === 'jwt' ? getRedirectTarget(error, RestApi.host) : undefined;
+      const redirectTarget = getRedirectTarget(error, RestApi.host);
       if (redirectTarget !== undefined) {
         throw new SignInRedirectedError(RestApi.host, redirectTarget);
       }
