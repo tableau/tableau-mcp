@@ -238,7 +238,7 @@ describe('registry', () => {
 
   describe('files()', () => {
     it('returns snapshot bytes and a mime type for every skill file', async () => {
-      writeTestSkill('test-skill', { LICENSE: 'MIT' }); // extensionless → binary fallback
+      writeTestSkill('test-skill', { LICENSE: 'MIT', 'scripts/helper.py': 'print(1)\n' });
 
       const files = (await buildSkillRegistry(readSkillFixture(skillsDir))).files();
       const byUri = Object.fromEntries(files.map((f) => [f.uri, f]));
@@ -252,6 +252,7 @@ describe('registry', () => {
         skillManifest('test-skill'),
       );
       expect(byUri['skill://test-skill/LICENSE'].mimeType).toBe('application/octet-stream');
+      expect(byUri['skill://test-skill/scripts/helper.py'].mimeType).toBe('text/x-python');
     });
   });
 
