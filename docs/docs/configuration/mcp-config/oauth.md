@@ -124,8 +124,9 @@ signs in to Tableau as that user.
 
 Also note:
 
-- Passthrough auth (`ENABLE_PASSTHROUGH_AUTH`) runs first. A request with a valid Tableau session is
-  accepted without checking a bearer token.
+- With `AUTH=direct-trust` and `ENABLE_PASSTHROUGH_AUTH=true`, passthrough authentication runs
+  first. The MCP server accepts requests with a valid Tableau session without checking a bearer token.
+- You can't enable passthrough authentication when using `AUTH=oauth` with external discovery.
 - The token's `client_id` (or `azp`) claim is used as the client ID, which is sent to telemetry.
 - Each rejected token writes one `external-token-rejected` record to the `audit` logger, whatever
   [`LOG_LEVEL`](env-vars#log_level) is set to.
