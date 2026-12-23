@@ -2586,6 +2586,8 @@ describe('server', () => {
     describe('routing matrix', () => {
       const KNOWN_NO_UI_CLIENT_ID = 'https://cli.example.com/oauth/client-metadata.json';
       const DCR_CLIENT_ID = '3f0c9a2e-7b1d-4c8e-9a51-2d6f0e8b7c43';
+      // getClientDisplayName maps the claude.ai host to 'Claude', the known-incompatible renderer.
+      const CLAUDE_CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 
       // The header and client_id signals only exist on HTTP. stdio is covered against the real SDK
       // handshake in server.web.stdio-ui.sdk.test.ts.
@@ -2615,17 +2617,32 @@ describe('server', () => {
         junk: 'MCP_APPS_RENDERABLE=true&MCP_APPS_RENDERABLE=yes',
       };
 
+      // `claude` is Claude with mcp-apps-for-claude off (the known-incompatible renderer);
+      // `claude-allowed` is Claude with it on. Every other client sees mcp-apps-for-claude off.
+      type Client = 'known-no-ui' | 'dcr' | 'claude' | 'claude-allowed';
+      const clientIdFor: Record<Client, string> = {
+        'known-no-ui': KNOWN_NO_UI_CLIENT_ID,
+        dcr: DCR_CLIENT_ID,
+        claude: CLAUDE_CLIENT_ID,
+        'claude-allowed': CLAUDE_CLIENT_ID,
+      };
+
       const cases = [true, false].flatMap((flag) =>
         (['ui', 'no-ui', 'unknown'] as const).flatMap((caps) =>
-          (['known-no-ui', 'dcr'] as const).flatMap((client) =>
+          (['known-no-ui', 'dcr', 'claude', 'claude-allowed'] as const).flatMap((client) =>
             (['absent', 'false', 'junk'] as const).map((header) => ({
               flag,
               caps,
               client,
               header,
-              // Precedence: header false → caps false → known-no-UI → caps true → default (true).
+              // Precedence: mcp-apps off or known-incompatible Claude → header false → caps false
+              // → known-no-UI → caps true → default (true).
               renderable:
-                flag && header !== 'false' && caps !== 'no-ui' && client !== 'known-no-ui',
+                flag &&
+                client !== 'claude' &&
+                header !== 'false' &&
+                caps !== 'no-ui' &&
+                client !== 'known-no-ui',
             })),
           ),
         ),
@@ -2634,12 +2651,14 @@ describe('server', () => {
       it.each(cases)(
         'flag=$flag caps=$caps client=$client header=$header → renderable=$renderable',
         async ({ flag, caps, client, header, renderable }) => {
-          mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(flag);
+          mocks.mockFeatureGate.isFeatureEnabled.mockImplementation((name: string) =>
+            name === 'mcp-apps-for-claude' ? client === 'claude-allowed' : flag,
+          );
           mocks.mockIsKnownNoUiClient.mockImplementation((id) => id === KNOWN_NO_UI_CLIENT_ID);
           try {
             const server = getServer({
               capabilities: capsFor[caps],
-              clientId: client === 'known-no-ui' ? KNOWN_NO_UI_CLIENT_ID : DCR_CLIENT_ID,
+              clientId: clientIdFor[client],
               mcpAppsRenderable: getMcpAppsRenderableOverride(headerFor[header]),
             });
             const hitlTool = createMockAppTool({ name: 'delete-content' });
@@ -2678,6 +2697,35 @@ describe('server', () => {
           }
         },
       );
+
+      // New in W-25289119: on main the known-incompatible Claude path still listed app-only tools
+      // (confirm-*, record-event, get-embed-token) as plain visibility:['app'] tools.
+      it('hides app-only tools for Claude when mcp-apps-for-claude is off', async () => {
+        mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+          (name: string) => name !== 'mcp-apps-for-claude',
+        );
+        const server = getServer({
+          capabilities: uiCapableClientCapabilities,
+          clientId: CLAUDE_CLIENT_ID,
+        });
+        const appOnly = (name: WebToolName): WebTool<any> => {
+          const { app: _app, ...base } = createMockAppTool({ name });
+          return { ...base, meta: { ui: { visibility: ['app'] } } } as WebTool<any>;
+        };
+        vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([
+          createMockAppTool({ name: 'delete-content' }),
+          appOnly('confirm-delete-content'),
+          appOnly('record-event'),
+          appOnly('get-embed-token'),
+        ]);
+
+        await server.registerTools();
+
+        expect(mocks.mockRegisterAppTool).not.toHaveBeenCalled();
+        expect(vi.mocked(server.mcpServer.registerTool).mock.calls.map((call) => call[0])).toEqual([
+          'delete-content',
+        ]);
+      });
 
       it('uses UNKNOWN_UI_CAPABILITY_RENDERS_APPS=false for a client with unknown capabilities', async () => {
         vi.stubEnv('UNKNOWN_UI_CAPABILITY_RENDERS_APPS', 'false');
