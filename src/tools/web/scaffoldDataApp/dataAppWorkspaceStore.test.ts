@@ -212,10 +212,14 @@ describe('createDataAppWorkspace', () => {
         expect(finalizedTrex).toContain('<author name="Tableau MCP"');
         expect(finalizedTrex).not.toContain('TODO');
 
-        // Vendored Extensions API library copied byte-for-byte (large binary).
+        // Verify the shipped library and both methods used by the Data Apps SDK.
         const libPath = join(pkgDir, 'content', 'src', 'tableau.extensions.1.latest.min.js');
         expect(existsSync(libPath)).toBe(true);
-        expect(statSync(libPath).size).toBe(302125);
+        expect(statSync(libPath).size).toBe(312599);
+        const library = await readFile(libPath, 'utf8');
+        expect(library).toContain('1.19.0-pre.25');
+        expect(library).toContain('setHostRequestHandler');
+        expect(library).toContain('notifyViewStateChanged');
 
         // Starter app.js left untouched with its authoring marker.
         const appJs = await readFile(join(pkgDir, 'content', 'src', 'app.js'), 'utf8');
