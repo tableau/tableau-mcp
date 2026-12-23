@@ -114,6 +114,16 @@ export async function startExpressServer({
   const modernMcpHandler = createMcpHandler(
     async ({ authInfo }) => {
       const context = modernRequest.getStore();
+      if (!context) {
+        // Without the request we can't read X-Tableau-MCP-Config, so MCP_APPS_RENDERABLE=false
+        // would be silently dropped and this client could get the MCP-Apps path.
+        log({
+          message:
+            '2026-07-28 server factory ran without its request context; the X-Tableau-MCP-Config header is ignored for this request',
+          level: 'warning',
+          logger: 'server',
+        });
+      }
       const meta = getRequestMeta(context?.req.body);
       // The SDK calls the factory only after validating the envelope against its 2026-07-28 schema
       // (a malformed one gets a 400), so the casts below only narrow.
