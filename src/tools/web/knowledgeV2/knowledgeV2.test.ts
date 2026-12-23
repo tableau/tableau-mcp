@@ -72,6 +72,15 @@ async function getTools(
   return (await getKnowledgeV2Tools(server, undefined, grantedScopes, lists)).tools;
 }
 
+function createHttpError(status: number, data: unknown = {}): AxiosError {
+  return new AxiosError(String(status), String(status), undefined, undefined, {
+    status,
+    data,
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+  } as AxiosResponse);
+}
+
 function createAuthInfo(userId: string | undefined): TableauAuthInfo {
   return {
     type: 'X-Tableau-Auth',
@@ -255,6 +264,31 @@ describe('getKnowledgeV2Tools', () => {
     expect(mocks.listTools).toHaveBeenCalledTimes(2);
   });
 
+  it('tries the manifest 3 times on timeouts or 5xx, then fails', async () => {
+    mocks.listTools.mockRejectedValue(new Error('timeout'));
+
+    await expect(getTools()).rejects.toThrow('timeout');
+
+    expect(mocks.listTools).toHaveBeenCalledTimes(3);
+  });
+
+  it('returns the manifest when a retry succeeds', async () => {
+    mocks.listTools.mockRejectedValueOnce(createHttpError(503));
+
+    const tools = await getTools();
+
+    expect(tools.map((tool) => tool.name)).toEqual(['get_node']);
+    expect(mocks.listTools).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a 4xx manifest answer', async () => {
+    mocks.listTools.mockRejectedValue(createHttpError(403));
+
+    await expect(getTools()).rejects.toThrow();
+
+    expect(mocks.listTools).toHaveBeenCalledOnce();
+  });
+
   it('ignores the scope grant when scopes are not enforced', async () => {
     vi.stubEnv('OAUTH_DISABLE_SCOPES', 'true');
 
@@ -313,14 +347,7 @@ describe('a built knowledge tool', () => {
       code: 'invalid_arguments',
       errors: [{ path: 'node_id', message: 'Field required' }],
     };
-    mocks.callTool.mockRejectedValue(
-      new AxiosError('422', '422', undefined, undefined, {
-        status: 422,
-        data: body,
-        headers: {},
-        config: { headers: new AxiosHeaders() },
-      } as AxiosResponse),
-    );
+    mocks.callTool.mockRejectedValue(createHttpError(422, body));
 
     const result = await callTool(tool, {});
 

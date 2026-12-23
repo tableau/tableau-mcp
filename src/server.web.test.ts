@@ -2181,6 +2181,36 @@ describe('server', () => {
       ]);
     });
 
+    it('keeps only the v1 write tool when the knowledge-v2 flag is on and KNOWLEDGE_V2_ENABLED is unset', async () => {
+      vi.stubEnv('KNOWLEDGE_V2_ENABLED', undefined);
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+        (name: string) => name === 'knowledge-v2' || knowledgeFlag(true, true)(name),
+      );
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(registered.filter((name) => knowledgeToolNames.includes(name))).toEqual([
+        'manage-knowledge-context',
+      ]);
+    });
+
+    it('registers the other tools and says Knowledge is unavailable when the manifest fetch fails', async () => {
+      vi.stubEnv('KNOWLEDGE_V2_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(knowledgeFlag(true, true));
+      knowledgeV2Mocks.getKnowledgeV2Tools.mockRejectedValueOnce(new Error('TK is down'));
+
+      const { server, registered } = await registerKnowledgeTools();
+
+      expect(registered).toContain('manage-knowledge-context');
+      expect(getInstructions(server)).toContain(
+        'Tableau Knowledge tools are unavailable right now.',
+      );
+    });
+
     it('checks Knowledge availability when enabled by the environment with all feature flags disabled', async () => {
       vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
       vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');

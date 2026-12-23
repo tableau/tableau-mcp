@@ -108,7 +108,7 @@ export class Config extends BaseConfig {
   flowReadToolsEnabled: boolean | undefined;
   flowWriteToolsEnabled: boolean | undefined;
   knowledgeToolsEnabled: boolean | undefined;
-  knowledgeV2Enabled: boolean;
+  knowledgeV2Enabled: boolean | undefined;
   knowledgeWriteToolsEnabled: boolean | undefined;
   tableauAgentToolsEnabled: boolean | undefined;
   insightsToolsEnabled: boolean;
@@ -431,7 +431,7 @@ export class Config extends BaseConfig {
     this.flowReadToolsEnabled = parseOptionalBoolean(flowReadToolsEnabled);
     this.flowWriteToolsEnabled = parseOptionalBoolean(flowWriteToolsEnabled);
     this.knowledgeToolsEnabled = parseOptionalBoolean(knowledgeToolsEnabled);
-    this.knowledgeV2Enabled = knowledgeV2Enabled === 'true';
+    this.knowledgeV2Enabled = parseOptionalBoolean(knowledgeV2Enabled);
     this.knowledgeWriteToolsEnabled = parseOptionalBoolean(knowledgeWriteToolsEnabled);
     // Tableau Agent tools also need the tableau-agent-tools flag: TABLEAU_AGENT_TOOLS_ENABLED can
     // only turn them off. See isTableauAgentToolsEnabled.

@@ -18,6 +18,7 @@ import { getConfig } from './config.js';
 import { ServiceUnavailableError } from './errors/mcpToolError.js';
 import { isAdminToolsEnabled } from './features/adminTools.js';
 import { getFeatureGate } from './features/init.js';
+import { isKnowledgeV2Enabled } from './features/knowledgeTools.js';
 import { getTableauServerInfo } from './getTableauServerInfo.js';
 import { log } from './logging/logger.js';
 import { registerPrompts } from './prompts/index.js';
@@ -280,7 +281,7 @@ export class WebMcpServer extends Server {
         await this._registerWebTool(tool, mcpAppsEnabled);
       }
     }
-    if (config.knowledgeV2Enabled) {
+    if (await isKnowledgeV2Enabled(config)) {
       await this._registerKnowledgeV2Tools(tableauAuthInfo, grantedScopes);
     }
 
@@ -556,6 +557,7 @@ export class WebMcpServer extends Server {
     const tableauServerInfo = await getTableauServerInfo(config.server || tableauAuthInfo?.server);
 
     const { includeTools, excludeTools } = configOverrides;
+    const knowledgeV2Enabled = await isKnowledgeV2Enabled(config);
 
     const allTools = await Promise.all(
       webToolFactories.map((toolFactory) => toolFactory(this, tableauServerInfo.productVersion)),
@@ -599,7 +601,7 @@ export class WebMcpServer extends Server {
     const toolsToRegister: typeof allTools = [];
     for (const tool of allTools) {
       if (await Provider.from(tool.disabled)) continue;
-      if (config.knowledgeV2Enabled && REPLACED_KNOWLEDGE_V1_TOOLS.has(tool.name)) {
+      if (knowledgeV2Enabled && REPLACED_KNOWLEDGE_V1_TOOLS.has(tool.name)) {
         continue;
       }
       // Combined registers Desktop's scaffold-data-app on this same server. Standalone web keeps its own.

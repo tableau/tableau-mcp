@@ -25,3 +25,13 @@ export async function isKnowledgeWriteToolsEnabled(
     (await getFeatureGate().isFeatureEnabled('knowledge-write-tools'))
   );
 }
+
+/**
+ * Knowledge v2 (tools built from the TK manifest) follows `KNOWLEDGE_V2_ENABLED` when it is set to
+ * `true` or `false`; otherwise it follows the `knowledge-v2` feature flag.
+ */
+export async function isKnowledgeV2Enabled(
+  config: Pick<Config, 'knowledgeV2Enabled'>,
+): Promise<boolean> {
+  return config.knowledgeV2Enabled ?? (await getFeatureGate().isFeatureEnabled('knowledge-v2'));
+}

@@ -10,7 +10,10 @@ import { getConfig } from '../../../config.js';
 import { McpToolError } from '../../../errors/mcpToolError.js';
 import { log } from '../../../logging/logger.js';
 import { useRestApi } from '../../../restApiInstance.js';
-import { knowledgeToolSchema } from '../../../sdks/tableau/apis/knowledgeApi.js';
+import {
+  knowledgeToolManifestSchema,
+  knowledgeToolSchema,
+} from '../../../sdks/tableau/apis/knowledgeApi.js';
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
 import type { WebMcpServer } from '../../../server.web.js';
 import { TableauAuthInfo } from '../../../server/oauth/schemas.js';
@@ -57,6 +60,8 @@ export const REPLACED_KNOWLEDGE_V1_TOOLS: ReadonlySet<string> = new Set(
 const READ_SCOPE = 'tableau:knowledge:read';
 const WRITE_SCOPE = 'tableau:knowledge:write';
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const MANIFEST_TIMEOUT_MS = 2000;
+const MANIFEST_ATTEMPTS = 3;
 
 type Manifest = { tools: KnowledgeTool[]; instructions: string };
 type CachedManifest = Manifest & { expiresAt: number };
@@ -119,11 +124,40 @@ async function getManifest(
     return cached;
   }
   deleteExpiredManifests();
-  const config = getConfig();
-  const manifest = await useRestApi({
-    config,
+  const manifest = await fetchManifestWithRetries(server, authInfo);
+  const fetched = { tools: manifest.tools, instructions: manifest.instructions };
+  if (key !== undefined) {
+    manifestCache.set(key, { ...fetched, expiresAt: Date.now() + CACHE_TTL_MS });
+  }
+  return fetched;
+}
+
+/** A 4xx answer will not change on a retry; a timeout, network error or 5xx may. */
+function isRetryable(error: unknown): boolean {
+  return !(isAxiosError(error) && error.response && error.response.status < 500);
+}
+
+async function fetchManifestWithRetries(
+  server: WebMcpServer,
+  authInfo: TableauAuthInfo | undefined,
+): Promise<z.infer<typeof knowledgeToolManifestSchema>> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetchManifest(server, authInfo);
+    } catch (error) {
+      if (attempt >= MANIFEST_ATTEMPTS || !isRetryable(error)) throw error;
+    }
+  }
+}
+
+function fetchManifest(
+  server: WebMcpServer,
+  authInfo: TableauAuthInfo | undefined,
+): Promise<z.infer<typeof knowledgeToolManifestSchema>> {
+  return useRestApi({
+    config: getConfig(),
     server,
-    signal: AbortSignal.timeout(config.maxRequestTimeoutMs),
+    signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS),
     tableauAuthInfo: authInfo,
     setSiteLuid: () => {},
     setUserLuid: () => {},
@@ -131,11 +165,6 @@ async function getManifest(
     jwtScopes: [READ_SCOPE],
     callback: (restApi) => restApi.knowledgeMethods.listTools(),
   });
-  const fetched = { tools: manifest.tools, instructions: manifest.instructions };
-  if (key !== undefined) {
-    manifestCache.set(key, { ...fetched, expiresAt: Date.now() + CACHE_TTL_MS });
-  }
-  return fetched;
 }
 
 function deleteExpiredManifests(): void {
