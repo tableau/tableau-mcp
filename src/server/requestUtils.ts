@@ -1,7 +1,7 @@
 import { CallToolRequestSchema } from '@modelcontextprotocol/core';
 import type { Request } from 'express';
 
-import { isRequestOverridableVariable } from '../overridableConfig.js';
+import { isRequestHeaderVariable } from '../overridableConfig.js';
 import { isWebToolName, WebToolName } from '../tools/web/toolName.js';
 
 export const X_TABLEAU_MCP_CONFIG_HEADER = 'x-tableau-mcp-config';
@@ -30,7 +30,7 @@ export function getRequestOverridesFromHeader(
 
   requestOverrideHeader.split('&').forEach((overrideString) => {
     const [key, value] = overrideString.split('=');
-    if (isRequestOverridableVariable(key)) {
+    if (isRequestHeaderVariable(key)) {
       if (value === undefined) {
         throw new Error(
           `'${X_TABLEAU_MCP_CONFIG_HEADER}' header does not provide a value for '${key}'`,
@@ -60,8 +60,9 @@ export const MCP_APPS_RENDERABLE_OVERRIDE = 'MCP_APPS_RENDERABLE';
  * before any tool call, and a malformed header must not stop the client from connecting. Tool
  * calls still parse the full header and reject a malformed one as before.
  *
- * Not subject to `ALLOWED_REQUEST_OVERRIDES`: it can only switch the client to the flow the server
- * already uses when the `mcp-apps` flag is off, and it changes no data scope or limit.
+ * Not subject to `ALLOWED_REQUEST_OVERRIDES` (see `headerOnlyRequestVariables`): it can only switch
+ * the client to the flow the server already uses when the `mcp-apps` flag is off, and it changes no
+ * data scope or limit.
  */
 export function getMcpAppsRenderableOverride(requestOverrideHeader: string): false | undefined {
   if (!requestOverrideHeader) {
