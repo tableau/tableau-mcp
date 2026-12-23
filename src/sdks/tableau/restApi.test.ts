@@ -12,6 +12,12 @@ import { RestApi } from './restApi.js';
 vi.unmock('./restApi.js');
 
 const jwtAuth = { type: 'jwt' as const, jwt: 'idp-jwt', siteName: 'my-site' };
+const patAuth = {
+  type: 'pat' as const,
+  patName: 'name',
+  patValue: 'pat-secret',
+  siteName: 'my-site',
+};
 const credentials = {
   token: 'tableau-session-token',
   site: { id: 'site-id' },
@@ -127,23 +133,26 @@ describe('RestApi', () => {
         });
       }
 
-      it('does not follow redirects for a JWT sign-in', async () => {
-        respondWith(200, { credentials });
-        await new RestApi({ maxRequestTimeoutMs: 1000 }).signIn(jwtAuth);
+      it.each([jwtAuth, patAuth])(
+        'does not follow redirects for a $type sign-in',
+        async (authConfig) => {
+          respondWith(200, { credentials });
+          await new RestApi({ maxRequestTimeoutMs: 1000 }).signIn(authConfig);
 
-        expect(sendRequest.mock.calls[0][0].maxRedirects).toBe(0);
-      });
+          expect(sendRequest.mock.calls[0][0].maxRedirects).toBe(0);
+        },
+      );
 
-      it('still follows redirects for other sign-in types', async () => {
-        respondWith(200, { credentials });
-        await new RestApi({ maxRequestTimeoutMs: 1000 }).signIn({
-          type: 'pat',
-          patName: 'name',
-          patValue: 'value',
-          siteName: 'my-site',
-        });
+      it('reports a PAT sign-in redirect without the PAT secret', async () => {
+        respondWithRedirect(307, 'https://elsewhere.example.com/api/signin');
 
-        expect(sendRequest.mock.calls[0][0].maxRedirects).not.toBe(0);
+        const error = await new RestApi({ maxRequestTimeoutMs: 1000 })
+          .signIn(patAuth)
+          .catch((error: unknown) => error);
+
+        expect(error).toBeInstanceOf(SignInRedirectedError);
+        expect(String(error)).toContain('was redirected to https://elsewhere.example.com.');
+        expect(String(error)).not.toContain(patAuth.patValue);
       });
 
       it.each([307, 308, 302])(

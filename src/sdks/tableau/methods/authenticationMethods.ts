@@ -27,8 +27,8 @@ export class AuthenticationMethods extends Methods<typeof authenticationApis> {
    * @link https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_authentication.htm#sign_in
    */
   signIn = async (authConfig: AuthConfig): Promise<Credentials> => {
-    // A 307/308 would re-send the body, external JWT included, to a host the allowlist never checked.
-    const requestConfig = authConfig.type === 'jwt' ? { maxRedirects: 0 } : undefined;
+    // A 307/308 would re-send the credentials in this body to whatever host the Location names.
+    const requestConfig = { maxRedirects: 0 };
     return (
       await this._apiClient.signIn(
         {

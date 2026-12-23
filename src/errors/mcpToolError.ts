@@ -136,15 +136,15 @@ export class ServerNotAllowedError extends McpToolError {
   }
 }
 
-// Thrown when an external-JWT sign-in answers with a 3xx. Redirects are not followed, so the JWT never
-// reaches a host the allowlist didn't check. The target is reported as an origin only.
+// Thrown when a sign-in answers with a 3xx. Redirects are not followed, so credentials never reach a
+// host other than the configured server. The target is reported as an origin only.
 export class SignInRedirectedError extends McpToolError {
   constructor(server: string, target: string) {
     super({
       type: 'sign-in-redirected',
       message:
         `Sign-in to the Tableau server ${server} was redirected to ${target}. Redirects are not ` +
-        "followed when signing in with your identity provider's token. Ask your administrator to " +
+        'followed when signing in. Ask your administrator to ' +
         'configure the server by its final URL.',
       statusCode: 502,
     });
