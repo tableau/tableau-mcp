@@ -197,11 +197,27 @@ This override differs from the others on this page:
 
 - It is downgrade-only. Only the exact value `false` has an effect. Any other value, including
   `true`, is ignored, so a header can never route a client into a panel it can't show.
-- It does not need an [`ALLOWED_REQUEST_OVERRIDES`](#allowed_request_overrides) entry, and it has no
-  restriction type. It only selects the flow the server already uses when `mcp-apps` is off.
+- It is always honoured and is not governed by
+  [`ALLOWED_REQUEST_OVERRIDES`](#allowed_request_overrides). It has no restriction type, `*` does
+  not include it, and listing it there is rejected as an unrecognized variable. It only selects the
+  flow the server already uses when `mcp-apps` is off.
+- Letting any client opt out is deliberate: the approval panel is cooperative human-in-the-loop, so a
+  client that doesn't cooperate can already drive `confirm` itself.
 - It is read when the server is built for a request: on every request when
   `DISABLE_SESSION_MANAGEMENT` is `true`, and on the `initialize` request otherwise. Send it on every
   request.
+- The rest of the header must still be valid. That read is lenient, so `MCP_APPS_RENDERABLE=false`
+  takes effect even if the header also holds an unknown key or a malformed entry. Tool calls,
+  however, parse the whole header, and fail with `'x-tableau-mcp-config' header is invalid`. Don't
+  add keys that are not listed on this page.
+
+:::warning[Check the server version first]
+
+Only send this header to a Tableau MCP server release that lists `MCP_APPS_RENDERABLE` on this page.
+An older server doesn't recognize the key, so it rejects the whole header and every tool call fails
+with `'x-tableau-mcp-config' header is invalid`.
+
+:::
 
 :::info
 

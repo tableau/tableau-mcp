@@ -227,6 +227,9 @@ client, if it sent its capabilities without the MCP Apps UI extension
 (`io.modelcontextprotocol/ui`), as Claude Code CLI does, or if it sends the
 [`MCP_APPS_RENDERABLE=false`](../../configuration/mcp-config/request-overrides.md#mcp_apps_renderable)
 request override. For such a client the app-only `confirm-delete-content` tool is not listed.
+Other app-only tools (`record-event`, `get-embed-token`) are left out the same way. For the
+known-incompatible Claude client this is new: earlier versions still listed them, as plain tools
+visible only to apps.
 :::
 
 ## Batch expiry

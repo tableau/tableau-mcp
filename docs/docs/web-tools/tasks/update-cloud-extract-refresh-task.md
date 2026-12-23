@@ -173,11 +173,11 @@ change to the user and get explicit approval before confirming.
 
 ### MCP-Apps confirm panel (cooperative human-in-the-loop)
 
-When the `mcp-apps` feature flag is enabled, this tool ships with an MCP App and the
-preview phase renders an in-iframe **confirm panel** describing the schedule change (new frequency and
+When the `mcp-apps` feature flag is enabled and the client can render the panel, this tool ships
+with an MCP App and the preview phase renders an in-iframe **confirm panel** describing the schedule change (new frequency and
 schedule change is then applied only when a person clicks **Apply schedule change** in that panel,
-(`visibility: ['app']`), passing the task id and the full structured schedule. With the flag on, the
-model-driven `confirm: true` path is **closed** — the assistant cannot apply the change on the user's
+(`visibility: ['app']`), passing the task id and the full structured schedule. With the flag on and a
+client that can render the panel, the model-driven `confirm: true` path is **closed** — the assistant cannot apply the change on the user's
 behalf; the only route is the human gesture. The confirm tool verifies a short-lived, signed approval
 token that the preview hands to the panel (never to the model), bound to the previewed schedule and to
 the task's schedule at preview time (within `MUTATION_PREVIEW_TTL_MINUTES`, default 5); a missing or

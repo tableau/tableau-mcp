@@ -387,10 +387,18 @@ What the server assumes when it can't tell whether a client renders
 - When `true`, such a client gets MCP Apps tools and approval panels.
 - When `false`, such a client gets plain tools, and tools that ask for approval use a text preview
   with a confirmation token.
-- Only affects clients the server knows nothing about. A client that advertises the MCP Apps UI
-  extension still gets panels, and a client that sends its capabilities without it, or sends the
-  [`MCP_APPS_RENDERABLE=false`](request-overrides.md#mcp_apps_renderable) request override, still
-  gets plain tools.
+- Only affects requests whose client capabilities the server can't see. With
+  `DISABLE_SESSION_MANAGEMENT` set to `true` and the 2025 protocol, that is every `tools/list` and
+  `tools/call` request, because only `initialize` carries capabilities. There, `false` gives
+  **every** client the text flow, including clients that can render panels.
+- The [`MCP_APPS_RENDERABLE=false`](request-overrides.md#mcp_apps_renderable) request override
+  always gives plain tools, whatever this variable says.
+- With session management, or the 2026-07-28 protocol, the server sees each client's capabilities,
+  so this variable has no effect: a client that advertises the MCP Apps UI extension gets panels,
+  and a client that sends its capabilities without it gets plain tools.
+- On the stdio transport this variable has no effect. Tools are registered before the client
+  connects and are adjusted once the `initialize` request brings its capabilities: a client
+  without the MCP Apps UI extension gets plain tools, the text flow, and no app-only tools.
 
 <hr />
 
