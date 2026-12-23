@@ -87,6 +87,11 @@ To set it up:
   }
   ```
 
+  By default, Tableau Server rejects JWTs with a lifetime longer than 10 minutes. You can change
+  this limit in Tableau Server or configure your IdP to issue shorter-lived tokens. See
+  [Tableau Server's EAS documentation](https://help.tableau.com/current/server/en-us/connected_apps_eas.htm#jwt)
+  for details.
+
 - Grant MCP scopes in the `scope` or `scp` claim: either `tableau:mcp:*`, which grants every MCP
   scope, or the `tableau:mcp:…` scopes your tools need. The server advertises `tableau:mcp:*`, so
   clients request it; make sure your IdP accepts and issues that exact scope. Tokens without MCP scopes are kept out, including ID tokens and tokens meant for other apps. Accepting ID
