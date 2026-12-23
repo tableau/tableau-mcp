@@ -1,3 +1,5 @@
+import { SignInRedirectedError } from '../../errors/mcpToolError.js';
+import { isAxiosError } from '../../utils/axios.js';
 import { formatZodError } from '../../utils/formatZodError.js';
 import { getSiteLuidFromAccessToken } from '../../utils/getSiteLuidFromAccessToken.js';
 import {
@@ -40,6 +42,20 @@ import { Credentials } from './types/credentials.js';
 
 export type RestApiCredentials =
   ({ type: 'X-Tableau-Auth' } & Credentials) | { type: 'Bearer'; token: string };
+
+// Origin of a 3xx Location (resolved against base), or undefined for any other error.
+function getRedirectTarget(error: unknown, base: string): string | undefined {
+  if (!isAxiosError(error) || !error.response) return undefined;
+  const { status, headers } = error.response;
+  if (status < 300 || status >= 400) return undefined;
+  const location: unknown = headers?.location;
+  if (typeof location !== 'string' || location === '') return 'an unspecified location';
+  try {
+    return new URL(location, base).origin;
+  } catch {
+    return 'an invalid location';
+  }
+}
 
 /**
  * Interface for the Tableau REST APIs
@@ -369,6 +385,11 @@ export class RestApi {
         ...(await this.authenticationMethods.signIn(authConfig)),
       };
     } catch (error) {
+      const redirectTarget =
+        authConfig.type === 'jwt' ? getRedirectTarget(error, RestApi.host) : undefined;
+      if (redirectTarget !== undefined) {
+        throw new SignInRedirectedError(RestApi.host, redirectTarget);
+      }
       throw sanitizeTableauError(error);
     }
   };

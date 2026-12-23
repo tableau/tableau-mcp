@@ -136,6 +136,21 @@ export class ServerNotAllowedError extends McpToolError {
   }
 }
 
+// Thrown when an external-JWT sign-in answers with a 3xx. Redirects are not followed, so the JWT never
+// reaches a host the allowlist didn't check. The target is reported as an origin only.
+export class SignInRedirectedError extends McpToolError {
+  constructor(server: string, target: string) {
+    super({
+      type: 'sign-in-redirected',
+      message:
+        `Sign-in to the Tableau server ${server} was redirected to ${target}. Redirects are not ` +
+        "followed when signing in with your identity provider's token. Ask your administrator to " +
+        'configure the server by its final URL.',
+      statusCode: 502,
+    });
+  }
+}
+
 // Thrown when query-datasource targets an embedded (workbook) datasource on a site where
 // workbook-datasource querying isn't enabled. This is the EXPECTED response on non-enabled sites
 // (opt-in per site), not a rare edge case, so the message names the site-admin opt-in. statusCode
