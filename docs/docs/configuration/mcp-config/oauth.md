@@ -60,13 +60,33 @@ To set it up:
   accepts the original JWT. Configure the same username claim on both servers. For
   [Direct Trust](authentication/direct-trust.md), set `AUTH=direct-trust` with `{OAUTH_USERNAME}` in
   `JWT_SUB_CLAIM`.
-- Have your IdP set the token's `aud` to this server's resource identifier: the
-  [`OAUTH_RESOURCE_URI`](#oauth_resource_uri) origin with the `/tableau-mcp` path, or a value in
+- Have your IdP include this MCP server's resource identifier in the token's `aud` claim. Use the
+  [`OAUTH_RESOURCE_URI`](#oauth_resource_uri) origin with the `/tableau-mcp` path or a value in
   [`OAUTH_GLOBAL_RESOURCE_URIS`](#oauth_global_resource_uris). Clients request it with the
   `resource` parameter ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)). The MCP server accepts
   any token with a matching `aud`, so use a value unique to this server. A client ID is fine only if
   it is this MCP server's own client ID and no other app receives tokens for it. Never use a client
   ID shared with another app, or a shared default audience such as Okta's `api://default`.
+
+  With `AUTH=direct-trust`, the MCP server signs a separate JWT for Tableau, so the IdP-issued
+  token doesn't need a Tableau audience.
+
+  With `AUTH=oauth`, the MCP server forwards the original JWT unchanged to Tableau. Ask your IdP
+  to include both the MCP resource identifier and the audience your Tableau deployment expects
+  in the `aud` array.
+
+  **Configuration option — Tableau Server with server-wide EAS (`AUTH=oauth`)**
+
+  [Register your external authorization server (EAS) with Tableau Server](https://help.tableau.com/current/server/en-us/connected_apps_eas.htm#step2)
+  using the server-wide settings in Tableau Services Manager (TSM). For this configuration,
+  include `tableau` alongside the MCP resource identifier in `aud`.
+
+  ```json
+  {
+    "aud": ["https://mcp.example.com/tableau-mcp", "tableau"]
+  }
+  ```
+
 - Grant MCP scopes in the `scope` or `scp` claim: either `tableau:mcp:*`, which grants every MCP
   scope, or the `tableau:mcp:…` scopes your tools need. The server advertises `tableau:mcp:*`, so
   clients request it; make sure your IdP accepts and issues that exact scope. Tokens without MCP scopes are kept out, including ID tokens and tokens meant for other apps. Accepting ID
@@ -74,10 +94,9 @@ To set it up:
   The audience is then the only check that ties a token to this server, so do this only when every
   accepted audience is unique to this server.
 
-With `AUTH=oauth`, the MCP server forwards the original JWT signed by your IdP to Tableau. It
-cannot narrow the JWT's scopes for individual tool calls. Configure your IdP to grant only the
-MCP scopes and Tableau API scopes your tools need. The `tableau:mcp:*` wildcard covers MCP scopes
-only.
+With `AUTH=oauth`, the MCP server cannot narrow the JWT's scopes for individual tool calls.
+Configure your IdP to grant only the MCP scopes and Tableau API scopes your tools need. The
+`tableau:mcp:*` wildcard covers MCP scopes only.
 
 :::info[Upgrading]
 
@@ -252,10 +271,10 @@ server. This should be the base URL of your MCP server deployment.
 This value is the deployment domain only (no path). The MCP server is reached at
 `<OAUTH_RESOURCE_URI>/tableau-mcp`, which is the canonical resource identifier advertised as
 `resource` in the protected resource metadata document. Incoming bearer tokens are
-audience-validated against it: the token's `aud` claim must equal
-`<OAUTH_RESOURCE_URI>/tableau-mcp`, per [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068) and
-[RFC 8707](https://www.rfc-editor.org/rfc/rfc8707). A token whose `aud` matches neither that value
-nor [`OAUTH_GLOBAL_RESOURCE_URIS`](#oauth_global_resource_uris) is rejected with a `401`.
+audience-validated against this identifier per [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068)
+and [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707). The `aud` claim can be a string or an array
+of strings. The MCP server returns `401` if no audience matches the resource identifier or a value
+in [`OAUTH_GLOBAL_RESOURCE_URIS`](#oauth_global_resource_uris).
 
 - Default: `http://127.0.0.1:3927`
 - Example: `http://127.0.0.1:3927` (for local testing) or `https://tableau-mcp.example.com` (for
