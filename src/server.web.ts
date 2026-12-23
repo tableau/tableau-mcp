@@ -30,8 +30,8 @@ import {
 import { ClientInfo, Server } from './server.js';
 import {
   ClientCapabilitiesWithUiExtension,
-  clientSupportsMcpUi,
   isKnownNoUiClient,
+  resolveMcpAppsRenderable,
 } from './server/mcpUiCapability.js';
 import { getTableauAuthInfo } from './server/oauth/getTableauAuthInfo.js';
 import { TableauAuthInfo } from './server/oauth/schemas.js';
@@ -204,27 +204,33 @@ export function buildWebInstructions(): string {
   return BASE_INSTRUCTIONS;
 }
 
-/**
- * What to assume when a request doesn't tell us whether the client can render MCP Apps (stateless
- * HTTP: only `initialize` carries capabilities). `true` keeps app tools registered on stateless
- * deployments (see W-24332896, #946); `false` would send every such client to the text/token flow.
- */
-const UNKNOWN_UI_CAPABILITY_RENDERS_APPS = true;
+/** True when the tool is visible only to an MCP App (`_meta.ui.visibility` is exactly ['app']). */
+function isAppOnlyTool(tool: WebTool<any>): boolean {
+  const visibility = tool.meta?.ui?.visibility;
+  return visibility?.length === 1 && visibility[0] === 'app';
+}
 
 export class WebMcpServer extends Server {
   private readonly _loadedLazyWebToolGroups = new Set<WebToolGroupName>();
   private readonly _registeredLazyWebToolNames = new Set<WebToolName>();
+
+  // `MCP_APPS_RENDERABLE=false` from the X-Tableau-MCP-Config header of the request that built this
+  // server. Downgrade-only, so the only value it can hold is `false`.
+  private readonly _mcpAppsRenderableOverride: false | undefined;
 
   constructor({
     mcpServer,
     clientInfo,
     capabilities,
     clientId,
+    mcpAppsRenderable,
   }: {
     mcpServer?: McpServer;
     clientInfo?: ClientInfo;
     capabilities?: ClientCapabilitiesWithUiExtension;
     clientId?: string;
+    /** See getMcpAppsRenderableOverride in server/requestUtils.ts. */
+    mcpAppsRenderable?: false;
   } = {}) {
     super({
       mcpServer,
@@ -235,6 +241,7 @@ export class WebMcpServer extends Server {
       serverVersion,
       instructions: buildWebInstructions(),
     });
+    this._mcpAppsRenderableOverride = mcpAppsRenderable === false ? false : undefined;
   }
 
   registerResources = async (): Promise<void> => {
@@ -435,16 +442,32 @@ export class WebMcpServer extends Server {
       !(await getFeatureGate().isFeatureEnabled('mcp-apps-for-claude'));
     // Clients that can't render MCP Apps get plain registration and the text/token flow. Otherwise
     // a HITL tool returns an approval panel the client can't show and rejects every model confirm.
-    // Two signals:
+    // Signals, first match wins (see resolveMcpAppsRenderable):
+    // - The X-Tableau-MCP-Config header holds MCP_APPS_RENDERABLE=false. Downgrade-only.
     // - The client sent its capabilities without the MCP-Apps UI extension (e.g. Claude Code
     //   CLI). Only available with session management or the 2026-07-28 protocol.
     // - Its OAuth client_id is on the known-no-UI list. Comes from the bearer token, so it also
     //   works in stateless HTTP, where only `initialize` carries capabilities.
-    // Unknown capabilities keep the app path (UNKNOWN_UI_CAPABILITY_RENDERS_APPS): gating on
-    // them hid app tools for every client on stateless deployments (W-24332896, #946).
-    const uiSupport = clientSupportsMcpUi(this.capabilities) ?? UNKNOWN_UI_CAPABILITY_RENDERS_APPS;
-    const clientLacksMcpUi = !uiSupport || isKnownNoUiClient(this.clientId);
-    const appToolsRenderable = mcpAppsEnabled && !isKnownIncompatibleClient && !clientLacksMcpUi;
+    // - The client advertised the UI extension.
+    // Otherwise (capabilities unknown) config.unknownUiCapabilityRendersApps decides. It defaults
+    // to true: gating on unknown capabilities hid app tools for every client on stateless
+    // deployments (W-24332896, #946).
+    const appToolsRenderable =
+      mcpAppsEnabled &&
+      !isKnownIncompatibleClient &&
+      resolveMcpAppsRenderable({
+        headerOverride: this._mcpAppsRenderableOverride,
+        capabilities: this.capabilities,
+        knownNoUiClient: isKnownNoUiClient(this.clientId),
+        unknownDefault: config.unknownUiCapabilityRendersApps,
+      });
+
+    // App-only tools (`_meta.ui.visibility` exactly ['app'], e.g. confirm-delete-content) are only
+    // ever called from inside a rendered app. When no app can render for this client, nothing
+    // legitimate can call them, so leave them out instead of listing a tool the model could call.
+    if (!appToolsRenderable && isAppOnlyTool(tool)) {
+      return false;
+    }
 
     const toolCallback = async (args: unknown, extra: ServerContext): Promise<CallToolResult> => {
       if (config.breakGlassDisableGlobally) {

@@ -33,13 +33,20 @@ export const STALE_CONTENT_MAX_ROWS_DEFAULT = 100;
 const STALE_CONTENT_MAX_ROWS_MIN = 1;
 const STALE_CONTENT_MAX_ROWS_MAX = 10000;
 
-export const requestOverridableVariables = overridableVariables.filter(
-  (v) =>
-    v !== 'ALLOWED_REQUEST_OVERRIDES' &&
-    v !== 'INCLUDE_TOOLS' &&
-    v !== 'EXCLUDE_TOOLS' &&
-    v !== 'PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED',
-);
+export const requestOverridableVariables = [
+  ...overridableVariables.filter(
+    (v) =>
+      v !== 'ALLOWED_REQUEST_OVERRIDES' &&
+      v !== 'INCLUDE_TOOLS' &&
+      v !== 'EXCLUDE_TOOLS' &&
+      v !== 'PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED',
+  ),
+  // Request-only and downgrade-only: `false` sends this client to the text/token HITL flow instead
+  // of an MCP-Apps approval panel it can't render. Read when the server is built, not by
+  // OverridableConfig, so it needs no ALLOWED_REQUEST_OVERRIDES entry. See
+  // getMcpAppsRenderableOverride in server/requestUtils.ts.
+  'MCP_APPS_RENDERABLE',
+] as const;
 
 type OverridableVariable = (typeof overridableVariables)[number];
 type RequestOverridableVariable = (typeof requestOverridableVariables)[number];

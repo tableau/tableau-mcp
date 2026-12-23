@@ -30,6 +30,7 @@ import {
   getRequiredMcpScopesForTool,
   MCP_WILDCARD_SCOPE,
 } from './server/oauth/scopes.js';
+import { getMcpAppsRenderableOverride } from './server/requestUtils.js';
 import { resetSkillRegistry } from './skills/registry.js';
 import { fetchSkillFiles } from './skills/repository.js';
 import { stubDefaultEnvVars, testProductVersion } from './testShared.js';
@@ -168,6 +169,7 @@ describe('server', () => {
     capabilities?: ClientCapabilitiesWithUiExtension;
     clientId?: string;
     shared?: boolean;
+    mcpAppsRenderable?: false;
   }): WebMcpServer {
     const mcpServer = opts?.shared
       ? new McpServer(
@@ -183,6 +185,7 @@ describe('server', () => {
       mcpServer,
       capabilities: opts?.capabilities,
       clientId: opts?.clientId,
+      mcpAppsRenderable: opts?.mcpAppsRenderable,
     });
     server.mcpServer.registerTool = vi.fn();
     server.mcpServer.registerPrompt = vi.fn();
@@ -2574,6 +2577,166 @@ describe('server', () => {
       );
       expect(mocks.mockRegisterAppTool).not.toHaveBeenCalled();
       expect(mocks.mockRegisterAppResource).not.toHaveBeenCalled();
+    });
+
+    // Full routing matrix (W-25289119). For each combination: the HITL tool registers as an app
+    // only when renderable, its callback sees the same mcpAppToolsRenderable, and the app-only
+    // confirm tool is listed only when renderable (otherwise nothing legitimate can call it, and
+    // listing it would offer the model a confirm path).
+    describe('routing matrix', () => {
+      const KNOWN_NO_UI_CLIENT_ID = 'https://cli.example.com/oauth/client-metadata.json';
+      const DCR_CLIENT_ID = '3f0c9a2e-7b1d-4c8e-9a51-2d6f0e8b7c43';
+
+      function createMockAppOnlyTool(): WebTool<any> {
+        const { app: _app, ...base } = createMockAppTool({
+          name: 'confirm-delete-content',
+        });
+        return { ...base, meta: { ui: { visibility: ['app'] } } } as WebTool<any>;
+      }
+
+      type Caps = 'ui' | 'no-ui' | 'unknown';
+      type Header = 'absent' | 'false' | 'junk';
+      const capsFor: Record<Caps, ClientCapabilitiesWithUiExtension | undefined> = {
+        ui: uiCapableClientCapabilities,
+        'no-ui': { roots: { listChanged: true }, elicitation: { form: {}, url: {} } },
+        unknown: undefined,
+      };
+      const headerFor: Record<Header, string> = {
+        absent: '',
+        false: 'MCP_APPS_RENDERABLE=false',
+        // Downgrade-only: anything but the literal `false` is ignored, including `true`.
+        junk: 'MCP_APPS_RENDERABLE=true&MCP_APPS_RENDERABLE=yes',
+      };
+
+      const cases = [true, false].flatMap((flag) =>
+        (['ui', 'no-ui', 'unknown'] as const).flatMap((caps) =>
+          (['known-no-ui', 'dcr'] as const).flatMap((client) =>
+            (['absent', 'false', 'junk'] as const).map((header) => ({
+              flag,
+              caps,
+              client,
+              header,
+              // Precedence: header false → caps false → known-no-UI → caps true → default (true).
+              renderable:
+                flag && header !== 'false' && caps !== 'no-ui' && client !== 'known-no-ui',
+            })),
+          ),
+        ),
+      );
+
+      it.each(cases)(
+        'flag=$flag caps=$caps client=$client header=$header → renderable=$renderable',
+        async ({ flag, caps, client, header, renderable }) => {
+          mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(flag);
+          mocks.mockIsKnownNoUiClient.mockImplementation((id) => id === KNOWN_NO_UI_CLIENT_ID);
+          try {
+            const server = getServer({
+              capabilities: capsFor[caps],
+              clientId: client === 'known-no-ui' ? KNOWN_NO_UI_CLIENT_ID : DCR_CLIENT_ID,
+              mcpAppsRenderable: getMcpAppsRenderableOverride(headerFor[header]),
+            });
+            const hitlTool = createMockAppTool({ name: 'delete-content' });
+            vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([
+              hitlTool,
+              createMockAppOnlyTool(),
+            ]);
+
+            await server.registerTools();
+
+            const plainNames = vi
+              .mocked(server.mcpServer.registerTool)
+              .mock.calls.map((call) => call[0]);
+            const appNames = mocks.mockRegisterAppTool.mock.calls.map((call) => call[1]);
+
+            expect(appNames.includes('delete-content')).toBe(renderable);
+            expect(plainNames.includes('delete-content')).toBe(!renderable);
+            expect([...plainNames, ...appNames].includes('confirm-delete-content')).toBe(
+              renderable,
+            );
+
+            const callback =
+              mocks.mockRegisterAppTool.mock.calls.find(
+                (call) => call[1] === 'delete-content',
+              )?.[3] ??
+              vi
+                .mocked(server.mcpServer.registerTool)
+                .mock.calls.find((call) => call[0] === 'delete-content')?.[2];
+            invariant(callback, 'delete-content was not registered');
+            await callback({}, getMockServerContext());
+            const extra = (hitlTool.callback as unknown as Mock).mock.calls[0]?.[1] as
+              { mcpAppToolsRenderable?: boolean } | undefined;
+            expect(extra?.mcpAppToolsRenderable).toBe(renderable);
+          } finally {
+            mocks.mockIsKnownNoUiClient.mockImplementation(() => false);
+          }
+        },
+      );
+
+      it('uses UNKNOWN_UI_CAPABILITY_RENDERS_APPS=false for a client with unknown capabilities', async () => {
+        vi.stubEnv('UNKNOWN_UI_CAPABILITY_RENDERS_APPS', 'false');
+        mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(true);
+        const server = getServer({ capabilities: undefined, clientId: DCR_CLIENT_ID });
+        vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([
+          createMockAppTool({ name: 'delete-content' }),
+          createMockAppOnlyTool(),
+        ]);
+
+        await server.registerTools();
+
+        expect(mocks.mockRegisterAppTool).not.toHaveBeenCalled();
+        const plainNames = vi
+          .mocked(server.mcpServer.registerTool)
+          .mock.calls.map((call) => call[0]);
+        expect(plainNames).toContain('delete-content');
+        expect(plainNames).not.toContain('confirm-delete-content');
+      });
+
+      it('still uses the app path for a UI-capable client when UNKNOWN_UI_CAPABILITY_RENDERS_APPS=false', async () => {
+        vi.stubEnv('UNKNOWN_UI_CAPABILITY_RENDERS_APPS', 'false');
+        mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(true);
+        const server = getServer({ capabilities: uiCapableClientCapabilities });
+        vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([
+          createMockAppTool({ name: 'delete-content' }),
+        ]);
+
+        await server.registerTools();
+
+        expect(mocks.mockRegisterAppTool.mock.calls.map((call) => call[1])).toEqual([
+          'delete-content',
+        ]);
+      });
+
+      it('ignores a non-false mcpAppsRenderable passed to the constructor', async () => {
+        mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(true);
+        const server = getServer({
+          capabilities: uiCapableClientCapabilities,
+          mcpAppsRenderable: true as unknown as false,
+        });
+        vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([
+          createMockAppTool({ name: 'delete-content' }),
+        ]);
+
+        await server.registerTools();
+
+        expect(mocks.mockRegisterAppTool.mock.calls.map((call) => call[1])).toEqual([
+          'delete-content',
+        ]);
+      });
+
+      it('keeps a tool visible to both the model and the app when not renderable', async () => {
+        mocks.mockFeatureGate.isFeatureEnabled.mockReturnValue(true);
+        const server = getServer({ mcpAppsRenderable: false });
+        const { app: _app, ...base } = createMockAppTool({ name: 'list-workbooks' });
+        vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([
+          { ...base, meta: { ui: { visibility: ['model', 'app'] } } } as WebTool<any>,
+        ]);
+
+        await server.registerTools();
+
+        expect(vi.mocked(server.mcpServer.registerTool).mock.calls.map((call) => call[0])).toEqual([
+          'list-workbooks',
+        ]);
+      });
     });
   });
 

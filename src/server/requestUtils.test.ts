@@ -1,5 +1,9 @@
 import { isRequestOverridableVariable } from '../overridableConfig.js';
-import { getRequestOverridesFromHeader, getToolNameFromRequestBody } from './requestUtils.js';
+import {
+  getMcpAppsRenderableOverride,
+  getRequestOverridesFromHeader,
+  getToolNameFromRequestBody,
+} from './requestUtils.js';
 
 vi.mock('../overridableConfig', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../overridableConfig')>();
@@ -67,6 +71,40 @@ describe('getRequestOverridesFromHeader', () => {
     expect(() => getRequestOverridesFromHeader('INCLUDE_PROJECT_IDS=abc&BAD_KEY=val')).toThrow(
       "'x-tableau-mcp-config' header is invalid",
     );
+  });
+});
+
+describe('getMcpAppsRenderableOverride', () => {
+  it.each([
+    { header: 'MCP_APPS_RENDERABLE=false', expected: false },
+    { header: 'INCLUDE_TAGS=a,b&MCP_APPS_RENDERABLE=false', expected: false },
+    { header: 'MCP_APPS_RENDERABLE=false&MAX_RESULT_LIMIT=5', expected: false },
+    // Downgrade-only: only the literal `false` counts. A header can never turn the app path on.
+    { header: 'MCP_APPS_RENDERABLE=true', expected: undefined },
+    { header: 'MCP_APPS_RENDERABLE=', expected: undefined },
+    { header: 'MCP_APPS_RENDERABLE=FALSE', expected: undefined },
+    { header: 'MCP_APPS_RENDERABLE=0', expected: undefined },
+    { header: 'MCP_APPS_RENDERABLE= false', expected: undefined },
+    { header: 'MCP_APPS_RENDERABLE', expected: undefined },
+    { header: 'mcp_apps_renderable=false', expected: undefined },
+    { header: '', expected: undefined },
+    { header: 'INCLUDE_TAGS=a', expected: undefined },
+  ])('$header → $expected', ({ header, expected }) => {
+    expect(getMcpAppsRenderableOverride(header)).toBe(expected);
+  });
+
+  it('does not throw on a malformed header', () => {
+    expect(() => getMcpAppsRenderableOverride('NOT_A_KEY=1&&=&MCP_APPS_RENDERABLE')).not.toThrow();
+    expect(getMcpAppsRenderableOverride('NOT_A_KEY=1&MCP_APPS_RENDERABLE=false')).toBe(false);
+  });
+
+  it('is accepted by the full header parser that tool calls use', async () => {
+    const actual =
+      await vi.importActual<typeof import('../overridableConfig')>('../overridableConfig');
+    vi.mocked(isRequestOverridableVariable).mockImplementation(actual.isRequestOverridableVariable);
+    expect(getRequestOverridesFromHeader('MCP_APPS_RENDERABLE=false')).toEqual({
+      MCP_APPS_RENDERABLE: 'false',
+    });
   });
 });
 

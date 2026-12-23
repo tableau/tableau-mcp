@@ -87,3 +87,59 @@ export function isKnownNoUiClient(
   }
   return false;
 }
+
+/**
+ * Inputs to {@link resolveMcpAppsRenderable}. Every field is per-client, per-request state that
+ * `WebMcpServer` holds; the global `mcp-apps` flag and the known-incompatible-renderer check are
+ * applied by the caller.
+ */
+export type McpAppsRenderableInputs = {
+  /**
+   * `MCP_APPS_RENDERABLE` from the `X-Tableau-MCP-Config` request header. Only `false` is ever
+   * passed: the header can turn the MCP-Apps path off, never on (see
+   * `getMcpAppsRenderableOverride` in requestUtils.ts).
+   */
+  headerOverride: false | undefined;
+  capabilities: ClientCapabilitiesWithUiExtension | undefined;
+  /** {@link isKnownNoUiClient} for the client's OAuth `client_id`. */
+  knownNoUiClient: boolean;
+  /** What to assume when nothing above decides (`UNKNOWN_UI_CAPABILITY_RENDERS_APPS`). */
+  unknownDefault: boolean;
+};
+
+/**
+ * Whether this client can render MCP-Apps cards. The first rule that matches wins:
+ *
+ * 1. The `MCP_APPS_RENDERABLE=false` request header → no. Set in the client's own MCP config by
+ *    the user (the model can't set request headers), for clients that can't render panels and
+ *    don't say so (e.g. Claude Code CLI on stateless HTTP).
+ * 2. The client sent its capabilities without a usable UI extension → no.
+ * 3. Its OAuth `client_id` is on the known-no-UI list → no.
+ * 4. The client advertised the UI extension → yes.
+ * 5. Otherwise (capabilities unknown: stateless HTTP) → `unknownDefault`.
+ *
+ * Every rule before the last can only turn the app path off, so no client-supplied value can
+ * route a client that can't show a panel into a panel it never sees. A `false` result sends the
+ * client to the text/token flow, where the model must get the user's approval in chat.
+ */
+export function resolveMcpAppsRenderable({
+  headerOverride,
+  capabilities,
+  knownNoUiClient,
+  unknownDefault,
+}: McpAppsRenderableInputs): boolean {
+  if (headerOverride === false) {
+    return false;
+  }
+  const uiSupport = clientSupportsMcpUi(capabilities);
+  if (uiSupport === false) {
+    return false;
+  }
+  if (knownNoUiClient) {
+    return false;
+  }
+  if (uiSupport === true) {
+    return true;
+  }
+  return unknownDefault;
+}

@@ -74,6 +74,16 @@ describe('OverridableConfig', () => {
     });
   });
 
+  describe('MCP_APPS_RENDERABLE', () => {
+    // Read when the server is built (getMcpAppsRenderableOverride), not by OverridableConfig, so a
+    // tool call that carries it in the header must not fail for lack of an ALLOWED_REQUEST_OVERRIDES
+    // entry.
+    it('is a request-overridable variable that needs no ALLOWED_REQUEST_OVERRIDES entry', () => {
+      expect(requestOverridableVariables).toContain('MCP_APPS_RENDERABLE');
+      expect(() => new OverridableConfig({}, { MCP_APPS_RENDERABLE: 'false' })).not.toThrow();
+    });
+  });
+
   describe('Tool filtering', () => {
     it('should set empty arrays for includeTools and excludeTools when not specified', () => {
       const config = new OverridableConfig({});

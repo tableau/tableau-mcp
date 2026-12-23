@@ -1,6 +1,11 @@
 import { EXTENSION_ID, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 
-import { clientSupportsMcpUi, isKnownNoUiClient } from './mcpUiCapability.js';
+import {
+  ClientCapabilitiesWithUiExtension,
+  clientSupportsMcpUi,
+  isKnownNoUiClient,
+  resolveMcpAppsRenderable,
+} from './mcpUiCapability.js';
 
 describe('clientSupportsMcpUi', () => {
   it('returns undefined when capabilities are unknown', () => {
@@ -53,5 +58,93 @@ describe('isKnownNoUiClient', () => {
   it('matches a non-URL client_id exactly', () => {
     expect(isKnownNoUiClient('opaque-client-id', ids)).toBe(true);
     expect(isKnownNoUiClient('opaque-client-id-2', ids)).toBe(false);
+  });
+});
+
+describe('resolveMcpAppsRenderable', () => {
+  const uiCapable: ClientCapabilitiesWithUiExtension = {
+    extensions: { [EXTENSION_ID]: { mimeTypes: [RESOURCE_MIME_TYPE] } },
+  };
+  const noUi: ClientCapabilitiesWithUiExtension = { roots: { listChanged: true } };
+
+  it.each<{
+    label: string;
+    headerOverride: false | undefined;
+    capabilities: ClientCapabilitiesWithUiExtension | undefined;
+    knownNoUiClient: boolean;
+    unknownDefault: boolean;
+    expected: boolean;
+  }>([
+    // 1. The header wins over everything, including advertised UI support.
+    {
+      label: 'header false beats UI-capable caps',
+      headerOverride: false,
+      capabilities: uiCapable,
+      knownNoUiClient: false,
+      unknownDefault: true,
+      expected: false,
+    },
+    {
+      label: 'header false with unknown caps',
+      headerOverride: false,
+      capabilities: undefined,
+      knownNoUiClient: false,
+      unknownDefault: true,
+      expected: false,
+    },
+    // 2. Caps sent without the UI extension.
+    {
+      label: 'caps without the UI extension',
+      headerOverride: undefined,
+      capabilities: noUi,
+      knownNoUiClient: false,
+      unknownDefault: true,
+      expected: false,
+    },
+    // 3. Known-no-UI client_id, even when caps say the client renders apps.
+    {
+      label: 'known-no-UI client beats UI-capable caps',
+      headerOverride: undefined,
+      capabilities: uiCapable,
+      knownNoUiClient: true,
+      unknownDefault: true,
+      expected: false,
+    },
+    {
+      label: 'known-no-UI client with unknown caps',
+      headerOverride: undefined,
+      capabilities: undefined,
+      knownNoUiClient: true,
+      unknownDefault: true,
+      expected: false,
+    },
+    // 4. Advertised UI support beats the unknown default.
+    {
+      label: 'UI-capable caps with unknownDefault false',
+      headerOverride: undefined,
+      capabilities: uiCapable,
+      knownNoUiClient: false,
+      unknownDefault: false,
+      expected: true,
+    },
+    // 5. Nothing decides: the config default.
+    {
+      label: 'unknown caps, default true',
+      headerOverride: undefined,
+      capabilities: undefined,
+      knownNoUiClient: false,
+      unknownDefault: true,
+      expected: true,
+    },
+    {
+      label: 'unknown caps, default false',
+      headerOverride: undefined,
+      capabilities: undefined,
+      knownNoUiClient: false,
+      unknownDefault: false,
+      expected: false,
+    },
+  ])('$label → $expected', ({ expected, ...inputs }) => {
+    expect(resolveMcpAppsRenderable(inputs)).toBe(expected);
   });
 });
