@@ -100,8 +100,8 @@ export class Config extends BaseConfig {
   activityLog: ActivityLogConfig;
   breakGlassDisableGlobally: boolean;
   // Whether a client whose MCP-Apps UI support can't be determined for a request (stateless HTTP,
-  // where only `initialize` carries capabilities) gets the MCP-Apps path. See server.web.ts
-  // `_registerWebTool`.
+  // where only `initialize` carries capabilities) gets the MCP-Apps path. Not used on stdio, where
+  // `initialize` always brings them. See server.web.ts `_registerWebTool`.
   unknownUiCapabilityRendersApps: boolean;
   adminToolsEnabled: boolean;
   pendingDeletionMaxAgeDays: number;

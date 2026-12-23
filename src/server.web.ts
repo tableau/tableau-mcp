@@ -7,6 +7,8 @@ import {
   CallToolResult,
   McpServer,
   ReadResourceResult,
+  RegisteredResource,
+  RegisteredTool,
   ServerContext,
 } from '@modelcontextprotocol/server';
 import { readFile } from 'fs/promises';
@@ -98,6 +100,24 @@ export type WebToolRegistrationCallback = (
 ) => Promise<CallToolResult>;
 
 type CollectedMessage = { message: string; toolNames: string[] };
+
+/** The MCP-Apps route one registered tool's callback takes. Mutable only for {@link ProvisionalAppRegistration}. */
+type McpAppsRoute = { renderable: boolean };
+
+/**
+ * An app-path registration made on stdio before the `initialize` handshake, when the client's
+ * capabilities are not known yet. `WebMcpServer._reconcileProvisionalRegistrations` revisits it once
+ * they are and downgrades it if the client can't render MCP Apps.
+ */
+type ProvisionalAppRegistration = {
+  route: McpAppsRoute;
+  registeredTool: RegisteredTool;
+  appResource: RegisteredResource | undefined;
+  /** Drop the tool entirely when not renderable (app-only or `hideWhenUnsupported`). */
+  hideWhenNotRenderable: boolean;
+  /** Re-registers the tool on the plain path. Synchronous, so no request can see a half-swap. */
+  registerPlain: () => void;
+};
 
 type CollectedTools = {
   tools: Array<WebTool<any>>;
@@ -217,6 +237,11 @@ export class WebMcpServer extends Server {
   // `MCP_APPS_RENDERABLE=false` from the X-Tableau-MCP-Config header of the request that built this
   // server. Downgrade-only, so the only value it can hold is `false`.
   private readonly _mcpAppsRenderableOverride: false | undefined;
+
+  // stdio only: app-path registrations made before the client's capabilities were known. See
+  // `_isProvisionalRegistration`.
+  private readonly _provisionalAppRegistrations: ProvisionalAppRegistration[] = [];
+  private _reconcileHookInstalled = false;
 
   constructor({
     mcpServer,
@@ -445,13 +470,19 @@ export class WebMcpServer extends Server {
     // Signals, first match wins (see resolveMcpAppsRenderable):
     // - The X-Tableau-MCP-Config header holds MCP_APPS_RENDERABLE=false. Downgrade-only.
     // - The client sent its capabilities without the MCP-Apps UI extension (e.g. Claude Code
-    //   CLI). Only available with session management or the 2026-07-28 protocol.
+    //   CLI). Available with session management, the 2026-07-28 protocol, and on stdio once the
+    //   handshake is done.
     // - Its OAuth client_id is on the known-no-UI list. Comes from the bearer token, so it also
     //   works in stateless HTTP, where only `initialize` carries capabilities.
     // - The client advertised the UI extension.
     // Otherwise (capabilities unknown) config.unknownUiCapabilityRendersApps decides. It defaults
     // to true: gating on unknown capabilities hid app tools for every client on stateless
     // deployments (W-24332896, #946).
+    //
+    // stdio registers before the handshake, so the capabilities are not known yet. There the
+    // registration is provisional: it assumes the app path, and _reconcileProvisionalRegistrations
+    // downgrades it on `notifications/initialized` once they are (see _isProvisionalRegistration).
+    const provisional = this._isProvisionalRegistration();
     const appToolsRenderable =
       mcpAppsEnabled &&
       !isKnownIncompatibleClient &&
@@ -459,15 +490,21 @@ export class WebMcpServer extends Server {
         headerOverride: this._mcpAppsRenderableOverride,
         capabilities: this.capabilities,
         knownNoUiClient: isKnownNoUiClient(this.clientId),
-        unknownDefault: config.unknownUiCapabilityRendersApps,
+        unknownDefault: provisional ? true : config.unknownUiCapabilityRendersApps,
       });
 
-    // App-only tools (`_meta.ui.visibility` exactly ['app'], e.g. confirm-delete-content) are only
-    // ever called from inside a rendered app. When no app can render for this client, nothing
-    // legitimate can call them, so leave them out instead of listing a tool the model could call.
+    // App-only tools (`_meta.ui.visibility` exactly ['app'], e.g. confirm-delete-content,
+    // record-event, get-embed-token) are only ever called from inside a rendered app. When no app
+    // can render for this client, nothing legitimate can call them, so leave them out instead of
+    // listing a tool the model could call. This also covers the known-incompatible Claude path
+    // (mcp-apps-for-claude off), which before W-25289119 still listed them as plain tools.
     if (!appToolsRenderable && isAppOnlyTool(tool)) {
       return false;
     }
+
+    // Read by the callback on every call, so a provisional stdio registration that is downgraded
+    // at the handshake also switches its callback to the text/token flow.
+    const route: McpAppsRoute = { renderable: appToolsRenderable };
 
     const toolCallback = async (args: unknown, extra: ServerContext): Promise<CallToolResult> => {
       if (config.breakGlassDisableGlobally) {
@@ -516,20 +553,108 @@ export class WebMcpServer extends Server {
           getConfigWithOverrides({ restApiArgs: tableauRequestHandlerExtra, requestOverrides }),
         // Keep tool callback behavior aligned with the registration path: clients forced onto the
         // plain-tool fallback must receive text results even when the global MCP Apps flag is on.
-        mcpAppToolsRenderable: appToolsRenderable,
+        mcpAppToolsRenderable: route.renderable,
       };
 
       return tableauToolCallback(args, tableauRequestHandlerExtra);
     };
 
     if (appToolsRenderable && tool.app) {
-      await this._registerAppTool(tool, toolCallback);
+      const { registeredTool, appResource } = await this._registerAppTool(tool, toolCallback);
+      if (provisional) {
+        const registerPlain = await this._preparePlainRegistration(tool, toolCallback);
+        this._addProvisionalRegistration({
+          route,
+          registeredTool,
+          appResource,
+          hideWhenNotRenderable: isAppOnlyTool(tool) || !!tool.app.hideWhenUnsupported,
+          registerPlain: () => {
+            registerPlain();
+          },
+        });
+      }
     } else if (tool.app?.hideWhenUnsupported) {
       return false;
     } else {
-      await this._registerTool(tool, toolCallback);
+      const registeredTool = await this._registerTool(tool, toolCallback);
+      if (provisional && appToolsRenderable && isAppOnlyTool(tool)) {
+        this._addProvisionalRegistration({
+          route,
+          registeredTool,
+          appResource: undefined,
+          hideWhenNotRenderable: true,
+          registerPlain: () => {},
+        });
+      }
     }
     return true;
+  };
+
+  /**
+   * True on stdio before the `initialize` handshake. There tools are registered before
+   * `connect()` (index.ts, index.combined.ts), so the client's capabilities are still unknown
+   * (`initialize` always carries them, so after the handshake they are defined).
+   * HTTP always builds a server per request or session with whatever the request carried, so it
+   * never takes this path. A provisional registration takes the app path whenever every other
+   * signal allows it, so the handshake can only ever downgrade it (never upgrade), and the
+   * `UNKNOWN_UI_CAPABILITY_RENDERS_APPS` default does not apply: an `initialize` always carries
+   * capabilities.
+   */
+  private _isProvisionalRegistration = (): boolean =>
+    getConfig().transport === 'stdio' && this.capabilities === undefined;
+
+  private _addProvisionalRegistration = (registration: ProvisionalAppRegistration): void => {
+    this._provisionalAppRegistrations.push(registration);
+    if (this._reconcileHookInstalled) {
+      return;
+    }
+    this._reconcileHookInstalled = true;
+    // Chain, don't replace: the combined bundle shares one SDK server with DesktopMcpServer.
+    const sdkServer = this.mcpServer.server;
+    const previous = sdkServer.oninitialized;
+    sdkServer.oninitialized = () => {
+      previous?.();
+      this._reconcileProvisionalRegistrations();
+    };
+  };
+
+  /**
+   * Runs on `notifications/initialized`, when the client's capabilities are known. If the client
+   * can't render MCP Apps, moves every provisional app registration to the plain path (or drops it
+   * when it is app-only or `hideWhenUnsupported`), removes its app resource, and switches its
+   * callback to the text/token flow. The SDK then sends `notifications/tools/list_changed`.
+   *
+   * Synchronous on purpose: the SDK dispatches each incoming message on its own microtask in
+   * arrival order, so this finishes before any `tools/list` or `tools/call` sent after the
+   * `initialized` notification is handled.
+   */
+  private _reconcileProvisionalRegistrations = (): void => {
+    const registrations = this._provisionalAppRegistrations.splice(0);
+    if (registrations.length === 0) {
+      return;
+    }
+    const renderable = resolveMcpAppsRenderable({
+      headerOverride: this._mcpAppsRenderableOverride,
+      capabilities: this.capabilities,
+      knownNoUiClient: isKnownNoUiClient(this.clientId),
+      unknownDefault: getConfig().unknownUiCapabilityRendersApps,
+    });
+    if (renderable) {
+      return;
+    }
+    for (const registration of registrations) {
+      registration.route.renderable = false;
+      registration.registeredTool.remove();
+      registration.appResource?.remove();
+      if (!registration.hideWhenNotRenderable) {
+        registration.registerPlain();
+      }
+    }
+    log({
+      message: `Client did not advertise MCP Apps UI support; moved ${registrations.length} app tool(s) to the text flow`,
+      level: 'info',
+      logger: 'mcp-apps',
+    });
   };
 
   private _collectToolsToRegister = async (
@@ -727,27 +852,33 @@ export class WebMcpServer extends Server {
     };
   };
 
+  /**
+   * Resolves the tool's plain registration config and returns a synchronous registrar for it, so a
+   * provisional stdio registration can be swapped to the plain path without awaiting.
+   */
+  private _preparePlainRegistration = async (
+    tool: WebTool<any>,
+    toolCallback: WebToolRegistrationCallback,
+  ): Promise<() => RegisteredTool> => {
+    const config = {
+      title: await Provider.from(tool.title),
+      description: await Provider.from(tool.description),
+      inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
+      annotations: await Provider.from(tool.annotations),
+      _meta: await Provider.from(tool.meta),
+    };
+    return () => this.mcpServer.registerTool(tool.name, config, toolCallback);
+  };
+
   private _registerTool = async (
     tool: WebTool<any>,
     toolCallback: WebToolRegistrationCallback,
-  ): Promise<void> => {
-    this.mcpServer.registerTool(
-      tool.name,
-      {
-        title: await Provider.from(tool.title),
-        description: await Provider.from(tool.description),
-        inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
-        annotations: await Provider.from(tool.annotations),
-        _meta: await Provider.from(tool.meta),
-      },
-      toolCallback,
-    );
-  };
+  ): Promise<RegisteredTool> => (await this._preparePlainRegistration(tool, toolCallback))();
 
   private _registerAppTool = async (
     tool: WebTool<any>,
     toolCallback: WebToolRegistrationCallback,
-  ): Promise<void> => {
+  ): Promise<{ registeredTool: RegisteredTool; appResource: RegisteredResource }> => {
     invariant(tool.app, `Tool ${tool.name} is an app but no app details were provided`);
 
     const { resourceUri, htmlPath } = tool.app;
@@ -755,7 +886,7 @@ export class WebMcpServer extends Server {
     // Register a tool with UI metadata. When the host calls this tool, it reads
     // `_meta.ui.resourceUri` to know which resource to fetch and render as an
     // interactive UI.
-    registerAppTool(
+    const registeredTool = registerAppTool(
       this.mcpServer,
       tool.name,
       {
@@ -778,7 +909,7 @@ export class WebMcpServer extends Server {
     // Allow configured CSP domains
     const cspDomains = config.cspAllowedDomains;
 
-    registerAppResource(
+    const appResource = registerAppResource(
       // @ts-expect-error -- ext-apps is ESM, so it types McpServer from the SDK's .d.mts while this
       // CommonJS project gets the .d.cts; the two ResourceTemplate classes don't match.
       this.mcpServer,
@@ -815,5 +946,12 @@ export class WebMcpServer extends Server {
         };
       },
     );
+
+    // ext-apps types these against the SDK's .d.mts (see the @ts-expect-error above); the runtime
+    // objects are the same RegisteredTool/RegisteredResource.
+    return {
+      registeredTool: registeredTool as unknown as RegisteredTool,
+      appResource: appResource as unknown as RegisteredResource,
+    };
   };
 }

@@ -2587,6 +2587,13 @@ describe('server', () => {
       const KNOWN_NO_UI_CLIENT_ID = 'https://cli.example.com/oauth/client-metadata.json';
       const DCR_CLIENT_ID = '3f0c9a2e-7b1d-4c8e-9a51-2d6f0e8b7c43';
 
+      // The header and client_id signals only exist on HTTP. stdio is covered against the real SDK
+      // handshake in server.web.stdio-ui.sdk.test.ts.
+      beforeEach(() => {
+        vi.stubEnv('TRANSPORT', 'http');
+        vi.stubEnv('DANGEROUSLY_DISABLE_OAUTH', 'true');
+      });
+
       function createMockAppOnlyTool(): WebTool<any> {
         const { app: _app, ...base } = createMockAppTool({
           name: 'confirm-delete-content',
