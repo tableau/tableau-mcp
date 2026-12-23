@@ -80,7 +80,7 @@ export const webToolGroupNames = [
   'knowledge',
   'data-apps',
   'tableau-agent',
-  'multi-target',
+  'multi-server-site-selection',
 ] as const;
 export type WebToolGroupName = (typeof webToolGroupNames)[number];
 
@@ -139,7 +139,7 @@ export const webToolGroups = {
   knowledge: ['query-knowledge-context', 'inspect-knowledge-context', 'manage-knowledge-context'],
   'data-apps': ['scaffold-data-app'],
   'tableau-agent': ['tableau-agent-start-conversation', 'tableau-agent-ask'],
-  'multi-target': ['list-servers'],
+  'multi-server-site-selection': ['list-servers'],
 } as const satisfies Record<WebToolGroupName, Array<WebToolName>>;
 
 export function isWebToolName(value: unknown): value is WebToolName {
