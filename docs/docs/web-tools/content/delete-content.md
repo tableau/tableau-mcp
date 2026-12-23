@@ -223,8 +223,10 @@ panel**, the model-driven `confirm: true` path is **closed** entirely — deleti
 gesture in that panel. A flag-on client that cannot render the panel (registered as a plain tool)
 falls back to the readable text preview flow described above, so it never receives an unrenderable
 app-card payload. A client counts as unable to render the panel if it is a known-incompatible
-client, or if it sent its capabilities without the MCP Apps UI extension
-(`io.modelcontextprotocol/ui`), as Claude Code CLI does.
+client, if it sent its capabilities without the MCP Apps UI extension
+(`io.modelcontextprotocol/ui`), as Claude Code CLI does, or if it sends the
+[`MCP_APPS_RENDERABLE=false`](../../configuration/mcp-config/request-overrides.md#mcp_apps_renderable)
+request override. For such a client the app-only `confirm-delete-content` tool is not listed.
 :::
 
 ## Batch expiry

@@ -176,6 +176,63 @@ Overrides the maximum number of stale-content rows the `query-admin-insights` to
 | `restricted` | Override value must be a valid integer in the range `1`–`10000`. |
 | `unrestricted` | Override value must be a valid integer in the range `1`–`10000`. |
 
+### `MCP_APPS_RENDERABLE`
+
+Tells the server that this client can't render [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
+panels. Use it when the [`mcp-apps`](../../developers/feature-flags.md) feature flag is on and your
+client shows no approval panel for tools such as
+[`delete-content`](../../web-tools/content/delete-content.md) or
+[`update-cloud-extract-refresh-task`](../../web-tools/tasks/update-cloud-extract-refresh-task.md),
+so every `confirm: true` is rejected. Claude Code CLI on a server with
+[`DISABLE_SESSION_MANAGEMENT`](env-vars.md#disable_session_management) set to `true` is one such
+client: on that server only the `initialize` request carries client capabilities, so the server
+can't see that the client has no MCP Apps support.
+
+With `MCP_APPS_RENDERABLE=false`, the client gets plain tools, and these tools return a text preview
+with a confirmation token. The assistant must show the change to you and get your approval in the
+chat before it calls the tool again with `confirm: true`. App-only tools, such as
+`confirm-delete-content`, are not listed.
+
+This override differs from the others on this page:
+
+- It is downgrade-only. Only the exact value `false` has an effect. Any other value, including
+  `true`, is ignored, so a header can never route a client into a panel it can't show.
+- It does not need an [`ALLOWED_REQUEST_OVERRIDES`](#allowed_request_overrides) entry, and it has no
+  restriction type. It only selects the flow the server already uses when `mcp-apps` is off.
+- It is read when the server is built for a request: on every request when
+  `DISABLE_SESSION_MANAGEMENT` is `true`, and on the `initialize` request otherwise. Send it on every
+  request.
+
+:::info
+
+Example Claude Code `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "tableau": {
+      "type": "http",
+      "url": "https://<your-tableau-mcp-host>/tableau-mcp",
+      "headers": {
+        "X-Tableau-MCP-Config": "MCP_APPS_RENDERABLE=false"
+      }
+    }
+  }
+}
+```
+
+Or from the command line:
+
+```
+claude mcp add --transport http tableau https://<your-tableau-mcp-host>/tableau-mcp \
+  --header "X-Tableau-MCP-Config: MCP_APPS_RENDERABLE=false"
+```
+
+To combine it with other request overrides, join them with `&`, for example
+`MCP_APPS_RENDERABLE=false&MAX_RESULT_LIMIT=50`.
+
+:::
+
 ## Override Hierarchy
 
 Request overrides are applied on top of site overrides and environment variables in the following order of precedence (highest to lowest):

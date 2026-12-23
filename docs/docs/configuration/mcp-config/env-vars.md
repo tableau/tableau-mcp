@@ -375,6 +375,25 @@ information about the client's identity, capabilities, and protocol version comp
 
 <hr />
 
+## `UNKNOWN_UI_CAPABILITY_RENDERS_APPS`
+
+What the server assumes when it can't tell whether a client renders
+[MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) panels. Applies only when the
+[`mcp-apps`](../../developers/feature-flags.md) feature flag is on. The server can't tell when
+[`DISABLE_SESSION_MANAGEMENT`](#disable_session_management) is `true` and the client uses the
+2025 protocol: only the `initialize` request carries client capabilities.
+
+- Default: `true`
+- When `true`, such a client gets MCP Apps tools and approval panels.
+- When `false`, such a client gets plain tools, and tools that ask for approval use a text preview
+  with a confirmation token.
+- Only affects clients the server knows nothing about. A client that advertises the MCP Apps UI
+  extension still gets panels, and a client that sends its capabilities without it, or sends the
+  [`MCP_APPS_RENDERABLE=false`](request-overrides.md#mcp_apps_renderable) request override, still
+  gets plain tools.
+
+<hr />
+
 ## `TABLEAU_SERVER_VERSION_CHECK_INTERVAL_IN_HOURS`
 
 Some tools may have behavior or arguments that depend on the Tableau Server or Cloud version the MCP
