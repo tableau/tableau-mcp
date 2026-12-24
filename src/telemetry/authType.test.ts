@@ -32,6 +32,18 @@ const passthroughAuthInfo: TableauAuthInfo = {
 };
 
 describe('getAuthTypeForTelemetry', () => {
+  it('reports external JWT authentication without including credentials', () => {
+    expect(
+      getAuthTypeForTelemetry(configWithAuth('oauth'), {
+        type: 'ExternalJwt',
+        raw: 'secret-idp-token',
+        username: 'user@example.com',
+        server: 'https://my-tableau.example.com',
+        siteName: 'my-site',
+      }),
+    ).toBe('external-idp-jwt');
+  });
+
   it("returns 'unknown' for an unrecognized config.auth with no tableauAuthInfo", () => {
     // Server-level modes leave tableauAuthInfo undefined, so 'unknown' only comes from an
     // unrecognized config.auth. The AuthType union can't express that, so cast to hit the default.
