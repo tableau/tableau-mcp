@@ -5,6 +5,7 @@ import * as loggerModule from '../../../logging/logger.js';
 import { WebMcpServer } from '../../../server.web.js';
 import invariant from '../../../utils/invariant.js';
 import { Provider } from '../../../utils/provider.js';
+import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import { getCabuAskTool } from './cabuAsk.js';
 import { decodeConversationToken, encodeConversationToken } from './cabuConversationToken.js';
@@ -362,6 +363,29 @@ describe('cabuAskTool', () => {
     expect(result.content[0].text).toContain('WAII_NO_DATA');
   });
 
+  it.each([
+    [
+      'a stream error event',
+      { status: 'error', error: { error_code: 'WORKBOOK_RLS_BLOCKED_ERROR' } },
+    ],
+    [
+      'a response_complete error_code',
+      {
+        status: 'complete',
+        responseComplete: { node: 'response', error_code: 'WORKBOOK_RLS_BLOCKED_ERROR' },
+      },
+    ],
+  ])('maps a row-level security block in %s to a clear error', async (_, streamResult) => {
+    mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-1' });
+    mocks.mockStreamUtterance.mockResolvedValue(streamResult);
+
+    const result = await getToolResult({ conversationToken: VALID_TOKEN, question: 'q' });
+
+    expect(result.isError).toBe(true);
+    invariant(result.content[0].type === 'text');
+    expect(result.content[0].text).toContain('row-level security');
+  });
+
   it('returns an error, not an empty success, when a complete stream carries no answer', async () => {
     mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-1' });
     mocks.mockStreamUtterance.mockResolvedValue({ status: 'complete' });
@@ -542,6 +566,77 @@ describe('cabuAskTool', () => {
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain('workbookDatasourceId');
       expect(mocks.mockAskUtterance).not.toHaveBeenCalled();
+    });
+
+    describe('marked as an embedded data source', () => {
+      const embeddedLuid = '33333333-3333-3333-3333-333333333333';
+      const embeddedToken = (
+        fields: Partial<Parameters<typeof encodeConversationToken>[0]>,
+      ): string =>
+        tokenWith({
+          embeddedDatasource: true,
+          workbookLuid,
+          datasources: [{ datasourceLuid: embeddedLuid, vdsDatasourceLuid: embeddedLuid }],
+          ...fields,
+        });
+
+      beforeEach(() => {
+        mocks.mockQueryWorkbookConnections.mockResolvedValue([
+          { id: 'connection-1', datasource: { id: embeddedLuid, name: 'GDP by County' } },
+        ]);
+      });
+
+      it('asks, checking access through the workbook and never querying the datasource', async () => {
+        const spy = vi.spyOn(resourceAccessChecker, 'isDatasourceAllowed');
+        try {
+          const result = await getToolResult({
+            conversationToken: embeddedToken({}),
+            question: 'q',
+          });
+
+          expect(result.isError).toBe(false);
+          expect(spy).toHaveBeenCalledWith(
+            expect.objectContaining({
+              datasourceLuid: embeddedLuid,
+              workbookLuid,
+              supportsWorkbookLuid: true,
+            }),
+          );
+          expect(mocks.mockQueryDatasource).not.toHaveBeenCalled();
+          expect(mocks.mockAskUtterance).toHaveBeenCalled();
+        } finally {
+          spy.mockRestore();
+        }
+      });
+
+      it('rejects a token with no workbookLuid', async () => {
+        const result = await getToolResult({
+          conversationToken: embeddedToken({ workbookLuid: undefined }),
+          question: 'q',
+        });
+
+        expect(result.isError).toBe(true);
+        expect(mocks.mockAskUtterance).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [
+          'datasourceLuid',
+          [{ datasourceLuid: 'not-a-connection', vdsDatasourceLuid: embeddedLuid }],
+        ],
+        [
+          'vdsDatasourceLuid',
+          [{ datasourceLuid: embeddedLuid, vdsDatasourceLuid: 'not-a-connection' }],
+        ],
+      ])('rejects a %s that is not one of the workbook connections', async (_, datasources) => {
+        const result = await getToolResult({
+          conversationToken: embeddedToken({ datasources }),
+          question: 'q',
+        });
+
+        expect(result.isError).toBe(true);
+        expect(mocks.mockAskUtterance).not.toHaveBeenCalled();
+      });
     });
 
     it('rejects a token whose workbook is outside tool-scoping', async () => {

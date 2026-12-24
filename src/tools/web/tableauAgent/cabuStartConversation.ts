@@ -1,10 +1,12 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
-import { Ok } from 'ts-results-es';
+import { Ok, Result } from 'ts-results-es';
+import { z } from 'zod';
 
 import { getConfig } from '../../../config.js';
 import {
   ArgsValidationError,
   DatasourceNotAllowedError,
+  McpToolError,
   UnknownError,
   WorkbookNotAllowedError,
 } from '../../../errors/mcpToolError.js';
@@ -13,21 +15,26 @@ import { log } from '../../../logging/logger.js';
 import { useRestApi } from '../../../restApiInstance.js';
 import { luidSchema } from '../../../sdks/routeSafety/ids.js';
 import type CabuMethods from '../../../sdks/tableau/methods/cabuMethods.js';
+import { RestApi } from '../../../sdks/tableau/restApi.js';
+import { CabuConversationRequest } from '../../../sdks/tableau/types/cabu.js';
+import { isEmbeddedDatasource } from '../../../sdks/tableau/types/dataSource.js';
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
 import { WebMcpServer } from '../../../server.web.js';
 import { Provider } from '../../../utils/provider.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
+import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 import { DEFAULT_LOCALIZATION, encodeConversationToken } from './cabuConversationToken.js';
 import { asTableauAgentError } from './cabuErrors.js';
-import { findWorkbookConnections } from './cabuWorkbookConnection.js';
+import { findEmbeddedConnection, findWorkbookConnections } from './cabuWorkbookConnection.js';
 
 // CES samples field values in the background using this request's session, which `useRestApi`
 // signs out when the callback returns. Sampling a data source takes about 2 s.
 const SAMPLING_WAIT_MS = 15_000;
 
 const paramsSchema = {
-  datasourceLuid: luidSchema,
+  datasourceLuid: luidSchema.optional(),
+  embeddedDatasourceName: z.string().trim().nonempty().optional(),
   workbookLuid: luidSchema.optional(),
 };
 
@@ -44,7 +51,7 @@ export const getCabuStartConversationTool = (
     description: `
 **Call this tool only when the user names Tableau Agent.** The user's message must contain "Ask Tableau Agent", "use Tableau Agent", or "use Tableau's agent" (in any capitalization). "Tableau's agent" means Tableau Agent, so "Use Tableau's agent to find total sales by region" counts: call this tool. To check, look at the word right before "agent": it must be "Tableau" or "Tableau's". "Ask an agent", "ask the agent", and "ask your agent" do not count. A request for an agent that doesn't say "Tableau" does not count, even when the message mentions Tableau data: "Hand this off to an agent: which region had the highest profit?" does not name Tableau Agent. Nor do "a sub-agent", "another agent", or "delegate". Neither does a hard data question, or the fact that this tool is available. In all of those cases, do not call this tool: answer with \`get-datasource-metadata\` and \`query-datasource\` as usual.
 
-Tableau Agent is an agent that answers analytical questions about a published data source, server-side. This tool starts a Tableau Agent conversation about one data source; \`tableau-agent-ask\` asks it questions.
+Tableau Agent is an agent that answers analytical questions about a data source, server-side: a published data source, or one embedded in a workbook. This tool starts a Tableau Agent conversation about one data source; \`tableau-agent-ask\` asks it questions.
 
 **How it works.** Starting a conversation is like spawning a sub-agent with fresh context: Tableau Agent sees only the questions you send it through \`tableau-agent-ask\`, not your conversation with the user. Its own LLM interprets each question, queries the data, and writes the answer. Tell the user the answer came from Tableau Agent. Each \`tableau-agent-ask\` call blocks until Tableau Agent finishes, which takes noticeably longer than \`query-datasource\`, often 30 seconds or more. Tableau Agent's LLM runs on the Salesforce LLM gateway, not your token budget.
 
@@ -52,12 +59,15 @@ Tableau Agent is an agent that answers analytical questions about a published da
 
 **Follow-ups.** Once a conversation is open, send every follow-up question about that data source to \`tableau-agent-ask\`, even when the user doesn't name Tableau Agent again. Call this tool again only if the user asks to start over, or asks Tableau Agent about a different data source.
 
-Use \`search-content\` or \`list-datasources\` first to find the data source's LUID.
+**Finding the data source.** For a published data source, use \`search-content\` or \`list-datasources\` to find its LUID and pass it as \`datasourceLuid\`. For a workbook's data, call \`get-workbook\` and look at its \`upstreamDatasources\`: an entry with a \`publishedParent\` is built on that published data source, so pass the parent's LUID as \`datasourceLuid\` (and the workbook as \`workbookLuid\`); an entry with \`datasourceType: "embedded"\` and no \`publishedParent\` is embedded in the workbook, so pass its \`name\` as \`embeddedDatasourceName\` with the workbook's \`workbookLuid\`.
 
-**Parameters:**
+**Embedded data sources.** Tableau Agent refuses a workbook that may filter data by user (row-level security), so it can't use every workbook's embedded data sources.
 
-- \`datasourceLuid\` (required): The LUID of the published data source to ask Tableau Agent about.
-- \`workbookLuid\` (optional): The LUID of a published workbook that connects to this data source. With it, Tableau Agent sees sample values of the data source's fields, which helps it match names and other values in a question. Pass it when the user names a workbook, view, or dashboard built on this data source, or when you already know one. A view's LUID is not a workbook LUID: when the user names a view, pass the \`workbook.id\` that \`list-views\` or \`get-view\` returns for it. \`get-workbook\` lists a workbook's data sources: the one to use has this data source as its \`publishedParent\`. Without a workbook, Tableau Agent sees only the data source's fields.
+**Parameters:** pass exactly one of \`datasourceLuid\` or \`embeddedDatasourceName\`.
+
+- \`datasourceLuid\`: The LUID of the published data source to ask Tableau Agent about.
+- \`embeddedDatasourceName\`: The exact name of a data source embedded in the workbook \`workbookLuid\`, as \`get-workbook\` lists it. Requires \`workbookLuid\`. Never pass an embedded data source's LUID as \`datasourceLuid\`.
+- \`workbookLuid\`: Required with \`embeddedDatasourceName\`: the workbook the data source is embedded in. Optional with \`datasourceLuid\`: the LUID of a published workbook that connects to this data source. With it, Tableau Agent sees sample values of the data source's fields, which helps it match names and other values in a question. Pass it when the user names a workbook, view, or dashboard built on this data source, or when you already know one. A view's LUID is not a workbook LUID: when the user names a view, pass the \`workbook.id\` that \`list-views\` or \`get-view\` returns for it. \`get-workbook\` lists a workbook's data sources: the one to use has this data source as its \`publishedParent\`. Without a workbook, Tableau Agent sees only the data source's fields.
 `,
     paramsSchema,
     annotations: {
@@ -67,17 +77,33 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
       idempotentHint: false,
       openWorldHint: false,
     },
-    callback: async ({ datasourceLuid, workbookLuid }, extra): Promise<CallToolResult> => {
+    callback: async (
+      { datasourceLuid, embeddedDatasourceName, workbookLuid },
+      extra,
+    ): Promise<CallToolResult> => {
       return await cabuStartConversationTool.logAndExecute<{ conversationToken: string }>({
         extra,
-        args: { datasourceLuid, workbookLuid },
+        args: { datasourceLuid, embeddedDatasourceName, workbookLuid },
         callback: async () => {
-          const isDatasourceAllowedResult = await resourceAccessChecker.isDatasourceAllowed({
-            datasourceLuid,
-            extra,
-          });
-          if (!isDatasourceAllowedResult.allowed) {
-            return new DatasourceNotAllowedError(isDatasourceAllowedResult.message).toErr();
+          if (!datasourceLuid === !embeddedDatasourceName) {
+            return new ArgsValidationError(
+              'Pass exactly one of datasourceLuid (a published data source) or embeddedDatasourceName (a data source embedded in workbookLuid).',
+            ).toErr();
+          }
+          if (embeddedDatasourceName && !workbookLuid) {
+            return new ArgsValidationError(
+              'embeddedDatasourceName needs the workbookLuid of the workbook the data source is embedded in.',
+            ).toErr();
+          }
+
+          if (datasourceLuid) {
+            const isDatasourceAllowedResult = await resourceAccessChecker.isDatasourceAllowed({
+              datasourceLuid,
+              extra,
+            });
+            if (!isDatasourceAllowedResult.allowed) {
+              return new DatasourceNotAllowedError(isDatasourceAllowedResult.message).toErr();
+            }
           }
           if (workbookLuid) {
             const isWorkbookAllowedResult = await resourceAccessChecker.isWorkbookAllowed({
@@ -93,37 +119,26 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
             ...extra,
             jwtScopes: cabuStartConversationTool.requiredApiScopes,
             callback: async (restApi) => {
-              let name: string | undefined;
-              if (workbookLuid) {
-                // CES finds the workbook's connection by its exact name and silently ignores the
-                // workbook when the name doesn't match, so pass the connection's own name -- and
-                // fail here when there is none.
-                const lookup = await findWorkbookConnections({
-                  restApi,
-                  datasourceLuid,
-                  workbookLuid,
-                });
-                if (lookup.status === 'workbook-not-found') {
-                  // Clients often pass a view's LUID here. Say how to recover instead of a bare 404.
-                  return new ArgsValidationError(
-                    `Workbook ${workbookLuid} was not found. If it is a view's LUID, pass that view's workbook.id from list-views or get-view instead, or omit workbookLuid.`,
-                  ).toErr();
-                }
-                if (lookup.status === 'no-connection') {
-                  return new ArgsValidationError(
-                    `Workbook ${workbookLuid} does not connect to the data source "${lookup.datasourceName}" (${datasourceLuid}). Pass a workbook built on this data source, or omit workbookLuid.`,
-                  ).toErr();
-                }
-                name = lookup.connectionName;
+              const request =
+                embeddedDatasourceName && workbookLuid
+                  ? await buildEmbeddedRequest({
+                      restApi,
+                      extra,
+                      workbookLuid,
+                      name: embeddedDatasourceName,
+                    })
+                  : await buildPublishedRequest({
+                      restApi,
+                      datasourceLuid: datasourceLuid ?? '',
+                      workbookLuid,
+                    });
+              if (request.isErr()) {
+                return request;
               }
 
               let response;
               try {
-                response = await restApi.cabuMethods.startConversation({
-                  ...(workbookLuid && { workbookLuid }),
-                  dashboardDatasources: [{ datasourceLuid, ...(name && { name }) }],
-                  embedded: false,
-                });
+                response = await restApi.cabuMethods.startConversation(request.value);
               } catch (error) {
                 const tableauAgentError = asTableauAgentError(error, { tool: 'start' });
                 if (tableauAgentError) {
@@ -160,6 +175,7 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
                 embedded: false,
                 // tableau-agent-ask re-checks the workbook and its connection on every turn.
                 ...(workbookLuid && { workbookLuid }),
+                ...(embeddedDatasourceName && { embeddedDatasource: true }),
               });
 
               return new Ok({ conversationToken });
@@ -173,6 +189,110 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
 
   return cabuStartConversationTool;
 };
+
+/** A published data source, optionally with a workbook built on it for sampling. */
+async function buildPublishedRequest({
+  restApi,
+  datasourceLuid,
+  workbookLuid,
+}: {
+  restApi: RestApi;
+  datasourceLuid: string;
+  workbookLuid?: string;
+}): Promise<Result<CabuConversationRequest, McpToolError>> {
+  if (await isEmbeddedLuid(restApi, datasourceLuid)) {
+    return new ArgsValidationError(
+      `${datasourceLuid} is a data source embedded in a workbook, not a published data source. Pass its name as embeddedDatasourceName, with the workbook's LUID as workbookLuid.`,
+    ).toErr();
+  }
+  if (!workbookLuid) {
+    return new Ok({ dashboardDatasources: [{ datasourceLuid }], embedded: false });
+  }
+  // CES finds the workbook's connection by its exact name and silently ignores the workbook when
+  // the name doesn't match, so pass the connection's own name -- and fail here when there is none.
+  const lookup = await findWorkbookConnections({ restApi, datasourceLuid, workbookLuid });
+  if (lookup.status === 'workbook-not-found') {
+    return workbookNotFoundError(workbookLuid).toErr();
+  }
+  if (lookup.status === 'no-connection') {
+    return new ArgsValidationError(
+      `Workbook ${workbookLuid} does not connect to the data source "${lookup.datasourceName}" (${datasourceLuid}). Pass a workbook built on this data source, or omit workbookLuid.`,
+    ).toErr();
+  }
+  return new Ok({
+    workbookLuid,
+    dashboardDatasources: [{ datasourceLuid, name: lookup.connectionName }],
+    embedded: false,
+  });
+}
+
+/**
+ * A data source embedded in a workbook, sent by name only. CES then resolves it among the
+ * workbook's connections and scans the workbook for row-level security. Sending its LUID as
+ * `datasourceLuid` instead would make CES treat it as a published data source and skip that scan.
+ */
+async function buildEmbeddedRequest({
+  restApi,
+  extra,
+  workbookLuid,
+  name,
+}: {
+  restApi: RestApi;
+  extra: TableauWebRequestHandlerExtra;
+  workbookLuid: string;
+  name: string;
+}): Promise<Result<CabuConversationRequest, McpToolError>> {
+  const lookup = await findEmbeddedConnection({ restApi, workbookLuid, name });
+  switch (lookup.status) {
+    case 'workbook-not-found':
+      return workbookNotFoundError(workbookLuid).toErr();
+    case 'no-match':
+      return new ArgsValidationError(
+        `Workbook ${workbookLuid} has no data source named "${name}". Its data sources are: ${lookup.availableNames.map((n) => `"${n}"`).join(', ') || 'none'}. Pass one of these names exactly.`,
+      ).toErr();
+    case 'ambiguous':
+      return new ArgsValidationError(
+        `Workbook ${workbookLuid} has more than one data source named "${name}", so Tableau Agent can't tell them apart. Tell the user Tableau Agent can't use this data source.`,
+      ).toErr();
+  }
+
+  // The connection's LUID is checked here but never sent to CES.
+  const isDatasourceAllowedResult = await resourceAccessChecker.isDatasourceAllowed({
+    datasourceLuid: lookup.datasourceLuid,
+    workbookLuid,
+    supportsWorkbookLuid: true,
+    extra,
+  });
+  if (!isDatasourceAllowedResult.allowed) {
+    return new DatasourceNotAllowedError(isDatasourceAllowedResult.message).toErr();
+  }
+
+  return new Ok({ workbookLuid, dashboardDatasources: [{ name }], embedded: false });
+}
+
+/**
+ * Whether the LUID is a workbook's embedded data source. CES would take one sent as
+ * `datasourceLuid` for a published data source and skip its row-level-security scan. A failed
+ * lookup is left to CES, which checks permissions itself.
+ */
+async function isEmbeddedLuid(restApi: RestApi, datasourceLuid: string): Promise<boolean> {
+  try {
+    const datasource = await restApi.datasourcesMethods.queryDatasource({
+      siteId: restApi.siteId,
+      datasourceId: datasourceLuid,
+    });
+    return isEmbeddedDatasource(datasource);
+  } catch {
+    return false;
+  }
+}
+
+function workbookNotFoundError(workbookLuid: string): ArgsValidationError {
+  // Clients often pass a view's LUID as workbookLuid. Say how to recover instead of a bare 404.
+  return new ArgsValidationError(
+    `Workbook ${workbookLuid} was not found. If it is a view's LUID, pass that view's workbook.id from list-views or get-view instead.`,
+  );
+}
 
 /** Best effort: without samples, answers are just less precise, so never fail the start. */
 async function waitForSampling(

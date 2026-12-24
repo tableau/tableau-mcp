@@ -25,6 +25,10 @@ const conversationTokenFieldsSchema = z.object({
   embedded: z.boolean().optional(),
   // Not sent to CES: lets tableau-agent-ask re-check the workbook behind `vdsDatasourceLuid`.
   workbookLuid: z.string().optional(),
+  // Not sent to CES: the conversation is about a data source embedded in `workbookLuid`, so each
+  // `datasourceLuid` is that workbook's connection, not a published data source. Unrelated to
+  // CES's `embedded`, which is about the client UI.
+  embeddedDatasource: z.boolean().optional(),
   parentLuid: z.string().optional(),
 });
 export type ConversationTokenFields = z.infer<typeof conversationTokenFieldsSchema>;
@@ -38,12 +42,13 @@ export type DecodedConversationToken = ConversationTokenFields & {
  * keep it short. Not encrypted: not a secret.
  */
 export function encodeConversationToken(fields: ConversationTokenFields): string {
-  const { localization, embedded, ...rest } = fields;
+  const { localization, embedded, embeddedDatasource, ...rest } = fields;
   const json = JSON.stringify(
     {
       ...rest,
       ...(localization && !isDefaultLocalization(localization) && { localization }),
       ...(embedded && { embedded }),
+      ...(embeddedDatasource && { embeddedDatasource }),
     },
     (_key, value) => (value === null ? undefined : value),
   );

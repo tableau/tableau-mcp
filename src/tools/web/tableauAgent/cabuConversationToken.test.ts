@@ -52,6 +52,15 @@ describe('encodeConversationToken / decodeConversationToken', () => {
   });
 
   // Tokens issued before this change carry the defaults and use the standard alphabet.
+  it('round-trips the embedded data source marker, and leaves it out when false', () => {
+    const marked = { ...fields, workbookLuid: 'wb-luid-1', embeddedDatasource: true };
+    expect(decodeConversationToken(encodeConversationToken(marked))).toEqual(marked);
+
+    const unmarked = encodeConversationToken({ ...fields, embeddedDatasource: false });
+    expect(Buffer.from(unmarked, 'base64url').toString()).not.toContain('embeddedDatasource');
+    expect(decodeConversationToken(unmarked)).not.toHaveProperty('embeddedDatasource');
+  });
+
   it('still decodes a standard-base64 token', () => {
     const token = Buffer.from(JSON.stringify({ ...fields, scope: '?>?>' }), 'utf8').toString(
       'base64',
