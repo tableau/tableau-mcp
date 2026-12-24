@@ -11,6 +11,7 @@ import {
   knowledgeNodeSearchResponseSchema,
   knowledgeSourceNodeTypeSchema,
   knowledgeSourcesSchema,
+  knowledgeStatusSchema,
   semanticContextNodeSchema,
   semanticStatementContextSchema,
   semanticStatementInputSchema,
@@ -36,6 +37,14 @@ const listGraphsEndpoint = makeEndpoint({
   alias: 'listGraphs',
   description: "Lists the caller's site's knowledge graphs.",
   response: knowledgeGraphListSchema,
+});
+
+const getKnowledgeStatusEndpoint = makeEndpoint({
+  method: 'get',
+  path: '/status',
+  alias: 'getKnowledgeStatus',
+  description: "Gets whether Tableau Knowledge is on for the caller's site.",
+  response: knowledgeStatusSchema,
 });
 
 const searchSuggestionsEndpoint = makeEndpoint({
@@ -224,6 +233,7 @@ const deleteSemanticStatementsEndpoint = makeEndpoint({
 
 const knowledgeApi = makeApi([
   listGraphsEndpoint,
+  getKnowledgeStatusEndpoint,
   searchSuggestionsEndpoint,
   searchSourcesEndpoint,
   searchNodesEndpoint,
