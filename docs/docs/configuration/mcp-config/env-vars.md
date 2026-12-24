@@ -1228,6 +1228,13 @@ With this setting enabled, every Desktop tool not marked as read-only is limited
 that follow the MCP Apps spec then let views call only the read-only tools; the server can't enforce
 this itself. The model can still call every Desktop tool.
 
+When the worksheet preview is available, the server logs each call to a tool the view can use, at
+the `info` level. Each line includes the tool name, duration and outcome. Successful calls to
+`get-summary-data` and `show-worksheet-data` also include the returned row count. The server logs
+the session ID and row limit only when the caller supplies them, and it records a session ID that
+isn't 1 to 10 digits as `invalid`. Calls whose arguments don't match the tool's input schema are
+not logged. The server can't tell whether the model or a view made the call.
+
 <hr />
 
 ## `TABLEAU_DESKTOP_SESSION_ID`
