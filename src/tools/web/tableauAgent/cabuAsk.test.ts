@@ -160,6 +160,45 @@ describe('cabuAskTool', () => {
     );
   });
 
+  it("sends the token's businessPreferences on every turn and keeps them in the next token", async () => {
+    mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-2' });
+    mocks.mockStreamUtterance.mockResolvedValue({
+      status: 'complete',
+      responseComplete: { node: 'response', response: 'Open pipe was $2M.', chatLuid: 'chat-2' },
+    });
+    const businessPreferences =
+      '# The fiscal year starts on February 1.\n\n# Pipe means open pipeline.';
+    const token = encodeConversationToken({
+      ...decodeConversationToken(VALID_TOKEN),
+      businessPreferences,
+    });
+
+    const result = await getToolResult({ conversationToken: token, question: 'Open pipe in Q4?' });
+
+    expect(mocks.mockAskUtterance).toHaveBeenCalledWith(
+      'conversation-1',
+      expect.objectContaining({ businessPreferences }),
+      mocks.deadline,
+    );
+    invariant(result.content[0].type === 'text');
+    const parsed = JSON.parse(result.content[0].text);
+    expect(decodeConversationToken(parsed.conversationToken).businessPreferences).toBe(
+      businessPreferences,
+    );
+  });
+
+  it('sends no businessPreferences when the token has none', async () => {
+    mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-1' });
+    mocks.mockStreamUtterance.mockResolvedValue({
+      status: 'complete',
+      responseComplete: { node: 'response', response: 'ok' },
+    });
+
+    await getToolResult({ conversationToken: VALID_TOKEN, question: 'Total sales?' });
+
+    expect(mocks.mockAskUtterance.mock.calls[0][1].businessPreferences).toBeUndefined();
+  });
+
   describe('progress notifications', () => {
     beforeEach(() => {
       mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-1' });

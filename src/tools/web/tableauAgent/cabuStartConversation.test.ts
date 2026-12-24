@@ -254,6 +254,77 @@ describe('cabuStartConversationTool', () => {
     });
   });
 
+  describe('with businessPreferences', () => {
+    const datasourceLuid = '11111111-1111-1111-1111-111111111111';
+
+    beforeEach(() => {
+      mocks.mockStartConversation.mockResolvedValue({
+        conversationId: 'conversation-1',
+        scope: 'tenant-123',
+        datasources: [{ datasourceLuid }],
+      });
+    });
+
+    it('puts the trimmed preferences in the token, one per line, for tableau-agent-ask to send', async () => {
+      const result = await getToolResult({
+        datasourceLuid,
+        businessPreferences: [
+          '  The fiscal year starts on February 1. ',
+          'Pipe means open pipeline.',
+        ],
+      });
+
+      expect(result.isError).toBe(false);
+      // CES reads supplied preferences on each utterance, not when the conversation starts.
+      expect(mocks.mockStartConversation).toHaveBeenCalledWith({
+        dashboardDatasources: [{ datasourceLuid }],
+        embedded: false,
+      });
+      // CES parses them as a workbook's BusinessPreferences.md, where each preference is an H1 block.
+      expect(decodeToken(result).businessPreferences).toBe(
+        '# The fiscal year starts on February 1.\n\n# Pipe means open pipeline.',
+      );
+    });
+
+    it('leaves an empty list out of the token', async () => {
+      const result = await getToolResult({ datasourceLuid, businessPreferences: [] });
+
+      expect(result.isError).toBe(false);
+      expect(decodeToken(result)).not.toHaveProperty('businessPreferences');
+    });
+
+    it('logs how many preferences there are, not their text', async () => {
+      await getToolResult({ datasourceLuid, businessPreferences: ['secret-sounding rule'] });
+
+      const logged = JSON.stringify(vi.mocked(loggerModule.log).mock.calls);
+      expect(logged).toContain('businessPreferenceCount');
+      expect(logged).not.toContain('secret-sounding rule');
+    });
+
+    it.each([
+      ['more than 50 entries', Array.from({ length: 51 }, (_, i) => `Rule ${i}`), 'at most 50'],
+      ['more than 8000 characters', ['a'.repeat(4000), 'b'.repeat(4001)], 'at most 8000'],
+      ['an empty entry', ['Rule', '   '], 'must not be empty'],
+      ['a multi-line entry', ['Prefer fiscal year\nIt starts in February.'], 'single line'],
+    ])('rejects %s and starts no conversation', async (_, businessPreferences, message) => {
+      const result = await getToolResult({ datasourceLuid, businessPreferences });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain(message);
+      expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+    });
+
+    it('accepts exactly 50 entries and 8000 characters', async () => {
+      const result = await getToolResult({
+        datasourceLuid,
+        businessPreferences: Array.from({ length: 50 }, () => 'x'.repeat(160)),
+      });
+
+      expect(result.isError).toBe(false);
+    });
+  });
+
   it('returns a clear error when CES does not return a conversationId', async () => {
     mocks.mockStartConversation.mockResolvedValue({ scope: 'tenant-123', datasources: [] });
 
@@ -353,4 +424,9 @@ async function getToolResult(params: any): Promise<CallToolResult> {
   const tool = getCabuStartConversationTool(new WebMcpServer());
   const callback = await Provider.from(tool.callback);
   return await callback(params, getMockRequestHandlerExtra());
+}
+
+function decodeToken(result: CallToolResult): ReturnType<typeof decodeConversationToken> {
+  invariant(result.content[0].type === 'text');
+  return decodeConversationToken(JSON.parse(result.content[0].text).conversationToken);
 }

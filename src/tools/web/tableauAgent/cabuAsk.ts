@@ -132,6 +132,7 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
                 datasources: decoded.datasources,
                 parentLuid: decoded.parentLuid,
                 embedded: decoded.embedded,
+                businessPreferences: decoded.businessPreferences,
               },
               deadline,
             );
