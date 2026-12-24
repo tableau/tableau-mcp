@@ -727,6 +727,40 @@ shared with everyone and every agent that uses the Knowledge graph.
 
 <hr />
 
+## `KNOWLEDGE_TOOLS_V2_ENABLED`
+
+Builds the Tableau Knowledge tools from the tool list that Tableau Knowledge serves, instead of the
+fixed Knowledge tools. It is disabled by default.
+
+- Default: unset, which follows the `knowledge-tools-v2` feature flag (off by default)
+- Set to `true` to enable it. Any other value is treated as unset
+- Set to `false` to disable it
+- It does not stand alone: the read tools also need
+  [`KNOWLEDGE_TOOLS_ENABLED`](#knowledge_tools_enabled), and the write tools also need
+  [`KNOWLEDGE_WRITE_TOOLS_ENABLED`](#knowledge_write_tools_enabled) and the Creator site role or
+  higher
+- When enabled, registers the Tableau Knowledge tools this server version offers (for example
+  `query_graph`, `get_node`, `get_lineage`) in place of `query-knowledge-context`,
+  `inspect-knowledge-context` and `manage-knowledge-context`. They need the same
+  `tableau:mcp:knowledge:read` and `tableau:mcp:knowledge:write` scopes, and `INCLUDE_TOOLS` and
+  `EXCLUDE_TOOLS` still use the three v1 tool names
+- The tool list is cached per user for
+  [`KNOWLEDGE_TOOLS_V2_MANIFEST_CACHE_TTL_SECONDS`](#knowledge_tools_v2_manifest_cache_ttl_seconds)
+- If the Tableau Knowledge tool list can't be fetched, the last list fetched for the user in the
+  past hour is used; if there is none, the v1 Knowledge tools are registered instead
+
+<hr />
+
+## `KNOWLEDGE_TOOLS_V2_MANIFEST_CACHE_TTL_SECONDS`
+
+How long, in seconds, a user's Tableau Knowledge tool list is reused before it is fetched again.
+
+- Default: `60`
+- Set to `0` to fetch it on every request. At most `3600`; a value out of range uses the default
+- Has an effect only when [`KNOWLEDGE_TOOLS_V2_ENABLED`](#knowledge_tools_v2_enabled) is on
+
+<hr />
+
 ## `INSIGHTS_TOOLS_ENABLED`
 
 Must be exactly `true` to register the insights tools (`generate-insight-cards`). Any other value,

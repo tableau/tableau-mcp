@@ -18,6 +18,7 @@ import { getConfig } from './config.js';
 import { ServiceUnavailableError } from './errors/mcpToolError.js';
 import { isAdminToolsEnabled } from './features/adminTools.js';
 import { getFeatureGate } from './features/init.js';
+import { isKnowledgeToolsV2Enabled } from './features/knowledgeTools.js';
 import { getTableauServerInfo } from './getTableauServerInfo.js';
 import { log } from './logging/logger.js';
 import { registerPrompts } from './prompts/index.js';
@@ -37,6 +38,10 @@ import { registerSkills } from './skills/index.js';
 import { getClientDisplayName } from './telemetry/clientDisplayName.js';
 import { getRequestFields, toStandardSchema } from './tools/toolContext.js';
 import { getCurrentUserSiteRole } from './tools/web/adminGate.js';
+import {
+  getKnowledgeV2Tools,
+  REPLACED_KNOWLEDGE_V1_TOOLS,
+} from './tools/web/knowledgeV2/knowledgeV2.js';
 import {
   checkRegistrationConditions,
   getIndeterminateConditionWarning,
@@ -203,6 +208,7 @@ export function buildWebInstructions(): string {
 export class WebMcpServer extends Server {
   private readonly _loadedLazyWebToolGroups = new Set<WebToolGroupName>();
   private readonly _registeredLazyWebToolNames = new Set<WebToolName>();
+  private readonly _replacedKnowledgeV1ToolNames = new Set<string>();
 
   constructor({
     mcpServer,
@@ -247,12 +253,19 @@ export class WebMcpServer extends Server {
         this.appendInstructions(buildAdminInstructions({ includeQueryAdminInsights: true }));
       }
       this._registerLoadWebToolsTool();
+      if (await isKnowledgeToolsV2Enabled(config)) {
+        await this._registerKnowledgeV2ToolsEagerly(tableauAuthInfo, grantedScopes);
+      }
     } else {
-      const { tools, warnings, notes } = await this._collectToolsToRegister(
+      const collected = await this._collectToolsToRegister(
         tableauAuthInfo,
         RECONNECT_ADVICE,
         grantedScopes,
       );
+      const { warnings, notes } = collected;
+      const tools = (await isKnowledgeToolsV2Enabled(config))
+        ? await this._replaceKnowledgeV1Tools(collected.tools, tableauAuthInfo)
+        : collected.tools;
 
       // The admin guidance comes before any registration warnings, and only when an admin-role tool
       // is actually in this session, so the instructions never recommend a tool that was omitted.
@@ -345,7 +358,9 @@ export class WebMcpServer extends Server {
 
     const toolsToRegister = collected.tools.filter(
       (tool) =>
-        requestedToolNames.has(tool.name) && !this._registeredLazyWebToolNames.has(tool.name),
+        requestedToolNames.has(tool.name) &&
+        !this._registeredLazyWebToolNames.has(tool.name) &&
+        !this._replacedKnowledgeV1ToolNames.has(tool.name),
     );
 
     const mcpAppsEnabled = await getFeatureGate().isFeatureEnabled('mcp-apps');
@@ -378,6 +393,62 @@ export class WebMcpServer extends Server {
     groupNames.flatMap((groupName) =>
       webToolGroups[groupName].filter((toolName) => this._registeredLazyWebToolNames.has(toolName)),
     );
+
+  /**
+   * Swaps the v1 Knowledge tools that passed registration for the TK tools of the same groups, so the
+   * TK tools get the same flag, list, role, scope and site checks. Keeps v1 if the manifest fails.
+   */
+  private _replaceKnowledgeV1Tools = async (
+    tools: Array<WebTool<any>>,
+    tableauAuthInfo?: TableauAuthInfo,
+  ): Promise<Array<WebTool<any>>> => {
+    const allowedGroups = new Set(
+      tools.map((tool) => tool.name).filter((name) => REPLACED_KNOWLEDGE_V1_TOOLS.has(name)),
+    );
+    if (allowedGroups.size === 0) return tools;
+    try {
+      const { tools: v2Tools, instructions } = await getKnowledgeV2Tools(
+        this,
+        tableauAuthInfo,
+        allowedGroups,
+      );
+      if (v2Tools.length > 0) {
+        this.appendInstructions(instructions);
+      }
+      return [...tools.filter((tool) => !allowedGroups.has(tool.name)), ...v2Tools];
+    } catch (error) {
+      log({
+        message: `[swallowed] knowledge v2 manifest failed, keeping the v1 Knowledge tools: ${getExceptionMessage(error)}`,
+        level: 'warning',
+        logger: 'knowledge-v2',
+      });
+      return tools;
+    }
+  };
+
+  /** combined-lean registers the TK tools at startup; their v1 groups then stay out of load-web-tools. */
+  private _registerKnowledgeV2ToolsEagerly = async (
+    tableauAuthInfo?: TableauAuthInfo,
+    grantedScopes?: ReadonlyArray<string>,
+  ): Promise<void> => {
+    const { tools } = await this._collectToolsToRegister(
+      tableauAuthInfo,
+      RECONNECT_ADVICE,
+      grantedScopes,
+      REPLACED_KNOWLEDGE_V1_TOOLS,
+    );
+    const mcpAppsEnabled = await getFeatureGate().isFeatureEnabled('mcp-apps');
+    const replaced = await this._replaceKnowledgeV1Tools(tools, tableauAuthInfo);
+    const keptNames = new Set(replaced.map((tool) => tool.name));
+    for (const tool of tools) {
+      if (!keptNames.has(tool.name)) this._replacedKnowledgeV1ToolNames.add(tool.name);
+    }
+    for (const tool of replaced) {
+      if (!REPLACED_KNOWLEDGE_V1_TOOLS.has(tool.name)) {
+        await this._registerWebTool(tool, mcpAppsEnabled);
+      }
+    }
+  };
 
   private _registerLoadWebToolsTool = (): void => {
     this.mcpServer.registerTool(
@@ -490,6 +561,7 @@ export class WebMcpServer extends Server {
     tableauAuthInfo?: TableauAuthInfo,
     retryAdvice: string = RECONNECT_ADVICE,
     grantedScopes?: ReadonlyArray<string>,
+    onlyToolNames?: ReadonlySet<string>,
   ): Promise<CollectedTools> => {
     const config = getConfig();
     const warnings: CollectedMessage[] = [];
@@ -553,6 +625,7 @@ export class WebMcpServer extends Server {
     const toolsToRegister: typeof allTools = [];
     for (const tool of allTools) {
       if (await Provider.from(tool.disabled)) continue;
+      if (onlyToolNames && !onlyToolNames.has(tool.name)) continue;
       // Combined registers Desktop's scaffold-data-app on this same server. Standalone web keeps its own.
       if (!this.ownsMcpServer && tool.name === 'scaffold-data-app') continue;
       if (includeTools.length > 0 && !includeTools.includes(tool.name)) continue;

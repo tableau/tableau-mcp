@@ -7,6 +7,7 @@
   "flow-write-tools": true,
   "knowledge-tools": false,
   "knowledge-write-tools": false,
+  "knowledge-tools-v2": false,
   "view-file-mode": false,
   "view-data-file-mode": false,
   "workbook-file-mode": true,

@@ -37,6 +37,7 @@ import { toStandardSchema } from './tools/toolContext.js';
 import { getInspectKnowledgeContextTool } from './tools/web/knowledge/inspectKnowledgeContext.js';
 import { getManageKnowledgeContextTool } from './tools/web/knowledge/manageKnowledgeContext.js';
 import { getQueryKnowledgeContextTool } from './tools/web/knowledge/queryKnowledgeContext.js';
+import { OFFERED_KNOWLEDGE_TOOLS } from './tools/web/knowledgeV2/offeredKnowledgeTools.js';
 import { getQueryDatasourceTool } from './tools/web/queryDatasource/queryDatasource.js';
 import { REGISTRATION_CONDITION_API_SCOPES } from './tools/web/registrationConditions.js';
 import { WebTool } from './tools/web/tool.js';
@@ -119,6 +120,13 @@ vi.mock('./tools/web/registrationConditions.js', async (importOriginal) => {
 
 // Auto-mock the telemetry logger so the registration-time warning is captured as a spy call.
 vi.mock('./logging/logger.js');
+
+const knowledgeV2Mocks = vi.hoisted(() => ({ getKnowledgeV2Tools: vi.fn() }));
+vi.mock('./tools/web/knowledgeV2/knowledgeV2.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./tools/web/knowledgeV2/knowledgeV2.js')>();
+  knowledgeV2Mocks.getKnowledgeV2Tools.mockImplementation(actual.getKnowledgeV2Tools);
+  return { ...actual, getKnowledgeV2Tools: knowledgeV2Mocks.getKnowledgeV2Tools };
+});
 
 // The v2 context a registered tool callback receives.
 function getMockServerContext(): ServerContext {
@@ -1427,6 +1435,41 @@ describe('server', () => {
     ]);
   });
 
+  it('registers the v2 Knowledge tools on the combined-lean shared stateful path', async () => {
+    vi.stubEnv('TOOL_PROFILE', 'combined-lean');
+    vi.stubEnv('KNOWLEDGE_TOOLS_V2_ENABLED', 'true');
+    vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+    knowledgeV2Mocks.getKnowledgeV2Tools.mockResolvedValueOnce({
+      tools: [
+        {
+          name: 'get_node',
+          title: 'get_node',
+          description: 'get_node',
+          paramsSchema: {},
+          annotations: { title: 'get_node' },
+          callback: vi.fn(),
+        },
+      ],
+      instructions: '',
+    });
+    const server = getServer({ shared: true });
+    vi.spyOn(webToolFactories, 'map')
+      .mockReturnValueOnce([getQueryKnowledgeContextTool(server)])
+      .mockReturnValueOnce([getQueryKnowledgeContextTool(server)]);
+
+    await server.registerTools();
+
+    expect(knowledgeV2Mocks.getKnowledgeV2Tools).toHaveBeenCalledTimes(1);
+    expect(knowledgeV2Mocks.getKnowledgeV2Tools.mock.calls[0][2]).toEqual(
+      new Set(['query-knowledge-context']),
+    );
+
+    await server.loadWebTools('knowledge');
+    const registered = vi.mocked(server.mcpServer.registerTool).mock.calls.map((call) => call[0]);
+    expect(registered).toContain('get_node');
+    expect(registered).not.toContain('query-knowledge-context');
+  });
+
   describe('combined-lean group loading', () => {
     const contentTool = (): WebTool<any> =>
       ({ ...createMockAdminTool(), name: 'delete-content' }) as WebTool<any>;
@@ -2084,7 +2127,9 @@ describe('server', () => {
     const knowledgeFlag = (readFlag: boolean, writeFlag: boolean) => (name: string) =>
       (name === 'knowledge-tools' && readFlag) || (name === 'knowledge-write-tools' && writeFlag);
 
-    async function registerKnowledgeTools(): Promise<{
+    async function registerKnowledgeTools(
+      getOtherTools: (server: WebMcpServer) => Array<WebTool<any>> = () => [],
+    ): Promise<{
       server: WebMcpServer;
       registered: string[];
     }> {
@@ -2093,6 +2138,7 @@ describe('server', () => {
         getQueryKnowledgeContextTool(server),
         getInspectKnowledgeContextTool(server),
         getManageKnowledgeContextTool(server),
+        ...getOtherTools(server),
       ]);
       await server.registerTools();
       const registered: string[] = vi
@@ -2146,6 +2192,112 @@ describe('server', () => {
       const { registered } = await registerKnowledgeTools();
 
       expect(registered).toEqual([]);
+    });
+
+    // Stands in for the TK manifest: one tool per offered name in each allowed v1 group.
+    function mockKnowledgeV2Tools(): void {
+      knowledgeV2Mocks.getKnowledgeV2Tools.mockImplementationOnce(
+        async (_server, _authInfo, allowedGroups: ReadonlySet<string>) => ({
+          tools: Object.entries(OFFERED_KNOWLEDGE_TOOLS)
+            .filter(([, { group }]) => allowedGroups.has(group))
+            .map(([name]) => ({
+              name,
+              title: name,
+              description: name,
+              paramsSchema: {},
+              annotations: { title: name },
+              callback: vi.fn(),
+            })),
+          instructions: 'Use the Knowledge tools.',
+        }),
+      );
+    }
+
+    function enableKnowledgeV2(): void {
+      vi.stubEnv('KNOWLEDGE_TOOLS_V2_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(knowledgeFlag(true, true));
+    }
+
+    it('registers the v2 Knowledge tools instead of v1 when KNOWLEDGE_TOOLS_V2_ENABLED=true', async () => {
+      enableKnowledgeV2();
+      mockKnowledgeV2Tools();
+
+      const { server, registered } = await registerKnowledgeTools();
+
+      expect(registered).toEqual(Object.keys(OFFERED_KNOWLEDGE_TOOLS));
+      expect(getInstructions(server)).toContain('Use the Knowledge tools.');
+    });
+
+    it('registers no v1 Knowledge tool when the knowledge-tools-v2 flag is on and KNOWLEDGE_TOOLS_V2_ENABLED is unset', async () => {
+      enableKnowledgeV2();
+      mockKnowledgeV2Tools();
+      vi.stubEnv('KNOWLEDGE_TOOLS_V2_ENABLED', undefined);
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation(
+        (name: string) => name === 'knowledge-tools-v2' || knowledgeFlag(true, true)(name),
+      );
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(registered.filter((name) => knowledgeToolNames.includes(name))).toEqual([]);
+    });
+
+    it('registers no v2 Knowledge tool and gets no manifest when the v1 read tools are off', async () => {
+      enableKnowledgeV2();
+      vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'false');
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(registered).toEqual([]);
+      expect(knowledgeV2Mocks.getKnowledgeV2Tools).not.toHaveBeenCalled();
+    });
+
+    it('registers no v2 write tool when the v1 write tools are off', async () => {
+      enableKnowledgeV2();
+      mockKnowledgeV2Tools();
+      vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'false');
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(registered).not.toContain('create_semantic_statements');
+      expect(registered).toContain('get_node');
+    });
+
+    it('registers no v2 write tool for a Viewer', async () => {
+      enableKnowledgeV2();
+      mockKnowledgeV2Tools();
+      mocks.mockGetCurrentUserSiteRole.mockResolvedValue(SiteRole.VIEWER);
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(registered).toContain('get_node');
+      expect(registered).not.toContain('create_semantic_statements');
+      expect(registered).not.toContain('delete_semantic_statements');
+    });
+
+    it('gets no manifest when the site lacks Knowledge', async () => {
+      enableKnowledgeV2();
+      mocks.mockCheckRegistrationConditions.mockResolvedValue({
+        registrationConditionsMet: false,
+        failingCondition: 'RequiresKnowledge',
+      });
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(registered).toEqual([]);
+      expect(knowledgeV2Mocks.getKnowledgeV2Tools).not.toHaveBeenCalled();
+    });
+
+    it('keeps the v1 Knowledge tools when the manifest fetch fails', async () => {
+      enableKnowledgeV2();
+      knowledgeV2Mocks.getKnowledgeV2Tools.mockRejectedValueOnce(new Error('TK is down'));
+
+      const { registered } = await registerKnowledgeTools((server) => [
+        getQueryDatasourceTool(server, testProductVersion),
+      ]);
+
+      expect(registered).toEqual([...knowledgeToolNames, 'query-datasource']);
     });
 
     it('checks Knowledge availability when enabled by the environment with all feature flags disabled', async () => {

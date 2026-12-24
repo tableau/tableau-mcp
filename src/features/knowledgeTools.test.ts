@@ -1,4 +1,8 @@
-import { isKnowledgeToolsEnabled, isKnowledgeWriteToolsEnabled } from './knowledgeTools.js';
+import {
+  isKnowledgeToolsEnabled,
+  isKnowledgeToolsV2Enabled,
+  isKnowledgeWriteToolsEnabled,
+} from './knowledgeTools.js';
 
 const mocks = vi.hoisted(() => ({
   mockIsFeatureEnabled: vi.fn(),
@@ -80,4 +84,23 @@ describe('isKnowledgeWriteToolsEnabled', () => {
 
     expect(mocks.mockIsFeatureEnabled).toHaveBeenCalledWith('knowledge-write-tools');
   });
+});
+
+describe('isKnowledgeToolsV2Enabled', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(cases)(
+    'KNOWLEDGE_TOOLS_V2_ENABLED=$env, knowledge-tools-v2 flag=$flag → $expected',
+    async ({ env, flag, expected }) => {
+      mocks.mockIsFeatureEnabled.mockImplementation(
+        async (name: string) => name === 'knowledge-tools-v2' && flag,
+      );
+
+      await expect(isKnowledgeToolsV2Enabled({ knowledgeToolsV2Enabled: env })).resolves.toBe(
+        expected,
+      );
+    },
+  );
 });

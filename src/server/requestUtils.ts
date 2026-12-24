@@ -2,6 +2,10 @@ import { CallToolRequestSchema } from '@modelcontextprotocol/core';
 import type { Request } from 'express';
 
 import { isRequestOverridableVariable } from '../overridableConfig.js';
+import {
+  isOfferedKnowledgeTool,
+  KnowledgeToolName,
+} from '../tools/web/knowledgeV2/offeredKnowledgeTools.js';
 import { isWebToolName, WebToolName } from '../tools/web/toolName.js';
 
 export const X_TABLEAU_MCP_CONFIG_HEADER = 'x-tableau-mcp-config';
@@ -48,12 +52,14 @@ export function getRequestOverridesFromHeader(
 /**
  * Extract tool name from a JSON-RPC request body.
  */
-export function getToolNameFromRequestBody(body: unknown): WebToolName | undefined {
+export function getToolNameFromRequestBody(
+  body: unknown,
+): WebToolName | KnowledgeToolName | undefined {
   const callToolRequestResult = CallToolRequestSchema.safeParse(body);
 
   if (callToolRequestResult.success) {
     const { name } = callToolRequestResult.data.params;
-    if (isWebToolName(name)) {
+    if (isWebToolName(name) || isOfferedKnowledgeTool(name)) {
       return name;
     }
   }

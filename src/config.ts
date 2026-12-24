@@ -108,6 +108,8 @@ export class Config extends BaseConfig {
   flowReadToolsEnabled: boolean | undefined;
   flowWriteToolsEnabled: boolean | undefined;
   knowledgeToolsEnabled: boolean | undefined;
+  knowledgeToolsV2Enabled: boolean | undefined;
+  knowledgeToolsV2ManifestCacheTtlSeconds: number;
   knowledgeWriteToolsEnabled: boolean | undefined;
   tableauAgentToolsEnabled: boolean | undefined;
   insightsToolsEnabled: boolean;
@@ -195,6 +197,8 @@ export class Config extends BaseConfig {
       FLOW_READ_TOOLS_ENABLED: flowReadToolsEnabled,
       FLOW_WRITE_TOOLS_ENABLED: flowWriteToolsEnabled,
       KNOWLEDGE_TOOLS_ENABLED: knowledgeToolsEnabled,
+      KNOWLEDGE_TOOLS_V2_ENABLED: knowledgeToolsV2Enabled,
+      KNOWLEDGE_TOOLS_V2_MANIFEST_CACHE_TTL_SECONDS: knowledgeToolsV2ManifestCacheTtlSeconds,
       KNOWLEDGE_WRITE_TOOLS_ENABLED: knowledgeWriteToolsEnabled,
       TABLEAU_AGENT_TOOLS_ENABLED: tableauAgentToolsEnabled,
       INSIGHTS_TOOLS_ENABLED: insightsToolsEnabled,
@@ -429,6 +433,15 @@ export class Config extends BaseConfig {
     this.flowReadToolsEnabled = parseOptionalBoolean(flowReadToolsEnabled);
     this.flowWriteToolsEnabled = parseOptionalBoolean(flowWriteToolsEnabled);
     this.knowledgeToolsEnabled = parseOptionalBoolean(knowledgeToolsEnabled);
+    this.knowledgeToolsV2Enabled = parseOptionalBoolean(knowledgeToolsV2Enabled);
+    this.knowledgeToolsV2ManifestCacheTtlSeconds = parseNumber(
+      knowledgeToolsV2ManifestCacheTtlSeconds,
+      {
+        defaultValue: 60,
+        minValue: 0,
+        maxValue: 60 * 60,
+      },
+    );
     this.knowledgeWriteToolsEnabled = parseOptionalBoolean(knowledgeWriteToolsEnabled);
     // Tableau Agent tools also need the tableau-agent-tools flag: TABLEAU_AGENT_TOOLS_ENABLED can
     // only turn them off. See isTableauAgentToolsEnabled.

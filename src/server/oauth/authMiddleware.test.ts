@@ -949,6 +949,22 @@ describe('subset-mode regression guards (G6)', () => {
     expect(scopeList).toContain(MCP_SITE_SETTINGS_READ_SCOPE); // a held scope, preserved
   });
 
+  it('checks a Knowledge v2 write tool against the scopes of its v1 group', async () => {
+    const readGrant = [
+      ...getRequiredMcpScopesForTool('query-knowledge-context'),
+      ...getRequiredApiScopesForTool('query-knowledge-context'),
+      MANDATORY_SCOPE,
+    ];
+
+    const read = await drive(readGrant, callBody('get_node'));
+    expect(read.next).toHaveBeenCalledOnce();
+
+    const { res, next } = await drive(readGrant, callBody('create_semantic_statements'));
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(403);
+    expect(res.body.error_description).toContain('tableau:mcp:knowledge:write');
+  });
+
   it('names the mandatory scope once when the tool also requires it', async () => {
     // list-users carries the site-settings scope in its own API scopes, so a token without it is
     // missing it both per-tool and as the mandatory scope.

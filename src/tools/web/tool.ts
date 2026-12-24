@@ -16,6 +16,7 @@ import {
   getRequiredApiScopesForTool,
   getRequiredMcpScopesForTool,
   McpScope,
+  ScopedToolName,
   TableauApiScope,
 } from '../../server/oauth/scopes.js';
 import { getAuthTypeForTelemetry } from '../../telemetry/authType.js';
@@ -183,9 +184,11 @@ export class WebTool<Args extends undefined | ToolParamsSchema = undefined> exte
   }: WebToolParams<Args>) {
     super({ server, name, description, paramsSchema, annotations, callback, disabled });
 
-    this.requiredApiScopes = getRequiredApiScopesForTool(name as WebToolName);
-    this.requiredMcpScopes = getRequiredMcpScopesForTool(name as WebToolName);
-    this.requiredConditionApiScopes = Array.from(getConditionApiScopesForTool(name as WebToolName));
+    this.requiredApiScopes = getRequiredApiScopesForTool(name as ScopedToolName);
+    this.requiredMcpScopes = getRequiredMcpScopesForTool(name as ScopedToolName);
+    this.requiredConditionApiScopes = Array.from(
+      getConditionApiScopesForTool(name as ScopedToolName),
+    );
     this.minRequiredRole = minRequiredRole;
     this.registrationConditions = registrationConditions ?? [];
     this.app = app;
