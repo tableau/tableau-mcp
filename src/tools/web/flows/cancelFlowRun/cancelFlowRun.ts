@@ -13,6 +13,7 @@ import { WebMcpServer } from '../../../../server.web.js';
 import { Provider } from '../../../../utils/provider.js';
 import { SignedConfirmation } from '../../_lib/signedConfirmation.js';
 import { WebTool } from '../../tool.js';
+import { auditFlowMutation } from '../flowMutationAudit.js';
 import { mapCancelFlowRunError } from '../flowWriteErrors.js';
 
 const MIN_CANCEL_FLOW_RUN_REST_VERSION = '3.10';
@@ -75,6 +76,13 @@ export const getCancelFlowRunTool = (server: WebMcpServer): WebTool<typeof param
       openWorldHint: false,
     },
     callback: async ({ flowRunId, confirm, confirmationToken }, extra): Promise<CallToolResult> => {
+      const audit = auditFlowMutation<CancelFlowRunResult>({
+        tool: 'cancel-flow-run',
+        targetId: flowRunId,
+        extra,
+        confirm,
+        confirmationToken,
+      });
       return await cancelFlowRunTool.logAndExecute<CancelFlowRunResult>({
         extra,
         args: {
@@ -82,7 +90,7 @@ export const getCancelFlowRunTool = (server: WebMcpServer): WebTool<typeof param
           ...(confirm === undefined ? {} : { confirm }),
           ...(confirmationToken ? { confirmationToken: '<redacted>' } : {}),
         },
-        callback: async () => {
+        callback: audit(async ({ trackConfirmation, markMutationStarted }) => {
           if (!RestApi.versionIsAtLeast(MIN_CANCEL_FLOW_RUN_REST_VERSION)) {
             return new McpToolError({
               type: 'cancel-flow-run-version-unsupported',
@@ -123,6 +131,7 @@ export const getCancelFlowRunTool = (server: WebMcpServer): WebTool<typeof param
                     tail: ' before requesting cancellation).',
                   },
                 });
+                trackConfirmation(confirmation.evidence);
                 const caller = { restApi, userLuid: extra.getUserLuid() };
 
                 if (!confirm) {
@@ -133,12 +142,13 @@ export const getCancelFlowRunTool = (server: WebMcpServer): WebTool<typeof param
                   );
                 }
 
-                await confirmation.confirmAndRun(caller, confirmationToken, () =>
-                  restApi.flowsMethods.cancelFlowRun({
+                await confirmation.confirmAndRun(caller, confirmationToken, () => {
+                  markMutationStarted();
+                  return restApi.flowsMethods.cancelFlowRun({
                     siteId: restApi.siteId,
                     flowRunId,
-                  }),
-                );
+                  });
+                });
                 return {
                   mcp: {
                     cancelStatus:
@@ -152,7 +162,7 @@ export const getCancelFlowRunTool = (server: WebMcpServer): WebTool<typeof param
           } catch (error) {
             return mapCancelFlowRunError(error).toErr();
           }
-        },
+        }),
         constrainSuccessResult: (result) => ({ type: 'success', result }),
       });
     },
