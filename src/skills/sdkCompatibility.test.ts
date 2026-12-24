@@ -31,6 +31,8 @@ describe.each(['legacy', 'modern'] as const)('%s SDK connection', (mode) => {
       resetSkillRegistry();
       const manifest = Buffer.from(`---\nname: example\ndescription: ${yaml}\n---\nBody\n`);
       const binary = Buffer.from([0, 255, 128, 42]);
+      const python = Buffer.from('# café\nprint(1)\n');
+      const invalidPython = Buffer.from([0xff, 0xfe, 0x61]);
       vi.mocked(fetchSkillFiles).mockResolvedValue([
         {
           directoryName: 'example',
@@ -38,6 +40,9 @@ describe.each(['legacy', 'modern'] as const)('%s SDK connection', (mode) => {
             ['SKILL.md', manifest],
             ['references/café #1?%.md', Buffer.from('Reference')],
             ['assets/data.bin', binary],
+            ['scripts/helper.py', python],
+            ['scripts/UPPER.PY', python],
+            ['scripts/invalid.py', invalidPython],
             ['references/report:@[v1],;=+$&.md', Buffer.from('Reserved punctuation')],
           ]),
         },
@@ -92,8 +97,13 @@ describe.each(['legacy', 'modern'] as const)('%s SDK connection', (mode) => {
         if (mode === 'modern') expect(listing).toMatchObject({ ttlMs: 0, cacheScope: 'public' });
         const entry = listing.skills[0];
         if (entry.resources === 'dynamic') throw new Error('Expected a hashed file snapshot');
-        expect(entry.resources.map(({ uri }) => uri)).toContain(
-          'skill://example/references/report:@[v1],;=+$&.md',
+        expect(entry.resources.map(({ uri }) => uri)).toEqual(
+          expect.arrayContaining([
+            'skill://example/references/report:@[v1],;=+$&.md',
+            'skill://example/scripts/helper.py',
+            'skill://example/scripts/UPPER.PY',
+            'skill://example/scripts/invalid.py',
+          ]),
         );
         expect((await skills.get(entry.uri)).skill).toEqual(entry);
         const read = await skills.read(entry);
@@ -111,6 +121,21 @@ describe.each(['legacy', 'modern'] as const)('%s SDK connection', (mode) => {
           const file = await skills.read(entry, resource.uri);
           expect(file.verified).toBe(true);
           if (resource.uri.endsWith('data.bin')) expect(Buffer.from(file.bytes)).toEqual(binary);
+          if (/helper\.py$|UPPER\.PY$/.test(resource.uri)) {
+            const content = (await client.readResource({ uri: resource.uri })).contents[0];
+            expect(content).toMatchObject({ mimeType: 'text/x-python', text: python.toString() });
+            expect(content).not.toHaveProperty('blob');
+            expect(Buffer.from(file.bytes)).toEqual(python);
+          }
+          if (resource.uri.endsWith('invalid.py')) {
+            const content = (await client.readResource({ uri: resource.uri })).contents[0];
+            expect(content).toMatchObject({
+              mimeType: 'text/x-python',
+              blob: invalidPython.toString('base64'),
+            });
+            expect(content).not.toHaveProperty('text');
+            expect(Buffer.from(file.bytes)).toEqual(invalidPython);
+          }
         }
       } finally {
         await client.close();
