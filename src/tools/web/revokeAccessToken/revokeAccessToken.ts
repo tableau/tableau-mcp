@@ -52,7 +52,7 @@ This tool requires no input — it operates on the token already associated with
       idempotentHint: true,
       openWorldHint: false,
     },
-    disabled: config.auth !== 'oauth',
+    disabled: config.auth !== 'oauth' || !!config.oauth.external,
     callback: async (_args, extra): Promise<CallToolResult> => {
       return revokeAccessTokenTool.logAndExecute<string>({
         extra,
