@@ -485,11 +485,11 @@ describe('initialize with optional post-publish permission disclosure', () => {
   );
 });
 
-describe('external authorization server token scopes', () => {
+describe.each(['direct-trust', 'oauth'] as const)('external token scopes (%s)', (auth) => {
   beforeEach(() => {
     vi.unstubAllEnvs();
     stubDefaultEnvVars();
-    vi.stubEnv('AUTH', 'direct-trust');
+    vi.stubEnv('AUTH', auth);
     vi.stubEnv('JWT_SUB_CLAIM', '{OAUTH_USERNAME}');
     vi.stubEnv('CONNECTED_APP_CLIENT_ID', 'connected-app-client-id');
     vi.stubEnv('CONNECTED_APP_SECRET_ID', 'connected-app-secret-id');
@@ -548,7 +548,7 @@ describe('external authorization server token scopes', () => {
       if (authorized) {
         expect(next).toHaveBeenCalledOnce();
         expect(req.auth?.extra).toMatchObject({
-          type: 'X-Tableau-Auth',
+          type: auth === 'oauth' ? 'ExternalJwt' : 'X-Tableau-Auth',
           username: 'jdoe@example.com',
         });
         expect(res.statusCode).toBeUndefined();

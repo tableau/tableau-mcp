@@ -20,11 +20,11 @@ describe('Config', () => {
     expect(() => new Config()).toThrow('The environment variable SERVER is not set');
   });
 
-  it('should accept HTTP URLs for SERVER', () => {
-    vi.stubEnv('SERVER', 'http://foo.com');
+  it.each(['http://foo.com', 'HTTPS://foo.com'])('accepts %s for SERVER', (server) => {
+    vi.stubEnv('SERVER', server);
 
     const config = new Config();
-    expect(config.server).toBe('http://foo.com');
+    expect(config.server).toBe(server);
   });
 
   it('should throw error when SERVER is not HTTP/HTTPS', () => {
@@ -1059,7 +1059,8 @@ describe('Config', () => {
 
       const enableError =
         'OAUTH_EXTERNAL_* variables require OAUTH_ISSUER to be set and OAUTH_EMBEDDED_AUTHZ_SERVER to be "false"';
-      const authError = 'When OAUTH_EXTERNAL_DISCOVERY="true" is set, AUTH must be "direct-trust"';
+      const authError =
+        'When OAUTH_EXTERNAL_DISCOVERY="true" is set, AUTH must be "direct-trust" or "oauth"';
       const requireDiscoveryError =
         'OAUTH_EXTERNAL_* variables require OAUTH_EXTERNAL_DISCOVERY to be "true"';
 
@@ -1168,15 +1169,66 @@ describe('Config', () => {
       });
 
       it.each([
-        ['"oauth"', 'oauth'],
         ['"uat"', 'uat'],
         ['"pat"', 'pat'],
-        ['unset (defaults to "oauth")', undefined],
       ])('throws when AUTH is %s', (_, auth) => {
         stubExternalEnvVars();
         vi.stubEnv('AUTH', auth);
 
         expect(() => new Config()).toThrow(authError);
+      });
+
+      describe('JWT sign-in with AUTH=oauth', () => {
+        beforeEach(() => {
+          stubExternalEnvVars();
+          vi.stubEnv('AUTH', 'oauth');
+          vi.stubEnv('JWT_SUB_CLAIM', undefined);
+          vi.stubEnv('CONNECTED_APP_CLIENT_ID', undefined);
+          vi.stubEnv('CONNECTED_APP_SECRET_ID', undefined);
+          vi.stubEnv('CONNECTED_APP_SECRET_VALUE', undefined);
+        });
+
+        it('requires SERVER for external OAuth', () => {
+          vi.stubEnv('SERVER', undefined);
+
+          expect(() => new Config()).toThrow('The environment variable SERVER is not set');
+        });
+
+        it('rejects passthrough combined with external OAuth at initialization', () => {
+          vi.stubEnv('ENABLE_PASSTHROUGH_AUTH', 'true');
+
+          expect(() => new Config()).toThrow(
+            'ENABLE_PASSTHROUGH_AUTH cannot be "true" with external OAuth authentication',
+          );
+        });
+
+        it.each(['tableau', 'tableau/', 'https://mcp.example.com, tableau:site-luid'])(
+          'rejects Tableau audiences in OAUTH_GLOBAL_RESOURCE_URIS=%s',
+          (audiences) => {
+            vi.stubEnv('OAUTH_GLOBAL_RESOURCE_URIS', audiences);
+
+            expect(() => new Config()).toThrow(
+              'OAUTH_GLOBAL_RESOURCE_URIS cannot include "tableau" or values starting with "tableau:" when using external OAuth',
+            );
+          },
+        );
+
+        it('allows MCP-specific global audiences with external OAuth', () => {
+          vi.stubEnv('OAUTH_GLOBAL_RESOURCE_URIS', 'https://mcp.example.com, tableau-mcp-client');
+
+          expect(new Config().oauth.globalResourceUris).toEqual([
+            'https://mcp.example.com',
+            'tableau-mcp-client',
+          ]);
+        });
+
+        it('accepts external OAuth without Direct Trust signing material', () => {
+          const config = new Config();
+
+          expect(config.auth).toBe('oauth');
+          expect(config.oauth.external?.discovery).toBe(true);
+          expect(config.connectedAppSecretValue).toBe('');
+        });
       });
 
       it('throws when JWT_SUB_CLAIM does not contain {OAUTH_USERNAME} for direct-trust', () => {

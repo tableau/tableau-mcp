@@ -511,10 +511,17 @@ export class Config extends BaseConfig {
       if (!this.oauth.issuer) {
         throw new Error('When AUTH is "oauth", OAUTH_ISSUER must be set');
       }
-    } else {
-      invariant(server, 'The environment variable SERVER is not set');
-      validateServer(server);
+
+      if (this.oauth.external && this.enablePassthroughAuth) {
+        throw new Error(
+          'ENABLE_PASSTHROUGH_AUTH cannot be "true" with external OAuth authentication',
+        );
+      }
     }
+
+    // The web runtime fetches server info before any OAuth token is available.
+    invariant(server, 'The environment variable SERVER is not set');
+    validateServer(server);
 
     if (this.oauth.enabled) {
       if (this.oauth.embeddedAuthzServer) {
@@ -591,15 +598,11 @@ export class Config extends BaseConfig {
       }
     }
 
-    this.server = server ?? '';
+    this.server = server;
 
     // Configure CSP domains with serverOrigin in defaults
-    const serverOrigin = this.server ? new URL(this.server).origin : '';
-    const defaultDomains = [
-      'https://*.online.tableau.com',
-      'https://*.tableau.com',
-      ...(serverOrigin ? [serverOrigin] : []),
-    ];
+    const serverOrigin = new URL(this.server).origin;
+    const defaultDomains = ['https://*.online.tableau.com', 'https://*.tableau.com', serverOrigin];
     const customDomains = cspAllowedDomains
       ? cspAllowedDomains.split(',').map((d) => d.trim())
       : [];
@@ -632,7 +635,7 @@ function parseOptionalBoolean(value: string | undefined): boolean | undefined {
 }
 
 function validateServer(server: string): void {
-  if (!['https://', 'http://'].find((prefix) => server.startsWith(prefix))) {
+  if (!/^https?:\/\//i.test(server)) {
     throw new Error(
       `The environment variable SERVER must start with "http://" or "https://": ${server}`,
     );
@@ -650,7 +653,7 @@ function validateServer(server: string): void {
 
 function validateOAuthExternal({
   auth,
-  oauth: { enabled, embeddedAuthzServer, issuer },
+  oauth: { enabled, embeddedAuthzServer, issuer, globalResourceUris },
   external: { discovery },
   usernameTemplate,
 }: {
@@ -678,11 +681,23 @@ function validateOAuthExternal({
     );
   }
 
-  if (auth !== 'direct-trust') {
-    throw new Error('When OAUTH_EXTERNAL_DISCOVERY="true" is set, AUTH must be "direct-trust"');
+  if (auth !== 'direct-trust' && auth !== 'oauth') {
+    throw new Error(
+      'When OAUTH_EXTERNAL_DISCOVERY="true" is set, AUTH must be "direct-trust" or "oauth"',
+    );
   }
 
-  if (!usernameTemplate?.includes('{OAUTH_USERNAME}')) {
+  // The forwarded JWT must target MCP independently of Tableau. Audience matching ignores trailing slashes.
+  if (
+    auth === 'oauth' &&
+    globalResourceUris.some((uri) => /^tableau\/*$/.test(uri) || uri.startsWith('tableau:'))
+  ) {
+    throw new Error(
+      'OAUTH_GLOBAL_RESOURCE_URIS cannot include "tableau" or values starting with "tableau:" when using external OAuth',
+    );
+  }
+
+  if (auth === 'direct-trust' && !usernameTemplate?.includes('{OAUTH_USERNAME}')) {
     throw new Error(
       'When OAUTH_EXTERNAL_* is set and AUTH is "direct-trust", JWT_SUB_CLAIM must contain {OAUTH_USERNAME}',
     );

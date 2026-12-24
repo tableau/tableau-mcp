@@ -708,10 +708,12 @@ const toolScopeMap: Record<
   'tableau-agent-start-conversation': {
     mcp: ['tableau:mcp:tableau_agent:ask'],
     api: new Set(['tableau:views:embed_authoring', ...RESOURCE_ACCESS_CHECKER_REQUIRED_API_SCOPES]),
+    conditionApiScopes: new Set(REGISTRATION_CONDITION_API_SCOPES.RequiresTableauAgent),
   },
   'tableau-agent-ask': {
     mcp: ['tableau:mcp:tableau_agent:ask'],
     api: new Set(['tableau:views:embed_authoring', ...RESOURCE_ACCESS_CHECKER_REQUIRED_API_SCOPES]),
+    conditionApiScopes: new Set(REGISTRATION_CONDITION_API_SCOPES.RequiresTableauAgent),
   },
 };
 
