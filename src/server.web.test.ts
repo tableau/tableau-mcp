@@ -189,7 +189,7 @@ describe('server', () => {
     name?: WebToolName;
   }): WebTool<any> {
     return {
-      name: opts?.name ?? ('mock-app-tool' as WebToolName),
+      name: opts?.name ?? 'render-interactive-viz',
       server: {} as any,
       title: 'Test App Tool',
       description: 'Test App Tool',
@@ -236,6 +236,11 @@ describe('server', () => {
           description: await Provider.from(tool.description),
           inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
           annotations: await Provider.from(tool.annotations),
+          _meta: {
+            ...(await Provider.from(tool.meta)),
+            iconKey: expect.any(String),
+            utterance: { defaultKind: expect.any(String), bodyTypes: [expect.any(String)] },
+          },
         },
         expect.any(Function),
       );
@@ -1115,6 +1120,11 @@ describe('server', () => {
         description: await Provider.from(tool.description),
         inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
         annotations: await Provider.from(tool.annotations),
+        _meta: {
+          ...(await Provider.from(tool.meta)),
+          iconKey: expect.any(String),
+          utterance: { defaultKind: expect.any(String), bodyTypes: [expect.any(String)] },
+        },
       },
       expect.any(Function),
     );
@@ -1146,6 +1156,11 @@ describe('server', () => {
             description: await Provider.from(tool.description),
             inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
             annotations: await Provider.from(tool.annotations),
+            _meta: {
+              ...(await Provider.from(tool.meta)),
+              iconKey: expect.any(String),
+              utterance: { defaultKind: expect.any(String), bodyTypes: [expect.any(String)] },
+            },
           },
           expect.any(Function),
         );
@@ -1202,7 +1217,7 @@ describe('server', () => {
 
     expect(mocks.mockRegisterAppTool).toHaveBeenCalledWith(
       server.mcpServer,
-      'mock-app-tool',
+      'render-interactive-viz',
       {
         title: 'Test App Tool',
         description: 'Test App Tool',
@@ -1215,6 +1230,8 @@ describe('server', () => {
           openWorldHint: false,
         },
         _meta: {
+          iconKey: 'worksheet',
+          utterance: { defaultKind: 'result', bodyTypes: ['text'] },
           ui: {
             resourceUri: 'tableau://app/test',
           },
@@ -1226,7 +1243,7 @@ describe('server', () => {
     // Assert registerAppResource was called with correct options (no _meta in options)
     expect(mocks.mockRegisterAppResource).toHaveBeenCalledWith(
       server.mcpServer,
-      'mock-app-tool',
+      'render-interactive-viz',
       'tableau://app/test',
       {
         mimeType: expect.any(String),
@@ -1356,7 +1373,8 @@ describe('server', () => {
               .mocked(server.mcpServer.registerTool)
               .mock.calls.find((call) => call[0] === 'delete-content')?.[2];
       invariant(registeredCallback);
-      await registeredCallback({}, getMockServerContext());
+      const response = await registeredCallback({}, getMockServerContext());
+      expect(response._meta.iconKey).toBe('edit');
 
       expect(mockAppTool.callback).toHaveBeenCalledWith(
         {},
@@ -1560,6 +1578,25 @@ describe('server', () => {
       expect(result.status).toBe('loaded');
       expect(result.warnings).toBeUndefined();
       expect(result.notes).toBeUndefined();
+    });
+
+    it('marks the loader and the tools it registers', async () => {
+      const server = await setup();
+      const calls = vi.mocked(server.mcpServer.registerTool).mock.calls;
+      const [, definition, callback] = calls[0];
+      expect(definition._meta).toEqual({
+        iconKey: 'tool',
+        utterance: { defaultKind: 'result', bodyTypes: ['text'] },
+      });
+      const result = await (callback as WebToolRegistrationCallback)(
+        { group: 'datasource' },
+        getMockServerContext(),
+      );
+      expect(result._meta?.iconKey).toBe('tool');
+      expect(calls.find(([name]) => name === 'query-datasource')?.[1]._meta).toEqual({
+        iconKey: 'dataTable',
+        utterance: { defaultKind: 'result', bodyTypes: ['table'] },
+      });
     });
 
     it('describes every group and tool in the load-web-tools description', async () => {
@@ -2295,7 +2332,7 @@ describe('server', () => {
 
     // Should register as standard tool, not app tool
     expect(server.mcpServer.registerTool).toHaveBeenCalledWith(
-      'mock-app-tool',
+      'render-interactive-viz',
       {
         title: 'Test App Tool',
         description: 'Test App Tool',
@@ -2306,6 +2343,10 @@ describe('server', () => {
           destructiveHint: false,
           idempotentHint: true,
           openWorldHint: false,
+        },
+        _meta: {
+          iconKey: 'worksheet',
+          utterance: { defaultKind: 'result', bodyTypes: ['text'] },
         },
       },
       expect.any(Function),
@@ -2326,7 +2367,7 @@ describe('server', () => {
     await server.registerTools();
 
     expect(server.mcpServer.registerTool).toHaveBeenCalledWith(
-      'mock-app-tool',
+      'render-interactive-viz',
       expect.any(Object),
       expect.any(Function),
     );
@@ -2350,7 +2391,7 @@ describe('server', () => {
     await server.registerTools();
 
     expect(server.mcpServer.registerTool).toHaveBeenCalledWith(
-      'mock-app-tool',
+      'render-interactive-viz',
       expect.any(Object),
       expect.any(Function),
     );
@@ -2372,7 +2413,7 @@ describe('server', () => {
 
     expect(mocks.mockRegisterAppTool).toHaveBeenCalledWith(
       server.mcpServer,
-      'mock-app-tool',
+      'render-interactive-viz',
       expect.any(Object),
       expect.any(Function),
     );
@@ -2392,7 +2433,7 @@ describe('server', () => {
 
     expect(mocks.mockRegisterAppTool).toHaveBeenCalledWith(
       server.mcpServer,
-      'mock-app-tool',
+      'render-interactive-viz',
       expect.anything(),
       expect.any(Function),
     );
@@ -2414,7 +2455,7 @@ describe('server', () => {
     await server.registerTools();
 
     expect(server.mcpServer.registerTool).not.toHaveBeenCalledWith(
-      'mock-app-tool',
+      'render-interactive-viz',
       expect.anything(),
       expect.anything(),
     );
@@ -2434,13 +2475,13 @@ describe('server', () => {
 
     expect(mocks.mockRegisterAppTool).toHaveBeenCalledWith(
       server.mcpServer,
-      'mock-app-tool',
+      'render-interactive-viz',
       expect.any(Object),
       expect.any(Function),
     );
     expect(mocks.mockRegisterAppResource).toHaveBeenCalled();
     expect(server.mcpServer.registerTool).not.toHaveBeenCalledWith(
-      'mock-app-tool',
+      'render-interactive-viz',
       expect.anything(),
       expect.anything(),
     );

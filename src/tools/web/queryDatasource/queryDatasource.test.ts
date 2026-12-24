@@ -190,6 +190,14 @@ describe('queryDatasourceTool', () => {
     const result = await getToolResult({ query, interpretFieldCaptionsAsFieldNames: true });
 
     expect(result.isError).toBe(false);
+    invariant(result.content[0].type === 'text');
+    expect(result.structuredContent).toEqual({
+      ...JSON.parse(result.content[0].text),
+      utterance: {
+        kind: 'result',
+        body: { type: 'table', columns: ['Adjusted staffing cost'], rows: [['200']] },
+      },
+    });
     expect(mocks.mockQueryDatasource).toHaveBeenCalledWith(
       expect.objectContaining({
         query,
@@ -432,6 +440,14 @@ describe('queryDatasourceTool', () => {
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toBe('datasourceLuid must be a non-empty string.');
     expect(mocks.mockQueryDatasource).not.toHaveBeenCalled();
+  });
+
+  it('preserves the empty receipt and text without a zero-column table', async () => {
+    const receipt = { data: [] };
+    mocks.mockQueryDatasource.mockResolvedValue(new Ok(receipt));
+    const result = await getToolResult();
+    expect(result.structuredContent).toStrictEqual(receipt);
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(receipt) }]);
   });
 
   it('should successfully query the datasource', async () => {

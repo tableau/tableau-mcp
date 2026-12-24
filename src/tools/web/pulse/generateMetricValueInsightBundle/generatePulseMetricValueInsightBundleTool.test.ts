@@ -195,6 +195,17 @@ describe('getGeneratePulseMetricValueInsightBundleTool', () => {
       new Ok(mockBundleRequestResponse),
     );
     const result = await getToolResult('springboard');
+    expect(result.structuredContent).toEqual({
+      ...mockBundleRequestResponse,
+      utterance: {
+        kind: 'delivery',
+        body: {
+          type: 'artifact',
+          artifactType: 'insight-bundle',
+          payload: mockBundleRequestResponse,
+        },
+      },
+    });
     expect(mocks.mockGeneratePulseMetricValueInsightBundle).toHaveBeenCalledWith(
       bundleRequest,
       'springboard',

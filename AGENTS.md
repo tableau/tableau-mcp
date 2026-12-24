@@ -46,6 +46,10 @@ When migrating or adding a Desktop tool, conform to the structure proven by #347
 - **Tests (vitest):** colocated; `describe/it/expect/vi` are globals (no imports — `tsconfig` has `vitest/globals`); mock with `vi.hoisted` + `vi.mock`; build extra via `getMockRequestHandlerExtra()`; invoke via `Provider.from(tool.callback)`. Cover the registration in `src/server.desktop.test.ts` and `src/tools/toolName.test.ts`.
 - **Heavier deps pulled in only when the group needs workbook XML:** `src/desktop/cache.ts`, `src/desktop/metadata/parser.ts`, `src/desktop/validation/{registry,types,rules/**}`.
 
+## Tool presentation
+
+Follow the [A2UI guide](docs/a2ui.md). Classify every new tool in its variant's `presentation.ts`. Choose a semantic icon and the utterance kind and body the tool supports. For rich results keep the full receipt and existing text. Keep private metadata out of the utterance.
+
 ## Generated files
 
 `build/`, `*.mcpb` bundles, the generated MCP bundle manifest (`src/scripts/createClaudeMcpBundleManifest.ts` output), Docusaurus build output under `docs/`. Do not hand-edit.

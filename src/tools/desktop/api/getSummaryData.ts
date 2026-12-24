@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
+import { tableUtterance, withUtterance } from '../../utterance.js';
 import { deprecatedArtifactAliasParam, resolveArtifactNameArg } from '../params.js';
 import { jsonToolResult } from '../structuredContent.js';
 import { DesktopTool } from '../tool.js';
@@ -96,7 +97,12 @@ export const getSummaryDataTool = (server: DesktopMcpServer): DesktopTool<typeof
             },
           });
         },
-        getSuccessResult: (result) => jsonToolResult(result, { isError: false }),
+        getSuccessResult: (result) =>
+          withUtterance(
+            jsonToolResult(result, { isError: false }),
+            result,
+            tableUtterance(result.summaryData, result.worksheet.name),
+          ),
       });
     },
   });
