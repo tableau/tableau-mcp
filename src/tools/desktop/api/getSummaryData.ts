@@ -7,14 +7,12 @@ import { DesktopMcpServer } from '../../../server.desktop.js';
 import { deprecatedArtifactAliasParam, resolveArtifactNameArg } from '../params.js';
 import { jsonToolResult } from '../structuredContent.js';
 import { DesktopTool } from '../tool.js';
+import { toolRowLimit } from './rowCap.js';
 import {
   fetchWorksheetSummaryData,
   type SummaryDataReadScope,
   type SummaryRowOrder,
 } from './summaryDataCore.js';
-
-const DEFAULT_MAX_ROWS = 200;
-const MAX_ROWS_CAP = 1000;
 
 const paramsSchema = {
   session: z.string().optional().describe('Session ID; optional if pinned or unique.'),
@@ -31,6 +29,7 @@ type SummaryDataResult = {
   worksheet: { id: string; name: string };
   maxRows: number;
   shape: string;
+  truncated: boolean | null;
   rowOrder: SummaryRowOrder;
   readScope: SummaryDataReadScope;
   summaryData: { columns: unknown[]; rows: unknown[] };
@@ -43,7 +42,7 @@ export const getSummaryDataTool = (server: DesktopMcpServer): DesktopTool<typeof
     name: 'get-summary-data',
     title,
     description:
-      'Read aggregated summary rows from a worksheet, ignoring selection (only fields on the view). These rows do not verify values shown by a worksheet instance in a dashboard. Cells are raw values. Rows stop at maxRows with no truncation flag.',
+      'Read aggregated summary rows from a worksheet, ignoring selection (only fields on the view). These rows do not verify values shown by a worksheet instance in a dashboard. Cells are raw values. truncated: true means more rows exist; null means unknown.',
     paramsSchema,
     annotations: {
       readOnlyHint: true,
@@ -67,7 +66,7 @@ export const getSummaryDataTool = (server: DesktopMcpServer): DesktopTool<typeof
           if (worksheetArg.isErr()) {
             return worksheetArg;
           }
-          const resolvedMaxRows = Math.min(maxRows ?? DEFAULT_MAX_ROWS, MAX_ROWS_CAP);
+          const resolvedMaxRows = toolRowLimit(maxRows);
           return await runExternalApiReadTool<SummaryDataResult>({
             session,
             extra,
@@ -88,6 +87,7 @@ export const getSummaryDataTool = (server: DesktopMcpServer): DesktopTool<typeof
               return new Ok({
                 worksheet: { id: resolvedWorksheet.id, name: resolvedWorksheet.name },
                 maxRows: resolvedMaxRows,
+                truncated: summaryResult.value.truncated,
                 shape: `${dataRows.length} rows x ${dataColumns.length} columns`,
                 rowOrder: summaryResult.value.rowOrder,
                 readScope: summaryResult.value.readScope,
