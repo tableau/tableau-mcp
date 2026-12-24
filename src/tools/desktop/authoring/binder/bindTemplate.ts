@@ -1,4 +1,10 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
+import {
+  DOMParser,
+  type Element as XmlElement,
+  onErrorStopParsing,
+  XMLSerializer,
+} from '@xmldom/xmldom';
 import { createHash, randomUUID } from 'crypto';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
@@ -56,8 +62,11 @@ import {
 } from '../../../../desktop/metadata/sheets.js';
 import type { ParsedWorkbook, ParsedWorksheet } from '../../../../desktop/metadata/types.js';
 import {
+  formulaFieldReferences,
+  insertFilterAndSlices,
   planSortByFieldOnCategoricalAxis,
   planTopN,
+  sheetViewScan,
   type SortDirection,
 } from '../../../../desktop/refine/refineWorksheet.js';
 import {
@@ -103,7 +112,7 @@ import {
   verifyPostApplyWorksheetReadback,
 } from '../../../../desktop/wrappers/loadWorksheetXml.js';
 import { pollReadback } from '../../../../desktop/wrappers/pollReadback.js';
-import { decodeXmlEntities } from '../../../../desktop/xmlElement.js';
+import { decodeXmlEntities, parsedXmlAttributeValue } from '../../../../desktop/xmlElement.js';
 import {
   DesktopCommandExecutionError,
   IncompleteOperationError,
@@ -2162,70 +2171,49 @@ function typeForRole(role: string): string {
   return 'nominal';
 }
 
-function ensureSortByColumnDependency(
-  xml: string,
-  field: NonNullable<ReturnType<typeof resolveInSummary>['field']>,
-): { ok: true; xml: string; columnRef: string } | { ok: false; reason: string } {
-  const parsed = parseQualifiedColumnInstance(field.column_ref);
-  if (!parsed) {
-    return {
-      ok: false,
-      reason: `sort field "${field.name}" did not resolve to a column-instance ref`,
-    };
-  }
+type WorkbookColumnReader = (datasource: string) => Map<string, XmlElement>;
 
-  const columnName = bareColumnName(field.columnName);
-  const columnDeclared = new RegExp(
-    `<column\\s[^>]*\\bname=(['"])\\[${columnName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]\\1`,
-  ).test(xml);
-  const instanceDeclared =
-    xml.includes(`name='${parsed.instanceName}'`) || xml.includes(`name="${parsed.instanceName}"`);
-  if (columnDeclared && instanceDeclared) {
-    return { ok: true, xml, columnRef: field.column_ref };
-  }
-
-  const declarations: string[] = [];
-  if (!columnDeclared) {
-    declarations.push(
-      `<column datatype='${escapeXmlAttribute(field.datatype)}' name='[${escapeXmlAttribute(
-        columnName,
-      )}]' role='${field.role}' type='${escapeXmlAttribute(field.type)}' />`,
+/** Parses the workbook on first use, at most once, and reads a datasource's columns by name. */
+function workbookColumnReader(workbookXml: string): WorkbookColumnReader {
+  let sources: XmlElement[] | null | undefined;
+  return (datasource) => {
+    if (sources === undefined) {
+      try {
+        const doc = new DOMParser({ onError: onErrorStopParsing }).parseFromString(
+          workbookXml,
+          'text/xml',
+        );
+        const list = Array.from(doc.documentElement?.children ?? []).find(
+          (child) => child.tagName === 'datasources',
+        );
+        sources = Array.from(list?.children ?? []);
+      } catch {
+        sources = null;
+      }
+    }
+    if (!sources) throw new Error('workbook XML is not well-formed');
+    const source = sources.find(
+      (child) => child.tagName === 'datasource' && child.getAttribute('name') === datasource,
     );
-  }
-  if (!instanceDeclared) {
-    declarations.push(
-      `<column-instance column='[${escapeXmlAttribute(columnName)}]' derivation='${resolveDerivation(
-        parsed.deriv,
-      )}' name='${escapeXmlAttribute(parsed.instanceName)}' pivot='key' type='${typeForRole(
-        parsed.role,
-      )}' />`,
-    );
-  }
-
-  const out = xml.replace(
-    /^([ \t]*)(<column-instance\b)/m,
-    (_whole, indent: string, columnInstance: string) =>
-      `${indent}${declarations.join(`\n${indent}`)}\n${indent}${columnInstance}`,
-  );
-  if (out === xml) {
-    return {
-      ok: false,
-      reason: `could not declare sort field "${field.name}" in datasource-dependencies`,
-    };
-  }
-  return { ok: true, xml: out, columnRef: field.column_ref };
+    const columns = new Map<string, XmlElement>();
+    for (const child of Array.from(source?.children ?? [])) {
+      const name = child.getAttribute('name');
+      if (child.tagName === 'column' && name) columns.set(name, child);
+    }
+    return columns;
+  };
 }
 
-/**
- * Declare a FILTER field's column + column-instance in <datasource-dependencies> — the mirror
- * of {@link ensureSortByColumnDependency} for a context filter. A <filter column='[DS].[CI]'>
- * references a phantom CI unless both the base <column> and the <column-instance> exist in the
- * dependency block, so this ensures them (idempotent: skips whichever is already declared).
- * Returns the parsed CI parts the caller needs to emit the filter node (`instanceName`, `role`).
- */
-function ensureFilterColumnDependency(
-  xml: string,
-  field: NonNullable<ReturnType<typeof resolveInSummary>['field']>,
+/** An attribute's value as the refine planner's parser reads it, or '' when absent. */
+function parsedAttr(tag: string, key: string): string {
+  return parsedXmlAttributeValue(attrValue(tag, key) ?? '');
+}
+
+function ensureColumnDependency(
+  worksheetXml: string,
+  readColumns: WorkbookColumnReader,
+  field: SchemaField,
+  purpose: 'sort' | 'filter',
 ):
   | { ok: true; xml: string; columnRef: string; instanceName: string; level: string; role: string }
   | { ok: false; reason: string } {
@@ -2233,59 +2221,101 @@ function ensureFilterColumnDependency(
   if (!parsed) {
     return {
       ok: false,
-      reason: `filter field "${field.name}" did not resolve to a column-instance ref`,
+      reason: `${purpose} field "${field.name}" did not resolve to a column-instance ref`,
     };
   }
-
-  const columnName = bareColumnName(field.columnName);
-  const columnDeclared = new RegExp(
-    `<column\\s[^>]*\\bname=(['"])\\[${columnName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]\\1`,
-  ).test(xml);
-  const instanceDeclared =
-    xml.includes(`name='${parsed.instanceName}'`) || xml.includes(`name="${parsed.instanceName}"`);
-  if (columnDeclared && instanceDeclared) {
-    return {
-      ok: true,
-      xml,
-      columnRef: field.column_ref,
-      instanceName: parsed.instanceName,
-      level: parsed.instanceName,
-      role: parsed.role,
-    };
+  const refusal = {
+    ok: false as const,
+    reason: `could not declare ${purpose} field "${field.name}" in datasource-dependencies`,
+  };
+  const scan = sheetViewScan(worksheetXml);
+  const start = Array.from(
+    scan.matchAll(/<datasource-dependencies\s(?:[^"'<>]|"[^"]*"|'[^']*')*>/g),
+  ).find(([tag]) => parsedAttr(tag, 'datasource') === parsed.datasource);
+  if (!start || start[0].endsWith('/>')) return refusal;
+  const from = start.index + start[0].length;
+  const length = scan.slice(from).search(/<\/datasource-dependencies\s*>/);
+  if (length < 0) return refusal;
+  const block = scan.slice(from, from + length);
+  const columns = new Map<string, RegExpExecArray>();
+  for (const match of block.matchAll(
+    /<column\s(?:[^"'<>]|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/column\s*>)/g,
+  )) {
+    const name = parsedAttr(match[0], 'name');
+    if (name) columns.set(name, match);
   }
-
+  const instances = Array.from(block.matchAll(/<column-instance\s(?:[^"'<>]|"[^"]*"|'[^']*')*>/g));
+  const instanceDeclared = instances.some(
+    ([tag]) => parsedAttr(tag, 'name') === parsed.instanceName,
+  );
+  const columnName = `[${bareColumnName(field.columnName)}]`;
   const declarations: string[] = [];
-  if (!columnDeclared) {
+  const repairs: { start: number; end: number; xml: string }[] = [];
+  if (parsed.deriv === 'usr') {
+    const serializer = new XMLSerializer();
+    const seen = new Set<string>();
+    let source: Map<string, XmlElement> | undefined;
+    const declare = (name: string): void => {
+      if (seen.has(name)) return;
+      seen.add(name);
+      const existing = columns.get(name);
+      const calculation = existing?.[0].match(
+        /<calculation(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/,
+      )?.[0];
+      let formula: string;
+      if (calculation) {
+        formula = parsedAttr(calculation, 'formula');
+      } else {
+        source ??= readColumns(parsed.datasource);
+        const column = source.get(name);
+        if (!column) return;
+        const calc = Array.from(column.children).find((child) => child.tagName === 'calculation');
+        if (!calc && (existing || name === columnName)) return;
+        // xmldom writes these raw, then reads them back as line ends.
+        const xml = serializer
+          .serializeToString(column)
+          .replace(/[\r\u0085\u2028\u2029]/g, (c) => `&#x${c.charCodeAt(0).toString(16)};`);
+        if (existing) {
+          repairs.push({ start: existing.index, end: existing.index + existing[0].length, xml });
+        } else {
+          declarations.push(xml);
+        }
+        formula = calc?.getAttribute('formula') ?? '';
+      }
+      for (const input of formulaFieldReferences(formula)) declare(input);
+    };
+    try {
+      declare(columnName);
+    } catch {
+      return refusal;
+    }
+  }
+  if (!columns.has(columnName) && !declarations.length) {
     declarations.push(
-      `<column datatype='${escapeXmlAttribute(field.datatype)}' name='[${escapeXmlAttribute(
-        columnName,
-      )}]' role='${field.role}' type='${escapeXmlAttribute(field.type)}' />`,
+      `<column datatype='${escapeXmlAttribute(field.datatype)}' name='${escapeXmlAttribute(columnName)}' role='${field.role}' type='${escapeXmlAttribute(field.type)}' />`,
     );
   }
   if (!instanceDeclared) {
     declarations.push(
-      `<column-instance column='[${escapeXmlAttribute(columnName)}]' derivation='${resolveDerivation(
+      `<column-instance column='${escapeXmlAttribute(columnName)}' derivation='${resolveDerivation(
         parsed.deriv,
       )}' name='${escapeXmlAttribute(parsed.instanceName)}' pivot='key' type='${typeForRole(
         parsed.role,
       )}' />`,
     );
   }
-
-  const out = xml.replace(
-    /^([ \t]*)(<column-instance\b)/m,
-    (_whole, indent: string, columnInstance: string) =>
-      `${indent}${declarations.join(`\n${indent}`)}\n${indent}${columnInstance}`,
-  );
-  if (out === xml) {
-    return {
-      ok: false,
-      reason: `could not declare filter field "${field.name}" in datasource-dependencies`,
-    };
+  if (declarations.length) {
+    const at = instances[0]?.index ?? block.length;
+    const indent = block.slice(0, at).match(/[ \t]*$/)?.[0] ?? '';
+    repairs.push({ start: at, end: at, xml: declarations.join(`\n${indent}`) + `\n${indent}` });
+  }
+  let xml = worksheetXml;
+  for (const edit of repairs.sort((a, b) => b.start - a.start)) {
+    xml = xml.slice(0, from + edit.start) + edit.xml + xml.slice(from + edit.end);
   }
   return {
     ok: true,
-    xml: out,
+    xml,
     columnRef: field.column_ref,
     instanceName: parsed.instanceName,
     level: parsed.instanceName,
@@ -2340,35 +2370,6 @@ function serializeFilterMember(value: string, datatype: string): string {
   if (datatype.trim().toLowerCase() !== 'string') return escapeXmlAttribute(value);
   const tableauString = `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
   return escapeXmlAttribute(tableauString);
-}
-
-/**
- * Insert a filter node AFTER </datasource-dependencies> (so it precedes <slices>/<aggregation>,
- * matching the top-N filter placement) and add the filtered CI to <slices>, reusing the SAME
- * ordering the refine planner uses (insertFilterAndSlices). Kept local (that helper is not
- * exported); creates or extends <slices> exactly as the top-N path does.
- */
-function insertFilterNodeAndSlice(xml: string, filterXml: string, sliceColumn: string): string {
-  let out = xml.replace(/<\/datasource-dependencies>/, (m) => `${m}\n      ${filterXml}`);
-  const sliceEntry = `<column>${sliceColumn}</column>`;
-  if (/<slices\b[^>]*\/>/.test(out)) {
-    out = out.replace(/<slices\b[^>]*\/>/, () => `<slices>${sliceEntry}</slices>`);
-  } else if (/<slices>[\s\S]*?<\/slices>/.test(out)) {
-    // Guard against duplicates by the exact slice ENTRY, not the bare CI ref: the CI ref also
-    // appears in the filter node just inserted, so `includes(sliceColumn)` would wrongly skip
-    // a legitimate second slice (e.g. planTopN already added the product CI to <slices>).
-    if (!out.includes(sliceEntry)) {
-      out = out.replace(/<\/slices>/, () => `${sliceEntry}</slices>`);
-    }
-  } else if (/<aggregation\b/.test(out)) {
-    out = out.replace(
-      /(\s*)(<aggregation\b)/,
-      (_m, ws: string, agg: string) => `${ws}<slices>${sliceEntry}</slices>${ws}${agg}`,
-    );
-  } else {
-    out = out.replace(filterXml, () => `${filterXml}\n      <slices>${sliceEntry}</slices>`);
-  }
-  return out;
 }
 
 /** Splice a filter card into ONE worksheet-window body, creating the cards scaffold if absent. */
@@ -2433,9 +2434,10 @@ function insertShownFilterCard(xml: string, literalTitle: string, columnRef: str
 
 /** Read a single/double-quoted attribute value out of an element's attribute text (null if absent). */
 function attrValue(attrs: string, key: string): string | null {
-  const m = attrs.match(new RegExp(`\\b${key}=(?:'([^']*)'|"([^"]*)")`));
-  if (!m) return null;
-  return m[1] ?? m[2] ?? '';
+  for (const match of attrs.matchAll(/(?:^|\s)([^\s=<>/]+)\s*=\s*(?:'([^']*)'|"([^"]*)")/g)) {
+    if (match[1] === key) return match[2] ?? match[3];
+  }
+  return null;
 }
 
 function worksheetXmlByTitle(xml: string, literalTitle: string): string | null {
@@ -2479,6 +2481,7 @@ function applyProposalSplices({
     return { ok: false, reason: `proposal splice target worksheet "${literalTitle}" not found` };
   }
   let out = originalWorksheetXml;
+  const readColumns = workbookColumnReader(xml);
   const warnings: string[] = [];
   let appliedFilterCount = 0;
   const shownFilterColumns: string[] = [];
@@ -2501,7 +2504,7 @@ function applyProposalSplices({
         `sort splice skipped: no field named "${args.sort.by}"; kept the template's default sort`,
       );
     } else {
-      const withSortDependency = ensureSortByColumnDependency(out, sortField.field);
+      const withSortDependency = ensureColumnDependency(out, readColumns, sortField.field, 'sort');
       if (!withSortDependency.ok) {
         warnings.push(`${withSortDependency.reason}; kept the template's default sort`);
       } else {
@@ -2535,7 +2538,7 @@ function applyProposalSplices({
         warnings.push(`filter splice skipped: no unique field named "${filter.field}"`);
         continue;
       }
-      const declared = ensureFilterColumnDependency(out, resolved.field);
+      const declared = ensureColumnDependency(out, readColumns, resolved.field, 'filter');
       if (!declared.ok) {
         warnings.push(`filter splice skipped: ${declared.reason}`);
         continue;
@@ -2547,8 +2550,16 @@ function applyProposalSplices({
         context: filter.context === true,
         values: filter.values,
       });
-      declared.xml = insertFilterNodeAndSlice(declared.xml, filterNode, declared.columnRef);
-      out = declared.xml;
+      const placed = insertFilterAndSlices(
+        declared.xml,
+        filterNode,
+        escapeXmlAttribute(declared.columnRef),
+      );
+      if (placed === null) {
+        warnings.push(`filter splice skipped: no place for filter field "${filter.field}"`);
+        continue;
+      }
+      out = placed;
       shownFilterColumns.push(declared.columnRef);
       appliedFilterCount += 1;
     }

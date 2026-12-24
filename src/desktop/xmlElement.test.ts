@@ -1,6 +1,9 @@
+import { DOMParser } from '@xmldom/xmldom';
+
 import {
   decodeXmlEntities,
   findElement,
+  parsedXmlAttributeValue,
   parseOuterElement,
   replaceElement,
   sliceBytes,
@@ -16,6 +19,23 @@ const WORKBOOK =
   '</workbook>';
 
 describe('xmlElement', () => {
+  describe('parsedXmlAttributeValue', () => {
+    it.each([
+      'a\r\nb',
+      'a\r\u0085b',
+      'a\rb\nc\td',
+      'a\u0085b\u2028c\u2029d',
+      'a&#10;b&#13;c&#9;d&#x2028;e',
+      'A &amp;amp; B &lt;&gt;&quot;&apos;',
+      'a&#x26;#10;b&#38;#x41;c&#x26;amp;d&#x26;lt;',
+    ])('reads %j as the parser does', (raw) => {
+      const parsed = new DOMParser()
+        .parseFromString(`<a v="${raw}"/>`, 'text/xml')
+        .documentElement?.getAttribute('v');
+      expect(parsedXmlAttributeValue(raw)).toBe(parsed);
+    });
+  });
+
   describe('findElement', () => {
     it('extracts a named worksheet element by name', () => {
       const match = findElement(WORKBOOK, 'worksheet', 'Sales');
@@ -77,6 +97,12 @@ describe('xmlElement', () => {
       expect(findElement(xml, 'worksheet', 'X &#x110000; &#99999999999; &#xD800;')).not.toBeNull();
       expect(findElement(xml, 'worksheet', 'nope')).toBeNull();
       expect(decodeXmlEntities('&#x110000;&#xD800;&#65;')).toBe('&#x110000;&#xD800;A');
+    });
+
+    it('decodes each reference once, so a decoded & never starts another', () => {
+      expect(decodeXmlEntities('&#x26;#10;&#x26;#x41;&#38;lt;&amp;amp;')).toBe(
+        '&#10;&#x41;&lt;&amp;',
+      );
     });
 
     it('decodes <, >, and quote entities in the name attribute before matching', () => {
