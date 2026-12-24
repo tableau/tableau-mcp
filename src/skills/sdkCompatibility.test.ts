@@ -97,8 +97,13 @@ describe.each(['legacy', 'modern'] as const)('%s SDK connection', (mode) => {
         if (mode === 'modern') expect(listing).toMatchObject({ ttlMs: 0, cacheScope: 'public' });
         const entry = listing.skills[0];
         if (entry.resources === 'dynamic') throw new Error('Expected a hashed file snapshot');
-        expect(entry.resources.map(({ uri }) => uri)).toContain(
-          'skill://example/references/report:@[v1],;=+$&.md',
+        expect(entry.resources.map(({ uri }) => uri)).toEqual(
+          expect.arrayContaining([
+            'skill://example/references/report:@[v1],;=+$&.md',
+            'skill://example/scripts/helper.py',
+            'skill://example/scripts/UPPER.PY',
+            'skill://example/scripts/invalid.py',
+          ]),
         );
         expect((await skills.get(entry.uri)).skill).toEqual(entry);
         const read = await skills.read(entry);
