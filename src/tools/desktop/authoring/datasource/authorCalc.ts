@@ -2,12 +2,13 @@ import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
+import { datasourceIdFromName } from '../../../../desktop/metadata/field-resolver.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import { getWorkbookXml } from '../../../../desktop/wrappers/getWorkbookXml.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { sessionParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import {
   authorCalculationsWithValidation,
@@ -22,13 +23,13 @@ const paramsSchema = {
   formula: z.string(),
   role: roleSchema.default('measure'),
   datatype: datatypeSchema.default('real'),
-  datasource: z.string().optional().describe('Internal datasource name or unique caption.'),
+  datasourceId: objectIdParam('datasource').optional(),
 };
 
 type AuthorCalcResult = {
   calcName: string;
   caption: string;
-  datasource: string;
+  datasourceId: string;
   hint: string;
 };
 
@@ -47,12 +48,12 @@ export const getAuthorCalcTool = (server: DesktopMcpServer): DesktopTool<typeof 
       idempotentHint: false,
     },
     callback: async (
-      { session, caption, formula, role = 'measure', datatype = 'real', datasource },
+      { session, caption, formula, role = 'measure', datatype = 'real', datasourceId },
       extra,
     ): Promise<CallToolResult> => {
       return await tool.logAndExecute<AuthorCalcResult>({
         extra,
-        args: { session, caption, formula, role, datatype, datasource },
+        args: { session, caption, formula, role, datatype, datasourceId },
         callback: async () => {
           if (caption.trim().length === 0) {
             return new ArgsValidationError('caption empty').toErr();
@@ -75,7 +76,7 @@ export const getAuthorCalcTool = (server: DesktopMcpServer): DesktopTool<typeof 
           const authored = await authorCalculationsWithValidation({
             workbookXml: readResult.value,
             calcs: [{ caption, formula, role, datatype }],
-            datasource,
+            datasource: datasourceId,
             executor,
             signal: extra.signal,
             resolveLooseReferences: true,
@@ -91,7 +92,7 @@ export const getAuthorCalcTool = (server: DesktopMcpServer): DesktopTool<typeof 
           return new Ok({
             calcName: outcome.calcName,
             caption: outcome.caption,
-            datasource: outcome.datasource,
+            datasourceId: datasourceIdFromName(outcome.datasource),
             hint: 'reference it by caption in a build-worksheets-from-templates fieldMapping (name the caption plus a chart shape)',
           });
         },

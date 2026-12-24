@@ -20,7 +20,8 @@ import { fetchWorksheetSummaryData, type SummaryDataRead } from './summaryDataCo
 vi.mock('../../../desktop/session/sessionResolution.js');
 
 const resultSchema = z.object({
-  worksheet: z.object({ id: z.string(), name: z.string() }),
+  worksheetId: z.string(),
+  worksheetName: z.string(),
   maxRows: z.number(),
   readScope: z.object({
     target: z.literal('worksheet'),
@@ -40,8 +41,7 @@ const resultSchema = z.object({
 
 type SummaryDataArgs = {
   session?: string;
-  worksheetName?: string;
-  worksheet?: string;
+  worksheetId: string;
   maxRows?: number;
   columns?: string[];
 };
@@ -79,7 +79,7 @@ describe('fetchWorksheetSummaryData', () => {
 
     const result = await fetchWorksheetSummaryData({
       read,
-      worksheet: 'Sales by Region',
+      worksheet: 'sheet-sales',
       maxRows: 10,
     });
 
@@ -130,7 +130,7 @@ describe('fetchWorksheetSummaryData', () => {
 
     const result = await fetchWorksheetSummaryData({
       read,
-      worksheet: 'Sales vs Profit by Product',
+      worksheet: 'sheet-bubble',
       maxRows: 10,
       materializeEmpty: true,
     });
@@ -168,7 +168,7 @@ describe('fetchWorksheetSummaryData', () => {
 
     const result = await fetchWorksheetSummaryData({
       read,
-      worksheet: 'Sales vs Profit by Product',
+      worksheet: 'sheet-bubble',
       maxRows: 10,
       materializeEmpty: true,
     });
@@ -188,7 +188,7 @@ describe('fetchWorksheetSummaryData', () => {
 
     const result = await fetchWorksheetSummaryData({
       read,
-      worksheet: 'Sales by Region',
+      worksheet: 'sheet-sales',
       maxRows: 200,
       columns: ['SUM(Sales)'],
     });
@@ -210,7 +210,7 @@ describe('fetchWorksheetSummaryData', () => {
 
     const result = await fetchWorksheetSummaryData({
       read,
-      worksheet: 'Sales by Region',
+      worksheet: 'sheet-sales',
       maxRows: 200,
       columns: ['Sales'],
     });
@@ -229,7 +229,7 @@ describe('fetchWorksheetSummaryData', () => {
     ): Promise<Awaited<ReturnType<typeof fetchWorksheetSummaryData>>> {
       return await fetchWorksheetSummaryData({
         read: summaryReadReturning({ columns, rows: [columns.map((_, index) => index)] }),
-        worksheet: 'Sales by Region',
+        worksheet: 'sheet-sales',
         maxRows: 200,
         columns: requested,
       });
@@ -326,7 +326,7 @@ describe('getSummaryDataTool', () => {
     expect(tool.description).toContain('no truncation flag');
     expect(tool.paramsSchema).toMatchObject({
       session: expect.any(Object),
-      worksheetName: expect.any(Object),
+      worksheetId: expect.any(Object),
       maxRows: expect.any(Object),
       columns: expect.any(Object),
     });
@@ -336,17 +336,17 @@ describe('getSummaryDataTool', () => {
     });
   });
 
-  it('resolves an exact worksheet name to id and returns summary data', async () => {
+  it('returns summary data for a worksheet id', async () => {
     const harness = await startHarness();
     try {
       const result = await harness.callTool({
-        worksheetName: 'Sales by Region',
+        worksheetId: 'sheet-sales',
         maxRows: 50,
       });
 
       expect(result.isError).toBe(false);
       const body = parseResult(result);
-      expect(body.worksheet).toEqual({ id: 'sheet-sales', name: 'Sales by Region' });
+      expect(body).toMatchObject({ worksheetId: 'sheet-sales', worksheetName: 'Sales by Region' });
       expect(body.maxRows).toBe(50);
       expect(body.rowOrder).toEqual({
         status: 'unspecified',
@@ -396,7 +396,7 @@ describe('getSummaryDataTool', () => {
 
     try {
       const result = await harness.callTool({
-        worksheet: 'Sales by Region',
+        worksheetId: 'sheet-sales',
         columns: ['Region', 'Profit'],
       });
 
@@ -427,7 +427,7 @@ describe('getSummaryDataTool', () => {
     const harness = await startHarness();
     try {
       const result = await harness.callTool({
-        worksheet: 'Sales by Region',
+        worksheetId: 'sheet-sales',
         columns: ['Region', 'Not A Real Field'],
       });
 
@@ -458,11 +458,12 @@ describe('getSummaryDataTool', () => {
     });
 
     try {
-      const result = await harness.callTool({ worksheetName: 'Empty Sheet' });
+      const result = await harness.callTool({ worksheetId: 'sheet-empty' });
 
       expect(result.isError).toBe(false);
       expect(parseResult(result)).toMatchObject({
-        worksheet: { id: 'sheet-empty', name: 'Empty Sheet' },
+        worksheetId: 'sheet-empty',
+        worksheetName: 'Empty Sheet',
         maxRows: 200,
         shape: '0 rows x 0 columns',
         rowOrder: {
@@ -491,7 +492,7 @@ describe('getSummaryDataTool', () => {
     });
 
     try {
-      const result = await harness.callTool({ worksheetName: 'Sales by Region' });
+      const result = await harness.callTool({ worksheetId: 'sheet-sales' });
 
       expect(result.isError).toBe(false);
       expect(parseResult(result)).toMatchObject({
@@ -524,7 +525,7 @@ describe('getSummaryDataTool', () => {
     });
 
     try {
-      const result = await harness.callTool({ worksheetName: 'Sales by Region' });
+      const result = await harness.callTool({ worksheetId: 'sheet-sales' });
 
       expect(result.isError).toBe(true);
       expect(errorText(result)).toContain('The worksheet is not ready to render.');
@@ -552,7 +553,7 @@ describe('getSummaryDataTool', () => {
     });
 
     try {
-      const result = await harness.callTool({ worksheetName: 'Sales by Region' });
+      const result = await harness.callTool({ worksheetId: 'sheet-sales' });
 
       expect(result.isError).toBe(false);
       expect(parseResult(result)).toMatchObject({
@@ -564,29 +565,6 @@ describe('getSummaryDataTool', () => {
         },
         summaryData: { columns: [{ name: 'Sales', dataType: 'real' }], rows: [] },
       });
-    } finally {
-      await harness.close();
-    }
-  });
-
-  it('accepts the deprecated worksheet alias key and rejects a conflict with worksheetName', async () => {
-    const harness = await startHarness();
-    try {
-      const aliased = await harness.callTool({ worksheet: 'Sales by Region' });
-      expect(aliased.isError).toBe(false);
-      expect(parseResult(aliased).worksheet).toEqual({
-        id: 'sheet-sales',
-        name: 'Sales by Region',
-      });
-
-      const conflict = await harness.callTool({
-        worksheetName: 'Sales by Region',
-        worksheet: 'Profit by Category',
-      });
-      expect(conflict.isError).toBe(true);
-      invariant(conflict.content[0].type === 'text');
-      expect(conflict.content[0].text).toContain('worksheetName ("Sales by Region")');
-      expect(conflict.content[0].text).toContain('Pass one of them.');
     } finally {
       await harness.close();
     }
@@ -607,7 +585,7 @@ describe('getSummaryDataTool', () => {
     });
 
     try {
-      const result = await harness.callTool({ worksheetName: 'Sales by Region' });
+      const result = await harness.callTool({ worksheetId: 'sheet-sales' });
       expect(result.isError).toBe(true);
       // The raw executor message reaches the caller so it can read the reason, not a bare status.
       expect(errorText(result)).toContain('Could not query worksheet');
@@ -616,45 +594,19 @@ describe('getSummaryDataTool', () => {
     }
   });
 
-  it('uses the only worksheet when worksheet is omitted', async () => {
-    const harness = await startHarness((server) => {
-      server.setOverride('GET /v0/workbook/worksheets', {
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          worksheets: [
-            { id: 'sheet-only', name: 'Only Sheet', hidden: false, isActiveSheet: true },
-          ],
-        }),
-      });
-      server.setOverride('GET /v0/workbook/worksheets/sheet-only/summaryData', {
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          columns: [{ name: 'Sales', dataType: 'real' }],
-          rows: [[1200]],
-        }),
-      });
-    });
-
-    try {
-      const result = await harness.callTool({});
-
-      expect(result.isError).toBe(false);
-      const body = parseResult(result);
-      expect(body.worksheet).toEqual({ id: 'sheet-only', name: 'Only Sheet' });
-    } finally {
-      await harness.close();
-    }
-  });
-
-  it('surfaces a raw error when worksheet is omitted but ambiguous', async () => {
+  it('falls back to an exact worksheet name when no id matches', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({});
+      const result = await harness.callTool({ worksheetId: 'Sales by Region' });
 
-      expect(result.isError).toBe(true);
-      expect(errorText(result)).toContain('Multiple worksheets exist');
+      expect(result.isError).toBe(false);
+      expect(parseResult(result)).toMatchObject({
+        worksheetId: 'sheet-sales',
+        worksheetName: 'Sales by Region',
+      });
+      expect(harness.server.requests.at(-1)?.path).toBe(
+        '/v0/workbook/worksheets/sheet-sales/summaryData',
+      );
     } finally {
       await harness.close();
     }
@@ -675,7 +627,7 @@ describe('getSummaryDataTool', () => {
     });
 
     try {
-      const result = await harness.callTool({ worksheetName: 'Regional Sales' });
+      const result = await harness.callTool({ worksheetId: 'Regional Sales' });
 
       expect(result.isError).toBe(true);
       expect(errorText(result)).toMatch(/matched multiple worksheets.*sheet-a.*sheet-b/);
@@ -687,7 +639,7 @@ describe('getSummaryDataTool', () => {
   it('surfaces a raw error when the worksheet is not found', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ worksheetName: 'Missing Sheet' });
+      const result = await harness.callTool({ worksheetId: 'Missing Sheet' });
 
       expect(result.isError).toBe(true);
       expect(errorText(result)).toMatch(
@@ -701,7 +653,7 @@ describe('getSummaryDataTool', () => {
   it('clamps maxRows to 1000 before querying summary data', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ worksheetName: 'sheet-sales', maxRows: 5000 });
+      const result = await harness.callTool({ worksheetId: 'sheet-sales', maxRows: 5000 });
 
       expect(result.isError).toBe(false);
       expect(parseResult(result).maxRows).toBe(1000);
@@ -734,8 +686,7 @@ async function startHarness(
       await callback(
         {
           session: args.session,
-          worksheetName: args.worksheetName,
-          worksheet: args.worksheet,
+          worksheetId: args.worksheetId,
           maxRows: args.maxRows,
           columns: args.columns,
         },

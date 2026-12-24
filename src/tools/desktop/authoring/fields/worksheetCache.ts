@@ -96,24 +96,28 @@ export async function resolveWorksheetBufferId({
 }
 
 /**
- * Fetch an existing worksheet by display name and write it to a new cache file.
+ * Fetch an existing worksheet by id and write it to a new cache file.
  *
  * This intentionally does not look up or reuse an existing cache path: the sidecar
  * proves Desktop instance identity, not workbook-content freshness. Callers that want
- * edits to accumulate across name-only calls go through the sticky buffer in
+ * edits to accumulate across calls without a worksheetFile go through the sticky buffer in
  * {@link worksheetEditBuffer.ts} instead of calling this directly.
  */
 export async function fetchAndCacheWorksheet({
-  worksheetName,
+  worksheetId,
   resolvedSession,
   extra,
 }: {
-  worksheetName: string;
+  worksheetId: string;
   resolvedSession: string;
   extra: TableauDesktopRequestHandlerExtra;
 }): Promise<Result<string, McpToolError>> {
   const executor = await extra.getExecutor(resolvedSession);
-  const fetched = await getWorksheetXml({ worksheetName, executor, signal: extra.signal });
+  const fetched = await getWorksheetXml({
+    worksheetName: worksheetId,
+    executor,
+    signal: extra.signal,
+  });
   if (fetched.isErr()) {
     const { type, error } = fetched.error;
     switch (type) {

@@ -119,9 +119,9 @@ function withWaterfallAnchorDefault(
   schemaSummary: SchemaSummary | undefined,
 ): Extract<BinderResult, { status: 'bound' }> {
   if (
-    result.args.template_name !== WATERFALL_TEMPLATE_NAME ||
+    result.args.templateName !== WATERFALL_TEMPLATE_NAME ||
     schemaSummary === undefined ||
-    result.args.field_mapping[WATERFALL_ANCHOR_TEMPLATE_FIELD] !== undefined
+    result.args.fieldMapping[WATERFALL_ANCHOR_TEMPLATE_FIELD] !== undefined
   ) {
     return result;
   }
@@ -137,8 +137,8 @@ function withWaterfallAnchorDefault(
     ...result,
     args: {
       ...result.args,
-      field_mapping: {
-        ...result.args.field_mapping,
+      fieldMapping: {
+        ...result.args.fieldMapping,
         [WATERFALL_ANCHOR_TEMPLATE_FIELD]: mapping,
       },
     },

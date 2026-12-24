@@ -346,7 +346,7 @@ export async function startMockExternalApiServer(
   const workbookXml = options.workbookXml ?? DEFAULT_WORKBOOK_XML;
   const strictShowMeFields = new Set(
     listAvailableFields(workbookXml).flatMap((field) => [
-      field.column_ref,
+      field.columnRef,
       `[${field.datasource}].${field.columnName}`,
     ]),
   );

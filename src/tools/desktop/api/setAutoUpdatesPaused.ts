@@ -5,17 +5,14 @@ import { z } from 'zod';
 import { resolveSession } from '../../../desktop/session/sessionResolution.js';
 import { DesktopCommandExecutionError } from '../../../errors/mcpToolError.desktop.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { commandOk, commandSuccessResult } from './desktopCommandResult.js';
 import { resolveSheetRef } from './resolveSheetRef.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  sheetId: z
-    .string()
-    .min(1)
-    .describe('Id of the worksheet or dashboard. A unique sheet name also works.'),
+  sheetId: objectIdParam('sheet', { min: 1 }),
   kind: z.enum(['worksheet', 'dashboard']).describe('Which kind of sheet sheetId is.'),
   isAutoUpdatesPaused: z
     .boolean()
@@ -82,7 +79,9 @@ export const getSetAutoUpdatesPausedTool = (
             commandOk(
               {
                 [isAutoUpdatesPaused ? 'paused' : 'resumed']: completed,
-                sheet: { id, kind, name },
+                sheetId: id,
+                kind,
+                sheetName: name,
                 ...(alsoResumedContainedWorksheets ? { alsoResumedContainedWorksheets: true } : {}),
                 message: `${subject}.`,
               },

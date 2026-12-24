@@ -67,7 +67,7 @@ describe('getScaffoldDataAppTool', () => {
     expect(tool.name).toBe('scaffold-data-app');
     expect(tool.description).toContain('data app');
     expect(tool.paramsSchema).toMatchObject({
-      datappName: expect.any(Object),
+      dataAppName: expect.any(Object),
     });
 
     const annotations = await Provider.from(tool.annotations);
@@ -76,20 +76,20 @@ describe('getScaffoldDataAppTool', () => {
     expect(annotations.openWorldHint).toBe(false);
   });
 
-  describe('datappName schema', () => {
-    async function datappNameSchema(): Promise<z.ZodType<string>> {
+  describe('dataAppName schema', () => {
+    async function dataAppNameSchema(): Promise<z.ZodType<string>> {
       const tool = makeTool();
-      return (await Provider.from(tool.paramsSchema)).datappName;
+      return (await Provider.from(tool.paramsSchema)).dataAppName;
     }
 
     it('accepts ordinary names including internal spaces', async () => {
-      const schema = await datappNameSchema();
+      const schema = await dataAppNameSchema();
       expect(schema.safeParse('Sales Demo').success).toBe(true);
       expect(schema.safeParse('report_2024-Q1').success).toBe(true);
     });
 
     it('rejects path separators, traversal, empty, and overlong names', async () => {
-      const schema = await datappNameSchema();
+      const schema = await dataAppNameSchema();
       expect(schema.safeParse('a/b').success).toBe(false);
       expect(schema.safeParse('../evil').success).toBe(false);
       expect(schema.safeParse('..').success).toBe(false);
@@ -193,7 +193,7 @@ describe('getScaffoldDataAppTool', () => {
           build: '20263.26.1027.1340',
         }).callback,
       );
-      const result = await callback({ datappName: 'Sales Demo' }, getMockRequestHandlerExtra());
+      const result = await callback({ dataAppName: 'Sales Demo' }, getMockRequestHandlerExtra());
       expect(result.isError).toBeFalsy();
       invariant(result.content[0].type === 'text');
       const payload = JSON.parse(result.content[0].text);
@@ -229,8 +229,8 @@ describe('getScaffoldDataAppTool', () => {
   });
 });
 
-async function invokeCallback(datappName: string): Promise<CallToolResult> {
+async function invokeCallback(dataAppName: string): Promise<CallToolResult> {
   const tool = makeTool();
   const callback = await Provider.from(tool.callback);
-  return await callback({ datappName }, getMockRequestHandlerExtra());
+  return await callback({ dataAppName }, getMockRequestHandlerExtra());
 }

@@ -6,6 +6,7 @@ import type {
   WithExecutorAndAbortSignal,
   WorkbookDocument,
 } from '../externalApi/executorTypes.js';
+import { decodeDatasourceId } from '../metadata/field-resolver.js';
 import { parseXML } from '../metadata/parser.js';
 import {
   colorBaselineUnavailableFinding,
@@ -31,14 +32,6 @@ function describeReadError(error: ExecuteCommandError): string {
   }
   if (error.type === 'command-timed-out') return 'the document read timed out';
   return `the document read failed (${error.type})`;
-}
-
-export function decodedId(id: string): string {
-  try {
-    return decodeURIComponent(id);
-  } catch {
-    return id;
-  }
 }
 
 // A datasource document holds only its own root `<style>`, so every map read from it belongs to
@@ -162,7 +155,8 @@ export async function readColorMapsBack({
     } else {
       for (const name of names) {
         const item = datasources.find(
-          (candidate) => typeof candidate.id === 'string' && decodedId(candidate.id) === name,
+          (candidate) =>
+            typeof candidate.id === 'string' && decodeDatasourceId(candidate.id) === name,
         );
         if (item?.id === undefined) {
           findings.push(

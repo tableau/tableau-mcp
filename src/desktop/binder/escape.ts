@@ -1,15 +1,15 @@
 // XML-attribute escaping for the bind OUTPUT pipeline.
 //
 // `bindTemplate()` returns `title` (proposal/caller-controlled), the
-// `template_parameters.DATASOURCE`, and every `field_mapping` VALUE (both
-// workbook-controlled), and `APPLY_INSTRUCTION` tells the consuming agent to substitute
+// `templateParameters.DATASOURCE`, and every `fieldMapping` VALUE (both
+// workbook-controlled), and the consumer substitutes
 // them VERBATIM into single-quoted template XML attributes (`name='{{TITLE}}'`,
 // `datasource name='{{DATASOURCE}}'`). Unescaped, a workbook datasource named
 // `Evil'/><datasource name='pwn` or a hostile title breaks out of the attribute and
 // injects XML structure at the exact seam this pipeline exists to feed.
 //
 // The five XML metacharacters are escaped EXACTLY ONCE, at the point the returned
-// payload is produced (validate.ts gate 7 for datasource + field_mapping values,
+// payload is produced (validate.ts gate 7 for datasource + fieldMapping values,
 // validateAndBuild for the title) — so consumers substitute the value as-is and MUST
 // NOT escape again. Tableau field-reference brackets `[ ]` are NOT XML metacharacters
 // and are deliberately left intact, so a clean ref like

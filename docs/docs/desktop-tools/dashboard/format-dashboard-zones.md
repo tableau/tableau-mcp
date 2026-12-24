@@ -12,7 +12,7 @@ Sets rounded corners on the zones of a dashboard in the workbook open in %produc
 
 - `all` — every zone in the dashboard
 - `containers` — only the dashboard's layout containers
-- `zone_ids` — only the zones whose ids you list in `zoneIds`
+- `zoneIds` — only the zones whose ids you list in `zoneIds`
 
 :::note[Not read-only, but idempotent]
 The tool changes zone formatting in the live %product_name% session, so it is not a read-only operation. It is not destructive: the corner radius on the targeted zones is the only thing it changes, and re-running with the same arguments is safe — when every targeted zone already carries the requested radius the tool writes nothing at all and reports the same result.
@@ -23,7 +23,7 @@ The tool changes zone formatting in the live %product_name% session, so it is no
 This tool acts on a dashboard in the workbook open in the running %product_name% instance, not on the Tableau Cloud or Tableau Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. There are no OAuth scopes: each call is authorized by the running %product_name% instance's per-session bearer token over the loopback interface. A workbook must be open in the target session. The dashboard is read, edited, and written back, so the whole sequence runs as one read-modify-write; mutating applies are serialized against each other so two of them cannot interleave.
 
 - Checks the argument combination and settles on which %product_name% session to target before anything is read. Validated in-process (not an API call). When either check refuses, no call is made.
-- Reads the dashboard inventory of the open workbook so `dashboardName` can be matched to one dashboard. Requires a connected %product_name% session with an open workbook; authorized by that session's loopback bearer token.
+- Reads the dashboard inventory of the open workbook so `dashboardId` can be matched to one dashboard. Requires a connected %product_name% session with an open workbook; authorized by that session's loopback bearer token.
   - `GET /v<x>/workbook/dashboards` — list the open workbook's dashboards to resolve the target's id. [API reference](ext://eca/reference/index.html#tag/Dashboards/operation/listDashboards)
 - Reads the matched dashboard's layout to find its zones and whatever corner radius each one already carries. The zones the edit will touch are selected from this layout, and the result is computed against it, so a dashboard the tool cannot make sense of is refused here.
   - `GET /v<x>/workbook/dashboards/{id}/document` — read the resolved dashboard's layout. [API reference](ext://eca/reference/index.html#tag/Dashboards/operation/getDashboardDocument)
@@ -36,14 +36,14 @@ This tool acts on a dashboard in the workbook open in the running %product_name%
 
 ## Required arguments
 
-### `dashboardName`
+### `dashboardId`
 
-Dashboard name or id, as it appears in the open workbook. Type: string. The tool matches against the live dashboard inventory after trimming whitespace: an exact id match wins; otherwise an exact name match. A name that matches more than one dashboard is refused, and the tool asks you to pass an id. A name or id that matches nothing is refused with the dashboards that are available, listed by name and id.
+Id of the dashboard to format, as listed by `get-sheets`. Type: string. The tool matches against the live dashboard inventory after trimming whitespace: an exact id match wins; a dashboard name is still matched when no id matches. A name that matches more than one dashboard is refused; pass the dashboard's id instead. A value that matches nothing is refused with the dashboards that are available, listed by name and id.
 
 #### Example
 
 ```json
-{ "dashboardName": "Executive Overview" }
+{ "dashboardId": "dashboard-1" }
 ```
 
 <hr />
@@ -68,7 +68,7 @@ Zones to format. One of:
 
 - `all` — every zone in the dashboard
 - `containers` — only the dashboard's basic and flow layout containers, that is, the zones that hold other zones rather than the worksheet, text, and other content zones inside them
-- `zone_ids` — only the zones whose ids you pass in `zoneIds`
+- `zoneIds` — only the zones whose ids you pass in `zoneIds`
 
 #### Zones the tool refuses to format
 
@@ -86,13 +86,13 @@ When no zone in the dashboard matches, the tool reports `No dashboard zones matc
 
 ### `zoneIds`
 
-Ids of the specific zones to format, as an array of strings. Type: array of strings. Range: 1-64 ids, each 1-255 characters after trimming. Zone ids come from the dashboard's own layout — read it with `get-xml` to see the id on each zone. This argument pairs with `scope: "zone_ids"` and is meaningless without it.
+Ids of the specific zones to format, as an array of strings. Type: array of strings. Range: 1-64 ids, each 1-255 characters after trimming. Zone ids come from the dashboard's own layout — read it with `get-xml` to see the id on each zone. This argument pairs with `scope: "zoneIds"` and is meaningless without it.
 
 :::note[Refusals]
 Each of these is checked before the dashboard is read, except the last, which is checked against the layout once it has been read. In every case nothing is written.
 
-- `zoneIds is required when scope is "zone_ids".` — `scope` is `zone_ids` but `zoneIds` was omitted or empty
-- `zoneIds is only allowed when scope is "zone_ids".` — `zoneIds` was passed with `scope` set to `all` or `containers`
+- `zoneIds is required when scope is "zoneIds".` — `scope` is `zoneIds` but `zoneIds` was omitted or empty
+- `zoneIds is only allowed when scope is "zoneIds".` — `zoneIds` was passed with `scope` set to `all` or `containers`
 - `zoneIds must not contain duplicates.` — the same id appears more than once
 - `Dashboard zone ids were not found: <ids>.` — one or more of the ids is not a zone of the resolved dashboard; the message lists the ones that were not found
 :::
@@ -100,13 +100,13 @@ Each of these is checked before the dashboard is read, except the last, which is
 #### Example
 
 ```json
-{ "scope": "zone_ids", "zoneIds": ["2", "4"] }
+{ "scope": "zoneIds", "zoneIds": ["2", "4"] }
 ```
 
 <hr />
 
 ### `session`
-Session ID of the target %product_name% session; optional if pinned or unique. Type: string. When omitted, the session is resolved automatically (for example, when exactly one %product_name% instance is connected or a session has been pinned).
+Session ID of the target %product_name% session; omit if pinned or unique. Type: string. When omitted, the session is resolved automatically (for example, when exactly one %product_name% instance is connected or a session has been pinned).
 
 #### Example
 
@@ -125,11 +125,12 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ## Example result
 
-The result names the dashboard the tool resolved, the radius it set, the ids of the zones it set it on, and that the change was read back and matched.
+The result gives the id and name of the dashboard the tool resolved, the radius it set, the ids of the zones it set it on, and that the change was read back and matched.
 
 ```json
 {
-  "dashboard": "Executive Overview",
+  "dashboardId": "dashboard-1",
+  "dashboardName": "Executive Overview",
   "cornerRadius": 14,
   "zoneIds": ["2", "4"],
   "verified": true
@@ -140,4 +141,4 @@ The result names the dashboard the tool resolved, the radius it set, the ids of 
 
 - `get-xml` — reads the dashboard layout, which is where the zone ids for `zoneIds` come from.
 - [`apply-dashboard`](apply-dashboard.md) — replaces a whole dashboard layout when the change is more than zone corner radius.
-- `get-sheets` — lists dashboard names and ids in the open workbook so you can pass a unique `dashboardName`.
+- `get-sheets` — lists dashboard names and ids in the open workbook so you can pass a `dashboardId`.

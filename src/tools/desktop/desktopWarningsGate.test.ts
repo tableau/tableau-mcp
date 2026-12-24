@@ -253,27 +253,32 @@ const TOOL_CASES: Record<string, ToolCase> = {
   },
   'delete-sheet': {
     make: getDeleteSheetTool,
-    args: { sheet: 'Dash' },
+    args: { sheetId: 'd1' },
     clean: {
       deleted: true,
-      sheet: { id: 'd1', kind: 'dashboard', name: 'Dash' },
+      sheetId: 'd1',
+      kind: 'dashboard',
+      sheetName: 'Dash',
       message: 'Deleted dashboard "Dash".',
     },
   },
   'rename-sheet': {
     make: getRenameSheetTool,
-    args: { sheet: 'Sales', name: 'Revenue' },
+    args: { sheetId: 'ws1', name: 'Revenue' },
     clean: {
-      sheet: { id: 'ws1', kind: 'worksheet', name: 'Revenue' },
+      sheetId: 'ws1',
+      kind: 'worksheet',
+      sheetName: 'Revenue',
       previousName: 'Sales',
       message: 'Renamed worksheet "Sales" to "Revenue".',
     },
   },
   'sort-worksheet': {
     make: getSortWorksheetTool,
-    args: { worksheet: 'Sales', fieldName: 'Region' },
+    args: { worksheetId: 'ws1', fieldName: 'Region' },
     clean: {
-      worksheet: { id: 'ws1', name: 'Sales' },
+      worksheetId: 'ws1',
+      worksheetName: 'Sales',
       fieldName: '[Superstore].[none:Region:nk]',
       message:
         'Desktop accepted the request to sort worksheet "Sales" by "[Superstore].[none:Region:nk]". The result was not independently verified.',
@@ -281,11 +286,12 @@ const TOOL_CASES: Record<string, ToolCase> = {
   },
   'show-me': {
     make: getShowMeTool,
-    args: { worksheet: 'Sales', showMeType: 'bars' },
+    args: { worksheetId: 'ws1', showMeType: 'bars' },
     clean: {
       showMeRequested: true,
       operationStatus: 'completed',
-      worksheet: { id: 'ws1', name: 'Sales' },
+      worksheetId: 'ws1',
+      worksheetName: 'Sales',
       showMeType: 'bars',
       message:
         'Desktop accepted Show Me type "bars" for worksheet "Sales". The resulting visualization was not independently verified.',
@@ -313,9 +319,11 @@ const TOOL_CASES: Record<string, ToolCase> = {
   },
   'reload-extensions': {
     make: getReloadExtensionsTool,
-    args: { sheet: 'Sales' },
+    args: { sheetId: 'ws1' },
     clean: {
-      sheet: { id: 'ws1', kind: 'worksheet', name: 'Sales' },
+      sheetId: 'ws1',
+      kind: 'worksheet',
+      sheetName: 'Sales',
       message: 'Requested reload of extensions for worksheet "Sales".',
     },
   },
@@ -327,14 +335,16 @@ const TOOL_CASES: Record<string, ToolCase> = {
   'refresh-datasource': {
     make: getRefreshDatasourceTool,
     args: { datasourceId: 'ds1', refreshType: 'extract' },
-    clean: { message: 'Refreshed the extract for datasource "ds1".' },
+    clean: { message: 'Refreshed the extract for datasource "Orders".' },
   },
   'set-auto-updates-paused': {
     make: getSetAutoUpdatesPausedTool,
     args: { sheetId: 'ws1', kind: 'worksheet', isAutoUpdatesPaused: true },
     clean: {
       paused: true,
-      sheet: { id: 'ws1', kind: 'worksheet', name: 'Sales' },
+      sheetId: 'ws1',
+      kind: 'worksheet',
+      sheetName: 'Sales',
       message: 'Paused auto-updates for worksheet "Sales".',
     },
   },
@@ -343,18 +353,25 @@ const TOOL_CASES: Record<string, ToolCase> = {
     args: { sheetId: 'ws1', kind: 'worksheet' },
     clean: {
       refreshed: true,
-      sheet: { id: 'ws1', kind: 'worksheet' },
-      message: 'Refreshed auto-updates for worksheet "ws1".',
+      sheetId: 'ws1',
+      kind: 'worksheet',
+      sheetName: 'Sales',
+      message: 'Refreshed auto-updates for worksheet "Sales".',
     },
   },
   'activate-sheet': {
     make: getActivateSheetTool,
-    args: { sheetName: 'Sales' },
+    args: { sheetId: 'ws1' },
     clean: {
-      focus_requested: true,
+      focusRequested: true,
+      sheetId: 'ws1',
       sheetName: 'Sales',
       message: 'Requested focus on sheet "Sales".',
-      availableSheets: ['Sales', 'Dash', 'Story'],
+      availableSheets: [
+        { id: 'ws1', name: 'Sales' },
+        { id: 'd1', name: 'Dash' },
+        { id: 's1', name: 'Story' },
+      ],
     },
   },
 };
@@ -385,6 +402,9 @@ function executorReturning(
     getWorksheetDocument: vi.fn().mockResolvedValue(Ok({ xml: SORT_XML })),
     getWorkbook: vi.fn().mockResolvedValue(Ok({ title: 'Book1', unsavedChanges: false })),
     getApp: vi.fn().mockResolvedValue(Ok({ isDataSourcePageActive: true })),
+    listWorkbookDatasources: vi
+      .fn()
+      .mockResolvedValue(Ok({ datasources: [{ id: 'ds1', name: 'orders', caption: 'Orders' }] })),
   };
   for (const method of applyBackedMethods()) {
     overrides[method] = vi.fn().mockResolvedValue(Ok(command));
@@ -474,7 +494,7 @@ describe('Desktop command tools show Desktop warnings', () => {
     );
 
     expect(JSON.parse(textOf(result)).message).toBe(
-      'Requested refreshing auto-updates for dashboard "d1"; Desktop is still applying it.',
+      'Requested refreshing auto-updates for dashboard "Dash"; Desktop is still applying it.',
     );
   });
 

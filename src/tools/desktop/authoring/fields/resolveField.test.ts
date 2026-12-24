@@ -34,7 +34,6 @@ const resultSchema = z.object({
     query: z.string(),
   }),
   status: z.string(),
-  isError: z.boolean(),
   stale: z.boolean().optional(),
   note: z.string().optional(),
 });
@@ -44,7 +43,7 @@ const WORKBOOK_FILE = '/cache/workbook.xml';
 const exactResolution = {
   kind: 'exact' as const,
   query: 'Profit',
-  column_ref: '[Sample - Superstore].[sum:Profit:qk]',
+  columnRef: '[Sample - Superstore].[sum:Profit:qk]',
   datasource: 'Sample - Superstore',
 };
 
@@ -53,18 +52,18 @@ const ambiguousResolution = {
   query: 'Profit',
   candidates: [
     {
-      column_ref: '[DS1].[sum:Profit:qk]',
+      columnRef: '[DS1].[sum:Profit:qk]',
       datasource: 'DS1',
-      column_name: '[Profit]',
+      columnName: '[Profit]',
       role: 'measure',
-      is_aggregated: false,
+      isAggregated: false,
     },
     {
-      column_ref: '[DS2].[sum:Profit:qk]',
+      columnRef: '[DS2].[sum:Profit:qk]',
       datasource: 'DS2',
-      column_name: '[Profit]',
+      columnName: '[Profit]',
       role: 'measure',
-      is_aggregated: false,
+      isAggregated: false,
     },
   ],
   reason: 'Multiple matches',
@@ -93,7 +92,7 @@ describe('resolveFieldTool', () => {
     expect(tool.paramsSchema).toMatchObject({
       workbookFile: expect.any(Object),
       query: expect.any(Object),
-      datasource: expect.any(Object),
+      datasourceId: expect.any(Object),
       session: expect.any(Object),
     });
     // A cached not_found triggers a cache/sidecar rewrite (self-heal),
@@ -137,10 +136,12 @@ describe('resolveFieldTool', () => {
     const body = resultSchema.parse(JSON.parse(result.content[0].text));
     expect(body.resolution.kind).toBe('exact');
     expect(body.status).toBe('resolved');
-    expect(body.isError).toBe(false);
+    const resolution = JSON.parse(result.content[0].text).resolution;
+    expect(resolution.datasourceId).toBe('Sample%20-%20Superstore');
+    expect(resolution).not.toHaveProperty('datasource');
   });
 
-  it('returns ambiguous status with deprecated nested error flag for ambiguous resolution', async () => {
+  it('returns ambiguous status for ambiguous resolution', async () => {
     vi.mocked(existsSync).mockReturnValue(true);
     vi.mocked(readFileSync).mockReturnValue('<workbook/>');
     vi.mocked(metadataModule.resolveField).mockReturnValue(ambiguousResolution);
@@ -152,10 +153,14 @@ describe('resolveFieldTool', () => {
     const body = resultSchema.parse(JSON.parse(result.content[0].text));
     expect(body.resolution.kind).toBe('ambiguous');
     expect(body.status).toBe('ambiguous');
-    expect(body.isError).toBe(true);
+    const { candidates } = JSON.parse(result.content[0].text).resolution;
+    expect(candidates.map((candidate: { datasourceId: string }) => candidate.datasourceId)).toEqual(
+      ['DS1', 'DS2'],
+    );
+    expect(candidates[0]).not.toHaveProperty('datasource');
   });
 
-  it('returns not_found status with deprecated nested error flag for not_found resolution', async () => {
+  it('returns stale_not_found status for not_found resolution', async () => {
     vi.mocked(existsSync).mockReturnValue(true);
     vi.mocked(readFileSync).mockReturnValue('<workbook/>');
     vi.mocked(metadataModule.resolveField).mockReturnValue(notFoundResolution);
@@ -167,11 +172,10 @@ describe('resolveFieldTool', () => {
     const body = resultSchema.parse(JSON.parse(result.content[0].text));
     expect(body.resolution.kind).toBe('not_found');
     expect(body.status).toBe('stale_not_found');
-    expect(body.isError).toBe(true);
     expect(body.stale).toBe(true);
   });
 
-  it('should pass datasource option to resolveField', async () => {
+  it('should pass datasourceId to resolveField as its datasource option', async () => {
     vi.mocked(existsSync).mockReturnValue(true);
     vi.mocked(readFileSync).mockReturnValue('<workbook/>');
     vi.mocked(metadataModule.resolveField).mockReturnValue(exactResolution);
@@ -179,7 +183,7 @@ describe('resolveFieldTool', () => {
     await getResult({
       workbookFile: WORKBOOK_FILE,
       query: 'Profit',
-      datasource: 'Sample - Superstore',
+      datasourceId: 'Sample - Superstore',
     });
 
     expect(metadataModule.resolveField).toHaveBeenCalledWith('<workbook/>', 'Profit', {
@@ -192,7 +196,7 @@ describe('resolveFieldTool', () => {
 // exists only after a mid-session datasource connection. A cached not_found
 // triggers exactly one live re-snapshot + retry after resolving the optional
 // session. Results follow tmcp's error/result conventions (Ok-wrapped
-// { resolution, isError } body; CallToolResult .isError stays false — the not_found
+// { resolution, status } body; CallToolResult .isError stays false — the not_found
 // signal lives in the JSON body).
 describe('resolve-field refresh-on-not_found (W-23447478)', () => {
   const SESSION = 'session-1';
@@ -210,7 +214,7 @@ describe('resolve-field refresh-on-not_found (W-23447478)', () => {
   const liveExact = {
     kind: 'exact' as const,
     query: 'Sales',
-    column_ref: '[Fresh DS].[sum:Sales:qk]',
+    columnRef: '[Fresh DS].[sum:Sales:qk]',
     datasource: 'Fresh DS',
   };
 
@@ -249,9 +253,8 @@ describe('resolve-field refresh-on-not_found (W-23447478)', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.resolution.kind).toBe('exact');
-    expect(body.resolution.column_ref).toContain('Sales');
+    expect(body.resolution.columnRef).toContain('Sales');
     expect(body.status).toBe('resolved');
-    expect(body.isError).toBe(false);
     // Cache + sidecar rewritten with the refreshed XML / current session.
     expect(writeFileSync).toHaveBeenCalledWith(WORKBOOK_FILE, LIVE_XML, 'utf-8');
     expect(cacheFingerprintModule.writeSidecar).toHaveBeenCalledWith(
@@ -312,7 +315,6 @@ describe('resolve-field refresh-on-not_found (W-23447478)', () => {
     const body = resultSchema.parse(JSON.parse(text));
     expect(body.resolution.kind).toBe('not_found');
     expect(body.status).toBe('stale_not_found');
-    expect(body.isError).toBe(true);
     expect(body.stale).toBe(true);
     expect(body.note).toContain('stale cache');
     expect(body.note).toContain('transient executor fault');
@@ -345,7 +347,6 @@ describe('resolve-field refresh-on-not_found (W-23447478)', () => {
     const body = resultSchema.parse(JSON.parse(text));
     expect(body.resolution.kind).toBe('not_found');
     expect(body.status).toBe('stale_not_found');
-    expect(body.isError).toBe(true);
     expect(body.stale).toBe(true);
     expect(body.note).toContain('stale cache');
     expect(body.note).toContain('transient executor fault');
@@ -374,11 +375,11 @@ describe('resolve-field refresh-on-not_found (W-23447478)', () => {
     const tool = getResolveFieldTool(new DesktopMcpServer());
     const callback = await Provider.from(tool.callback);
     const p1 = callback(
-      { workbookFile: WORKBOOK_FILE, query: 'Sales', datasource: undefined, session: SESSION },
+      { workbookFile: WORKBOOK_FILE, query: 'Sales', datasourceId: undefined, session: SESSION },
       extra,
     );
     const p2 = callback(
-      { workbookFile: WORKBOOK_FILE, query: 'Sales', datasource: undefined, session: SESSION },
+      { workbookFile: WORKBOOK_FILE, query: 'Sales', datasourceId: undefined, session: SESSION },
       extra,
     );
     await Promise.resolve();
@@ -393,8 +394,8 @@ describe('resolve-field refresh-on-not_found (W-23447478)', () => {
     invariant(r1.content[0].type === 'text' && r2.content[0].type === 'text');
     expect(JSON.parse(r1.content[0].text).resolution.kind).toBe('exact');
     expect(JSON.parse(r2.content[0].text).resolution.kind).toBe('exact');
-    expect(JSON.parse(r1.content[0].text).isError).toBe(false);
-    expect(JSON.parse(r2.content[0].text).isError).toBe(false);
+    expect(JSON.parse(r1.content[0].text).status).toBe('resolved');
+    expect(JSON.parse(r2.content[0].text).status).toBe('resolved');
   });
 
   it('still not_found after one refresh: actionable message, refreshes once (no loop), cache rewritten', async () => {
@@ -423,7 +424,6 @@ describe('resolve-field refresh-on-not_found (W-23447478)', () => {
     const body = resultSchema.parse(JSON.parse(text));
     expect(body.resolution.kind).toBe('not_found');
     expect(body.status).toBe('not_found');
-    expect(body.isError).toBe(true);
     expect(body.note).toContain('genuinely does not exist');
     expect(body.note).toContain('stop re-reading stale caches');
     // The refresh DID succeed (field just absent), so the cache is rewritten to LIVE.
@@ -435,20 +435,20 @@ describe('resolve-field refresh-on-not_found (W-23447478)', () => {
 async function getResult({
   workbookFile,
   query,
-  datasource,
+  datasourceId,
   session,
   extra,
 }: {
   workbookFile?: string;
   query: string;
-  datasource?: string;
+  datasourceId?: string;
   session?: string;
   extra?: ReturnType<typeof getMockRequestHandlerExtra>;
 }): Promise<CallToolResult> {
   const tool = getResolveFieldTool(new DesktopMcpServer());
   const callback = await Provider.from(tool.callback);
   return await callback(
-    { workbookFile, query, datasource, session },
+    { workbookFile, query, datasourceId, session },
     extra ?? getMockRequestHandlerExtra(),
   );
 }
@@ -463,7 +463,7 @@ describe('resolve-field workbookFile is optional (self-fetches the current workb
   const liveExact = {
     kind: 'exact' as const,
     query: 'Sales',
-    column_ref: '[Fresh DS].[sum:Sales:qk]',
+    columnRef: '[Fresh DS].[sum:Sales:qk]',
     datasource: 'Fresh DS',
   };
 
@@ -507,7 +507,7 @@ describe('resolve-field workbookFile is optional (self-fetches the current workb
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.status).toBe('resolved');
-    expect(body.resolution.column_ref).toBe('[Fresh DS].[sum:Sales:qk]');
+    expect(body.resolution.columnRef).toBe('[Fresh DS].[sum:Sales:qk]');
     expect(metadataModule.resolveField).toHaveBeenCalledWith(LIVE_XML, 'Sales', {
       datasource: undefined,
     });

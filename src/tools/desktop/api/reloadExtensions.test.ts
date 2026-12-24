@@ -22,7 +22,7 @@ const WORKSHEET_ID = 'sheet-sales';
 const WORKSHEET_NAME = 'Sales by Region';
 const DASHBOARD_ID = 'dash-exec';
 const DASHBOARD_NAME = 'Executive Dashboard';
-const STORYBOARD_NAME = 'QBR Story';
+const STORYBOARD_ID = 'story-qbr';
 
 describe('reload-extensions', () => {
   beforeEach(() => {
@@ -42,7 +42,7 @@ describe('reload-extensions', () => {
   it('POSTs the worksheet :reloadExtension route body-less', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ sheet: WORKSHEET_NAME });
+      const result = await harness.callTool({ sheetId: WORKSHEET_ID });
       expect(result.isError).toBeFalsy();
       const posted = harness.server.requests.filter(
         (r) =>
@@ -63,7 +63,7 @@ describe('reload-extensions', () => {
   it('routes a dashboard target to the :reloadExtensions route', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ sheet: DASHBOARD_ID });
+      const result = await harness.callTool({ sheetId: DASHBOARD_ID });
       expect(result.isError).toBeFalsy();
       const posted = harness.server.requests.filter(
         (r) =>
@@ -72,10 +72,10 @@ describe('reload-extensions', () => {
       );
       expect(posted).toHaveLength(1);
       invariant(result.content[0].type === 'text');
-      expect(JSON.parse(result.content[0].text).sheet).toEqual({
-        id: DASHBOARD_ID,
+      expect(JSON.parse(result.content[0].text)).toMatchObject({
+        sheetId: DASHBOARD_ID,
         kind: 'dashboard',
-        name: DASHBOARD_NAME,
+        sheetName: DASHBOARD_NAME,
       });
     } finally {
       await harness.close();
@@ -85,7 +85,7 @@ describe('reload-extensions', () => {
   it('rejects a storyboard target without dispatching', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ sheet: STORYBOARD_NAME });
+      const result = await harness.callTool({ sheetId: STORYBOARD_ID });
       expect(result.isError).toBe(true);
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain('storyboard');
@@ -98,7 +98,7 @@ describe('reload-extensions', () => {
   it('rejects an unknown sheet without dispatching', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ sheet: 'No Such Sheet' });
+      const result = await harness.callTool({ sheetId: 'No Such Sheet' });
       expect(result.isError).toBe(true);
       expect(harness.server.requests.filter((r) => /reloadExtension/.test(r.path))).toHaveLength(0);
     } finally {
@@ -106,11 +106,11 @@ describe('reload-extensions', () => {
     }
   });
 
-  it('rejects a missing sheet param', async () => {
+  it('rejects a missing sheetId param', async () => {
     const tool = getReloadExtensionsTool(new DesktopMcpServer());
     const schema = z.object(await Provider.from(tool.paramsSchema));
     expect(schema.safeParse({}).success).toBe(false);
-    expect(schema.safeParse({ sheet: WORKSHEET_NAME }).success).toBe(true);
+    expect(schema.safeParse({ sheetId: WORKSHEET_ID }).success).toBe(true);
   });
 
   it('surfaces an executor failure as an error result', async () => {
@@ -122,7 +122,7 @@ describe('reload-extensions', () => {
           error: { code: 'sheet-not-found', message: 'Sheet vanished.', recoverable: false },
         }),
       );
-      const result = await harness.callTool({ sheet: WORKSHEET_NAME });
+      const result = await harness.callTool({ sheetId: WORKSHEET_ID });
       expect(result.isError).toBe(true);
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain('Sheet vanished.');

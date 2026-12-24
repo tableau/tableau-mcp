@@ -12,7 +12,7 @@ function field(over: Partial<SchemaField>): SchemaField {
     datatype: 'string',
     datasource: 'ds',
     isAggregated: false,
-    column_ref: '[ds].[x]',
+    columnRef: '[ds].[x]',
     ...over,
   };
 }

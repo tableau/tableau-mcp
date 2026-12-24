@@ -30,7 +30,7 @@ function field(p: {
     datasource,
     isAggregated: p.isAggregated ?? false,
     ...(p.isGroup ? { isGroup: true } : {}),
-    column_ref: `[${datasource}].[${deriv}:${p.name}:${suffix}]`,
+    columnRef: `[${datasource}].[${deriv}:${p.name}:${suffix}]`,
   };
 }
 
@@ -403,7 +403,7 @@ describe('bindExplicitTemplate', () => {
       const schema: SchemaSummary = { datasource: 'Acme & Co', fields: [source] };
       const explicit = bindExplicitTemplate(
         contract.template,
-        { mixed: source.column_ref },
+        { mixed: source.columnRef },
         schema,
         { contract, derivationOverrides: { mixed: derivation } },
       );
@@ -420,13 +420,13 @@ describe('bindExplicitTemplate', () => {
         {
           template: contract.template,
           title: 'Count boundary',
-          bindings: [{ slot_id: 'mixed', field: source.column_ref, derivation }],
+          bindings: [{ slotId: 'mixed', field: source.columnRef, derivation }],
         },
         schema,
       );
       expect(validation.ok).toBe(true);
       if (!validation.ok) return;
-      expect(validation.field_mapping).toEqual({
+      expect(validation.fieldMapping).toEqual({
         Metric: `[Acme &amp; Co].[${derivation}:R&amp;D &lt;Team&gt;:qk]`,
       });
 
@@ -472,7 +472,7 @@ describe('bindExplicitTemplate', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers).toContainEqual(
-      expect.objectContaining({ code: 'aggregation-level-mismatch', slot_id: slotId }),
+      expect.objectContaining({ code: 'aggregation-level-mismatch', slotId: slotId }),
     );
   });
 
@@ -491,7 +491,7 @@ describe('bindExplicitTemplate', () => {
     if (result.ok) return;
     expect(result.blockers).toContainEqual({
       code: 'aggregation-level-mismatch',
-      slot_id: 'field_base_1',
+      slotId: 'field_base_1',
       detail: expect.stringContaining('cannot apply to already aggregated field'),
     });
   });
@@ -526,7 +526,7 @@ describe('bindExplicitTemplate', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers).toContainEqual(
-      expect.objectContaining({ code: 'missing-required-slot', slot_id: 'field_base_1' }),
+      expect.objectContaining({ code: 'missing-required-slot', slotId: 'field_base_1' }),
     );
   });
 
@@ -588,7 +588,7 @@ describe('bindExplicitTemplate', () => {
     expect(result.blockers).toEqual([
       expect.objectContaining({
         code: 'kind-mismatch',
-        slot_id: 'missing_slot',
+        slotId: 'missing_slot',
         detail: expect.stringContaining('unknown or unbound'),
       }),
     ]);
@@ -792,7 +792,7 @@ describe('bindExplicitTemplate', () => {
       expect(result.blockers).toContainEqual(
         expect.objectContaining({
           code: 'derivation-illegal',
-          slot_id: 'field_base_1',
+          slotId: 'field_base_1',
           detail: expect.stringContaining('returns a quantitative value'),
         }),
       );
@@ -941,9 +941,9 @@ describe('bindExplicitTemplate', () => {
     if (!result.ok) {
       expect(result.blockers.filter((blocker) => blocker.code === 'missing-required-slot')).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ slot_id: 'latitude' }),
-          expect.objectContaining({ slot_id: 'detail' }),
-          expect.objectContaining({ slot_id: 'measure' }),
+          expect.objectContaining({ slotId: 'latitude' }),
+          expect.objectContaining({ slotId: 'detail' }),
+          expect.objectContaining({ slotId: 'measure' }),
         ]),
       );
     }
@@ -1012,7 +1012,7 @@ describe('bindExplicitTemplate', () => {
 
     const result = bindExplicitTemplate(
       'x-city-map',
-      geoSummary.fields.map((candidate) => candidate.column_ref),
+      geoSummary.fields.map((candidate) => candidate.columnRef),
       geoSummary,
       { manifests: manifests(geoManifest) },
     );
@@ -1055,12 +1055,9 @@ describe('bindExplicitTemplate', () => {
     });
     const schema = { datasource: 'Superstore', fields: [group, region] };
 
-    const result = bindExplicitTemplate(
-      'x-category',
-      [group.column_ref, region.column_ref],
-      schema,
-      { manifests: manifests(oneCategory) },
-    );
+    const result = bindExplicitTemplate('x-category', [group.columnRef, region.columnRef], schema, {
+      manifests: manifests(oneCategory),
+    });
 
     expect(result.ok).toBe(true);
     if (result.ok) {
@@ -1110,7 +1107,7 @@ describe('bindExplicitTemplate', () => {
 
     const result = bindExplicitTemplate(
       'x-category-reservation',
-      [group.column_ref, region.column_ref],
+      [group.columnRef, region.columnRef],
       schema,
       { manifests: manifests(optionalThenRequired) },
     );
@@ -1135,7 +1132,7 @@ describe('bindExplicitTemplate', () => {
 
     const result = bindExplicitTemplate(
       'correlation-scatter-plot-chart',
-      scatterSummary.fields.map((candidate) => candidate.column_ref),
+      scatterSummary.fields.map((candidate) => candidate.columnRef),
       scatterSummary,
       { manifests: SCATTER_MANIFESTS },
     );
@@ -1166,7 +1163,7 @@ describe('bindExplicitTemplate', () => {
 
     const result = bindExplicitTemplate(
       'correlation-scatter-plot-chart',
-      scatterSummary.fields.map((candidate) => candidate.column_ref),
+      scatterSummary.fields.map((candidate) => candidate.columnRef),
       scatterSummary,
       { manifests: SCATTER_MANIFESTS },
     );
@@ -1194,7 +1191,7 @@ describe('bindExplicitTemplate', () => {
 
     const result = bindExplicitTemplate(
       'correlation-scatter-plot-chart',
-      scatterSummary.fields.map((candidate) => candidate.column_ref),
+      scatterSummary.fields.map((candidate) => candidate.columnRef),
       scatterSummary,
       { manifests: SCATTER_MANIFESTS },
     );
@@ -1226,7 +1223,7 @@ describe('bindExplicitTemplate', () => {
 
     const result = bindExplicitTemplate(
       'correlation-scatter-plot-chart',
-      scatterSummary.fields.map((candidate) => candidate.column_ref),
+      scatterSummary.fields.map((candidate) => candidate.columnRef),
       scatterSummary,
       { manifests: SCATTER_MANIFESTS },
     );
@@ -1433,7 +1430,7 @@ describe('schemaSummaryFromAvailableFields', () => {
         role: 'measure',
         type: 'quantitative',
         datatype: 'real',
-        column_ref: '[DS1].[sum:Sales:qk]',
+        columnRef: '[DS1].[sum:Sales:qk]',
       },
       {
         datasource: 'DS1',
@@ -1441,7 +1438,7 @@ describe('schemaSummaryFromAvailableFields', () => {
         role: 'dimension',
         type: 'nominal',
         datatype: 'string',
-        column_ref: '[DS1].[none:Region:nk]',
+        columnRef: '[DS1].[none:Region:nk]',
       },
       {
         datasource: 'DS2',
@@ -1449,7 +1446,7 @@ describe('schemaSummaryFromAvailableFields', () => {
         role: 'dimension',
         type: 'nominal',
         datatype: 'string',
-        column_ref: '[DS2].[none:Other:nk]',
+        columnRef: '[DS2].[none:Other:nk]',
       },
     ]);
 

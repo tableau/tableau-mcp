@@ -11,7 +11,7 @@ import { readColorMapsBack } from '../../../desktop/wrappers/readColorMapsBack.j
 import { DesktopCommandExecutionError } from '../../../errors/mcpToolError.desktop.js';
 import { WorkbookNotFoundError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { artifactFileParam, artifactNameParam, sessionParam } from '../params.js';
+import { artifactFileParam, objectIdParam, sessionParam } from '../params.js';
 import { jsonToolResult, type StructuredResult } from '../structuredContent.js';
 import { DesktopTool } from '../tool.js';
 import { acceptedNoReadbackApplyResult, runApplyPreamble } from './applyPreamble.js';
@@ -19,7 +19,7 @@ import { resolveDatasourceRef } from './resolveDatasourceRef.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  datasourceName: artifactNameParam('datasource'),
+  datasourceId: objectIdParam('datasource'),
   datasourceFile: artifactFileParam('datasource').optional(),
 };
 
@@ -47,13 +47,10 @@ export const getApplyDatasourceTool = (
       destructiveHint: true,
       idempotentHint: false,
     },
-    callback: async (
-      { session, datasourceName, datasourceFile },
-      extra,
-    ): Promise<CallToolResult> => {
+    callback: async ({ session, datasourceId, datasourceFile }, extra): Promise<CallToolResult> => {
       return await tool.logAndExecute<ApplyDatasourceResult>({
         extra,
-        args: { session, datasourceName, datasourceFile },
+        args: { session, datasourceId, datasourceFile },
         callback: async () => {
           // Containment first: an outside or symlinked path must cost no Desktop round trip.
           if (datasourceFile?.trim()) {
@@ -70,7 +67,11 @@ export const getApplyDatasourceTool = (
             }
           }
 
-          const datasource = await resolveDatasourceRef({ session, datasourceName, extra });
+          const datasource = await resolveDatasourceRef({
+            session,
+            datasourceId,
+            extra,
+          });
           if (datasource.isErr()) {
             return datasource;
           }

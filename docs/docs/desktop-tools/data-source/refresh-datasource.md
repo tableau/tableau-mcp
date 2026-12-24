@@ -70,6 +70,8 @@ Extract only. Omit it to refresh incrementally when an incremental refresh is co
 
 ## Notes and caveats
 
+- The tool checks `datasourceId` against the workbook's datasources first. An unknown id refreshes nothing and fails with `Datasource "<datasourceId>" was not found. Available datasources: <caption (id)>`.
+- The result message names the datasource by its caption, for example `Refreshed the extract for datasource "Sales Extract".`
 - `data` refreshes live data. It does not rebuild an extract. Use `refreshType` `extract` for that.
 - A datasource with nothing to refresh, and a datasource with no extract when `refreshType` is `extract`, still completes.
 - When %product_name% accepts the request before the refresh has settled, the result says the refresh was requested and is still being applied.

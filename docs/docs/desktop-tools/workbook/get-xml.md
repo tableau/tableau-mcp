@@ -54,11 +54,11 @@ What to read. Omit it for the whole workbook. One of `worksheet`, `dashboard`, `
 
 ### `sheetId`
 
-Sheet id or name, for a sheet kind.
+Sheet id, for a sheet kind. A unique sheet name is accepted as a fallback.
 
 #### Example
 
-`"Sales by Region"`
+`"sheet-sales"`
 
 :::note
 `sheetId` requires `kind`. It does not apply when `kind` is `datasource`.
@@ -68,11 +68,11 @@ Sheet id or name, for a sheet kind.
 
 ### `datasourceId`
 
-Datasource id or name, for `kind` `datasource`.
+Datasource id, for `kind` `datasource`. A unique datasource name or caption is accepted as a fallback.
 
 #### Example
 
-`"Sales"`
+`"federated.0abc123"`
 
 <hr />
 

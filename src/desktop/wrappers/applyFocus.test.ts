@@ -18,7 +18,7 @@ describe('dispatchApplyFocus Start Page hide', () => {
         : original(...args),
     );
     await expect(
-      dispatch(executor, { navigate: 'artifact', sheetName: 'Sheet 2' }),
+      dispatch(executor, { navigate: 'artifact', sheetId: 'id-Sheet 2', sheetName: 'Sheet 2' }),
     ).rejects.toMatchObject({ type: 'desktop-session-fatal' });
     expect(executor.goToSheet).toHaveBeenCalledOnce();
     expect(executor.getWorkbookDocument).toHaveBeenCalledTimes(2);
@@ -32,7 +32,7 @@ describe('dispatchApplyFocus Start Page hide', () => {
         }),
     });
     await expect(
-      dispatch(executor, { navigate: 'artifact', sheetName: 'Sheet 2' }),
+      dispatch(executor, { navigate: 'artifact', sheetId: 'id-Sheet 2', sheetName: 'Sheet 2' }),
     ).rejects.toMatchObject({ type: 'desktop-session-fatal' });
     expect(calls).toEqual(['start-page:false']);
   });
@@ -41,7 +41,14 @@ describe('dispatchApplyFocus Start Page hide', () => {
   function workbookDoc(maximized: string | undefined): string {
     return (
       "<?xml version='1.0'?><workbook>" +
-      '<worksheets><worksheet name="Sheet 1"><table /></worksheet><worksheet name="Sheet 2"><table /></worksheet></worksheets>' +
+      '<worksheets>' +
+      ['Sheet 1', 'Sheet 2']
+        .map(
+          (name) =>
+            `<worksheet name="${name}"><simple-id uuid="id-${name}" /><table /></worksheet>`,
+        )
+        .join('') +
+      '</worksheets>' +
       '<windows>' +
       ['Sheet 1', 'Sheet 2']
         .map(
@@ -116,9 +123,33 @@ describe('dispatchApplyFocus Start Page hide', () => {
   it('hides the Start Page before navigating to the artifact', async () => {
     const { executor, calls } = recordingExecutor();
 
-    await dispatch(executor, { navigate: 'artifact', sheetName: 'Sheet 2' });
+    await dispatch(executor, { navigate: 'artifact', sheetId: 'id-Sheet 2', sheetName: 'Sheet 2' });
 
     expect(executor.setStartPageVisibility).toHaveBeenCalledExactlyOnceWith(false, signal);
+    expect(calls).toEqual(['start-page:false', 'read', 'goto:Sheet 2', 'read']);
+  });
+
+  it('navigates by id even when the artifact name is stale', async () => {
+    const { executor, calls } = recordingExecutor();
+
+    await dispatch(executor, { navigate: 'artifact', sheetId: 'id-Sheet 2', sheetName: 'Old' });
+
+    expect(calls).toEqual(['start-page:false', 'read', 'goto:Sheet 2', 'read']);
+  });
+
+  it('navigates by id alone when no name is given', async () => {
+    const { executor, calls } = recordingExecutor();
+
+    await dispatch(executor, { navigate: 'artifact', sheetId: 'id-Sheet 2' });
+
+    expect(calls).toEqual(['start-page:false', 'read', 'goto:Sheet 2', 'read']);
+  });
+
+  it('falls back to the artifact name when no id is known', async () => {
+    const { executor, calls } = recordingExecutor();
+
+    await dispatch(executor, { navigate: 'artifact', sheetName: 'Sheet 2' });
+
     expect(calls).toEqual(['start-page:false', 'read', 'goto:Sheet 2', 'read']);
   });
 
@@ -159,7 +190,7 @@ describe('dispatchApplyFocus Start Page hide', () => {
     });
 
     await expect(
-      dispatch(executor, { navigate: 'artifact', sheetName: 'Sheet 2' }),
+      dispatch(executor, { navigate: 'artifact', sheetId: 'id-Sheet 2', sheetName: 'Sheet 2' }),
     ).resolves.toBeUndefined();
 
     expect(calls).toEqual(['start-page:false', 'read', 'goto:Sheet 2', 'read']);
@@ -203,7 +234,7 @@ describe('dispatchApplyFocus Start Page hide', () => {
       ),
     });
 
-    await dispatch(executor, { navigate: 'artifact', sheetName: 'Sheet 2' });
+    await dispatch(executor, { navigate: 'artifact', sheetId: 'id-Sheet 2', sheetName: 'Sheet 2' });
 
     expect(executor.setStartPageVisibility).toHaveBeenCalledExactlyOnceWith(false, signal);
     expect(loggerModule.log).not.toHaveBeenCalled();

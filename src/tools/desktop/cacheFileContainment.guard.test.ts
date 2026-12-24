@@ -69,19 +69,19 @@ const CACHE_FILE_CASES: Array<{
     tool: 'apply-dashboard',
     param: 'dashboardFile',
     reached: 'executor',
-    args: (f) => ({ dashboardName: 'D', dashboardFile: f }),
+    args: (f) => ({ dashboardId: 'D', dashboardFile: f }),
   },
   {
     tool: 'apply-datasource',
     param: 'datasourceFile',
     reached: 'apply',
-    args: (f) => ({ session: '12345', datasourceName: 'ds', datasourceFile: f }),
+    args: (f) => ({ session: '12345', datasourceId: 'ds1', datasourceFile: f }),
   },
   {
     tool: 'apply-storyboard',
     param: 'storyboardFile',
     reached: 'executor',
-    args: (f) => ({ storyboardName: 'S', storyboardFile: f }),
+    args: (f) => ({ storyboardId: 'S', storyboardFile: f }),
   },
   {
     tool: 'list-available-fields',
@@ -136,14 +136,14 @@ const CACHE_FILE_CASES: Array<{
   },
 ];
 
-// Same tools with worksheetName set: the file must be refused before the sheet-id lookup.
+// Same tools with worksheetId set: the file must be refused before the sheet-id lookup.
 const NAMED_SHEET_CASES = [
   {
     tool: 'add-field',
     param: 'worksheetFile',
     args: (f: string) => ({
       session: '12345',
-      worksheetName: 'W',
+      worksheetId: 'W',
       worksheetFile: f,
       target: 'rows',
       columnRef: '[ds].[none:A:nk]',
@@ -154,7 +154,7 @@ const NAMED_SHEET_CASES = [
     param: 'workbookFile',
     args: (f: string) => ({
       session: '12345',
-      worksheetName: 'W',
+      worksheetId: 'W',
       workbookFile: f,
       target: 'rows',
       columnRef: '[ds].[none:A:nk]',
@@ -165,7 +165,7 @@ const NAMED_SHEET_CASES = [
     param: 'worksheetFile',
     args: (f: string) => ({
       session: '12345',
-      worksheetName: 'W',
+      worksheetId: 'W',
       worksheetFile: f,
       target: 'rows',
       columnRef: '[ds].[none:A:nk]',
@@ -349,7 +349,7 @@ describe('cache-file arguments are contained in the Desktop cache directory', ()
   );
 
   it.skipIf(process.platform === 'win32').each(NAMED_SHEET_CASES)(
-    '$tool refuses a symlinked $param with worksheetName set, without a Desktop call or cache writes',
+    '$tool refuses a symlinked $param with worksheetId set, without a Desktop call or cache writes',
     async (testCase) => {
       const link = join(state.cacheDir, 'link.twb');
       symlinkSync(outside, link);
@@ -357,7 +357,7 @@ describe('cache-file arguments are contained in the Desktop cache directory', ()
       const listingBefore = cacheListing();
       const run = await invoke(testCase, link);
       expectRefusedAndUntouched(
-        `${testCase.tool}.${testCase.param}+worksheetName`,
+        `${testCase.tool}.${testCase.param}+worksheetId`,
         run,
         beforeMtime,
         listingBefore,

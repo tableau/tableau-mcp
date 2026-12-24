@@ -5,11 +5,7 @@ import { resolveItemByNameOrId } from '../../../desktop/externalApi/toolUtils.js
 import { ImageResult } from '../../../desktop/externalApi/types.js';
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import {
-  artifactNameParam,
-  deprecatedArtifactAliasParam,
-  resolveArtifactNameArg,
-} from '../params.js';
+import { objectIdParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import {
   buildSheetImageToolResult,
@@ -18,9 +14,8 @@ import {
 } from './exportSheetImageResult.js';
 
 const paramsSchema = {
-  session: z.string().optional().describe('Session ID; optional if pinned or unique.'),
-  dashboardName: artifactNameParam('dashboard').optional(),
-  dashboard: deprecatedArtifactAliasParam('dashboard'),
+  session: z.string().optional().describe('Session ID; omit if pinned or unique.'),
+  dashboardId: objectIdParam('dashboard'),
   filePath: z
     .string()
     .optional()
@@ -48,19 +43,14 @@ export const exportDashboardImageTool = (
       openWorldHint: false,
     },
     callback: async (
-      { session, dashboardName, dashboard, filePath, mimeType },
+      { session, dashboardId, filePath, mimeType },
       extra,
     ): Promise<CallToolResult> => {
       const { query } = resolveImageExportQuery({ filePath, mimeType });
       return await exportDashboardImage.logAndExecute<ImageResult>({
         extra,
-        args: { session, dashboardName, dashboard, filePath, mimeType },
+        args: { session, dashboardId, filePath, mimeType },
         callback: async () => {
-          const nameResult = resolveArtifactNameArg('dashboard', dashboardName, dashboard);
-          if (nameResult.isErr()) {
-            return nameResult;
-          }
-          const resolvedDashboardName = nameResult.value;
           return await runExternalApiReadTool<ImageResult>({
             session,
             extra,
@@ -75,7 +65,7 @@ export const exportDashboardImageTool = (
 
               const dashboardResult = resolveItemByNameOrId(
                 'Dashboard',
-                resolvedDashboardName,
+                dashboardId,
                 listResult.value.dashboards ?? [],
               );
               if (dashboardResult.isErr()) {

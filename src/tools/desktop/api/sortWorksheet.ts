@@ -10,14 +10,14 @@ import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js
 import { DesktopCommandExecutionError } from '../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { commandOk, commandSuccessResult } from './desktopCommandResult.js';
 import { resolveShelfField } from './resolveShelfField.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  worksheet: z.string().describe('Worksheet name/id to sort.'),
+  worksheetId: objectIdParam('worksheet'),
   fieldName: z
     .string()
     .min(1)
@@ -42,7 +42,7 @@ export const getSortWorksheetTool = (
     name: 'sort-worksheet',
     title,
     description:
-      'Order members of a discrete field. For measure ranking, use refine-worksheet with operation sort_by_field.',
+      'Order members of a discrete field. For measure ranking, use refine-worksheet with operation sortByField.',
     annotations: {
       readOnlyHint: false,
       destructiveHint: true, // clearSort removes the existing sort; reordering changes running totals
@@ -51,12 +51,12 @@ export const getSortWorksheetTool = (
     },
     paramsSchema,
     callback: async (
-      { session, worksheet, fieldName, direction, sortType, clearSort },
+      { session, worksheetId, fieldName, direction, sortType, clearSort },
       extra,
     ): Promise<CallToolResult> => {
       return await sortWorksheetTool.logAndExecute({
         extra,
-        args: { session, worksheet, fieldName, direction, sortType, clearSort },
+        args: { session, worksheetId, fieldName, direction, sortType, clearSort },
         getSuccessResult: commandSuccessResult,
         callback: async () => {
           const sessionResult = resolveSession(session);
@@ -78,7 +78,7 @@ export const getSortWorksheetTool = (
                 }
                 const resolved = resolveItemByNameOrId(
                   'Worksheet',
-                  worksheet,
+                  worksheetId,
                   worksheets.value.worksheets ?? [],
                 );
                 if (resolved.isErr()) {
@@ -112,7 +112,7 @@ export const getSortWorksheetTool = (
                 }
                 if (shelfField.type === 'quantitative') {
                   return new ArgsValidationError(
-                    `Field "${fieldName}" resolves to a quantitative/continuous shelf field, but sort-worksheet only orders members of a discrete shelf field. To rank a dimension by a measure, use refine-worksheet with operation sort_by_field.`,
+                    `Field "${fieldName}" resolves to a quantitative/continuous shelf field, but sort-worksheet only orders members of a discrete shelf field. To rank a dimension by a measure, use refine-worksheet with operation sortByField.`,
                   ).toErr();
                 }
                 if (shelfField.type !== 'nominal' && shelfField.type !== 'ordinal') {
@@ -159,7 +159,8 @@ export const getSortWorksheetTool = (
             return new Ok(
               commandOk(
                 {
-                  worksheet: { id: resolvedResult.value.id, name: worksheetName },
+                  worksheetId: resolvedResult.value.id,
+                  worksheetName,
                   fieldName: column,
                   message: `${subject}.${note}`,
                 },

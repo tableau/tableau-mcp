@@ -17,7 +17,11 @@ import { normalizeAskForMatch } from '../../../../desktop/binder/route-spec.js';
 import type { SchemaField } from '../../../../desktop/binder/schema-summary.js';
 import * as externalDiscovery from '../../../../desktop/externalApi/discovery.js';
 import { normalizeArray, parseXML } from '../../../../desktop/metadata/parser.js';
-import { extractSheetXml, extractWorksheetWindowXml } from '../../../../desktop/metadata/sheets.js';
+import {
+  extractSheetXml,
+  extractWorksheetWindowXml,
+  listWorksheetRefs,
+} from '../../../../desktop/metadata/sheets.js';
 import type { ParsedWindow } from '../../../../desktop/metadata/types.js';
 import { serializeRouteReceipt, sessionRouteState } from '../../../../desktop/route/route-state.js';
 import {
@@ -115,7 +119,7 @@ const executorStub = {} as Awaited<ReturnType<GetExecutor>>;
 
 const XML = '<?xml version="1.0"?><workbook></workbook>';
 const NOT_APPLIED_GUIDANCE =
-  'NOT APPLIED — the worksheet is unchanged. Resubmit this exact bind-template call with auto_apply:true to apply the bind.';
+  'NOT APPLIED — the worksheet is unchanged. Resubmit this exact bind-template call with autoApply:true to apply the bind.';
 
 let bundledRuntimeCatalog: Map<string, RuntimeTemplateCatalogSnapshot> | undefined;
 
@@ -213,7 +217,7 @@ const CURRENCY_WORKBOOK_XML = `<?xml version='1.0' encoding='utf-8'?>
 /**
  * The block a client actually receives: the JSON body plus the nextAction envelope. A
  * client that prefers structuredContent drops content[0] outright, so asserting the body is
- * folded in is asserting the agent still learns status, guidance and the sheet_name it just
+ * folded in is asserting the agent still learns status, guidance and the sheetName it just
  * created — not just "what to do next".
  */
 function expectStructuredBlock(result: CallToolResult, nextAction: unknown): void {
@@ -404,15 +408,13 @@ const CAPTIONED_MULTI_DATASOURCE_CALC_READBACK_XML =
 
 const boundResult: BinderResult = {
   status: 'bound',
-  used_llm: false,
-  apply_hint: 'worksheet-path',
-  apply_instruction: 'Create a sheet, substitute the fragment, then apply-worksheet.',
+  usedLlm: false,
   args: {
-    template_name: 'bar-basic',
+    templateName: 'bar-basic',
     title: 'Sales by Region',
-    sheet_type: 'worksheet',
-    template_parameters: { DATASOURCE: 'Superstore' },
-    field_mapping: { cat: '[Region]', val: '[Sales]' },
+    sheetType: 'worksheet',
+    templateParameters: { DATASOURCE: 'Superstore' },
+    fieldMapping: { cat: '[Region]', val: '[Sales]' },
   },
 };
 const PIE_WORKBOOK_XML = `<?xml version='1.0' encoding='utf-8'?>
@@ -427,43 +429,34 @@ const PIE_WORKBOOK_XML = `<?xml version='1.0' encoding='utf-8'?>
 const boundPieResult: Extract<BinderResult, { status: 'bound' }> = {
   ...boundResult,
   args: {
-    template_name: 'part-to-whole-pie-chart',
+    templateName: 'part-to-whole-pie-chart',
     title: 'Sales by Region',
-    sheet_type: 'worksheet',
-    template_parameters: { DATASOURCE: 'Superstore' },
-    field_mapping: {
+    sheetType: 'worksheet',
+    templateParameters: { DATASOURCE: 'Superstore' },
+    fieldMapping: {
       '{{field_base_1}}': '[Superstore].[none:Region:nk]',
       '{{field_base_2}}': '[Superstore].[sum:Sales:qk]',
     },
   },
   encodings: { filled: [], unfilled: [] },
 };
-const LEGACY_APPLY_INSTRUCTION =
-  'tabdoc:new-worksheet tableau-apply-worksheet tableau-inject-template apply-workbook build-and-apply-worksheet';
-const FORBIDDEN_LEGACY_APPLY_DIALECT = [
-  'tableau-',
-  'tabdoc:',
-  'inject-template',
-  'apply-workbook',
-  'build-and-apply-worksheet',
-];
 
 const proposeResult: BinderResult = {
   status: 'propose',
-  decline_reason: {
+  declineReason: {
     code: 'no_llm_classifier_declined',
     detail: 'classifyNoLlm returned no deterministic template; routed to proposal candidates',
   },
-  llm_input: {
+  llmInput: {
     ask: 'bar chart of Sales by Region',
-    candidate_templates: [
+    candidateTemplates: [
       {
         template: 'bar-basic',
         description: 'Bar chart',
-        intent_keywords: ['bar'],
+        intentKeywords: ['bar'],
         slots: [
-          { slot_id: 'cat', role: ['dimension'], kind: 'categorical', required: true },
-          { slot_id: 'val', role: ['measure'], kind: 'quantitative', required: true },
+          { slotId: 'cat', role: ['dimension'], kind: 'categorical', required: true },
+          { slotId: 'val', role: ['measure'], kind: 'quantitative', required: true },
         ],
       },
     ],
@@ -472,23 +465,23 @@ const proposeResult: BinderResult = {
       { name: 'Sales', role: 'measure', type: 'quantitative', datatype: 'real' },
       { name: 'Profit', role: 'measure', type: 'quantitative', datatype: 'real' },
     ],
-  } as unknown as Extract<BinderResult, { status: 'propose' }>['llm_input'],
-  output_schema: { type: 'object' },
+  } as unknown as Extract<BinderResult, { status: 'propose' }>['llmInput'],
+  outputSchema: { type: 'object' },
 };
 const recommendedProposeResult: BinderResult = {
   ...proposeResult,
-  llm_input: {
-    ...proposeResult.llm_input,
+  llmInput: {
+    ...proposeResult.llmInput,
     recommended: {
       measure: 'Sales',
-      top_n: 10,
+      topN: 10,
       reason: 'revenue-like measure; top-N defaults to 10',
-      context_measures: ['Profit'],
+      contextMeasures: ['Profit'],
       binding: {
         template: 'bar-basic',
         bindings: [
-          { slot_id: 'cat', field: 'Region' },
-          { slot_id: 'val', field: 'Sales' },
+          { slotId: 'cat', field: 'Region' },
+          { slotId: 'val', field: 'Sales' },
         ],
       },
     } as any,
@@ -496,8 +489,8 @@ const recommendedProposeResult: BinderResult = {
 };
 const contestedRevenueProposeResult: BinderResult = {
   ...proposeResult,
-  llm_input: {
-    ...proposeResult.llm_input,
+  llmInput: {
+    ...proposeResult.llmInput,
     ask: 'Show me our top customers.',
     fields: [
       { name: 'Customer Name', role: 'dimension', type: 'nominal', datatype: 'string' },
@@ -508,20 +501,20 @@ const contestedRevenueProposeResult: BinderResult = {
 };
 const ambiguousGoalsProposeResult: BinderResult = {
   status: 'propose',
-  decline_reason: {
+  declineReason: {
     code: 'no_llm_classifier_declined',
     detail: 'classifyNoLlm returned no deterministic template; routed to proposal candidates',
   },
-  llm_input: {
+  llmInput: {
     ask: 'symbol map of countries by goals scored',
-    candidate_templates: [
+    candidateTemplates: [
       {
         template: 'spatial-symbol-map',
         description: 'Symbol map',
-        intent_keywords: ['symbol-map'],
+        intentKeywords: ['symbol-map'],
         slots: [
-          { slot_id: 'country', role: ['dimension'], kind: 'geo', required: true },
-          { slot_id: 'sales', role: ['measure'], kind: 'quantitative', required: true },
+          { slotId: 'country', role: ['dimension'], kind: 'geo', required: true },
+          { slotId: 'sales', role: ['measure'], kind: 'quantitative', required: true },
         ],
       },
     ],
@@ -553,32 +546,32 @@ const ambiguousGoalsProposeResult: BinderResult = {
       },
       { name: 'Goal Difference', role: 'measure', type: 'quantitative', datatype: 'integer' },
     ],
-  } as unknown as Extract<BinderResult, { status: 'propose' }>['llm_input'],
-  output_schema: { type: 'object' },
+  } as unknown as Extract<BinderResult, { status: 'propose' }>['llmInput'],
+  outputSchema: { type: 'object' },
 };
 const waterfallProposeResult: BinderResult = {
   status: 'propose',
-  decline_reason: {
+  declineReason: {
     code: 'no_llm_classifier_declined',
     detail: 'classifyNoLlm returned no deterministic template; routed to proposal candidates',
   },
-  llm_input: {
+  llmInput: {
     ask: 'P&L waterfall',
-    candidate_templates: [
+    candidateTemplates: [
       {
         template: 'part-to-whole-waterfall',
         description: 'Waterfall chart',
-        intent_keywords: ['waterfall'],
+        intentKeywords: ['waterfall'],
         slots: [
-          { slot_id: 'profit', role: ['measure'], kind: 'quantitative', required: true },
+          { slotId: 'profit', role: ['measure'], kind: 'quantitative', required: true },
           {
-            slot_id: 'sub_category',
+            slotId: 'sub_category',
             role: ['dimension'],
             kind: 'categorical',
             required: true,
           },
           {
-            slot_id: 'anchor_category',
+            slotId: 'anchor_category',
             role: ['dimension'],
             kind: 'categorical',
             required: false,
@@ -592,14 +585,14 @@ const waterfallProposeResult: BinderResult = {
       { name: 'amount', role: 'measure', type: 'quantitative', datatype: 'real' },
       { name: 'budget', role: 'measure', type: 'quantitative', datatype: 'real' },
     ],
-  } as unknown as Extract<BinderResult, { status: 'propose' }>['llm_input'],
-  output_schema: { type: 'object' },
+  } as unknown as Extract<BinderResult, { status: 'propose' }>['llmInput'],
+  outputSchema: { type: 'object' },
 };
 
 const escalateResult: BinderResult = {
   status: 'escalate',
   reason: 'field-not-found',
-  blockers: [{ code: 'field-not-found', slot_id: 'val', detail: 'No field named "Revenue".' }],
+  blockers: [{ code: 'field-not-found', slotId: 'val', detail: 'No field named "Revenue".' }],
 };
 
 const noDatasourceFieldsResult: BinderResult = {
@@ -625,8 +618,8 @@ const sampleProposal: BindingProposal & { confidence: number } = {
   template: 'bar-basic',
   title: 'Sales by Region',
   bindings: [
-    { slot_id: 'cat', field: 'Region' },
-    { slot_id: 'val', field: 'Sales' },
+    { slotId: 'cat', field: 'Region' },
+    { slotId: 'val', field: 'Sales' },
   ],
   confidence: 0.9,
 };
@@ -638,17 +631,17 @@ const sampleProposalTitleOnlyChange: BindingProposal & { confidence: number } = 
 const changedProposal: BindingProposal & { confidence: number } = {
   ...sampleProposal,
   bindings: [
-    { slot_id: 'cat', field: 'Region' },
-    { slot_id: 'val', field: 'Profit' },
+    { slotId: 'cat', field: 'Region' },
+    { slotId: 'val', field: 'Profit' },
   ],
 };
 const missingCountryProposal: BindingProposal & { confidence: number } = {
   ...sampleProposal,
-  bindings: sampleProposal.bindings.filter((binding) => binding.slot_id !== 'country'),
+  bindings: sampleProposal.bindings.filter((binding) => binding.slotId !== 'country'),
 };
 const repairedCountryProposal: BindingProposal & { confidence: number } = {
   ...missingCountryProposal,
-  bindings: [...missingCountryProposal.bindings, { slot_id: 'country', field: 'Country' }],
+  bindings: [...missingCountryProposal.bindings, { slotId: 'country', field: 'Country' }],
 };
 const missingCountryEscalateResult: BinderResult = {
   status: 'escalate',
@@ -656,17 +649,17 @@ const missingCountryEscalateResult: BinderResult = {
   blockers: [
     {
       code: 'missing-required-slot',
-      slot_id: 'country',
+      slotId: 'country',
       detail: "required slot 'country' has no binding",
     },
   ],
   proposal: missingCountryProposal,
 };
 
-// A Call-2 proposal that validated into a bound result is marked used_llm:true.
+// A Call-2 proposal that validated into a bound result is marked usedLlm:true.
 // The auto-apply gate should preserve that field on non-applied results, but it no
 // longer blocks server-side auto-apply by itself.
-const boundViaProposalResult: BinderResult = { ...boundResult, used_llm: true };
+const boundViaProposalResult: BinderResult = { ...boundResult, usedLlm: true };
 const boundWithSortResult: BinderResult = {
   ...boundViaProposalResult,
   args: {
@@ -678,7 +671,7 @@ const boundWithTopNResult: BinderResult = {
   ...boundViaProposalResult,
   args: {
     ...boundViaProposalResult.args,
-    top_n: 10,
+    topN: 10,
   },
 };
 const boundWithSortAndTopNResult: BinderResult = {
@@ -686,7 +679,7 @@ const boundWithSortAndTopNResult: BinderResult = {
   args: {
     ...boundViaProposalResult.args,
     sort: { by: 'Sales', direction: 'desc' },
-    top_n: 10,
+    topN: 10,
   },
 };
 // Declarative-filter (order-of-operations) fixtures. READ workbook carries product/region/sales
@@ -794,15 +787,15 @@ const M7_RETURNS_FILTER_WORKBOOK_XML = M7_WORKBOOK_XML.replace(
 const boundM7TopNContextFilterResult: BinderResult = {
   ...boundViaProposalResult,
   args: {
-    template_name: 'ranking-ordered-bar',
+    templateName: 'ranking-ordered-bar',
     title: 'Top 10 Products',
-    sheet_type: 'worksheet',
-    template_parameters: { DATASOURCE: 'M7' },
-    field_mapping: {
+    sheetType: 'worksheet',
+    templateParameters: { DATASOURCE: 'M7' },
+    fieldMapping: {
       Region: '[M7].[none:product:nk]',
       Sales: '[M7].[sum:sales:qk]',
     },
-    top_n: 10,
+    topN: 10,
     filters: [{ field: 'Region', context: true }],
   },
 };
@@ -819,11 +812,11 @@ const boundM7TwoFilterResult: BinderResult = {
 const boundWaterfallResult: BinderResult = {
   ...boundViaProposalResult,
   args: {
-    template_name: 'part-to-whole-waterfall',
+    templateName: 'part-to-whole-waterfall',
     title: 'P&amp;L Waterfall',
-    sheet_type: 'worksheet',
-    template_parameters: { DATASOURCE: 'PL' },
-    field_mapping: {
+    sheetType: 'worksheet',
+    templateParameters: { DATASOURCE: 'PL' },
+    fieldMapping: {
       Profit: '[PL].[sum:amount:qk]',
       'Sub-Category': '[PL].[none:line_item:nk]',
     },
@@ -840,8 +833,8 @@ const boundWaterfallWithAnchorResult: BinderResult = {
   ...boundWaterfallResult,
   args: {
     ...boundWaterfallResult.args,
-    field_mapping: {
-      ...boundWaterfallResult.args.field_mapping,
+    fieldMapping: {
+      ...boundWaterfallResult.args.fieldMapping,
       'Anchor Category': '[PL].[none:category:nk]',
     },
   },
@@ -890,19 +883,19 @@ describe('bindTemplateTool', () => {
       ask: expect.any(Object),
       proposal: expect.any(Object),
       minConfidence: expect.any(Object),
-      auto_apply: expect.any(Object),
+      autoApply: expect.any(Object),
       requireCompleteRequest: expect.any(Object),
-      datasource: expect.any(Object),
+      datasourceId: expect.any(Object),
       calcs: expect.any(Object),
     });
-    expect(paramsSchema['session']!.description).toBe('Desktop PID; omit if pinned or sole.');
-    expect(paramsSchema['target_worksheet']!.description).toBe('Sheet id/name; omit to add.');
-    expect(paramsSchema['auto_apply']!.description).toBe('Apply now');
+    expect(paramsSchema['session']!.description).toBe('Session ID; omit if pinned or unique.');
+    expect(paramsSchema['worksheetId']!.description).toBe('Worksheet id; omit to add.');
+    expect(paramsSchema['autoApply']!.description).toBe('Apply now');
     expect(paramsSchema['requireCompleteRequest']!.description).toBe(
       'Prove full ask or decline, no writes',
     );
-    expect(paramsSchema['datasource']!.description).toBe(
-      'Internal datasource name or unique caption.',
+    expect((paramsSchema['datasourceId'] as z.ZodOptional<z.ZodString>).unwrap().description).toBe(
+      'Datasource id.',
     );
     expect(paramsSchema['calcs']!.description).toBe('Author fields.');
     expect(
@@ -926,7 +919,7 @@ describe('bindTemplateTool', () => {
       ).toBe(true);
     }
     expect(tool.annotations).toMatchObject({
-      // NOT read-only / NOT idempotent: auto_apply + calcs[] mutate the live workbook.
+      // NOT read-only / NOT idempotent: autoApply + calcs[] mutate the live workbook.
       readOnlyHint: false,
       idempotentHint: false,
       openWorldHint: false,
@@ -943,71 +936,13 @@ describe('bindTemplateTool', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.status).toBe('bound');
-    expect(body.args.template_name).toBe('bar-basic');
+    expect(body.args.templateName).toBe('bar-basic');
     expect(body.guidance).toBe(NOT_APPLIED_GUIDANCE);
     expect(body.guidance.startsWith(NOT_APPLIED_GUIDANCE)).toBe(true);
-    expect(body.guidance).toContain('auto_apply:true');
+    expect(body.guidance).toContain('autoApply:true');
     expect(runtimeTemplateCatalogModule.loadRuntimeTemplateCatalogSnapshots).toHaveBeenCalledWith({
       automaticOnly: true,
     });
-  });
-
-  it('replaces live legacy apply instructions with one exact auto-apply retry', async () => {
-    vi.spyOn(getWorkbookXmlModule, 'getWorkbookXml').mockResolvedValue(Ok(XML));
-    vi.mocked(binderModule.bindTemplate).mockResolvedValue({
-      ...boundResult,
-      apply_instruction: LEGACY_APPLY_INSTRUCTION,
-      args: {
-        ...boundResult.args,
-        apply_instruction: LEGACY_APPLY_INSTRUCTION,
-      },
-    } as unknown as BinderResult);
-
-    const result = await getToolResult({
-      session: '1',
-      ask: 'create a bar chart of Sales by Category',
-      auto_apply: false,
-    });
-
-    invariant(result.content[0].type === 'text');
-    const rendered = result.content[0].text;
-    const body = JSON.parse(rendered);
-    expect(body.status).toBe('bound');
-    expect(body.guidance).toBe(NOT_APPLIED_GUIDANCE);
-    expect(body.apply_instruction).toBeUndefined();
-    expect(body.apply_hint).toBeUndefined();
-    expect(body.args.apply_instruction).toBeUndefined();
-    for (const unavailableName of FORBIDDEN_LEGACY_APPLY_DIALECT) {
-      expect(rendered).not.toContain(unavailableName);
-    }
-  });
-
-  it.each([
-    ['propose', proposeResult],
-    ['escalate', escalateResult],
-  ])('does not serialize legacy apply instructions on a %s result', async (_status, outcome) => {
-    vi.spyOn(getWorkbookXmlModule, 'getWorkbookXml').mockResolvedValue(Ok(XML));
-    vi.mocked(binderModule.bindTemplate).mockResolvedValue({
-      ...outcome,
-      apply_instruction: LEGACY_APPLY_INSTRUCTION,
-      args: { apply_instruction: LEGACY_APPLY_INSTRUCTION },
-    } as unknown as BinderResult);
-
-    const result = await getToolResult({
-      session: '1',
-      ask: `create a ${_status} chart`,
-      auto_apply: false,
-    });
-
-    invariant(result.content[0].type === 'text');
-    const rendered = result.content[0].text;
-    const body = JSON.parse(rendered);
-    expect(body.status).toBe(_status);
-    expect(body.apply_instruction).toBeUndefined();
-    expect(body.args).toBeUndefined();
-    for (const unavailableName of FORBIDDEN_LEGACY_APPLY_DIALECT) {
-      expect(rendered).not.toContain(unavailableName);
-    }
   });
 
   it('returns the standard MCP content-block envelope, not a bare JSON string', async () => {
@@ -1024,7 +959,7 @@ describe('bindTemplateTool', () => {
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toEqual({
       status: 'bound',
-      used_llm: false,
+      usedLlm: false,
       args: boundResult.args,
       guidance: NOT_APPLIED_GUIDANCE,
     });
@@ -1052,9 +987,9 @@ describe('bindTemplateTool', () => {
       template: 'part-to-whole-waterfall',
       title: 'P&L Waterfall',
       bindings: [
-        { slot_id: 'field_base_1_sum', field: 'amount' },
-        { slot_id: 'field_base_2', field: 'line_item' },
-        { slot_id: 'field_base_1_none', field: 'amount' },
+        { slotId: 'field_base_1_sum', field: 'amount' },
+        { slotId: 'field_base_2', field: 'line_item' },
+        { slotId: 'field_base_1_none', field: 'amount' },
       ],
       confidence: 0.9,
     };
@@ -1067,7 +1002,7 @@ describe('bindTemplateTool', () => {
         ...boundWaterfallWithSortResult,
         args: {
           ...boundWaterfallWithSortResult.args,
-          field_mapping: {
+          fieldMapping: {
             '{{field_base_1}}@sum': '[PL].[sum:amount:qk]',
             '{{field_base_2}}': '[PL].[none:line_item:nk]',
             '{{field_base_1}}@none': '[PL].[none:amount:qk]',
@@ -1084,7 +1019,7 @@ describe('bindTemplateTool', () => {
 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
-    expect(body.args.field_mapping).toEqual({
+    expect(body.args.fieldMapping).toEqual({
       '{{field_base_1}}@sum': '[PL].[sum:amount:qk]',
       '{{field_base_2}}': '[PL].[none:line_item:nk]',
       '{{field_base_1}}@none': '[PL].[none:amount:qk]',
@@ -1115,9 +1050,9 @@ describe('bindTemplateTool', () => {
       template: 'custom__template',
       title: 'Custom',
       bindings: [
-        { slot_id: 'field_base_1_sum', field: 'amount' },
-        { slot_id: 'field_base_2', field: 'line_item' },
-        { slot_id: 'field_base_1_none', field: 'amount' },
+        { slotId: 'field_base_1_sum', field: 'amount' },
+        { slotId: 'field_base_2', field: 'line_item' },
+        { slotId: 'field_base_1_none', field: 'amount' },
       ],
       confidence: 0.9,
     };
@@ -1125,7 +1060,7 @@ describe('bindTemplateTool', () => {
       ...boundWaterfallWithSortResult,
       args: {
         ...boundWaterfallWithSortResult.args,
-        template_name: 'custom__template',
+        templateName: 'custom__template',
       },
     };
     vi.mocked(binderModule.bindTemplate).mockImplementation(async (args) => {
@@ -1163,59 +1098,57 @@ describe('bindTemplateTool', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.status).toBe('propose');
-    expect(body.decline_reason).toEqual(proposeResult.decline_reason);
-    expect(body.output_schema).toEqual({ type: 'object' });
+    expect(body.declineReason).toEqual(proposeResult.declineReason);
+    expect(body.outputSchema).toEqual({ type: 'object' });
     expect(body.guidance).toContain('Call 2');
-    expect(body.guidance).toContain('auto_apply:true');
+    expect(body.guidance).toContain('autoApply:true');
     expect(body.guidance).toContain('Do not call other authoring tools between calls');
     expect(body.guidance).toContain('ask-user');
     expect(body.guidance).not.toContain('add-field');
     expect(body.guidance).not.toContain('build-and-apply-worksheet');
     expectStructuredBlock(result, {
-      label: 'Supply proposal from call_2_contract to bind-template',
+      label: 'Supply proposal from call2Contract to bind-template',
       kind: 'prefill',
     });
   });
 
-  it('auto_apply=false returns the recommended ranking proposal without applying it', async () => {
+  it('autoApply=false returns the recommended ranking proposal without applying it', async () => {
     vi.spyOn(getWorkbookXmlModule, 'getWorkbookXml').mockResolvedValue(Ok(XML));
     vi.mocked(binderModule.bindTemplate).mockResolvedValue(recommendedProposeResult);
 
     const result = await getToolResult({
       session: '1',
       ask: 'Show me our top customers.',
-      auto_apply: false,
+      autoApply: false,
     });
 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.status).toBe('propose');
     expect(body.applied).toBeUndefined();
-    expect(body.llm_input.recommended).toEqual(recommendedProposeResult.llm_input.recommended);
-    expect(body.call_2_contract.recommended).toEqual(
-      recommendedProposeResult.llm_input.recommended,
-    );
+    expect(body.llmInput.recommended).toEqual(recommendedProposeResult.llmInput.recommended);
+    expect(body.call2Contract.recommended).toEqual(recommendedProposeResult.llmInput.recommended);
     expect(body.guidance).toContain('Call 2');
     expect(body.guidance).toContain('Sales');
-    expect(body.guidance).toContain('top_n:10');
+    expect(body.guidance).toContain('topN:10');
     expect(body.guidance).toContain('STATE this choice in your reply');
     expect(body.guidance).not.toContain('ask-user');
     expect(binderModule.bindTemplate).toHaveBeenCalledTimes(1);
   });
 
-  it('requires a call_2_contract proposal in the Call 1 nextAction label', async () => {
+  it('requires a call2Contract proposal in the Call 1 nextAction label', async () => {
     vi.spyOn(getWorkbookXmlModule, 'getWorkbookXml').mockResolvedValue(Ok(XML));
     vi.mocked(binderModule.bindTemplate).mockResolvedValue(proposeResult);
 
     const result = await getToolResult({ session: '1', ask: 'something weird' });
 
     expect(result.structuredContent?.nextAction).toEqual({
-      label: 'Supply proposal from call_2_contract to bind-template',
+      label: 'Supply proposal from call2Contract to bind-template',
       kind: 'prefill',
     });
     expect(result.structuredContent).not.toEqual({
       nextAction: {
-        label: 'Resubmit bind-template with proposal and auto_apply:true',
+        label: 'Resubmit bind-template with proposal and autoApply:true',
         kind: 'prefill',
       },
     });
@@ -1232,56 +1165,54 @@ describe('bindTemplateTool', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
-      target_worksheet: 'P&L',
+      worksheetId: 'P&L',
     });
 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
-    expect(body.call_2_contract).toEqual({
+    expect(body.call2Contract).toEqual({
       tool: 'bind-template',
       arguments: {
         session: '1',
         ask: 'P&L waterfall',
-        target_worksheet: 'P&L',
-        auto_apply: true,
+        worksheetId: 'P&L',
+        autoApply: true,
       },
-      proposal_choices: [
+      proposalChoices: [
         {
           template: 'part-to-whole-waterfall',
           slots: [
             {
-              slot_id: 'profit',
+              slotId: 'profit',
               required: true,
-              compatible_field_names: ['amount', 'budget'],
-              conditional_field_options: [
-                { name: 'line_item', requires_derivation: ['cnt', 'ctd'] },
-                { name: 'category', requires_derivation: ['cnt', 'ctd'] },
+              compatibleFieldNames: ['amount', 'budget'],
+              conditionalFieldOptions: [
+                { name: 'line_item', requiresDerivation: ['cnt', 'ctd'] },
+                { name: 'category', requiresDerivation: ['cnt', 'ctd'] },
               ],
             },
             {
-              slot_id: 'sub_category',
+              slotId: 'sub_category',
               required: true,
-              compatible_field_names: ['line_item', 'category'],
+              compatibleFieldNames: ['line_item', 'category'],
             },
             {
-              slot_id: 'anchor_category',
+              slotId: 'anchor_category',
               required: false,
-              compatible_field_names: ['line_item', 'category'],
+              compatibleFieldNames: ['line_item', 'category'],
             },
           ],
         },
       ],
-      proposal_requirements: {
+      proposalRequirements: {
         title: 'Choose a worksheet title.',
         confidence: 'Set a confidence from 0 to 1.',
-        field_selection:
-          'Choose an exact compatible_field_names value, or a conditional_field_options name with its required derivation; do not rename fields.',
+        fieldSelection:
+          'Choose an exact compatibleFieldNames value, or a conditionalFieldOptions name with its required derivation; do not rename fields.',
       },
     });
-    expect(body.call_2_contract.proposal_choices[0].slots[0].compatible_field_names).toHaveLength(
-      2,
-    );
-    expect(body.call_2_contract.proposal_choices[0].slots[0]).not.toHaveProperty('field');
+    expect(body.call2Contract.proposalChoices[0].slots[0].compatibleFieldNames).toHaveLength(2);
+    expect(body.call2Contract.proposalChoices[0].slots[0]).not.toHaveProperty('field');
   });
 
   it.each(['Show COUNTD(Order ID) as a KPI.', 'Show Sales as a KPI.'])(
@@ -1289,16 +1220,16 @@ describe('bindTemplateTool', () => {
     async (ask) => {
       const countdProposeResult: BinderResult = {
         ...proposeResult,
-        llm_input: {
+        llmInput: {
           ask,
-          candidate_templates: [
+          candidateTemplates: [
             {
               template: 'kpi-text',
               description: 'single KPI value',
-              intent_keywords: ['kpi'],
+              intentKeywords: ['kpi'],
               slots: [
                 {
-                  slot_id: 'field_base_1',
+                  slotId: 'field_base_1',
                   role: ['text'],
                   kind: 'quantitative',
                   required: true,
@@ -1320,11 +1251,11 @@ describe('bindTemplateTool', () => {
 
       invariant(result.content[0].type === 'text');
       const body = JSON.parse(result.content[0].text);
-      expect(body.call_2_contract.proposal_choices[0].slots[0].compatible_field_names).toEqual([
+      expect(body.call2Contract.proposalChoices[0].slots[0].compatibleFieldNames).toEqual([
         'Sales',
       ]);
-      expect(body.call_2_contract.proposal_choices[0].slots[0].conditional_field_options).toEqual([
-        { name: 'Order ID', requires_derivation: ['cnt', 'ctd'] },
+      expect(body.call2Contract.proposalChoices[0].slots[0].conditionalFieldOptions).toEqual([
+        { name: 'Order ID', requiresDerivation: ['cnt', 'ctd'] },
       ]);
     },
   );
@@ -1343,7 +1274,7 @@ describe('bindTemplateTool', () => {
         title: 'Orders',
         bindings: [
           {
-            slot_id: 'field_base_1',
+            slotId: 'field_base_1',
             field: 'Order ID',
             ...(derivation ? { derivation } : {}),
           },
@@ -1352,16 +1283,16 @@ describe('bindTemplateTool', () => {
       } satisfies BindingProposal & { confidence: number };
       const countProposal: BinderResult = {
         ...proposeResult,
-        llm_input: {
+        llmInput: {
           ask,
-          candidate_templates: [
+          candidateTemplates: [
             {
               template: 'kpi-text',
               description: 'single KPI value',
-              intent_keywords: ['kpi'],
+              intentKeywords: ['kpi'],
               slots: [
                 {
-                  slot_id: 'field_base_1',
+                  slotId: 'field_base_1',
                   role: ['text'],
                   kind: 'quantitative',
                   required: true,
@@ -1390,7 +1321,7 @@ describe('bindTemplateTool', () => {
         session: `conditional-${derivation ?? 'omitted'}`,
         ask,
         proposal,
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       });
 
@@ -1411,16 +1342,16 @@ describe('bindTemplateTool', () => {
     const ask = 'Show COUNTD(Order ID) as a KPI.';
     const countProposal: BinderResult = {
       ...proposeResult,
-      llm_input: {
+      llmInput: {
         ask,
-        candidate_templates: [
+        candidateTemplates: [
           {
             template: 'kpi-text',
             description: 'single KPI value',
-            intent_keywords: ['kpi'],
+            intentKeywords: ['kpi'],
             slots: [
               {
-                slot_id: 'field_base_1',
+                slotId: 'field_base_1',
                 role: ['text'],
                 kind: 'quantitative',
                 required: true,
@@ -1438,12 +1369,12 @@ describe('bindTemplateTool', () => {
     const mistyped = {
       template: 'kpi-text',
       title: 'Orders',
-      bindings: [{ slot_id: 'field_base_1', field: 'OrderID', derivation: 'ctd' }],
+      bindings: [{ slotId: 'field_base_1', field: 'OrderID', derivation: 'ctd' }],
       confidence: 0.9,
     } satisfies BindingProposal & { confidence: number };
     const corrected = {
       ...mistyped,
-      bindings: [{ slot_id: 'field_base_1', field: 'Order ID', derivation: 'ctd' }],
+      bindings: [{ slotId: 'field_base_1', field: 'Order ID', derivation: 'ctd' }],
     } satisfies BindingProposal & { confidence: number };
     const { getExecutor } = setupAutoApplyMocks({ bind: boundResult });
     vi.mocked(binderModule.bindTemplate)
@@ -1455,14 +1386,14 @@ describe('bindTemplateTool', () => {
       session: 'conditional-correction',
       ask,
       proposal: mistyped,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const accepted = await getToolResult({
       session: 'conditional-correction',
       ask,
       proposal: corrected,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -1488,13 +1419,13 @@ describe('bindTemplateTool', () => {
       proposal: {
         template: 'kpi-tile',
         title: 'Sales KPI',
-        bindings: [{ slot_id: 'field_base_1', field: 'Sales' }],
+        bindings: [{ slotId: 'field_base_1', field: 'Sales' }],
         confidence: 0.9,
       },
       expectedGuidance:
-        'Blocked before Desktop work: the proposal violates the retained call_2_contract. ' +
+        'Blocked before Desktop work: the proposal violates the retained call2Contract. ' +
         'One corrected proposal may proceed: replace only proposal.template with one exact template-not-offered value from mismatches[].choices. ' +
-        'Reuse call_2_contract.arguments unchanged. Preserve title, bindings, filters, sort, top_n, bin_size, template_parameters, and confidence unchanged.',
+        'Reuse call2Contract.arguments unchanged. Preserve title, bindings, filters, sort, topN, binSize, templateParameters, and confidence unchanged.',
       nextActionLabel: 'Replace invalid template ID',
     },
     {
@@ -1504,14 +1435,14 @@ describe('bindTemplateTool', () => {
       proposal: {
         template: 'kpi_single_metric',
         title: 'East Sales KPI',
-        bindings: [{ slot_id: 'field_base_1', field: 'Sales' }],
+        bindings: [{ slotId: 'field_base_1', field: 'Sales' }],
         confidence: 0.9,
         filters: [{ field: 'Region', values: ['West'] }],
       },
       expectedGuidance:
-        'Blocked before Desktop work: the proposal violates the retained call_2_contract. ' +
-        'One corrected proposal may proceed: use exactly required_filter_fields once each with the exact required_filter_values, and replace proposal.template with one exact template-not-offered value from mismatches[].choices. ' +
-        'Reuse call_2_contract.arguments unchanged. Preserve title, bindings, sort, top_n, bin_size, template_parameters, and confidence unchanged.',
+        'Blocked before Desktop work: the proposal violates the retained call2Contract. ' +
+        'One corrected proposal may proceed: use exactly requiredFilterFields once each with the exact requiredFilterValues, and replace proposal.template with one exact template-not-offered value from mismatches[].choices. ' +
+        'Reuse call2Contract.arguments unchanged. Preserve title, bindings, sort, topN, binSize, templateParameters, and confidence unchanged.',
       nextActionLabel: 'Correct required filters and template ID',
     },
   ] satisfies Array<{
@@ -1526,16 +1457,16 @@ describe('bindTemplateTool', () => {
     async ({ session, ask, proposal, expectedGuidance, nextActionLabel }) => {
       const kpiProposeResult: BinderResult = {
         ...proposeResult,
-        llm_input: {
+        llmInput: {
           ask,
-          candidate_templates: [
+          candidateTemplates: [
             {
               template: 'kpi-text',
               description: 'single KPI value',
-              intent_keywords: ['kpi'],
+              intentKeywords: ['kpi'],
               slots: [
                 {
-                  slot_id: 'field_base_1',
+                  slotId: 'field_base_1',
                   role: ['text'],
                   kind: 'quantitative',
                   required: true,
@@ -1559,14 +1490,14 @@ describe('bindTemplateTool', () => {
         session,
         ask,
         proposal,
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       });
 
       expect(rejected.isError).toBe(true);
       invariant(rejected.content[0].type === 'text');
       const body = JSON.parse(rejected.content[0].text);
-      expect(body.call_2_contract.arguments).toEqual({ session, ask, auto_apply: true });
+      expect(body.call2Contract.arguments).toEqual({ session, ask, autoApply: true });
       expect(body.mismatches).toContainEqual({
         code: 'template-not-offered',
         template: proposal.template,
@@ -1592,7 +1523,7 @@ describe('bindTemplateTool', () => {
         datatype: 'string',
         datasource: 'Wide',
         isAggregated: false,
-        column_ref: `[Wide].[none:Field ${index}:nk]`,
+        columnRef: `[Wide].[none:Field ${index}:nk]`,
       }),
     );
 
@@ -1623,19 +1554,19 @@ describe('bindTemplateTool', () => {
 
     const call1 = await getToolResult({ session: 'required-filter-set', ask, getExecutor });
     invariant(call1.content[0].type === 'text');
-    const contract = JSON.parse(call1.content[0].text).call_2_contract;
+    const contract = JSON.parse(call1.content[0].text).call2Contract;
 
-    expect(contract.required_filter_fields).toEqual(['Region', 'Segment']);
+    expect(contract.requiredFilterFields).toEqual(['Region', 'Segment']);
     expect(
       sessionRouteState.getBindRecovery('required-filter-set', normalizeAskForMatch(ask))
-        ?.proposalContext?.required_filter_fields,
+        ?.proposalContext?.requiredFilterFields,
     ).toEqual(['Region', 'Segment']);
 
     const call2 = await getToolResult({
       session: 'required-filter-set',
       ask,
       proposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -1667,16 +1598,16 @@ describe('bindTemplateTool', () => {
 
     const call1 = await getToolResult({ session: 'required-filter-member', ask, getExecutor });
     invariant(call1.content[0].type === 'text');
-    expect(JSON.parse(call1.content[0].text).call_2_contract).toMatchObject({
-      required_filter_fields: ['Region'],
-      required_filter_values: [{ field: 'Region', values: ['East'] }],
+    expect(JSON.parse(call1.content[0].text).call2Contract).toMatchObject({
+      requiredFilterFields: ['Region'],
+      requiredFilterValues: [{ field: 'Region', values: ['East'] }],
     });
 
     const rejected = await getToolResult({
       session: 'required-filter-member',
       ask,
       proposal: rejectedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -1688,8 +1619,8 @@ describe('bindTemplateTool', () => {
       mismatches: [
         {
           code: 'required_filter_fields_mismatch',
-          required_filter_values: [{ field: 'Region', values: ['East'] }],
-          provided_filter_values: [{ field: 'Region', values: ['West'] }],
+          requiredFilterValues: [{ field: 'Region', values: ['East'] }],
+          providedFilterValues: [{ field: 'Region', values: ['West'] }],
         },
       ],
     });
@@ -1701,7 +1632,7 @@ describe('bindTemplateTool', () => {
       session: 'required-filter-member',
       ask,
       proposal: correctedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -1725,7 +1656,7 @@ describe('bindTemplateTool', () => {
       session: 'direct-filter-member',
       ask,
       proposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -1737,8 +1668,8 @@ describe('bindTemplateTool', () => {
       mismatches: [
         {
           code: 'required_filter_fields_mismatch',
-          required_filter_values: [{ field: 'Region', values: ['East'] }],
-          provided_filter_values: [{ field: 'Region' }],
+          requiredFilterValues: [{ field: 'Region', values: ['East'] }],
+          providedFilterValues: [{ field: 'Region' }],
         },
       ],
     });
@@ -1761,7 +1692,7 @@ describe('bindTemplateTool', () => {
       session: 'ambiguous-filter-member',
       ask,
       proposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -1786,7 +1717,7 @@ describe('bindTemplateTool', () => {
     const result = await getToolResult({
       session: 'recommended-filter-contract',
       ask,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -1794,7 +1725,7 @@ describe('bindTemplateTool', () => {
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       status: 'propose',
-      call_2_contract: { required_filter_fields: ['Region', 'Segment'] },
+      call2Contract: { requiredFilterFields: ['Region', 'Segment'] },
     });
     expect(binderModule.bindTemplate).toHaveBeenCalledTimes(1);
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
@@ -1819,7 +1750,7 @@ describe('bindTemplateTool', () => {
       session: 'direct-filter-contract',
       ask,
       proposal: rejectedProposal,
-      auto_apply: true,
+      autoApply: true,
       calcs: [{ caption: 'Margin', formula: '[Sales] / 2' }],
       getExecutor,
     });
@@ -1832,11 +1763,11 @@ describe('bindTemplateTool', () => {
       mismatches: [
         {
           code: 'required_filter_fields_mismatch',
-          required_filter_fields: ['Region', 'Segment'],
-          provided_filter_fields: ['Region'],
+          requiredFilterFields: ['Region', 'Segment'],
+          providedFilterFields: ['Region'],
         },
       ],
-      rejected_proposal: rejectedProposal,
+      rejectedProposal: rejectedProposal,
     });
     expect(
       sessionRouteState.getBindRecovery('direct-filter-contract', normalizeAskForMatch(ask)),
@@ -1848,7 +1779,7 @@ describe('bindTemplateTool', () => {
       session: 'direct-filter-contract',
       ask,
       proposal: correctedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -1871,7 +1802,7 @@ describe('bindTemplateTool', () => {
       session: 'direct-ambiguous-filter',
       ask,
       proposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -1881,7 +1812,7 @@ describe('bindTemplateTool', () => {
       status: 'blocked',
       reason: 'ambiguous_filter_intent',
     });
-    expect(JSON.parse(result.content[0].text)).not.toHaveProperty('call_2_contract');
+    expect(JSON.parse(result.content[0].text)).not.toHaveProperty('call2Contract');
     expect(binderModule.bindTemplate).not.toHaveBeenCalled();
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
@@ -1900,7 +1831,7 @@ describe('bindTemplateTool', () => {
     const result = await getToolResult({
       session: 'ordinary-duplicate-filter',
       ask,
-      auto_apply: true,
+      autoApply: true,
       calcs: [{ caption: 'One', formula: '1' }],
       getExecutor,
     });
@@ -1938,7 +1869,7 @@ describe('bindTemplateTool', () => {
       session: 'direct-no-filter-cue',
       ask,
       proposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -1978,7 +1909,7 @@ describe('bindTemplateTool', () => {
       session: 'filter-contract-mismatch',
       ask,
       proposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -1990,11 +1921,11 @@ describe('bindTemplateTool', () => {
       mismatches: [
         {
           code: 'required_filter_fields_mismatch',
-          required_filter_fields: ['Region', 'Segment'],
-          provided_filter_fields: filters.map((filter) => filter.field),
+          requiredFilterFields: ['Region', 'Segment'],
+          providedFilterFields: filters.map((filter) => filter.field),
         },
       ],
-      rejected_proposal: proposal,
+      rejectedProposal: proposal,
     });
     expect(getExecutor).toHaveBeenCalledTimes(1);
     expect(getWorkbookXmlModule.getWorkbookXml).toHaveBeenCalledTimes(1);
@@ -2025,14 +1956,14 @@ describe('bindTemplateTool', () => {
       session: 'filter-set-correction',
       ask,
       proposal: rejectedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const corrected = await getToolResult({
       session: 'filter-set-correction',
       ask,
       proposal: correctedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -2065,15 +1996,15 @@ describe('bindTemplateTool', () => {
 
     const call1 = await getToolResult({ session: 'no-filter-contract', ask, getExecutor });
     invariant(call1.content[0].type === 'text');
-    expect(JSON.parse(call1.content[0].text).call_2_contract).not.toHaveProperty(
-      'required_filter_fields',
+    expect(JSON.parse(call1.content[0].text).call2Contract).not.toHaveProperty(
+      'requiredFilterFields',
     );
 
     const call2 = await getToolResult({
       session: 'no-filter-contract',
       ask,
       proposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -2093,7 +2024,7 @@ describe('bindTemplateTool', () => {
     const result = await getToolResult({
       session: 'ambiguous-filter-intent',
       ask,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -2103,7 +2034,7 @@ describe('bindTemplateTool', () => {
       status: 'blocked',
       reason: 'ambiguous_filter_intent',
     });
-    expect(JSON.parse(result.content[0].text)).not.toHaveProperty('call_2_contract');
+    expect(JSON.parse(result.content[0].text)).not.toHaveProperty('call2Contract');
     expect(JSON.parse(result.content[0].text).guidance).toContain('ask-user');
     expect(binderModule.bindTemplate).not.toHaveBeenCalled();
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
@@ -2118,7 +2049,7 @@ describe('bindTemplateTool', () => {
     const result = await getToolResult({
       session: 'complete-ambiguous-filter',
       ask,
-      auto_apply: true,
+      autoApply: true,
       requireCompleteRequest: true,
       getExecutor,
     });
@@ -2129,7 +2060,7 @@ describe('bindTemplateTool', () => {
       status: 'blocked',
       reason: 'request_not_covered',
       applied: false,
-      may_have_applied: false,
+      mayHaveApplied: false,
       writeAttempts: 0,
       requestCoverage: {
         version: 1,
@@ -2155,7 +2086,7 @@ describe('bindTemplateTool', () => {
       ask: 'Create a histogram of Sales with bins of 500.',
       bind: {
         ...boundResult,
-        args: { ...boundResult.args, template_name: 'distribution-histogram' },
+        args: { ...boundResult.args, templateName: 'distribution-histogram' },
       },
     },
   ])(
@@ -2165,7 +2096,7 @@ describe('bindTemplateTool', () => {
       const result = await getToolResult({
         session: 'complete-unproven',
         ask,
-        auto_apply: true,
+        autoApply: true,
         requireCompleteRequest: true,
         getExecutor,
       });
@@ -2175,7 +2106,7 @@ describe('bindTemplateTool', () => {
         status: 'blocked',
         reason: 'request_not_covered',
         applied: false,
-        may_have_applied: false,
+        mayHaveApplied: false,
         writeAttempts: 0,
         requestCoverage: { version: 1, kind: 'declined' },
       });
@@ -2218,7 +2149,7 @@ describe('bindTemplateTool', () => {
     const result = await getToolResult({
       session: 'unretained-filter-intent',
       ask,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -2236,22 +2167,22 @@ describe('bindTemplateTool', () => {
     const ask = 'Show the top 10 products by sales with Region and Segment filters.';
     const proposalResult: BinderResult = {
       ...proposeResult,
-      llm_input: {
+      llmInput: {
         ask,
-        candidate_templates: [
+        candidateTemplates: [
           {
             template: 'ranking-ordered-bar',
             description: 'Ordered bar',
-            intent_keywords: ['ranking'],
+            intentKeywords: ['ranking'],
             slots: [
               {
-                slot_id: 'field_base_1',
+                slotId: 'field_base_1',
                 role: ['dimension'],
                 kind: 'categorical',
                 required: true,
               },
               {
-                slot_id: 'field_base_2',
+                slotId: 'field_base_2',
                 role: ['measure'],
                 kind: 'quantitative',
                 required: true,
@@ -2271,24 +2202,24 @@ describe('bindTemplateTool', () => {
           { name: 'Cost', role: 'measure', type: 'quantitative', datatype: 'real' },
           { name: 'Discount', role: 'measure', type: 'quantitative', datatype: 'real' },
         ],
-      } as Extract<BinderResult, { status: 'propose' }>['llm_input'],
+      } as Extract<BinderResult, { status: 'propose' }>['llmInput'],
     };
     const rejectedProposal: BindingProposal & { confidence: number } = {
       template: 'ranking-ordered-bar',
       title: 'Top 10 Products',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Product' },
-        { slot_id: 'field_base_2', field: 'Unknown Measure' },
+        { slotId: 'field_base_1', field: 'Product' },
+        { slotId: 'field_base_2', field: 'Unknown Measure' },
       ],
       confidence: 0.9,
       sort: { by: 'Sales', direction: 'desc' },
-      top_n: 10,
+      topN: 10,
       filters: [{ field: 'Region', context: true }],
     };
     const correctedProposal: BindingProposal & { confidence: number } = {
       ...rejectedProposal,
       bindings: rejectedProposal.bindings.map((binding) =>
-        binding.slot_id === 'field_base_2' ? { ...binding, field: 'Sales' } : binding,
+        binding.slotId === 'field_base_2' ? { ...binding, field: 'Sales' } : binding,
       ),
       filters: [
         { field: 'Segment', values: ['Consumer'] },
@@ -2308,12 +2239,12 @@ describe('bindTemplateTool', () => {
 
     const call1 = await getToolResult({ session: 'contract-recovery', ask, getExecutor });
     invariant(call1.content[0].type === 'text');
-    const retainedContract = JSON.parse(call1.content[0].text).call_2_contract;
+    const retainedContract = JSON.parse(call1.content[0].text).call2Contract;
     const rejected = await getToolResult({
       session: 'contract-recovery',
       ask,
       proposal: rejectedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -2326,22 +2257,22 @@ describe('bindTemplateTool', () => {
         {
           code: 'required_filter_fields_mismatch',
           template: 'ranking-ordered-bar',
-          required_filter_fields: ['Region', 'Segment'],
-          provided_filter_fields: ['Region'],
+          requiredFilterFields: ['Region', 'Segment'],
+          providedFilterFields: ['Region'],
         },
         {
           code: 'field-not-compatible',
           template: 'ranking-ordered-bar',
-          slot_id: 'field_base_2',
+          slotId: 'field_base_2',
           field: 'Unknown Measure',
           choices: ['Sales', 'Profit', 'Margin', 'Quantity', 'Revenue'],
         },
       ],
-      call_2_contract: retainedContract,
-      rejected_proposal: rejectedProposal,
+      call2Contract: retainedContract,
+      rejectedProposal: rejectedProposal,
     });
     expect(JSON.parse(rejected.content[0].text).guidance).toContain(
-      'use exactly required_filter_fields',
+      'use exactly requiredFilterFields',
     );
     expect(JSON.parse(rejected.content[0].text).guidance).toContain(
       'repair only the invalid bindings',
@@ -2354,7 +2285,7 @@ describe('bindTemplateTool', () => {
       session: 'contract-recovery',
       ask,
       proposal: correctedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -2371,8 +2302,8 @@ describe('bindTemplateTool', () => {
       template: 'part-to-whole-waterfall',
       title: 'P&L Waterfall',
       bindings: [
-        { slot_id: 'profit', field: 'amount' },
-        { slot_id: 'sub_category', field: 'line_item' },
+        { slotId: 'profit', field: 'amount' },
+        { slotId: 'sub_category', field: 'line_item' },
       ],
       confidence: 0.9,
       filters: [{ field: 'Region', context: true }],
@@ -2420,12 +2351,12 @@ describe('bindTemplateTool', () => {
       getExecutor,
     });
     invariant(call1.content[0].type === 'text');
-    const retainedContract = JSON.parse(call1.content[0].text).call_2_contract;
+    const retainedContract = JSON.parse(call1.content[0].text).call2Contract;
     const result = await getToolResult({
       session: 'ambiguous-filter',
       ask: 'P&L waterfall for Region',
       proposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -2435,8 +2366,8 @@ describe('bindTemplateTool', () => {
       status: 'blocked',
       reason: 'proposal_filter_resolution_failed',
       blockers: filterEscalation.blockers,
-      call_2_contract: retainedContract,
-      rejected_proposal: proposal,
+      call2Contract: retainedContract,
+      rejectedProposal: proposal,
     });
     expect(JSON.parse(result.content[0].text).guidance).toContain('ask-user');
     expect(JSON.parse(result.content[0].text).guidance).toContain(
@@ -2455,7 +2386,7 @@ describe('bindTemplateTool', () => {
       session: 'ambiguous-filter',
       ask: 'P&L waterfall for Region',
       proposal: correctedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     expect(corrected.isError).toBe(true);
@@ -2464,7 +2395,7 @@ describe('bindTemplateTool', () => {
     expect(correctedBody).toMatchObject({
       status: 'blocked',
       reason: 'proposal_filter_resolution_failed',
-      rejected_proposal: correctedProposal,
+      rejectedProposal: correctedProposal,
     });
     expect(correctedBody.guidance).toContain('correction allowance is exhausted');
     expect(corrected.structuredContent?.nextAction).toEqual({
@@ -2481,8 +2412,8 @@ describe('bindTemplateTool', () => {
       template: 'part-to-whole-waterfall',
       title: 'P&L Waterfall',
       bindings: [
-        { slot_id: 'profit', field: 'amount' },
-        { slot_id: 'sub_category', field: 'line_item' },
+        { slotId: 'profit', field: 'amount' },
+        { slotId: 'sub_category', field: 'line_item' },
       ],
       confidence: 0.9,
       filters: [{ field: 'Region', context: true }],
@@ -2514,14 +2445,14 @@ describe('bindTemplateTool', () => {
       session: 'filter-drop-correction',
       ask,
       proposal: rejectedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const blocked = await getToolResult({
       session: 'filter-drop-correction',
       ask,
       proposal: droppedFilterProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -2531,14 +2462,14 @@ describe('bindTemplateTool', () => {
     expect(blockedBody).toMatchObject({
       status: 'blocked',
       reason: 'proposal_filter_resolution_failed',
-      rejected_proposal: {
+      rejectedProposal: {
         template: droppedFilterProposal.template,
         title: droppedFilterProposal.title,
         bindings: droppedFilterProposal.bindings,
         confidence: droppedFilterProposal.confidence,
       },
     });
-    expect(blockedBody.rejected_proposal).not.toHaveProperty('filters');
+    expect(blockedBody.rejectedProposal).not.toHaveProperty('filters');
     expect(getExecutor).toHaveBeenCalledTimes(2);
     expect(getWorkbookXmlModule.getWorkbookXml).toHaveBeenCalledTimes(2);
     expect(binderModule.bindTemplate).toHaveBeenCalledTimes(2);
@@ -2551,7 +2482,7 @@ describe('bindTemplateTool', () => {
       mutate: (proposal: BindingProposal & { confidence: number }) => ({
         ...proposal,
         bindings: proposal.bindings.map((binding) =>
-          binding.slot_id === 'sub_category' ? { ...binding, field: 'category' } : binding,
+          binding.slotId === 'sub_category' ? { ...binding, field: 'category' } : binding,
         ),
         filters: [{ field: '[Orders].[none:Region:nk]', context: true }],
       }),
@@ -2560,7 +2491,7 @@ describe('bindTemplateTool', () => {
       label: 'an unrelated modifier',
       mutate: (proposal: BindingProposal & { confidence: number }) => ({
         ...proposal,
-        top_n: 5,
+        topN: 5,
         filters: [{ field: '[Orders].[none:Region:nk]', context: true }],
       }),
     },
@@ -2570,8 +2501,8 @@ describe('bindTemplateTool', () => {
       template: 'part-to-whole-waterfall',
       title: 'P&L Waterfall',
       bindings: [
-        { slot_id: 'profit', field: 'amount' },
-        { slot_id: 'sub_category', field: 'line_item' },
+        { slotId: 'profit', field: 'amount' },
+        { slotId: 'sub_category', field: 'line_item' },
       ],
       confidence: 0.9,
       filters: [{ field: 'Region', context: true }],
@@ -2599,22 +2530,22 @@ describe('bindTemplateTool', () => {
       .mockResolvedValueOnce(boundWaterfallResult);
 
     await getToolResult({
-      session: `filter-change-${changedProposal.top_n ?? 'binding'}`,
+      session: `filter-change-${changedProposal.topN ?? 'binding'}`,
       ask,
       getExecutor,
     });
     await getToolResult({
-      session: `filter-change-${changedProposal.top_n ?? 'binding'}`,
+      session: `filter-change-${changedProposal.topN ?? 'binding'}`,
       ask,
       proposal: rejectedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const blocked = await getToolResult({
-      session: `filter-change-${changedProposal.top_n ?? 'binding'}`,
+      session: `filter-change-${changedProposal.topN ?? 'binding'}`,
       ask,
       proposal: changedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -2623,7 +2554,7 @@ describe('bindTemplateTool', () => {
     expect(JSON.parse(blocked.content[0].text)).toMatchObject({
       status: 'blocked',
       reason: 'proposal_filter_resolution_failed',
-      rejected_proposal: changedProposal,
+      rejectedProposal: changedProposal,
     });
     expect(getExecutor).toHaveBeenCalledTimes(2);
     expect(getWorkbookXmlModule.getWorkbookXml).toHaveBeenCalledTimes(2);
@@ -2637,7 +2568,7 @@ describe('bindTemplateTool', () => {
       mutate: (proposal: BindingProposal & { confidence: number }) => ({
         ...proposal,
         bindings: proposal.bindings.map((binding) =>
-          binding.slot_id === 'sub_category'
+          binding.slotId === 'sub_category'
             ? { ...binding, field: 'category' }
             : { ...binding, field: 'amount' },
         ),
@@ -2648,9 +2579,9 @@ describe('bindTemplateTool', () => {
       mutate: (proposal: BindingProposal & { confidence: number }) => ({
         ...proposal,
         bindings: proposal.bindings.map((binding) =>
-          binding.slot_id === 'profit' ? { ...binding, field: 'amount' } : binding,
+          binding.slotId === 'profit' ? { ...binding, field: 'amount' } : binding,
         ),
-        top_n: 5,
+        topN: 5,
       }),
     },
   ])('blocks a contract correction that changes $label before Desktop work', async ({ mutate }) => {
@@ -2659,8 +2590,8 @@ describe('bindTemplateTool', () => {
       template: 'part-to-whole-waterfall',
       title: 'P&L Waterfall',
       bindings: [
-        { slot_id: 'profit', field: 'Revenue' },
-        { slot_id: 'sub_category', field: 'line_item' },
+        { slotId: 'profit', field: 'Revenue' },
+        { slotId: 'sub_category', field: 'line_item' },
       ],
       confidence: 0.9,
     };
@@ -2673,20 +2604,20 @@ describe('bindTemplateTool', () => {
       .mockResolvedValueOnce(waterfallProposeResult)
       .mockResolvedValueOnce(boundWaterfallResult);
 
-    const session = `contract-change-${changedProposal.top_n ?? 'binding'}`;
+    const session = `contract-change-${changedProposal.topN ?? 'binding'}`;
     await getToolResult({ session, ask, getExecutor });
     await getToolResult({
       session,
       ask,
       proposal: rejectedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const blocked = await getToolResult({
       session,
       ask,
       proposal: changedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -2695,7 +2626,7 @@ describe('bindTemplateTool', () => {
     expect(JSON.parse(blocked.content[0].text)).toMatchObject({
       status: 'blocked',
       reason: 'proposal_contract_mismatch',
-      rejected_proposal: changedProposal,
+      rejectedProposal: changedProposal,
     });
     expect(getExecutor).toHaveBeenCalledTimes(1);
     expect(getWorkbookXmlModule.getWorkbookXml).toHaveBeenCalledTimes(1);
@@ -2703,14 +2634,14 @@ describe('bindTemplateTool', () => {
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('keeps requiring the corrected proposal when target_worksheet is added after a real contract mismatch', async () => {
+  it('keeps requiring the corrected proposal when worksheetId is added after a real contract mismatch', async () => {
     const ask = 'P&L waterfall';
     const rejectedProposal: BindingProposal & { confidence: number } = {
       template: 'part-to-whole-waterfall',
       title: 'P&L Waterfall',
       bindings: [
-        { slot_id: 'profit', field: 'Revenue' },
-        { slot_id: 'sub_category', field: 'line_item' },
+        { slotId: 'profit', field: 'Revenue' },
+        { slotId: 'sub_category', field: 'line_item' },
       ],
       confidence: 0.9,
     };
@@ -2727,14 +2658,14 @@ describe('bindTemplateTool', () => {
       session: 'target-correction-bypass',
       ask,
       proposal: rejectedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const blocked = await getToolResult({
       session: 'target-correction-bypass',
       ask,
-      target_worksheet: 'P&L Waterfall',
-      auto_apply: true,
+      worksheetId: 'P&L Waterfall',
+      autoApply: true,
       getExecutor,
     });
 
@@ -2756,7 +2687,7 @@ describe('bindTemplateTool', () => {
       template: 'part-to-whole-waterfall',
       title: 'P&L Waterfall',
       bindings: Array.from({ length: 7 }, (_, index) => ({
-        slot_id: `fabricated_${index}`,
+        slotId: `fabricated_${index}`,
         field: 'amount',
       })),
       confidence: 0.9,
@@ -2770,7 +2701,7 @@ describe('bindTemplateTool', () => {
       session: 'bounded-mismatches',
       ask,
       proposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -2778,7 +2709,7 @@ describe('bindTemplateTool', () => {
     const body = JSON.parse(rejected.content[0].text);
     expect(body.reason).toBe('proposal_contract_mismatch');
     expect(body.mismatches).toHaveLength(5);
-    expect(body.mismatches.map((mismatch: { slot_id: string }) => mismatch.slot_id)).toEqual([
+    expect(body.mismatches.map((mismatch: { slotId: string }) => mismatch.slotId)).toEqual([
       'fabricated_0',
       'fabricated_1',
       'fabricated_2',
@@ -2795,8 +2726,8 @@ describe('bindTemplateTool', () => {
       template: 'part-to-whole-waterfall',
       title: 'P&L Waterfall',
       bindings: [
-        { slot_id: 'profit', field: 'Revenue' },
-        { slot_id: 'sub_category', field: 'line_item' },
+        { slotId: 'profit', field: 'Revenue' },
+        { slotId: 'sub_category', field: 'line_item' },
       ],
       confidence: 0.9,
       filters: [{ field: 'Region', context: true }],
@@ -2804,7 +2735,7 @@ describe('bindTemplateTool', () => {
     const secondInvalid: BindingProposal & { confidence: number } = {
       ...firstInvalid,
       bindings: firstInvalid.bindings.map((binding) =>
-        binding.slot_id === 'profit' ? { ...binding, field: 'Profit' } : binding,
+        binding.slotId === 'profit' ? { ...binding, field: 'Profit' } : binding,
       ),
     };
     const getExecutor = vi.fn<GetExecutor>().mockResolvedValue(executorStub);
@@ -2816,14 +2747,14 @@ describe('bindTemplateTool', () => {
       session: 'contract-exhausted',
       ask,
       proposal: firstInvalid,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const exhausted = await getToolResult({
       session: 'contract-exhausted',
       ask,
       proposal: secondInvalid,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -2833,7 +2764,7 @@ describe('bindTemplateTool', () => {
     expect(body).toMatchObject({
       status: 'blocked',
       reason: 'proposal_contract_mismatch',
-      rejected_proposal: secondInvalid,
+      rejectedProposal: secondInvalid,
     });
     expect(body.guidance).toContain('ask-user');
     expect(body.guidance).toContain('artifact fallback cannot preserve proposal.filters');
@@ -2851,18 +2782,18 @@ describe('bindTemplateTool', () => {
     const manifests = [...runtimeDescriptors().values()];
     const llmInput = {
       ask: 'reachability probe',
-      candidate_templates: manifests.map((manifest) => ({
+      candidateTemplates: manifests.map((manifest) => ({
         template: manifest.template,
         description: manifest.description,
-        intent_keywords: manifest.intent_keywords,
+        intentKeywords: manifest.intent_keywords,
         slots: manifest.slots
           .filter((slot) => slot.bindable)
           .map((slot) => ({
-            slot_id: slot.slot_id,
+            slotId: slot.slot_id,
             role: slot.role,
             kind: slot.kind,
             required: slot.required,
-            ...(slot.temporal_from_string === true ? { temporal_from_string: true } : {}),
+            ...(slot.temporal_from_string === true ? { temporalFromString: true } : {}),
           })),
       })),
       // One nominal date dimension reaches categorical, temporal, and geo; one measure
@@ -2871,20 +2802,20 @@ describe('bindTemplateTool', () => {
         { name: 'Dimension', role: 'dimension', type: 'nominal', datatype: 'date' },
         { name: 'Measure', role: 'measure', type: 'quantitative', datatype: 'real' },
       ],
-    } as Extract<BinderResult, { status: 'propose' }>['llm_input'];
+    } as Extract<BinderResult, { status: 'propose' }>['llmInput'];
     vi.spyOn(getWorkbookXmlModule, 'getWorkbookXml').mockResolvedValue(Ok(XML));
     vi.mocked(binderModule.bindTemplate).mockResolvedValue({
       ...proposeResult,
-      llm_input: llmInput,
+      llmInput: llmInput,
     });
 
     const result = await getToolResult({ session: '1', ask: llmInput.ask });
 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
-    const choices = body.call_2_contract.proposal_choices as Array<{
+    const choices = body.call2Contract.proposalChoices as Array<{
       template: string;
-      slots: Array<{ slot_id: string; compatible_field_names: string[] }>;
+      slots: Array<{ slotId: string; compatibleFieldNames: string[] }>;
     }>;
     const choiceByTemplate = new Map(choices.map((choice) => [choice.template, choice]));
     const compatibilityCountsByKind = new Map<string, number[]>();
@@ -2892,10 +2823,10 @@ describe('bindTemplateTool', () => {
       const choice = choiceByTemplate.get(manifest.template);
       invariant(choice);
       for (const slot of manifest.slots.filter((candidate) => candidate.bindable)) {
-        const contractSlot = choice.slots.find((candidate) => candidate.slot_id === slot.slot_id);
+        const contractSlot = choice.slots.find((candidate) => candidate.slotId === slot.slot_id);
         invariant(contractSlot);
         const counts = compatibilityCountsByKind.get(slot.kind) ?? [];
-        counts.push(contractSlot.compatible_field_names.length);
+        counts.push(contractSlot.compatibleFieldNames.length);
         compatibilityCountsByKind.set(slot.kind, counts);
       }
     }
@@ -2921,7 +2852,7 @@ describe('bindTemplateTool', () => {
       datatype,
       datasource: 'DS',
       isAggregated: false,
-      column_ref: `[DS].[${name}]`,
+      columnRef: `[DS].[${name}]`,
     });
     const collisionWords = [
       'Booked',
@@ -2969,7 +2900,7 @@ describe('bindTemplateTool', () => {
     );
     const synonymHeavyPropose: BinderResult = {
       ...proposeResult,
-      llm_input: llmInput,
+      llmInput: llmInput,
     };
     vi.spyOn(getWorkbookXmlModule, 'getWorkbookXml').mockResolvedValue(Ok(XML));
     vi.mocked(binderModule.bindTemplate).mockResolvedValue(synonymHeavyPropose);
@@ -2982,11 +2913,11 @@ describe('bindTemplateTool', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     const categoricalSlotId = manifest.slots.find((slot) => slot.kind === 'categorical')?.slot_id;
-    const categoricalSlot = body.call_2_contract.proposal_choices[0].slots.find(
-      (slot: { slot_id: string }) => slot.slot_id === categoricalSlotId,
+    const categoricalSlot = body.call2Contract.proposalChoices[0].slots.find(
+      (slot: { slotId: string }) => slot.slotId === categoricalSlotId,
     );
-    expect(categoricalSlot.compatible_field_names).toContain('Customer Segment');
-    expect(categoricalSlot.compatible_field_names.length).toBeGreaterThan(0);
+    expect(categoricalSlot.compatibleFieldNames).toContain('Customer Segment');
+    expect(categoricalSlot.compatibleFieldNames.length).toBeGreaterThan(0);
   });
 
   it.each([
@@ -3015,9 +2946,9 @@ describe('bindTemplateTool', () => {
         template: 'part-to-whole-waterfall',
         title: 'P&L waterfall',
         bindings: [
-          { slot_id: 'steps', field: 'line_item' },
-          { slot_id: 'measure', field: 'amount' },
-          { slot_id: 'color', field: 'category' },
+          { slotId: 'steps', field: 'line_item' },
+          { slotId: 'measure', field: 'amount' },
+          { slotId: 'color', field: 'category' },
         ],
         confidence: 0.9,
       },
@@ -3027,8 +2958,8 @@ describe('bindTemplateTool', () => {
         blockers: [
           {
             code: 'kind-mismatch',
-            slot_id: 'steps',
-            detail: "binding names unknown slot_id 'steps'",
+            slotId: 'steps',
+            detail: "binding names unknown slotId 'steps'",
           },
         ],
       } satisfies BinderResult,
@@ -3045,9 +2976,9 @@ describe('bindTemplateTool', () => {
       const call1 = await getToolResult({ session: '1', ask: 'P&L waterfall' });
       invariant(call1.content[0].type === 'text');
       const call1Body = JSON.parse(call1.content[0].text);
-      expect(call1Body.call_2_contract.proposal_choices[0]).toMatchObject({
+      expect(call1Body.call2Contract.proposalChoices[0]).toMatchObject({
         template: 'part-to-whole-waterfall',
-        slots: [{ slot_id: 'profit' }, { slot_id: 'sub_category' }, { slot_id: 'anchor_category' }],
+        slots: [{ slotId: 'profit' }, { slotId: 'sub_category' }, { slotId: 'anchor_category' }],
       });
 
       const call2 = await getToolResult({
@@ -3061,8 +2992,8 @@ describe('bindTemplateTool', () => {
       expect(call2Body).toMatchObject({
         status: 'blocked',
         reason: 'proposal_contract_mismatch',
-        call_2_contract: call1Body.call_2_contract,
-        rejected_proposal: proposal,
+        call2Contract: call1Body.call2Contract,
+        rejectedProposal: proposal,
       });
       expect(call2Body.guidance).toContain(
         label === 'fabricated template alias'
@@ -3093,7 +3024,7 @@ describe('bindTemplateTool', () => {
         'artifact path: list-templates -> list-available-fields -> build-worksheets-from-templates -> ' +
         'apply-worksheet. This is a normal path, not a failure.',
     );
-    expect(body.call_2_contract).toBeUndefined();
+    expect(body.call2Contract).toBeUndefined();
     expectStructuredBlock(result, {
       label: 'Use template artifact fallback',
       kind: 'prefill',
@@ -3255,14 +3186,14 @@ describe('bindTemplateTool bind recovery gate', () => {
       session: '1',
       ask,
       proposal: sampleProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const call3 = await getToolResult({
       session: '1',
       ask,
       proposal: changedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -3275,7 +3206,7 @@ describe('bindTemplateTool bind recovery gate', () => {
       status: 'blocked',
       reason: 'fallback_required',
     });
-    expect(JSON.parse(call2.content[0].text)).not.toHaveProperty('call_2_contract');
+    expect(JSON.parse(call2.content[0].text)).not.toHaveProperty('call2Contract');
     expect(JSON.parse(call3.content[0].text)).toMatchObject({
       status: 'blocked',
       reason: 'fallback_required',
@@ -3303,14 +3234,14 @@ describe('bindTemplateTool bind recovery gate', () => {
       session: '1',
       ask,
       proposal: sampleProposal,
-      auto_apply: false,
+      autoApply: false,
       getExecutor,
     });
     const call3 = await getToolResult({
       session: '1',
       ask,
       proposal: changedProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -3341,7 +3272,7 @@ describe('bindTemplateTool bind recovery gate', () => {
     const body = JSON.parse(blocked.content[0].text);
     expect(body.status).toBe('blocked');
     expect(body.reason).toBe('awaiting_proposal');
-    expect(body.guidance).toContain('previous llm_input');
+    expect(body.guidance).toContain('previous llmInput');
     expectStructuredBlock(blocked, { label: 'Pick a proposal or ask user', kind: 'prefill' });
     expect(getWorkbookXmlModule.getWorkbookXml).toHaveBeenCalledTimes(1);
     expect(binderModule.bindTemplate).toHaveBeenCalledTimes(1);
@@ -3364,17 +3295,17 @@ describe('bindTemplateTool bind recovery gate', () => {
     expect(repeatedBody).toMatchObject({
       status: 'blocked',
       reason: 'awaiting_proposal',
-      call_2_contract: proposedBody.call_2_contract,
+      call2Contract: proposedBody.call2Contract,
     });
     expect(
-      repeatedBody.call_2_contract.proposal_choices[0].slots.find(
-        (slot: { slot_id: string }) => slot.slot_id === 'sales',
-      ).compatible_field_names,
+      repeatedBody.call2Contract.proposalChoices[0].slots.find(
+        (slot: { slotId: string }) => slot.slotId === 'sales',
+      ).compatibleFieldNames,
     ).toEqual(['Goals', 'Goals For', 'Goals Against', 'Goal Difference']);
     expect(
-      repeatedBody.call_2_contract.proposal_choices[0].slots.find(
-        (slot: { slot_id: string }) => slot.slot_id === 'sales',
-      ).compatible_field_options,
+      repeatedBody.call2Contract.proposalChoices[0].slots.find(
+        (slot: { slotId: string }) => slot.slotId === 'sales',
+      ).compatibleFieldOptions,
     ).toEqual([
       { name: 'Goals', label: 'Goals (from players.csv)' },
       { name: 'Goals For', label: 'Goals For (from standings.csv)' },
@@ -3392,8 +3323,8 @@ describe('bindTemplateTool bind recovery gate', () => {
     const ask = 'symbol map of countries by goals scored';
 
     const proposed = await getToolResult({ session: '1', ask });
-    const firstBareResubmit = await getToolResult({ session: '1', ask, auto_apply: true });
-    const terminal = await getToolResult({ session: '1', ask, auto_apply: true });
+    const firstBareResubmit = await getToolResult({ session: '1', ask, autoApply: true });
+    const terminal = await getToolResult({ session: '1', ask, autoApply: true });
 
     invariant(proposed.content[0].type === 'text');
     invariant(firstBareResubmit.content[0].type === 'text');
@@ -3403,7 +3334,7 @@ describe('bindTemplateTool bind recovery gate', () => {
     expect(JSON.parse(terminal.content[0].text)).toMatchObject({
       status: 'blocked',
       reason: 'fallback_required',
-      call_2_contract: proposedBody.call_2_contract,
+      call2Contract: proposedBody.call2Contract,
     });
     expect(JSON.parse(terminal.content[0].text).guidance).toContain('list-templates');
     expectStructuredBlock(terminal, { label: 'Use template artifact fallback', kind: 'prefill' });
@@ -3424,7 +3355,7 @@ describe('bindTemplateTool bind recovery gate', () => {
     const askKey = normalizeAskForMatch(ask);
 
     await getToolResult({ session: '1', ask });
-    await getToolResult({ session: '1', ask, auto_apply: true });
+    await getToolResult({ session: '1', ask, autoApply: true });
     const corrected = await getToolResult({
       session: '1',
       ask,
@@ -3440,7 +3371,7 @@ describe('bindTemplateTool bind recovery gate', () => {
       0,
     );
 
-    const restartedBareResubmit = await getToolResult({ session: '1', ask, auto_apply: true });
+    const restartedBareResubmit = await getToolResult({ session: '1', ask, autoApply: true });
 
     invariant(restartedBareResubmit.content[0].type === 'text');
     expect(JSON.parse(restartedBareResubmit.content[0].text).reason).toBe('fallback_required');
@@ -3468,7 +3399,7 @@ describe('bindTemplateTool bind recovery gate', () => {
       const strict = await getToolResult({
         session: '1',
         ask,
-        auto_apply: true,
+        autoApply: true,
         requireCompleteRequest: true,
       });
       invariant(strict.content[0].type === 'text');
@@ -3484,7 +3415,7 @@ describe('bindTemplateTool bind recovery gate', () => {
     expect(sessionRouteState.getBindRecovery('1', askKey)?.consecutiveBareResubmitCount ?? 0).toBe(
       0,
     );
-    await getToolResult({ session: '1', ask, proposal: sampleProposal, auto_apply: true });
+    await getToolResult({ session: '1', ask, proposal: sampleProposal, autoApply: true });
     expect(vi.mocked(binderModule.bindTemplate).mock.calls.length).toBeGreaterThan(1);
   });
 
@@ -3505,7 +3436,7 @@ describe('bindTemplateTool bind recovery gate', () => {
     const strict = await getToolResult({
       session: '1',
       ask,
-      auto_apply: true,
+      autoApply: true,
       requireCompleteRequest: true,
     });
 
@@ -3550,7 +3481,7 @@ describe('bindTemplateTool bind recovery gate', () => {
     vi.mocked(binderModule.bindTemplate)
       .mockResolvedValueOnce({
         ...proposeResult,
-        decline_reason: { code: 'no_llm_validation_declined', detail: pieDetail },
+        declineReason: { code: 'no_llm_validation_declined', detail: pieDetail },
       } as BinderResult)
       .mockResolvedValueOnce({
         status: 'escalate',
@@ -3559,7 +3490,7 @@ describe('bindTemplateTool bind recovery gate', () => {
           {
             code: 'kind-mismatch',
             detail: pieDetail,
-            pie_slice_gate: true,
+            pieSliceGate: true,
             datasource: 'M7',
           },
           { code: 'kind-mismatch', detail: 'unrelated blocker' },
@@ -3568,7 +3499,7 @@ describe('bindTemplateTool bind recovery gate', () => {
 
     const call1 = await getToolResult({ session: '1', ask: 'pie chart of Sales by State' });
     invariant(call1.content[0].type === 'text');
-    const call1Detail = JSON.parse(call1.content[0].text).decline_reason.detail;
+    const call1Detail = JSON.parse(call1.content[0].text).declineReason.detail;
     expect(call1Detail).toContain('"State"');
     expect(call1Detail).toContain('56');
     expect(call1Detail).toContain('sorted bar');
@@ -3592,41 +3523,41 @@ describe('bindTemplateTool bind recovery gate', () => {
   it('admits the offered ranking-ordered-bar as the Call 2 choice after the pie gate declines', async () => {
     const ask = 'pie chart of Sales by Region';
     const slots = (cat: string, val: string): any[] => [
-      { slot_id: cat, role: ['dimension'], kind: 'categorical', required: true },
-      { slot_id: val, role: ['measure'], kind: 'quantitative', required: true },
+      { slotId: cat, role: ['dimension'], kind: 'categorical', required: true },
+      { slotId: val, role: ['measure'], kind: 'quantitative', required: true },
     ];
     const pieDeclined: BinderResult = {
       ...proposeResult,
-      decline_reason: {
+      declineReason: {
         code: 'no_llm_validation_declined',
         detail:
           'pie slice field "Region" has 56 distinct values; keep "Region" and build a sorted bar instead (template ranking-ordered-bar)',
       },
-      llm_input: {
-        ...(proposeResult as Extract<BinderResult, { status: 'propose' }>).llm_input,
+      llmInput: {
+        ...(proposeResult as Extract<BinderResult, { status: 'propose' }>).llmInput,
         ask,
-        candidate_templates: [
+        candidateTemplates: [
           {
             template: 'part-to-whole-pie-chart',
             description: 'Pie',
-            intent_keywords: ['pie'],
+            intentKeywords: ['pie'],
             slots: slots('field_base_1', 'field_base_2'),
           },
           {
             template: 'ranking-ordered-bar',
             description: 'Ordered bar',
-            intent_keywords: ['ranking'],
+            intentKeywords: ['ranking'],
             slots: slots('field_base_1', 'field_base_2'),
           },
         ],
-      } as Extract<BinderResult, { status: 'propose' }>['llm_input'],
+      } as Extract<BinderResult, { status: 'propose' }>['llmInput'],
     };
     const barProposal: BindingProposal & { confidence: number } = {
       template: 'ranking-ordered-bar',
       title: 'Sales by Region',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Region' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
       confidence: 1,
     };
@@ -3645,8 +3576,8 @@ describe('bindTemplateTool bind recovery gate', () => {
 
     const call1 = await getToolResult({ session: 'pie-bar', ask, getExecutor });
     invariant(call1.content[0].type === 'text');
-    const contract = JSON.parse(call1.content[0].text).call_2_contract;
-    expect(contract.proposal_choices.map((c: any) => c.template)).toEqual([
+    const contract = JSON.parse(call1.content[0].text).call2Contract;
+    expect(contract.proposalChoices.map((c: any) => c.template)).toEqual([
       'part-to-whole-pie-chart',
       'ranking-ordered-bar',
     ]);
@@ -3654,7 +3585,7 @@ describe('bindTemplateTool bind recovery gate', () => {
       session: 'pie-bar',
       ask,
       proposal: barProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     expect(call2.isError, JSON.stringify(call2)).toBe(false);
@@ -3663,38 +3594,38 @@ describe('bindTemplateTool bind recovery gate', () => {
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
   });
 
-  describe('keep_large_pie after the pie slice gate', () => {
+  describe('keepLargePie after the pie slice gate', () => {
     beforeEach(() => {
       vi.mocked(externalDiscovery.discoverInstances).mockReturnValue([]);
     });
     const ask = 'pie chart of Sales by Region';
     const slots = (): any[] => [
-      { slot_id: 'field_base_1', role: ['dimension'], kind: 'categorical', required: true },
-      { slot_id: 'field_base_2', role: ['measure'], kind: 'quantitative', required: true },
+      { slotId: 'field_base_1', role: ['dimension'], kind: 'categorical', required: true },
+      { slotId: 'field_base_2', role: ['measure'], kind: 'quantitative', required: true },
     ];
     const pieDetail =
       'pie slice field "Region" has 49 distinct values, above the workable maximum of 12; tell the user a pie with 49 slices is hard to read and offer a sorted bar of "Region" (template ranking-ordered-bar)';
     const pieDeclined = (): BinderResult => ({
       ...proposeResult,
-      decline_reason: { code: 'no_llm_validation_declined', detail: pieDetail },
-      llm_input: {
-        ...(proposeResult as Extract<BinderResult, { status: 'propose' }>).llm_input,
+      declineReason: { code: 'no_llm_validation_declined', detail: pieDetail },
+      llmInput: {
+        ...(proposeResult as Extract<BinderResult, { status: 'propose' }>).llmInput,
         ask,
-        candidate_templates: [
+        candidateTemplates: [
           {
             template: 'part-to-whole-pie-chart',
             description: 'Pie',
-            intent_keywords: ['pie'],
+            intentKeywords: ['pie'],
             slots: slots(),
           },
           {
             template: 'ranking-ordered-bar',
             description: 'Ordered bar',
-            intent_keywords: ['ranking'],
+            intentKeywords: ['ranking'],
             slots: slots(),
           },
         ],
-      } as Extract<BinderResult, { status: 'propose' }>['llm_input'],
+      } as Extract<BinderResult, { status: 'propose' }>['llmInput'],
     });
     const pieOnlyEscalate: BinderResult = {
       status: 'escalate',
@@ -3703,7 +3634,7 @@ describe('bindTemplateTool bind recovery gate', () => {
         {
           code: 'kind-mismatch',
           detail: pieDetail,
-          pie_slice_gate: true,
+          pieSliceGate: true,
           datasource: 'M7',
         },
       ],
@@ -3712,18 +3643,18 @@ describe('bindTemplateTool bind recovery gate', () => {
       template: 'part-to-whole-pie-chart',
       title: 'Sales by Region',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Region' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
       confidence: 1,
     };
     const boundPie = (): BinderResult => ({
       ...boundM7TwoFilterResult,
-      used_llm: true,
+      usedLlm: true,
       args: {
         ...(boundM7TwoFilterResult as any).args,
         filters: undefined,
-        template_name: 'part-to-whole-pie-chart',
+        templateName: 'part-to-whole-pie-chart',
       },
     });
     const setup = (): ReturnType<typeof setupAutoApplyMocks> => {
@@ -3746,7 +3677,7 @@ describe('bindTemplateTool bind recovery gate', () => {
         session: 'pie-keep-1',
         ask,
         proposal: pieProposal,
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       });
       expect(call2.isError).toBe(true);
@@ -3756,28 +3687,28 @@ describe('bindTemplateTool bind recovery gate', () => {
       expect(body.guidance).toContain('49');
       expect(body.guidance).toContain('ranking-ordered-bar');
       expect(body.guidance).toContain('explicitly');
-      expect(body.guidance).toContain('keep_large_pie:true');
+      expect(body.guidance).toContain('keepLargePie:true');
       expect(body.guidance).not.toContain('Stop calling bind-template');
       expect(body.guidance).not.toContain('build-worksheets-from-templates');
       expect(applyWorkbookDocument).not.toHaveBeenCalled();
     });
 
-    it('admits a same-proposal resubmit with keep_large_pie after the blocked Call 2, and applies', async () => {
+    it('admits a same-proposal resubmit with keepLargePie after the blocked Call 2, and applies', async () => {
       const { getExecutor, applyWorkbookDocument } = setup();
       await getToolResult({ session: 'pie-keep-2', ask, getExecutor });
       await getToolResult({
         session: 'pie-keep-2',
         ask,
         proposal: pieProposal,
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       });
       const call3 = await getToolResult({
         session: 'pie-keep-2',
         ask,
         proposal: pieProposal,
-        auto_apply: true,
-        keep_large_pie: true,
+        autoApply: true,
+        keepLargePie: true,
         getExecutor,
       });
       expect(call3.isError, JSON.stringify(call3)).toBe(false);
@@ -3795,8 +3726,8 @@ describe('bindTemplateTool bind recovery gate', () => {
         {
           ...pieProposal,
           bindings: [
-            { slot_id: 'field_base_1', field: 'Region' },
-            { slot_id: 'field_base_2', field: 'Profit' },
+            { slotId: 'field_base_1', field: 'Region' },
+            { slotId: 'field_base_2', field: 'Profit' },
           ],
         },
         true,
@@ -3805,13 +3736,13 @@ describe('bindTemplateTool bind recovery gate', () => {
       const { getExecutor, applyWorkbookDocument } = setup();
       const session = `pie-keep-${_label}`;
       await getToolResult({ session, ask, getExecutor });
-      await getToolResult({ session, ask, proposal: pieProposal, auto_apply: true, getExecutor });
+      await getToolResult({ session, ask, proposal: pieProposal, autoApply: true, getExecutor });
       const call3 = await getToolResult({
         session,
         ask,
         proposal: proposal as BindingProposal & { confidence: number },
-        auto_apply: true,
-        ...(keepLargePie ? { keep_large_pie: true } : {}),
+        autoApply: true,
+        ...(keepLargePie ? { keepLargePie: true } : {}),
         getExecutor,
       });
       expect(call3.isError).toBe(true);
@@ -3819,7 +3750,7 @@ describe('bindTemplateTool bind recovery gate', () => {
       const blocked = JSON.parse(call3.content[0].text);
       expect(blocked.status).toBe('blocked');
       expect(blocked.guidance).not.toContain('build-worksheets-from-templates');
-      expect(blocked.guidance).toContain('keep_large_pie:true');
+      expect(blocked.guidance).toContain('keepLargePie:true');
       expect(blocked.guidance).toContain('ranking-ordered-bar');
       expect(binderModule.bindTemplate).toHaveBeenCalledTimes(2);
       expect(applyWorkbookDocument).not.toHaveBeenCalled();
@@ -3838,7 +3769,7 @@ describe('bindTemplateTool bind recovery gate', () => {
         session,
         ask,
         proposal: pieProposal,
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       });
       invariant(blocked.content[0].type === 'text');
@@ -3851,15 +3782,15 @@ describe('bindTemplateTool bind recovery gate', () => {
         session,
         ask,
         proposal: pieProposal,
-        auto_apply: true,
-        keep_large_pie: true,
+        autoApply: true,
+        keepLargePie: true,
         getExecutor,
       });
       expect(kept.isError, JSON.stringify(kept)).toBe(false);
       expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
     });
 
-    it('ignores keep_large_pie on a first Call 2 the server never blocked, then admits the flagged resubmit', async () => {
+    it('ignores keepLargePie on a first Call 2 the server never blocked, then admits the flagged resubmit', async () => {
       const { getExecutor, applyWorkbookDocument } = setupAutoApplyMocks({
         bind: boundPie(),
         inject: { ok: true, xml: INJECTED_M7_RANKING_XML },
@@ -3875,8 +3806,8 @@ describe('bindTemplateTool bind recovery gate', () => {
         session,
         ask,
         proposal: pieProposal,
-        auto_apply: true,
-        keep_large_pie: true,
+        autoApply: true,
+        keepLargePie: true,
         getExecutor,
       });
       expect(first.isError).toBe(true);
@@ -3894,8 +3825,8 @@ describe('bindTemplateTool bind recovery gate', () => {
         session,
         ask,
         proposal: pieProposal,
-        auto_apply: true,
-        keep_large_pie: true,
+        autoApply: true,
+        keepLargePie: true,
         getExecutor,
       });
       expect(kept.isError, JSON.stringify(kept)).toBe(false);
@@ -3909,14 +3840,14 @@ describe('bindTemplateTool bind recovery gate', () => {
       const { getExecutor, applyWorkbookDocument } = setup();
       const session = 'pie-keep-datasource';
       await getToolResult({ session, ask, getExecutor });
-      await getToolResult({ session, ask, proposal: pieProposal, auto_apply: true, getExecutor });
+      await getToolResult({ session, ask, proposal: pieProposal, autoApply: true, getExecutor });
       const call3 = await getToolResult({
         session,
         ask,
         proposal: pieProposal,
-        auto_apply: true,
-        keep_large_pie: true,
-        datasource: 'M7',
+        autoApply: true,
+        keepLargePie: true,
+        datasourceId: 'M7',
         getExecutor,
       });
       expect(call3.isError, JSON.stringify(call3)).toBe(false);
@@ -3933,8 +3864,8 @@ describe('bindTemplateTool bind recovery gate', () => {
           session,
           ask,
           proposal: pieProposal,
-          auto_apply: true,
-          keep_large_pie: true,
+          autoApply: true,
+          keepLargePie: true,
           getExecutor,
         });
 
@@ -3942,7 +3873,7 @@ describe('bindTemplateTool bind recovery gate', () => {
         const { getExecutor, applyWorkbookDocument } = setup();
         const session = 'pie-keep-preflight-err';
         await getToolResult({ session, ask, getExecutor });
-        await getToolResult({ session, ask, proposal: pieProposal, auto_apply: true, getExecutor });
+        await getToolResult({ session, ask, proposal: pieProposal, autoApply: true, getExecutor });
         const read = vi.mocked(getWorkbookXmlModule.getWorkbookXml);
         const original = read.getMockImplementation()!;
         read.mockImplementationOnce(async () => Err('workbook read failed' as any));
@@ -3961,7 +3892,7 @@ describe('bindTemplateTool bind recovery gate', () => {
         const { getExecutor, applyWorkbookDocument } = setup();
         const session = 'pie-keep-executor-throw';
         await getToolResult({ session, ask, getExecutor });
-        await getToolResult({ session, ask, proposal: pieProposal, auto_apply: true, getExecutor });
+        await getToolResult({ session, ask, proposal: pieProposal, autoApply: true, getExecutor });
         getExecutor.mockRejectedValueOnce(new Error('desktop unavailable'));
         const failed = await confirmed(session, getExecutor);
         expect(failed.isError).toBe(true);
@@ -3987,7 +3918,7 @@ describe('bindTemplateTool bind recovery gate', () => {
           session,
           ask,
           proposal: pieProposal,
-          auto_apply: true,
+          autoApply: true,
           getExecutor,
         });
         expect(failed.isError).toBe(true);
@@ -3996,7 +3927,7 @@ describe('bindTemplateTool bind recovery gate', () => {
           session,
           ask,
           proposal: pieProposal,
-          auto_apply: true,
+          autoApply: true,
           getExecutor,
         });
         expect(retry.isError, JSON.stringify(retry)).toBe(false);
@@ -4007,7 +3938,7 @@ describe('bindTemplateTool bind recovery gate', () => {
         const { getExecutor, applyWorkbookDocument } = setup();
         const session = 'pie-keep-concurrent';
         await getToolResult({ session, ask, getExecutor });
-        await getToolResult({ session, ask, proposal: pieProposal, auto_apply: true, getExecutor });
+        await getToolResult({ session, ask, proposal: pieProposal, autoApply: true, getExecutor });
         // A datasource-scoped grant reserves after the workbook read, so pause at the binder.
         const bind = vi.mocked(binderModule.bindTemplate);
         let releaseBind!: () => void;
@@ -4034,14 +3965,14 @@ describe('bindTemplateTool bind recovery gate', () => {
       });
     });
 
-    it('declines keep_large_pie under requireCompleteRequest without minting coverage', async () => {
+    it('declines keepLargePie under requireCompleteRequest without minting coverage', async () => {
       vi.spyOn(getWorkbookXmlModule, 'getWorkbookXml').mockResolvedValue(Ok(XML));
       const result = await getToolResult({
         session: 'pie-keep-strict',
         ask,
-        auto_apply: true,
+        autoApply: true,
         requireCompleteRequest: true,
-        keep_large_pie: true,
+        keepLargePie: true,
       });
       invariant(result.content[0].type === 'text');
       const body = JSON.parse(result.content[0].text);
@@ -4059,7 +3990,7 @@ describe('bindTemplateTool bind recovery gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     expect(result.isError).toBe(false);
@@ -4279,7 +4210,7 @@ describe('bindTemplateTool bind recovery gate', () => {
     invariant(blockedRepair.content[0].type === 'text');
     const tier2Body = JSON.parse(tier2.content[0].text);
     expect(tier2Body).toMatchObject({ status: 'escalate', reason: 'missing-required-slot' });
-    expect(tier2Body.call_2_contract).toBeUndefined();
+    expect(tier2Body.call2Contract).toBeUndefined();
     expectStructuredBlock(tier2, { label: 'Use template artifact fallback', kind: 'prefill' });
     expect(blockedRepair.isError).toBe(true);
     expect(JSON.parse(blockedRepair.content[0].text)).toMatchObject({
@@ -4313,7 +4244,7 @@ describe('bindTemplateTool bind recovery gate', () => {
     invariant(blocked.content[0].type === 'text');
     const escalatedBody = JSON.parse(escalated.content[0].text);
     expect(escalatedBody.status).toBe('escalate');
-    expect(escalatedBody.call_2_contract).toBeUndefined();
+    expect(escalatedBody.call2Contract).toBeUndefined();
     expect(escalatedBody.guidance).toContain('build-worksheets-from-templates');
     expect(escalatedBody.guidance).not.toContain('call bind-template again');
     expectStructuredBlock(escalated, {
@@ -4349,7 +4280,7 @@ describe('bindTemplateTool bind recovery gate', () => {
       session: '1',
       ask,
       proposal: sampleProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -4420,13 +4351,13 @@ async function getToolResult({
   ask,
   proposal,
   minConfidence,
-  auto_apply,
+  autoApply,
   requireCompleteRequest,
-  target_worksheet,
-  datasource,
+  worksheetId,
+  datasourceId,
   calcs,
-  skip_validation,
-  keep_large_pie,
+  skipValidation,
+  keepLargePie,
   allowSkipValidation,
   customSignal,
   getExecutor,
@@ -4439,18 +4370,18 @@ async function getToolResult({
   // The tool schema requires confidence even though the library type leaves it optional.
   proposal?: BindingProposal & { confidence: number };
   minConfidence?: number;
-  auto_apply?: boolean;
+  autoApply?: boolean;
   requireCompleteRequest?: boolean;
-  target_worksheet?: string;
-  datasource?: string;
+  worksheetId?: string;
+  datasourceId?: string;
   calcs?: Array<{
     caption: string;
     formula: string;
     datatype?: string;
     role?: string;
   }>;
-  skip_validation?: boolean;
-  keep_large_pie?: boolean;
+  skipValidation?: boolean;
+  keepLargePie?: boolean;
   allowSkipValidation?: boolean;
   customSignal?: AbortSignal;
   getExecutor?: TableauDesktopToolContext['getExecutor'];
@@ -4481,13 +4412,13 @@ async function getToolResult({
       ask,
       proposal,
       minConfidence,
-      auto_apply,
+      autoApply,
       requireCompleteRequest,
-      target_worksheet,
-      datasource,
+      worksheetId,
+      datasourceId,
       calcs,
-      skip_validation,
-      keep_large_pie,
+      skipValidation,
+      keepLargePie,
     } as any,
     extra,
   )) as CallToolResult;
@@ -4536,7 +4467,7 @@ function setupAutoApplyMocks({
 } = {}): {
   goToSheet: ReturnType<typeof vi.fn>;
   getWorkbook: ReturnType<typeof vi.fn>;
-  applyWorkbookDocument: ReturnType<typeof vi.fn>;
+  applyWorkbookDocument: Mock<(xml: string) => Promise<typeof dispatch>>;
   getWorkbookDocument: ReturnType<typeof vi.fn>;
   getWorksheetDiagnostics: ReturnType<typeof vi.fn>;
   getExecutor: Mock<GetExecutor>;
@@ -4552,12 +4483,12 @@ function setupAutoApplyMocks({
   // The offered-bar dry bind lands on the stock SUM bar over Region and Sales, as the real binder does for a clean ask.
   vi.mocked(binderModule.bindTemplate).mockImplementation(async (args) =>
     bind.status === 'bound' &&
-    bind.args.template_name === 'part-to-whole-pie-chart' &&
+    bind.args.templateName === 'part-to-whole-pie-chart' &&
     args.ask.startsWith('sorted bar chart of ')
-      ? { ...bind, args: { ...boundPieResult.args, template_name: 'ranking-ordered-bar' } }
+      ? { ...bind, args: { ...boundPieResult.args, templateName: 'ranking-ordered-bar' } }
       : bind,
   );
-  const template = bind.status === 'bound' ? bind.args.template_name : 'bar-basic';
+  const template = bind.status === 'bound' ? bind.args.templateName : 'bar-basic';
   const catalog = mockedRuntimeCatalog();
   const base = catalog.get(template) ?? catalog.get('ranking-ordered-bar');
   invariant(base);
@@ -4711,17 +4642,22 @@ function summaryRowsExecutor(
     getWorkbook: base.getWorkbook,
     applyWorkbookDocument: base.applyWorkbookDocument,
     getWorkbookDocument: base.getWorkbookDocument,
-    listWorksheets: vi.fn().mockResolvedValue(
-      Ok({
+    listWorksheets: vi.fn(async () => {
+      const name = options.worksheetName ?? 'Sales by Region';
+      const live = await getWorkbookXmlModule.getWorkbookXml({} as never);
+      const liveId = live.isOk()
+        ? listWorksheetRefs(live.value).find((ref) => ref.name === name)?.id
+        : undefined;
+      return Ok({
         worksheets: [
           {
-            id: 'sheet-sales',
-            name: options.worksheetName ?? 'Sales by Region',
+            id: liveId ?? 'sheet-sales',
+            name,
             datasources: [options.datasource ?? 'superstore'],
           },
         ],
-      }),
-    ),
+      });
+    }),
     getWorksheetDiagnostics: vi.fn(async (worksheetId: string) =>
       Ok({ worksheets: [{ worksheetId, status: 'complete', invalidFields: [] }] }),
     ),
@@ -4737,19 +4673,19 @@ function summaryRowsExecutor(
   });
 }
 
-describe('bindTemplateTool auto_apply gate', () => {
+describe('bindTemplateTool autoApply gate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(externalDiscovery.discoverInstances).mockReturnValue([]);
   });
 
-  it('auto_apply=false returns an honest unapplied bound result', async () => {
+  it('autoApply=false returns an honest unapplied bound result', async () => {
     const { goToSheet, getExecutor } = setupAutoApplyMocks();
 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: false,
+      autoApply: false,
       getExecutor,
     });
 
@@ -4758,7 +4694,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const body = JSON.parse(result.content[0].text);
     expect(body).toEqual({
       status: 'bound',
-      used_llm: false,
+      usedLlm: false,
       args: boundResult.args,
       guidance: NOT_APPLIED_GUIDANCE,
     });
@@ -4779,7 +4715,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'Show me our top customers.',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, {
         columns: [
           { name: 'Customer Name', dataType: 'string' },
@@ -4796,13 +4732,13 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(body).toMatchObject({
       status: 'bound',
       applied: true,
-      applied_default: {
+      appliedDefault: {
         measure: 'Sales',
-        top_n: 10,
+        topN: 10,
         reason: 'revenue-like measure; top-N defaults to 10',
-        context_measures: ['Profit'],
+        contextMeasures: ['Profit'],
       },
-      summary_rows: {
+      summaryRows: {
         columns: [
           { name: 'Customer Name', dataType: 'string' },
           { name: 'Sales', dataType: 'real' },
@@ -4810,21 +4746,21 @@ describe('bindTemplateTool auto_apply gate', () => {
         ],
         rows: [['Acme', 100, -75000]],
       },
-      summary_rows_order: {
+      summaryRowsOrder: {
         status: 'unspecified',
         usableFor: 'value_readback',
         notUsableFor: 'visual_sort_verification',
       },
-      summary_rows_scope: { target: 'worksheet', ignoreSelection: true },
+      summaryRowsScope: { target: 'worksheet', ignoreSelection: true },
     });
     expect(body.guidance).toContain('not the user’s stated choice');
     expect(body.guidance).toContain('Sales');
     expect(body.guidance).toContain('top 10');
-    expect(body.guidance).toContain('change the measure or top_n');
+    expect(body.guidance).toContain('change the measure or topN');
     expect(body.guidance).toContain(
       'also quote notable values of the context measures for the top entries',
     );
-    expect(result.structuredContent?.summary_rows_scope).toEqual(body.summary_rows_scope);
+    expect(result.structuredContent?.summaryRowsScope).toEqual(body.summaryRowsScope);
     expect(appliedXml(mocks.applyWorkbookDocument)).toContain(
       '<tooltip column="[Superstore].[sum:Profit:qk]"></tooltip>',
     );
@@ -4836,11 +4772,11 @@ describe('bindTemplateTool auto_apply gate', () => {
           template: 'bar-basic',
           title: 'Show me our top customers.',
           bindings: [
-            { slot_id: 'cat', field: 'Region' },
-            { slot_id: 'val', field: 'Sales' },
+            { slotId: 'cat', field: 'Region' },
+            { slotId: 'val', field: 'Sales' },
           ],
           confidence: 1,
-          top_n: 10,
+          topN: 10,
         },
       }),
     );
@@ -4859,16 +4795,16 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'Show me our top customers.',
-      auto_apply: true,
+      autoApply: true,
       proposal: {
         template: 'bar-basic',
         title: 'Show me our top customers.',
         bindings: [
-          { slot_id: 'cat', field: 'Region' },
-          { slot_id: 'val', field: 'Sales' },
+          { slotId: 'cat', field: 'Region' },
+          { slotId: 'val', field: 'Sales' },
         ],
         confidence: 1,
-        top_n: 10,
+        topN: 10,
       },
       getExecutor: summaryRowsExecutor(mocks, {
         columns: [
@@ -4886,11 +4822,11 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(body).toMatchObject({
       status: 'bound',
       applied: true,
-      applied_default: {
+      appliedDefault: {
         measure: 'Sales',
-        context_measures: ['Profit'],
+        contextMeasures: ['Profit'],
       },
-      summary_rows_scope: { target: 'worksheet', ignoreSelection: true },
+      summaryRowsScope: { target: 'worksheet', ignoreSelection: true },
     });
     expect(appliedXml(mocks.applyWorkbookDocument)).toContain(
       '<tooltip column="[Superstore].[sum:Profit:qk]"></tooltip>',
@@ -4907,7 +4843,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, {
         columns: [
           { name: 'Region', dataType: 'string' },
@@ -4934,7 +4870,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, {
         columns: [
           { name: 'Region', dataType: 'string' },
@@ -4958,7 +4894,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, {
         columns: [
           { name: 'Region', dataType: 'string' },
@@ -4981,7 +4917,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'average Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, {
         columns: [
           { name: 'Region', dataType: 'string' },
@@ -4995,7 +4931,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(JSON.parse(result.content[0].text).guidance).not.toContain('without conversion');
   });
 
-  it('auto_apply=true on a standalone Call-1 bind applies then navigates by sheet id', async () => {
+  it('autoApply=true on a standalone Call-1 bind applies then navigates by sheet id', async () => {
     const { goToSheet, applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW },
     });
@@ -5003,7 +4939,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -5011,11 +4947,11 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.sheet_name).toBe('Sales by Region');
+    expect(body.sheetName).toBe('Sales by Region');
     expect(body.guidance.startsWith(NOT_APPLIED_GUIDANCE)).toBe(false);
-    expect(typeof body.phase_ms.bind).toBe('number');
-    expect(typeof body.phase_ms.inject).toBe('number');
-    expect(typeof body.phase_ms.apply).toBe('number');
+    expect(typeof body.phaseMs.bind).toBe('number');
+    expect(typeof body.phaseMs.inject).toBe('number');
+    expect(typeof body.phaseMs.apply).toBe('number');
     // Response-shape trim: the applied:true fast-path drops the args echo — the
     // manual second call it enabled never happens on success.
     expect(body.args).toBeUndefined();
@@ -5048,7 +4984,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(goToSheet).toHaveBeenCalledWith(sheetIdFor('Sales by Region'), expect.any(AbortSignal));
   });
 
-  it('auto_apply=true validates the brand-new worksheet and reissues focus when the first goto does not land', async () => {
+  it('autoApply=true validates the brand-new worksheet and reissues focus when the first goto does not land', async () => {
     const { goToSheet, applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW },
     });
@@ -5056,7 +4992,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -5081,7 +5017,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -5092,8 +5028,9 @@ describe('bindTemplateTool auto_apply gate', () => {
         guidance:
           'Applied "Sales by Region" to the live workbook (bind 0ms, inject 0ms, apply 0ms). Post-apply state is uncertain: inspect live worksheet state with get-xml before any correction. Do NOT call bind-template again or replay apply.',
         applied: true,
-        sheet_name: 'Sales by Region',
-        phase_ms: { bind: 0, inject: 0, apply: 0 },
+        sheetName: 'Sales by Region',
+        worksheetId: 'sheet-sales-by-region',
+        phaseMs: { bind: 0, inject: 0, apply: 0 },
         verification: {
           ok: true,
           status: 'skipped',
@@ -5108,7 +5045,7 @@ describe('bindTemplateTool auto_apply gate', () => {
             },
           ],
         },
-        summary_rows_error: 'activeExecutor.listWorksheets is not a function',
+        summaryRowsError: 'activeExecutor.listWorksheets is not a function',
       }),
     );
     expect(result.structuredContent).toBeUndefined();
@@ -5179,7 +5116,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -5213,27 +5150,24 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks),
     });
 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text) as Record<string, unknown>;
-    // Keep only what a successful apply needs; drop args + the ~170-token
-    // apply_instruction + apply_hint + used_llm (dead weight on the success fast path).
     expect(Object.keys(body).sort()).toEqual([
       'applied',
       'guidance',
-      'phase_ms',
-      'sheet_name',
+      'phaseMs',
+      'sheetName',
       'status',
-      'summary_rows_error',
+      'summaryRowsError',
       'verification',
+      'worksheetId',
     ]);
     expect(body.status).toBe('bound');
-    expect(body.apply_instruction).toBeUndefined();
-    expect(body.apply_hint).toBeUndefined();
-    expect(body.used_llm).toBeUndefined();
+    expect(body.usedLlm).toBeUndefined();
     // A real clean readback appends the host receipt; budget that measured path rather than
     // passing because a mock omitted listWorksheets and silently skipped verification.
     expect(typeof body.guidance).toBe('string');
@@ -5260,7 +5194,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, {
         columns: [
           { name: 'Country/Region', dataType: 'cstring' },
@@ -5276,13 +5210,13 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.sheet_name).toBe('Sales by Region');
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_order).toBeUndefined();
-    expect(body.summary_rows_scope).toBeUndefined();
-    expect(body.summary_rows_error).toContain('20-row preview limit');
+    expect(body.sheetName).toBe('Sales by Region');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsOrder).toBeUndefined();
+    expect(body.summaryRowsScope).toBeUndefined();
+    expect(body.summaryRowsError).toContain('20-row preview limit');
     expect(body.truncated).toBe(true);
-    expect(result.structuredContent?.summary_rows_scope).toBeUndefined();
+    expect(result.structuredContent?.summaryRowsScope).toBeUndefined();
   });
 
   it('omits truncated for exactly 20 source rows', async () => {
@@ -5302,21 +5236,21 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.summary_rows.rows).toEqual(rows);
-    expect(body.summary_rows_order).toEqual({
+    expect(body.summaryRows.rows).toEqual(rows);
+    expect(body.summaryRowsOrder).toEqual({
       status: 'unspecified',
       usableFor: 'value_readback',
       notUsableFor: 'visual_sort_verification',
     });
-    expect(body.summary_rows_scope).toEqual({ target: 'worksheet', ignoreSelection: true });
-    expect(body.summary_rows_error).toBeUndefined();
+    expect(body.summaryRowsScope).toEqual({ target: 'worksheet', ignoreSelection: true });
+    expect(body.summaryRowsError).toBeUndefined();
     expect(body.truncated).toBeUndefined();
     expect(executor.getWorksheetSummaryData).toHaveBeenCalledTimes(1);
     expect(executor.exportWorksheetImage).not.toHaveBeenCalled();
@@ -5330,7 +5264,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, {
         columns: [
           { name: 'Region', dataType: 'string' },
@@ -5343,10 +5277,10 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_order).toBeUndefined();
-    expect(body.summary_rows_scope).toBeUndefined();
-    expect(body.summary_rows_error).toContain('2048-byte preview limit');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsOrder).toBeUndefined();
+    expect(body.summaryRowsScope).toBeUndefined();
+    expect(body.summaryRowsError).toContain('2048-byte preview limit');
     expect(body.truncated).toBe(true);
   });
 
@@ -5358,7 +5292,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, {
         columns: [
           { name: 'Region', dataType: 'string' },
@@ -5371,14 +5305,14 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_order).toBeUndefined();
-    expect(body.summary_rows_scope).toBeUndefined();
-    expect(body.summary_rows_error).toContain('256-character preview limit');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsOrder).toBeUndefined();
+    expect(body.summaryRowsScope).toBeUndefined();
+    expect(body.summaryRowsError).toContain('256-character preview limit');
     expect(body.truncated).toBe(true);
   });
 
-  it('omits a single row that still exceeds the summary_rows byte budget after cell clipping', async () => {
+  it('omits a single row that still exceeds the summaryRows byte budget after cell clipping', async () => {
     const mocks = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
     });
@@ -5390,7 +5324,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, {
         columns,
         rows: [columns.map(() => 'x'.repeat(1_000_000))],
@@ -5400,10 +5334,10 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_order).toBeUndefined();
-    expect(body.summary_rows_scope).toBeUndefined();
-    expect(body.summary_rows_error).toContain('2048-byte preview limit');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsOrder).toBeUndefined();
+    expect(body.summaryRowsScope).toBeUndefined();
+    expect(body.summaryRowsError).toContain('2048-byte preview limit');
     expect(body.truncated).toBe(true);
   });
 
@@ -5417,16 +5351,16 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_scope).toBeUndefined();
-    expect(body.summary_rows_error).toBe('empty readback — verify with get-summary-data');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsScope).toBeUndefined();
+    expect(body.summaryRowsError).toBe('empty readback — verify with get-summary-data');
     expect(body.guidance).toContain('Summary readback returned zero rows');
     expect(body.guidance).toContain('check the sheet');
     expect(body.guidance).not.toContain('no further tool calls');
@@ -5463,7 +5397,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       const resultPromise = getToolResult({
         session: '1',
         ask: 'bar chart of Sales by Region',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       });
       await vi.advanceTimersByTimeAsync(1999);
@@ -5472,19 +5406,19 @@ describe('bindTemplateTool auto_apply gate', () => {
       invariant(result.content[0].type === 'text');
       const body = JSON.parse(result.content[0].text);
       expect(body.applied).toBe(true);
-      expect(body.summary_rows).toEqual({
+      expect(body.summaryRows).toEqual({
         columns: [
           { name: 'Region', dataType: 'string' },
           { name: 'Sales', dataType: 'real' },
         ],
         rows: [['West', 1200]],
       });
-      expect(body.summary_rows_error).toBeUndefined();
+      expect(body.summaryRowsError).toBeUndefined();
       expect(body.guidance).toContain('no further tool calls');
       expect(result.structuredContent?.nextAction).toMatchObject({ kind: 'done' });
       expect(executor.exportWorksheetImage).toHaveBeenCalledTimes(1);
       expect(executor.exportWorksheetImage).toHaveBeenCalledWith(
-        'sheet-sales',
+        '00000000-0000-0000-0000-000000000001',
         { mimeType: 'image/png' },
         expect.any(AbortSignal),
       );
@@ -5514,22 +5448,22 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_error).toContain('worksheet image unavailable');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsError).toContain('worksheet image unavailable');
     expect(body.guidance).toContain('no further tool calls');
     expect(result.structuredContent?.nextAction).toMatchObject({ kind: 'done' });
     expect(executor.exportWorksheetImage).toHaveBeenCalledTimes(1);
     expect(executor.getWorksheetSummaryData).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps bind success and reports summary_rows_error when readback fails', async () => {
+  it('keeps bind success and reports summaryRowsError when readback fails', async () => {
     const mocks = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
     });
@@ -5537,7 +5471,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(
         mocks,
         Err({
@@ -5550,9 +5484,9 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.sheet_name).toBe('Sales by Region');
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_error).toContain('summary endpoint unavailable');
+    expect(body.sheetName).toBe('Sales by Region');
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsError).toContain('summary endpoint unavailable');
     expect(body.guidance).toContain('no further tool calls');
     expect(result.structuredContent?.nextAction).toMatchObject({ kind: 'done' });
   });
@@ -5566,7 +5500,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       const resultPromise = getToolResult({
         session: '1',
         ask: 'bar chart of Sales by Region',
-        auto_apply: true,
+        autoApply: true,
         getExecutor: summaryRowsExecutor(mocks, 'pending'),
       });
 
@@ -5576,8 +5510,8 @@ describe('bindTemplateTool auto_apply gate', () => {
       invariant(result.content[0].type === 'text');
       const body = JSON.parse(result.content[0].text);
       expect(body.applied).toBe(true);
-      expect(body.summary_rows).toBeUndefined();
-      expect(body.summary_rows_error).toBe('summary rows readback timed out after 2000ms');
+      expect(body.summaryRows).toBeUndefined();
+      expect(body.summaryRowsError).toBe('summary rows readback timed out after 2000ms');
       expect(body.guidance).toContain('Summary readback did not finish');
       expect(body.guidance).toContain('get-summary-data');
       expect(body.guidance).toContain(
@@ -5628,7 +5562,7 @@ describe('bindTemplateTool auto_apply gate', () => {
         const resultPromise = getToolResult({
           session: '1',
           ask: 'bar chart of Sales by Region',
-          auto_apply: true,
+          autoApply: true,
           getExecutor,
         }).finally(() => {
           settled = true;
@@ -5644,8 +5578,8 @@ describe('bindTemplateTool auto_apply gate', () => {
         invariant(result.content[0].type === 'text');
         const body = JSON.parse(result.content[0].text);
         expect(body.applied).toBe(true);
-        expect(body.summary_rows).toBeUndefined();
-        expect(body.summary_rows_error).toBe('summary rows readback timed out after 2000ms');
+        expect(body.summaryRows).toBeUndefined();
+        expect(body.summaryRowsError).toBe('summary rows readback timed out after 2000ms');
         expect(body.guidance).toContain('Summary readback did not finish');
         expect(body.guidance).toContain('get-summary-data');
         expect(body.guidance).toContain(
@@ -5685,7 +5619,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       const resultPromise = getToolResult({
         session: '1',
         ask: 'bar chart of Sales by Region',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       });
       await vi.advanceTimersByTimeAsync(0);
@@ -5699,8 +5633,8 @@ describe('bindTemplateTool auto_apply gate', () => {
       invariant(result.content[0].type === 'text');
       const body = JSON.parse(result.content[0].text);
       expect(body.applied).toBe(true);
-      expect(body.summary_rows).toBeUndefined();
-      expect(body.summary_rows_error).toBe('summary rows readback timed out after 2000ms');
+      expect(body.summaryRows).toBeUndefined();
+      expect(body.summaryRowsError).toBe('summary rows readback timed out after 2000ms');
       expect(body.guidance).toContain('Summary readback did not finish');
       expect(body.guidance).toContain('get-summary-data');
       expect(body.guidance).toContain(
@@ -5726,7 +5660,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of Sales by State',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks),
     });
 
@@ -5738,17 +5672,18 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(Object.keys(body).sort()).toEqual([
       'applied',
       'guidance',
-      'phase_ms',
-      'sheet_name',
+      'phaseMs',
+      'sheetName',
       'status',
-      'summary_rows_error',
+      'summaryRowsError',
       'verification',
+      'worksheetId',
     ]);
     expect(body.guidance).toContain('HOST VERIFICATION — verified');
     expect((body.guidance as string).length).toBeLessThan(400);
   });
 
-  it('auto_apply=true applies a validated Call-2 proposal bind', async () => {
+  it('autoApply=true applies a validated Call-2 proposal bind', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       bind: boundViaProposalResult,
     });
@@ -5757,7 +5692,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       session: '1',
       ask: 'bar chart of Sales by Region',
       proposal: sampleProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -5765,7 +5700,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.used_llm).toBeUndefined();
+    expect(body.usedLlm).toBeUndefined();
     expect(buildInjectedWorkbookXml).toHaveBeenCalledTimes(1);
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
   });
@@ -5783,9 +5718,9 @@ describe('bindTemplateTool auto_apply gate', () => {
       template: 'part-to-whole-waterfall',
       title: 'P&L Waterfall',
       bindings: [
-        { slot_id: 'profit', field: 'amount' },
-        { slot_id: 'sub_category', field: 'line_item' },
-        { slot_id: 'anchor_category', field: 'category' },
+        { slotId: 'profit', field: 'amount' },
+        { slotId: 'sub_category', field: 'line_item' },
+        { slotId: 'anchor_category', field: 'category' },
       ],
       confidence: 0.95,
       sort: { by: 'display_order', direction: 'asc' },
@@ -5794,14 +5729,14 @@ describe('bindTemplateTool auto_apply gate', () => {
     const call1 = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const call2 = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
       proposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -5809,18 +5744,18 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(call2.content[0].type === 'text');
     expect(JSON.parse(call1.content[0].text).status).toBe('propose');
     expectStructuredBlock(call1, {
-      label: 'Supply proposal from call_2_contract to bind-template',
+      label: 'Supply proposal from call2Contract to bind-template',
       kind: 'prefill',
     });
     expect(JSON.parse(call2.content[0].text)).toMatchObject({
       status: 'bound',
       applied: true,
-      sheet_name: 'P&L Waterfall',
+      sheetName: 'P&L Waterfall',
     });
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
   });
 
-  it('returns literal sheet_name and guidance after auto-applying an XML-escaped title', async () => {
+  it('returns literal sheetName and guidance after auto-applying an XML-escaped title', async () => {
     const escapedTitleResult: BinderResult = {
       ...boundResult,
       args: {
@@ -5833,20 +5768,20 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of P&L',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
-    expect(body.sheet_name).toBe('P&L Waterfall: Revenue to Net Income');
+    expect(body.sheetName).toBe('P&L Waterfall: Revenue to Net Income');
     expect(body.guidance).toContain('Applied "P&L Waterfall: Revenue to Net Income"');
     expect(body.guidance).not.toContain('P&amp;L');
     expect(body.args).toBeUndefined();
   });
 
-  it('auto_apply=true splices proposal sort into the applied workbook XML', async () => {
+  it('autoApply=true splices proposal sort into the applied workbook XML', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       bind: boundWithSortResult,
       inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
@@ -5856,7 +5791,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       session: '1',
       ask: 'bar chart of Sales by Region sorted descending',
       proposal: { ...sampleProposal, sort: { by: 'Sales', direction: 'desc' } },
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -5866,7 +5801,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     );
   });
 
-  it('auto_apply=true keeps the waterfall built-in sort when no sort proposal is present', async () => {
+  it('autoApply=true keeps the waterfall built-in sort when no sort proposal is present', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       bind: boundWaterfallResult,
       inject: { ok: true, xml: INJECTED_WATERFALL_WORKBOOK_XML },
@@ -5876,7 +5811,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -5897,7 +5832,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -5919,7 +5854,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -5938,7 +5873,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -5958,7 +5893,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const withoutSortResult = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: withoutSort.getExecutor,
     });
 
@@ -5981,7 +5916,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const withSortResult = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: withSort.getExecutor,
     });
 
@@ -5998,7 +5933,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6022,7 +5957,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6060,7 +5995,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       const resultPromise = getToolResult({
         session: '1',
         ask: 'P&L waterfall',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       });
       await vi.advanceTimersByTimeAsync(2000);
@@ -6092,17 +6027,17 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.status).toBe('propose');
-    const anchorSlot = body.call_2_contract.proposal_choices[0].slots.find(
-      (slot: { slot_id: string }) => slot.slot_id === 'anchor_category',
+    const anchorSlot = body.call2Contract.proposalChoices[0].slots.find(
+      (slot: { slotId: string }) => slot.slotId === 'anchor_category',
     );
-    expect(anchorSlot.compatible_field_names).toEqual(['line_item', 'category']);
+    expect(anchorSlot.compatibleFieldNames).toEqual(['line_item', 'category']);
     expect(anchorSlot).not.toHaveProperty('field');
     expect(body.guidance).not.toContain('Waterfall step order');
     expect(body.guidance).not.toContain('refine-worksheet');
@@ -6117,7 +6052,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'P&L waterfall',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6128,7 +6063,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(body.guidance).not.toContain('Waterfall step order: schema has');
   });
 
-  it('auto_apply=true replaces the waterfall built-in sort with a resolvable sort proposal', async () => {
+  it('autoApply=true replaces the waterfall built-in sort with a resolvable sort proposal', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       bind: boundWaterfallWithSortResult,
       inject: { ok: true, xml: INJECTED_WATERFALL_WORKBOOK_XML },
@@ -6142,7 +6077,7 @@ describe('bindTemplateTool auto_apply gate', () => {
         ...sampleProposal,
         sort: { by: 'display_order', direction: 'asc' },
       },
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6160,7 +6095,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(xml).not.toContain("direction='DESC' using='[PL].[sum:amount:qk]'");
   });
 
-  it('auto_apply=true replaces the real injected waterfall computed-sort pair with a resolvable sort proposal', async () => {
+  it('autoApply=true replaces the real injected waterfall computed-sort pair with a resolvable sort proposal', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       bind: boundWaterfallWithSortResult,
       inject: { ok: true, xml: REAL_INJECTED_WATERFALL_SORT_SHAPE_XML },
@@ -6174,7 +6109,7 @@ describe('bindTemplateTool auto_apply gate', () => {
         ...sampleProposal,
         sort: { by: 'display_order', direction: 'asc' },
       },
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6191,7 +6126,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(xml).not.toContain('using="[PL].[sum:amount:qk]"></computed-sort>');
   });
 
-  it('auto_apply=true resolves the sort inside a bound datasource whose name needs XML escaping', async () => {
+  it('autoApply=true resolves the sort inside a bound datasource whose name needs XML escaping', async () => {
     const escapedName = 'Sales &amp; Ops';
     const rename = (xml: string): string =>
       xml
@@ -6206,8 +6141,8 @@ describe('bindTemplateTool auto_apply gate', () => {
       ...boundWaterfallWithSortResult,
       args: {
         ...boundWaterfallWithSortResult.args,
-        template_parameters: { DATASOURCE: escapedName },
-        field_mapping: {
+        templateParameters: { DATASOURCE: escapedName },
+        fieldMapping: {
           Profit: `[${escapedName}].[sum:amount:qk]`,
           'Sub-Category': `[${escapedName}].[none:line_item:nk]`,
         },
@@ -6223,7 +6158,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       session: '1',
       ask: 'P&L waterfall in display_order',
       proposal: { ...sampleProposal, sort: { by: 'display_order', direction: 'asc' } },
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6236,7 +6171,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     );
   });
 
-  it('auto_apply=true keeps the waterfall built-in sort and warns when sort field is unresolvable', async () => {
+  it('autoApply=true keeps the waterfall built-in sort and warns when sort field is unresolvable', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       bind: boundWaterfallWithSortResult,
       inject: { ok: true, xml: INJECTED_WATERFALL_WORKBOOK_XML },
@@ -6246,7 +6181,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'P&L waterfall in display_order',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6259,7 +6194,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     );
   });
 
-  it('auto_apply=true splices proposal top_n into the applied workbook XML', async () => {
+  it('autoApply=true splices proposal topN into the applied workbook XML', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       bind: boundWithTopNResult,
       inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
@@ -6268,8 +6203,8 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'top 10 regions by sales',
-      proposal: { ...sampleProposal, top_n: 10 },
-      auto_apply: true,
+      proposal: { ...sampleProposal, topN: 10 },
+      autoApply: true,
       getExecutor,
     });
 
@@ -6280,7 +6215,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     );
   });
 
-  it('auto_apply=true splices proposal sort and top_n together in one apply', async () => {
+  it('autoApply=true splices proposal sort and topN together in one apply', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       bind: boundWithSortAndTopNResult,
       inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
@@ -6289,8 +6224,8 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'top 10 regions by sales sorted descending',
-      proposal: { ...sampleProposal, sort: { by: 'Sales', direction: 'desc' }, top_n: 10 },
-      auto_apply: true,
+      proposal: { ...sampleProposal, sort: { by: 'Sales', direction: 'desc' }, topN: 10 },
+      autoApply: true,
       getExecutor,
     });
 
@@ -6303,7 +6238,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(xml).toMatch(/function='end'\s+end='top'\s+count='10'/);
   });
 
-  it('splices a context Region filter AFTER top_n, declares its CI, adds it to <slices>, and shows a filter card', async () => {
+  it('splices a context Region filter AFTER topN, declares its CI, adds it to <slices>, and shows a filter card', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       bind: boundM7TopNContextFilterResult,
       inject: { ok: true, xml: INJECTED_M7_RANKING_XML },
@@ -6315,10 +6250,10 @@ describe('bindTemplateTool auto_apply gate', () => {
       ask: 'Show me the top 10 products by sales, and let me filter down to one region.',
       proposal: {
         ...sampleProposal,
-        top_n: 10,
+        topN: 10,
         filters: [{ field: 'Region', context: true }],
       },
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6376,7 +6311,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       ask: 'top 10 products by sales in the East region',
       proposal: {
         ...sampleProposal,
-        top_n: 10,
+        topN: 10,
         filters: [
           {
             field: 'Region',
@@ -6385,7 +6320,7 @@ describe('bindTemplateTool auto_apply gate', () => {
           },
         ],
       },
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6425,10 +6360,10 @@ describe('bindTemplateTool auto_apply gate', () => {
       ask: 'top 10 products by sales in region 42',
       proposal: {
         ...sampleProposal,
-        top_n: 10,
+        topN: 10,
         filters: [{ field: 'Region', values: ['42'], context: true }],
       },
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6457,10 +6392,10 @@ describe('bindTemplateTool auto_apply gate', () => {
       ask: 'top 10 products by sales for exact region members',
       proposal: {
         ...sampleProposal,
-        top_n: 10,
+        topN: 10,
         filters: [{ field: 'Region', values, context: true }],
       },
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6492,10 +6427,10 @@ describe('bindTemplateTool auto_apply gate', () => {
       ask: 'top 10 products by sales for exact region members',
       proposal: {
         ...sampleProposal,
-        top_n: 10,
+        topN: 10,
         filters: [{ field: 'Region', values, context: true }],
       },
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6533,13 +6468,13 @@ describe('bindTemplateTool auto_apply gate', () => {
       ask: 'top 10 products by sales with Region and Segment filters',
       proposal: {
         ...sampleProposal,
-        top_n: 10,
+        topN: 10,
         filters: [
           { field: 'Segment', values: ['Consumer'] },
           { field: 'Region', context: true },
         ],
       },
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6561,13 +6496,13 @@ describe('bindTemplateTool auto_apply gate', () => {
       ask: 'top 10 products by sales with Region and Segment filters',
       proposal: {
         ...sampleProposal,
-        top_n: 10,
+        topN: 10,
         filters: [
           { field: 'Region', context: true },
           { field: 'Segment', values: ['Consumer'] },
         ],
       },
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6609,8 +6544,8 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: 'returns-filter-target',
       ask: 'top 10 products by sales with Region and Regional Manager filters',
-      auto_apply: true,
-      target_worksheet: 'Sheet 1',
+      autoApply: true,
+      worksheetId: 'Sheet 1',
       getExecutor,
     });
 
@@ -6649,7 +6584,7 @@ describe('bindTemplateTool auto_apply gate', () => {
         ...sampleProposal,
         sort: { by: 'Definitely Not A Field', direction: 'desc' },
       },
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6679,10 +6614,10 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.status).toBe('bound');
-    expect(body.authored_calcs).toEqual(['Margin']);
+    expect(body.authoredCalcs).toEqual(['Margin']);
     expect(body.guidance.startsWith(NOT_APPLIED_GUIDANCE)).toBe(true);
     expect(body.guidance).toContain('Calcs authored: Margin');
-    expect(body.guidance).toContain('auto_apply:true');
+    expect(body.guidance).toContain('autoApply:true');
     expect(buildInjectedWorkbookXml).not.toHaveBeenCalled();
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
   });
@@ -6697,7 +6632,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       session: '1',
       ask: 'bar chart of Margin by Region',
       calcs: [{ caption: 'Margin', formula: '[Sales] * 0.2' }],
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -6705,7 +6640,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.authored_calcs).toEqual(['Margin']);
+    expect(body.authoredCalcs).toEqual(['Margin']);
     expect(body.guidance).toContain('Calcs authored: Margin');
     expect(binderModule.bindTemplate).toHaveBeenCalledWith(
       expect.objectContaining({ workbookXml: CALC_READBACK_XML }),
@@ -6726,15 +6661,15 @@ describe('bindTemplateTool auto_apply gate', () => {
       ...boundResult,
       args: {
         ...boundResult.args,
-        template_name: 'insights__kpi',
+        templateName: 'insights__kpi',
         title: 'Period change — Sales',
-        template_parameters: {
-          ...boundResult.args.template_parameters,
+        templateParameters: {
+          ...boundResult.args.templateParameters,
           METRIC_NAME: 'R&amp;amp;D Sales',
           VALUE_FORMAT: 'c&quot;$&quot;#,##0.0;-&quot;$&quot;#,##0.0',
         },
-        field_mapping: {
-          ...boundResult.args.field_mapping,
+        fieldMapping: {
+          ...boundResult.args.fieldMapping,
           '{{field_base_1}}': '[DS].[none:R&amp;amp;D:qk]',
         },
       },
@@ -6761,8 +6696,8 @@ describe('bindTemplateTool auto_apply gate', () => {
         title: 'Period change — Sales',
       },
       calcs: [{ caption: 'Margin', formula: '[Sales] * 0.2' }],
-      auto_apply: true,
-      skip_validation: true,
+      autoApply: true,
+      skipValidation: true,
       allowSkipValidation: true,
       getExecutor,
     });
@@ -6771,15 +6706,15 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.authored_calcs).toEqual(['Margin']);
+    expect(body.authoredCalcs).toEqual(['Margin']);
     expect(body.verification).toMatchObject({
       ok: true,
       status: 'skipped',
       findings: [expect.objectContaining({ reason: 'target-unresolved' })],
     });
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_error).toBeUndefined();
-    expect(body.phase_ms).toEqual({
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsError).toBeUndefined();
+    expect(body.phaseMs).toEqual({
       bind: 0,
       inject: 0,
       apply: 0,
@@ -6828,8 +6763,8 @@ describe('bindTemplateTool auto_apply gate', () => {
       ask: 'Sales by Region',
       proposal: sampleProposal,
       calcs: [{ caption: 'Margin', formula: '[Sales] * 0.2' }],
-      auto_apply: true,
-      skip_validation: true,
+      autoApply: true,
+      skipValidation: true,
       allowSkipValidation: true,
       getExecutor,
     });
@@ -6838,14 +6773,14 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.authored_calcs).toEqual(['Margin']);
+    expect(body.authoredCalcs).toEqual(['Margin']);
     expect(body.verification).toMatchObject({
       ok: true,
       status: 'skipped',
       findings: [expect.objectContaining({ reason: 'target-unresolved' })],
     });
-    expect(body.summary_rows).toBeUndefined();
-    expect(body.summary_rows_error).toBeUndefined();
+    expect(body.summaryRows).toBeUndefined();
+    expect(body.summaryRowsError).toBeUndefined();
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
   });
 
@@ -6870,10 +6805,10 @@ describe('bindTemplateTool auto_apply gate', () => {
         session: '1',
         ask: 'Sales by Region',
         proposal: sampleProposal,
-        datasource: 'Inventory',
+        datasourceId: 'Inventory',
         calcs: [{ caption: 'Double Quantity', formula: '[Quantity] * 2' }],
-        auto_apply: true,
-        skip_validation: true,
+        autoApply: true,
+        skipValidation: true,
         allowSkipValidation: true,
         getExecutor,
       });
@@ -6884,8 +6819,8 @@ describe('bindTemplateTool auto_apply gate', () => {
       invariant(result.content[0].type === 'text');
       expect(JSON.parse(result.content[0].text)).toMatchObject({
         applied: false,
-        may_have_applied: true,
-        retry_safe: false,
+        mayHaveApplied: true,
+        retrySafe: false,
         verification: {
           status: 'failed',
           message: expect.stringContaining('calculations were absent: Double Quantity'),
@@ -6916,8 +6851,8 @@ describe('bindTemplateTool auto_apply gate', () => {
       session: '1',
       ask: 'Sales by Region',
       proposal: sampleProposal,
-      auto_apply: true,
-      skip_validation: true,
+      autoApply: true,
+      skipValidation: true,
       allowSkipValidation: true,
       getExecutor,
     });
@@ -6926,9 +6861,9 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       applied: false,
-      may_have_applied: true,
-      retry_safe: false,
-      sheet_name: 'Sales by Region',
+      mayHaveApplied: true,
+      retrySafe: false,
+      sheetName: 'Sales by Region',
       verification: { status: 'skipped' },
     });
     expect(JSON.parse(result.content[0].text)).not.toHaveProperty('completionEvidence');
@@ -6954,8 +6889,8 @@ describe('bindTemplateTool auto_apply gate', () => {
         session: '1',
         ask: 'Sales by Region',
         proposal: sampleProposal,
-        auto_apply: true,
-        skip_validation: true,
+        autoApply: true,
+        skipValidation: true,
         allowSkipValidation: true,
         getExecutor,
       });
@@ -6966,9 +6901,9 @@ describe('bindTemplateTool auto_apply gate', () => {
       invariant(result.content[0].type === 'text');
       expect(JSON.parse(result.content[0].text)).toMatchObject({
         applied: false,
-        may_have_applied: true,
-        retry_safe: false,
-        sheet_name: 'Sales by Region',
+        mayHaveApplied: true,
+        retrySafe: false,
+        sheetName: 'Sales by Region',
         verification: { status: 'failed' },
       });
       expect(JSON.parse(result.content[0].text)).not.toHaveProperty('completionEvidence');
@@ -7002,11 +6937,11 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'Sales by Region',
-      auto_apply: true,
-      skip_validation: true,
+      autoApply: true,
+      skipValidation: true,
       proposal: {
         ...sampleProposal,
-        template_parameters: { __TABLEAU_AGENT_IDEMPOTENCY_KEY__: key },
+        templateParameters: { __TABLEAU_AGENT_IDEMPOTENCY_KEY__: key },
       },
       allowSkipValidation: true,
       getExecutor,
@@ -7014,7 +6949,7 @@ describe('bindTemplateTool auto_apply gate', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).sheet_name).toBe('Sales by Region (2)');
+    expect(JSON.parse(result.content[0].text).sheetName).toBe('Sales by Region (2)');
     const appliedXml = applyWorkbookDocument.mock.calls[0]?.[0] as string;
     expect(appliedXml).toMatch(/worksheet name=["']Sales by Region["']/);
     expect(appliedXml).toMatch(/worksheet\b[^>]*name=["']Sales by Region \(2\)["']/);
@@ -7047,11 +6982,11 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'Sales by Region',
-      auto_apply: true,
-      skip_validation: true,
+      autoApply: true,
+      skipValidation: true,
       proposal: {
         ...sampleProposal,
-        template_parameters: { __TABLEAU_AGENT_IDEMPOTENCY_KEY__: key },
+        templateParameters: { __TABLEAU_AGENT_IDEMPOTENCY_KEY__: key },
       },
       allowSkipValidation: true,
       getExecutor,
@@ -7062,7 +6997,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       applied: false,
       reused: true,
-      sheet_name: 'Sales by Region',
+      sheetName: 'Sales by Region',
     });
     expect(buildInjectedWorkbookXml).not.toHaveBeenCalled();
   });
@@ -7091,11 +7026,11 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'Sales by Region',
-      auto_apply: true,
-      skip_validation: true,
+      autoApply: true,
+      skipValidation: true,
       proposal: {
         ...sampleProposal,
-        template_parameters: { __TABLEAU_AGENT_IDEMPOTENCY_KEY__: key },
+        templateParameters: { __TABLEAU_AGENT_IDEMPOTENCY_KEY__: key },
       },
       allowSkipValidation: true,
       getExecutor,
@@ -7106,7 +7041,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(JSON.parse(result.content[0].text)).toMatchObject({
       applied: false,
       reused: true,
-      sheet_name: 'Sales by Region',
+      sheetName: 'Sales by Region',
     });
     expect(buildInjectedWorkbookXml).not.toHaveBeenCalled();
   });
@@ -7118,15 +7053,15 @@ describe('bindTemplateTool auto_apply gate', () => {
     const marginProposal: BindingProposal & { confidence: number } = {
       ...sampleProposal,
       bindings: [
-        { slot_id: 'cat', field: 'Region' },
-        { slot_id: 'val', field: 'Margin' },
+        { slotId: 'cat', field: 'Region' },
+        { slotId: 'val', field: 'Margin' },
       ],
     };
     const marginBoundResult: BinderResult = {
       ...boundResult,
       args: {
         ...boundResult.args,
-        field_mapping: {
+        fieldMapping: {
           cat: '[Region]',
           val: '[Superstore].[usr:Calculation_1700000000000:qk]',
         },
@@ -7199,11 +7134,11 @@ describe('bindTemplateTool auto_apply gate', () => {
         ask: 'Sales by Region',
         proposal: {
           ...marginProposal,
-          template_parameters: { __TABLEAU_AGENT_IDEMPOTENCY_KEY__: key },
+          templateParameters: { __TABLEAU_AGENT_IDEMPOTENCY_KEY__: key },
         },
         calcs: [{ caption: 'Margin', formula: '[Sales] * 0.2' }],
-        auto_apply: true,
-        skip_validation: true,
+        autoApply: true,
+        skipValidation: true,
         allowSkipValidation: true,
         getExecutor,
       });
@@ -7212,8 +7147,8 @@ describe('bindTemplateTool auto_apply gate', () => {
       invariant(result.content[0].type === 'text');
       expect(JSON.parse(result.content[0].text)).toMatchObject({
         applied: true,
-        authored_calcs: ['Margin'],
-        sheet_name: 'Sales by Region',
+        authoredCalcs: ['Margin'],
+        sheetName: 'Sales by Region',
         verification: { ok: true, status: 'passed' },
       });
       expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
@@ -7260,11 +7195,11 @@ describe('bindTemplateTool auto_apply gate', () => {
         ask: 'Sales by Region',
         proposal: {
           ...marginProposal,
-          template_parameters: { __TABLEAU_AGENT_IDEMPOTENCY_KEY__: key },
+          templateParameters: { __TABLEAU_AGENT_IDEMPOTENCY_KEY__: key },
         },
         calcs: [{ caption: 'Margin', formula: '[Sales] * 0.2' }],
-        auto_apply: true,
-        skip_validation: true,
+        autoApply: true,
+        skipValidation: true,
         allowSkipValidation: true,
         getExecutor,
       });
@@ -7282,7 +7217,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       ...boundResult,
       args: {
         ...boundResult.args,
-        template_name: 'insights__kpi',
+        templateName: 'insights__kpi',
         title: 'Period change — Sales',
       },
     };
@@ -7300,8 +7235,8 @@ describe('bindTemplateTool auto_apply gate', () => {
         title: 'Period change — Sales',
       },
       calcs: [{ caption: 'Margin', formula: '[Sales] * 0.2' }],
-      auto_apply: true,
-      skip_validation: true,
+      autoApply: true,
+      skipValidation: true,
       allowSkipValidation: false,
       getExecutor,
     });
@@ -7319,9 +7254,9 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Double Quantity by Region',
-      datasource: 'Inventory',
+      datasourceId: 'Inventory',
       calcs: [{ caption: 'Double Quantity', formula: '[Quantity] * 2' }],
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7346,15 +7281,15 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Double Quantity by Region',
-      datasource: 'Inventory',
+      datasourceId: 'Inventory',
       calcs: [{ caption: 'Double Quantity', formula: '[Quantity] * 2' }],
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).authored_calcs).toEqual(['Double Quantity']);
+    expect(JSON.parse(result.content[0].text).authoredCalcs).toEqual(['Double Quantity']);
     const calcApply = applyWorkbookDocument.mock.calls[0]?.[0] as string;
     expect(datasourceBlock(calcApply, 'federated.inventory')).toContain(CAPTIONED_CALC_COLUMN_XML);
     expect(datasourceBlock(calcApply, 'federated.orders')).not.toContain(CAPTIONED_CALC_COLUMN_XML);
@@ -7372,16 +7307,16 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Double Quantity by Region',
-      datasource: 'Missing Datasource',
+      datasourceId: 'Missing Datasource',
       calcs: [{ caption: 'Double Quantity', formula: '[Quantity] * 2' }],
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toContain(
-      'datasource "Missing Datasource" not found or ambiguous in the workbook',
+      'datasourceId "Missing Datasource" not found or ambiguous in the workbook',
     );
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
     expect(binderModule.bindTemplate).not.toHaveBeenCalled();
@@ -7412,7 +7347,7 @@ describe('bindTemplateTool auto_apply gate', () => {
           formula: 'SUM([gross profit]) / SUM([Sales])',
         },
       ],
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7444,7 +7379,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       session: '1',
       ask: 'Show me gross margin %.',
       calcs: [{ caption: 'Gross Margin %', formula: '[Profit] / [Revenue]' }],
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7472,7 +7407,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       session: '1',
       ask: 'bar chart of Literal Brackets',
       calcs: [{ caption: 'Literal Brackets', formula }],
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7497,7 +7432,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       session: '1',
       ask: 'bar chart of Escaped Bracket Calc',
       calcs: [{ caption: 'Escaped Bracket Calc', formula: 'SUM([Rate]] Value])' }],
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7527,7 +7462,7 @@ describe('bindTemplateTool auto_apply gate', () => {
         { caption: 'Return %', formula: '[Sales] / 100' },
         { caption: 'Average Order Value', formula: '[Sales] / 2' },
       ],
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7545,7 +7480,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       session: '1',
       ask: 'bar chart of Margin by Region',
       calcs: [{ caption: 'Margin', formula: '   ' }],
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7557,7 +7492,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(buildInjectedWorkbookXml).not.toHaveBeenCalled();
   });
 
-  it('auto_apply=true leaves a contested-revenue ranking proposal unchanged', async () => {
+  it('autoApply=true leaves a contested-revenue ranking proposal unchanged', async () => {
     const { goToSheet, getExecutor } = setupAutoApplyMocks({
       bind: contestedRevenueProposeResult,
     });
@@ -7565,7 +7500,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'Show me our top customers.',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7574,18 +7509,18 @@ describe('bindTemplateTool auto_apply gate', () => {
     const body = JSON.parse(result.content[0].text);
     expect(body.status).toBe('propose');
     expect(body.applied).toBeUndefined();
-    expect(body.llm_input).not.toHaveProperty('recommended');
+    expect(body.llmInput).not.toHaveProperty('recommended');
     expect(binderModule.bindTemplate).toHaveBeenCalledTimes(1);
     expect(goToSheet).not.toHaveBeenCalled();
   });
 
-  it('auto_apply=true leaves a non-ranking proposal unchanged', async () => {
+  it('autoApply=true leaves a non-ranking proposal unchanged', async () => {
     const { goToSheet, getExecutor } = setupAutoApplyMocks({ bind: proposeResult });
 
     const result = await getToolResult({
       session: '1',
       ask: 'something weird',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7608,7 +7543,7 @@ describe('bindTemplateTool auto_apply gate', () => {
       session: '1',
       ask: 'something weird with Margin',
       calcs: [{ caption: 'Margin', formula: '[Sales] * 0.2' }],
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7616,20 +7551,20 @@ describe('bindTemplateTool auto_apply gate', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.status).toBe('propose');
-    expect(body.authored_calcs).toEqual(['Margin']);
+    expect(body.authoredCalcs).toEqual(['Margin']);
     expect(body.guidance).toContain('Calcs authored: Margin. Bind outcome: propose.');
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
     expect(buildInjectedWorkbookXml).not.toHaveBeenCalled();
   });
 
-  it('auto_apply=true leaves an escalate outcome unchanged (no apply)', async () => {
+  it('autoApply=true leaves an escalate outcome unchanged (no apply)', async () => {
     const { goToSheet, getExecutor } = setupAutoApplyMocks({ bind: escalateResult });
 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Revenue by Region',
       proposal: sampleProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7641,13 +7576,13 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(goToSheet).not.toHaveBeenCalled();
   });
 
-  it('auto_apply=true does NOT apply when the chosen manifest is not fast_path_eligible', async () => {
+  it('autoApply=true does NOT apply when the chosen manifest is not fast_path_eligible', async () => {
     const { goToSheet, getExecutor } = setupAutoApplyMocks({ fastPathEligible: false });
 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7665,7 +7600,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7678,7 +7613,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     expect(validationOrder).toBeLessThan(dispatchOrder);
   });
 
-  it('World Cup workbook repro: auto_apply ignores telemetry-only Parameter 1/Parameter 2 findings', async () => {
+  it('World Cup workbook repro: autoApply ignores telemetry-only Parameter 1/Parameter 2 findings', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks();
     vi.mocked(validationRegistry.runValidation).mockReturnValue({
       valid: false,
@@ -7701,7 +7636,7 @@ describe('bindTemplateTool auto_apply gate', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'Bar chart of countries by Points, sorted descending',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7714,13 +7649,13 @@ describe('bindTemplateTool auto_apply gate', () => {
   });
 });
 
-describe('bindTemplateTool auto_apply graceful fallback', () => {
+describe('bindTemplateTool autoApply graceful fallback', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(externalDiscovery.discoverInstances).mockReturnValue([]);
   });
 
-  it('inject failure returns the bound args intact with applied:false + apply_error', async () => {
+  it('inject failure returns the bound args intact with applied:false + applyError', async () => {
     const { goToSheet, getExecutor } = setupAutoApplyMocks({
       inject: { ok: false, issues: ['not well-formed'] },
     });
@@ -7728,7 +7663,7 @@ describe('bindTemplateTool auto_apply graceful fallback', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7736,22 +7671,22 @@ describe('bindTemplateTool auto_apply graceful fallback', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(false);
-    expect(body.apply_error).toContain('inject failed');
-    expect(body.apply_error).toContain('not well-formed');
+    expect(body.applyError).toContain('inject failed');
+    expect(body.applyError).toContain('not well-formed');
     // The bind is never lost, but recovery must reacquire raw field refs before rebuilding.
     expect(body.args).toEqual(boundResult.status === 'bound' ? boundResult.args : undefined);
     // Recovery treats the escaped binder args as evidence only: inspect live state and
     // reacquire raw refs before constructing a fresh guarded artifact.
     expect(String(body.guidance)).toContain('inspect live worksheet state');
     expect(String(body.guidance)).toContain('list-available-fields');
-    expect(String(body.guidance)).toContain('RAW column_ref');
+    expect(String(body.guidance)).toContain('RAW columnRef');
     expect(String(body.guidance)).not.toContain('returned args');
     expect(String(body.guidance)).not.toContain('inject-template');
     // Apply is not attempted once inject fails.
     expect(goToSheet).not.toHaveBeenCalled();
   });
 
-  it('apply failure returns the bound args intact with applied:false + apply_error', async () => {
+  it('apply failure returns the bound args intact with applied:false + applyError', async () => {
     const { getExecutor } = setupAutoApplyMocks({
       dispatch: Err({ type: 'command-timed-out', error: 'Timeout' }),
     });
@@ -7759,7 +7694,7 @@ describe('bindTemplateTool auto_apply graceful fallback', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7767,7 +7702,7 @@ describe('bindTemplateTool auto_apply graceful fallback', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(false);
-    expect(body.apply_error).toContain('apply failed');
+    expect(body.applyError).toContain('apply failed');
     expect(body.args).toEqual(boundResult.status === 'bound' ? boundResult.args : undefined);
   });
 
@@ -7813,7 +7748,7 @@ describe('bindTemplateTool auto_apply graceful fallback', () => {
       const result = await getToolResult({
         session: '1',
         ask: 'bar chart of Sales by Region',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       });
 
@@ -7821,8 +7756,8 @@ describe('bindTemplateTool auto_apply graceful fallback', () => {
       invariant(result.content[0].type === 'text');
       expect(JSON.parse(result.content[0].text)).toMatchObject({
         applied: false,
-        apply_error: `apply failed: ${description}`,
-        retry_safe: retrySafe,
+        applyError: `apply failed: ${description}`,
+        retrySafe: retrySafe,
       });
     },
   );
@@ -7833,7 +7768,7 @@ describe('bindTemplateTool auto_apply graceful fallback', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7841,7 +7776,7 @@ describe('bindTemplateTool auto_apply graceful fallback', () => {
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(false);
-    expect(body.apply_error).toContain('preflight validation failed');
+    expect(body.applyError).toContain('preflight validation failed');
     // Preflight gates the dispatch — the invalid XML is never sent.
     expect(goToSheet).not.toHaveBeenCalled();
   });
@@ -7858,26 +7793,26 @@ describe('bindTemplateTool auto_apply graceful fallback', () => {
     });
     const ask = 'bar chart of Revenue by Region';
 
-    await getToolResult({ session: '1', ask, auto_apply: true, getExecutor });
+    await getToolResult({ session: '1', ask, autoApply: true, getExecutor });
     const failed = await getToolResult({
       session: '1',
       ask,
       proposal: sampleProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const admittedRetry = await getToolResult({
       session: '1',
       ask,
       proposal: sampleProposalTitleOnlyChange,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const blockedRepeat = await getToolResult({
       session: '1',
       ask,
       proposal: sampleProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -7914,32 +7849,32 @@ describe('bindTemplateTool auto_apply graceful fallback', () => {
       .mockResolvedValueOnce(boundViaProposalResult);
     const ask = 'bar chart of Revenue by Region';
 
-    await getToolResult({ session: '1', ask, auto_apply: true, getExecutor });
+    await getToolResult({ session: '1', ask, autoApply: true, getExecutor });
     const drifted = await getToolResult({
       session: '1',
       ask,
       proposal: sampleProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const admittedRetry = await getToolResult({
       session: '1',
       ask,
       proposal: sampleProposalTitleOnlyChange,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const blockedRepeat = await getToolResult({
       session: '1',
       ask,
       proposal: sampleProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     expect(drifted.isError).toBe(true);
     invariant(drifted.content[0].type === 'text');
-    expect(JSON.parse(drifted.content[0].text).apply_error).toContain(
+    expect(JSON.parse(drifted.content[0].text).applyError).toContain(
       'The workbook changed before the authoring write.',
     );
     expect(admittedRetry.isError).toBe(true);
@@ -7967,19 +7902,19 @@ describe('bindTemplateTool auto_apply graceful fallback', () => {
       .mockResolvedValueOnce(boundViaProposalResult);
     const ask = 'bar chart of Revenue by Region';
 
-    await getToolResult({ session: '1', ask, auto_apply: true, getExecutor });
+    await getToolResult({ session: '1', ask, autoApply: true, getExecutor });
     const failed = await getToolResult({
       session: '1',
       ask,
       proposal: sampleProposal,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const blockedRetry = await getToolResult({
       session: '1',
       ask,
       proposal: sampleProposalTitleOnlyChange,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -8087,7 +8022,7 @@ describe('bindTemplateTool session-default-when-unique', () => {
   });
 });
 
-describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () => {
+describe('bindTemplateTool autoApply worksheetId (stray-sheet class)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(externalDiscovery.discoverInstances).mockReturnValue([]);
@@ -8106,8 +8041,8 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
-      target_worksheet: 'se-eval-scratch',
+      autoApply: true,
+      worksheetId: 'se-eval-scratch',
       getExecutor,
     });
 
@@ -8115,7 +8050,7 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.sheet_name).toBe('se-eval-scratch');
+    expect(body.sheetName).toBe('se-eval-scratch');
     expect(vi.mocked(buildInjectedWorkbookXml)).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'se-eval-scratch' }),
     );
@@ -8145,8 +8080,8 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
-      target_worksheet: 'sheet-guid-1',
+      autoApply: true,
+      worksheetId: 'sheet-guid-1',
       getExecutor,
     });
 
@@ -8154,7 +8089,7 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     invariant(result.content[0].type === 'text');
     const resolved = JSON.parse(result.content[0].text);
     expect(resolved.applied).toBe(true);
-    expect(resolved.sheet_name).toBe('se-eval-scratch');
+    expect(resolved.sheetName).toBe('se-eval-scratch');
     expect(vi.mocked(classifyWorksheetReplaceTarget)).toHaveBeenCalledWith(
       liveWorkbookXml,
       'se-eval-scratch',
@@ -8171,14 +8106,14 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
-      target_worksheet: 'No Such Sheet',
+      autoApply: true,
+      worksheetId: 'No Such Sheet',
       getExecutor,
     });
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('target_worksheet "No Such Sheet" not found');
+    expect(result.content[0].text).toContain('worksheetId "No Such Sheet" not found');
     expect(result.content[0].text).toContain('get-sheets');
     expect(vi.mocked(binderModule.bindTemplate)).not.toHaveBeenCalled();
     expect(vi.mocked(buildInjectedWorkbookXml)).not.toHaveBeenCalled();
@@ -8186,26 +8121,30 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
   });
 
   it('dashboard-member target is refused: in-place replace would corrupt the dashboard', async () => {
-    const { goToSheet, getExecutor } = setupAutoApplyMocks();
+    const { goToSheet, getExecutor } = setupAutoApplyMocks({
+      workbookReads: [INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW],
+    });
     vi.mocked(classifyWorksheetReplaceTarget).mockReturnValue('in-dashboard');
 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
-      target_worksheet: 'Dash Member',
+      autoApply: true,
+      worksheetId: 'sheet-sales-by-region',
       getExecutor,
     });
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('dashboard member sheet');
+    expect(result.content[0].text).toContain(
+      'worksheetId "sheet-sales-by-region" (worksheet "Sales by Region") is a dashboard member sheet',
+    );
     expect(vi.mocked(binderModule.bindTemplate)).not.toHaveBeenCalled();
     expect(vi.mocked(buildInjectedWorkbookXml)).not.toHaveBeenCalled();
     expect(goToSheet).not.toHaveBeenCalled();
   });
 
-  it('manual mode (no auto_apply): bound args echo carries the target title so the manual chain lands on it', async () => {
+  it('manual mode (no autoApply): bound args echo carries the target title so the manual chain lands on it', async () => {
     vi.spyOn(getWorkbookXmlModule, 'getWorkbookXml').mockResolvedValue(Ok(XML));
     vi.mocked(binderModule.bindTemplate).mockResolvedValue(boundResult);
     vi.mocked(classifyWorksheetReplaceTarget).mockReturnValue('replaceable');
@@ -8213,7 +8152,7 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      target_worksheet: 'se-eval-scratch',
+      worksheetId: 'se-eval-scratch',
     });
 
     expect(result.isError).toBe(false);
@@ -8223,13 +8162,13 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     expect(body.args.title).toBe('se-eval-scratch');
   });
 
-  it('no target_worksheet: behavior unchanged, inject titled from the bound args', async () => {
+  it('no worksheetId: behavior unchanged, inject titled from the bound args', async () => {
     const { getExecutor } = setupAutoApplyMocks();
 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -8237,7 +8176,7 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.sheet_name).toBe('Sales by Region');
+    expect(body.sheetName).toBe('Sales by Region');
     expect(vi.mocked(classifyWorksheetReplaceTarget)).toHaveBeenCalledWith(XML, 'Sales by Region');
   });
 
@@ -8250,7 +8189,7 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -8258,7 +8197,7 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.applied).toBe(true);
-    expect(body.sheet_name).toBe('Sales by Region (2)');
+    expect(body.sheetName).toBe('Sales by Region (2)');
     expect(vi.mocked(buildInjectedWorkbookXml)).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Sales by Region (2)' }),
     );
@@ -8276,14 +8215,14 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
-    expect(body.sheet_name).toBe('Sales by Region (3)');
+    expect(body.sheetName).toBe('Sales by Region (3)');
     expect(vi.mocked(buildInjectedWorkbookXml)).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Sales by Region (3)' }),
     );
@@ -8297,13 +8236,13 @@ describe('bindTemplateTool auto_apply target_worksheet (stray-sheet class)', () 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).sheet_name).toBe('Sales by Region (2)');
+    expect(JSON.parse(result.content[0].text).sheetName).toBe('Sales by Region (2)');
   });
 });
 
@@ -8324,7 +8263,7 @@ describe('bindTemplateTool route-state recording', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: false,
+      autoApply: false,
     });
 
     expect(result.isError).toBe(false);
@@ -8345,7 +8284,7 @@ describe('bindTemplateTool route-state recording', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: false,
+      autoApply: false,
       getExecutor,
     });
 
@@ -8354,7 +8293,7 @@ describe('bindTemplateTool route-state recording', () => {
     const body = JSON.parse(result.content[0].text);
     expect(body).toEqual({
       status: 'bound',
-      used_llm: false,
+      usedLlm: false,
       args: boundResult.args,
       guidance: NOT_APPLIED_GUIDANCE,
     });
@@ -8371,7 +8310,7 @@ describe('bindTemplateTool route-state recording', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: false,
+      autoApply: false,
     });
 
     // The error path is unchanged (the tool reports the failure)...
@@ -8401,7 +8340,7 @@ describe('bindTemplateTool route-state recording', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'completely different ask B',
-      auto_apply: false,
+      autoApply: false,
     });
 
     // Bind B still succeeds (fail-open)...
@@ -8470,11 +8409,11 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     });
     const ask = 'bar chart of Sales by Region';
 
-    const firstResult = await getToolResult({ session: '1', ask, auto_apply: true, getExecutor });
+    const firstResult = await getToolResult({ session: '1', ask, autoApply: true, getExecutor });
     const first = body(firstResult);
 
     expect(first.applied).toBe(true);
-    expect(first.desktop_warnings).toEqual([warning]);
+    expect(first.desktopWarnings).toEqual([warning]);
     expect(first.guidance).toContain('node-dropped: Dropped an unknown <foo> node');
     expect(first.guidance).not.toContain('no further tool calls');
     expect(first.guidance).not.toContain('waterfall');
@@ -8486,14 +8425,14 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       await getToolResult({
         session: '1',
         ask: 'Sales by Region as a bar chart',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       }),
     );
     expect(reworded.reused).toBe(true);
   });
 
-  it('omits desktop_warnings when Desktop returned none', async () => {
+  it('points the reuse rebuild hint at the remembered worksheet id', async () => {
     const { getExecutor } = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW },
       structuralReadback: true,
@@ -8503,13 +8442,41 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       await getToolResult({
         session: '1',
         ask: 'bar chart of Sales by Region',
-        auto_apply: true,
+        autoApply: true,
+        getExecutor,
+      }),
+    );
+    expect(typeof first.worksheetId).toBe('string');
+
+    const reused = body(
+      await getToolResult({
+        session: '1',
+        ask: 'Sales by Region as a bar chart',
+        autoApply: true,
+        getExecutor,
+      }),
+    );
+    expect(reused.reused).toBe(true);
+    expect(reused.guidance).toContain(`worksheetId:"${first.worksheetId}"`);
+  });
+
+  it('omits desktopWarnings when Desktop returned none', async () => {
+    const { getExecutor } = setupAutoApplyMocks({
+      inject: { ok: true, xml: INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW },
+      structuralReadback: true,
+    });
+
+    const first = body(
+      await getToolResult({
+        session: '1',
+        ask: 'bar chart of Sales by Region',
+        autoApply: true,
         getExecutor,
       }),
     );
 
     expect(first.applied).toBe(true);
-    expect(first).not.toHaveProperty('desktop_warnings');
+    expect(first).not.toHaveProperty('desktopWarnings');
   });
 
   it('a repeated ask reuses the sheet, then its guided target rebuild applies', async () => {
@@ -8523,27 +8490,28 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       await getToolResult({
         session: '1',
         ask,
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       }),
     );
     expect(first.applied).toBe(true);
-    expect(first.sheet_name).toBe('Sales by Region');
+    expect(first.sheetName).toBe('Sales by Region');
 
     // The same ask is deduplicated and guides the caller to rebuild the remembered sheet.
     const secondResult = await getToolResult({
       session: '1',
       ask,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const second = body(secondResult);
 
     expect(second.reused).toBe(true);
     expect(second.applied).toBe(false);
-    expect(second.sheet_name).toBe('Sales by Region');
-    expect(second.guidance).toContain('still present by name');
-    expect(second.guidance).toContain('target_worksheet');
+    expect(second.worksheetId).toBe('sheet-sales-by-region');
+    expect(second.sheetName).toBe('Sales by Region');
+    expect(second.guidance).toContain('still present');
+    expect(second.guidance).toContain('worksheetId:"sheet-sales-by-region"');
     expect(second.guidance).not.toContain('no further tool calls needed');
     expect(
       (secondResult.structuredContent as { nextAction: { kind: string; label: string } })
@@ -8553,8 +8521,8 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     const thirdResult = await getToolResult({
       session: '1',
       ask,
-      auto_apply: true,
-      target_worksheet: 'Sales by Region',
+      autoApply: true,
+      worksheetId: 'sheet-sales-by-region',
       getExecutor,
     });
     const third = body(thirdResult);
@@ -8577,14 +8545,12 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     });
     const ask = 'bar chart of Sales by Region';
 
-    await getToolResult({ session: '1', ask, auto_apply: true, getExecutor });
-    const reused = body(await getToolResult({ session: '1', ask, auto_apply: true, getExecutor }));
+    await getToolResult({ session: '1', ask, autoApply: true, getExecutor });
+    const reused = body(await getToolResult({ session: '1', ask, autoApply: true, getExecutor }));
     const firstBareResubmit = body(
-      await getToolResult({ session: '1', ask, auto_apply: true, getExecutor }),
+      await getToolResult({ session: '1', ask, autoApply: true, getExecutor }),
     );
-    const terminal = body(
-      await getToolResult({ session: '1', ask, auto_apply: true, getExecutor }),
-    );
+    const terminal = body(await getToolResult({ session: '1', ask, autoApply: true, getExecutor }));
 
     expect(reused.reused).toBe(true);
     expect(firstBareResubmit).toMatchObject({
@@ -8620,7 +8586,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     await getToolResult({
       session: '1',
       ask: REWORDED_TITLES[0],
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     bindReturning(retitled(REWORDED_TITLES[1]));
@@ -8628,7 +8594,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       await getToolResult({
         session: '1',
         ask: REWORDED_TITLES[1],
-        auto_apply: true,
+        autoApply: true,
         calcs: [{ caption: 'Margin', formula: '[Sales] * 0.2' }],
         getExecutor,
       }),
@@ -8641,7 +8607,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     };
     expect(second.reused).toBe(true);
     expect(second.applied).toBe(false);
-    expect(second.authored_calcs).toEqual(['Margin']);
+    expect(second.authoredCalcs).toEqual(['Margin']);
     expect(reuseReceipt.did).toContain('authored calcs: Margin');
     expect(reuseReceipt.didNot).toContain(
       'apply the chart — the remembered sheet was reused; no second copy was created',
@@ -8656,11 +8622,11 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       structuralReadback: true,
     });
 
-    await getToolResult({ session: '1', ask: REWORDED_TITLES[0], auto_apply: true, getExecutor });
+    await getToolResult({ session: '1', ask: REWORDED_TITLES[0], autoApply: true, getExecutor });
     for (const title of REWORDED_TITLES.slice(1)) {
       bindReturning(retitled(title));
       const result = body(
-        await getToolResult({ session: '1', ask: title, auto_apply: true, getExecutor }),
+        await getToolResult({ session: '1', ask: title, autoApply: true, getExecutor }),
       );
       expect(result.reused).toBe(true);
     }
@@ -8676,7 +8642,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -8686,21 +8652,21 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       args: {
         ...boundResult.args,
         title: 'Profit by Category',
-        field_mapping: { cat: '[Category]', val: '[Profit]' },
+        fieldMapping: { cat: '[Category]', val: '[Profit]' },
       },
     });
     const second = body(
       await getToolResult({
         session: '1',
         ask: 'bar chart of Profit by Category',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       }),
     );
 
     expect(second.reused).toBeUndefined();
     expect(second.applied).toBe(true);
-    expect(second.sheet_name).toBe('Profit by Category');
+    expect(second.sheetName).toBe('Profit by Category');
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(2);
   });
 
@@ -8714,7 +8680,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -8723,7 +8689,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       await getToolResult({
         session: '1',
         ask: 'bar chart of Sales by Region sorted descending',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       }),
     );
@@ -8738,7 +8704,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       await getToolResult({
         session: '1',
         ask: 'top 10 regions by Sales, sorted descending',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       }),
     );
@@ -8746,7 +8712,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(3);
   });
 
-  it('an explicit target_worksheet always applies, even for byte-identical args', async () => {
+  it('an explicit worksheetId always applies, even for byte-identical args', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW },
       structuralReadback: true,
@@ -8755,7 +8721,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -8763,8 +8729,8 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       await getToolResult({
         session: '1',
         ask: 'bar chart of Sales by Region',
-        auto_apply: true,
-        target_worksheet: 'Sales by Region',
+        autoApply: true,
+        worksheetId: 'Sales by Region',
         getExecutor,
       }),
     );
@@ -8774,7 +8740,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(2);
   });
 
-  it('blocks an explicit target_worksheet rebuild after a terminal escalation', async () => {
+  it('blocks an explicit worksheetId rebuild after a terminal escalation', async () => {
     const ask = 'bar chart of Sales by Region';
     const askKey = normalizeAskForMatch(ask);
     sessionRouteState.recordBindRecoveryTerminal('1', askKey, { outcome: 'escalate' });
@@ -8784,8 +8750,8 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
       await getToolResult({
         session: '1',
         ask,
-        auto_apply: true,
-        target_worksheet: 'Sales by Region',
+        autoApply: true,
+        worksheetId: 'Sales by Region',
         getExecutor,
       }),
     );
@@ -8798,7 +8764,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
   });
 
   it.each(['proposal-attempted', 'terminal'] as const)(
-    'blocks an explicit target_worksheet rebuild after a %s Call 2',
+    'blocks an explicit worksheetId rebuild after a %s Call 2',
     async (phase) => {
       const ask = 'bar chart of Sales by Region';
       const askKey = normalizeAskForMatch(ask);
@@ -8815,8 +8781,8 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
         await getToolResult({
           session: '1',
           ask,
-          auto_apply: true,
-          target_worksheet: 'Sales by Region',
+          autoApply: true,
+          worksheetId: 'Sales by Region',
           getExecutor,
         }),
       );
@@ -8837,24 +8803,51 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     // The user deleted the sheet in Desktop between the two calls.
-    vi.mocked(classifyWorksheetReplaceTarget).mockReturnValue('not-found');
+    await applyWorkbookDocument(XML);
+    applyWorkbookDocument.mockClear();
     const second = body(
       await getToolResult({
         session: '1',
         ask: 'bar chart of Sales by Region',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       }),
     );
 
     expect(second.reused).toBeUndefined();
     expect(second.applied).toBe(true);
-    expect(applyWorkbookDocument).toHaveBeenCalledTimes(2);
+    expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the sheet name when the remembered record has no worksheetId', async () => {
+    const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
+      workbookReads: [INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW],
+    });
+    invariant(boundResult.status === 'bound');
+    sessionRouteState.recordAppliedSheet('1', appliedSheetSignature(boundResult.args), {
+      sheetName: 'Sales by Region',
+      template: boundResult.args.templateName,
+    });
+
+    const reused = body(
+      await getToolResult({
+        session: '1',
+        ask: 'bar chart of Sales by Region',
+        autoApply: true,
+        getExecutor,
+      }),
+    );
+
+    expect(reused.reused).toBe(true);
+    expect(reused.worksheetId).toBe('sheet-sales-by-region');
+    expect(reused.sheetName).toBe('Sales by Region');
+    expect(reused.guidance).toContain('worksheetId:"sheet-sales-by-region"');
+    expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
   it('does not leak across sessions', async () => {
@@ -8865,14 +8858,14 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const otherSession = body(
       await getToolResult({
         session: '2',
         ask: 'bar chart of Sales by Region',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       }),
     );
@@ -8881,7 +8874,7 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(2);
   });
 
-  it('remembers nothing when auto_apply did not apply', async () => {
+  it('remembers nothing when autoApply did not apply', async () => {
     const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
       inject: { ok: true, xml: INJECTED_WORKBOOK_WITH_NEW_SHEET_WINDOW },
     });
@@ -8889,14 +8882,14 @@ describe('bindTemplateTool duplicate-sheet reuse', () => {
     await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: false,
+      autoApply: false,
       getExecutor,
     });
     const second = body(
       await getToolResult({
         session: '1',
         ask: 'bar chart of Sales by Region',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       }),
     );
@@ -8930,7 +8923,7 @@ describe('bind-template — reports what it actually built', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of Sales by State, warmer dots for more sales',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -8965,13 +8958,13 @@ describe('bind-template — reports what it actually built', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of Sales by State, warmer dots for more sales',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     invariant(result.content[0].type === 'text');
     const parsed = JSON.parse(result.content[0].text) as Record<string, unknown>;
-    expect(parsed.desktop_warnings).toEqual([warning]);
+    expect(parsed.desktopWarnings).toEqual([warning]);
     expect(parsed.encodings).toEqual({ filled: ['size'], unfilled: ['color'] });
     const nextAction = (
       result.structuredContent as { nextAction: { kind: string; label: string } } | undefined
@@ -8992,7 +8985,7 @@ describe('bind-template — reports what it actually built', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of Sales by State, warmer dots for more sales',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -9025,7 +9018,7 @@ describe('bind-template — reports what it actually built', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of countries with size and color both encoding Goals For',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -9046,7 +9039,7 @@ describe('bind-template — reports what it actually built', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of countries with color encoding Goals For and Goals',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -9068,7 +9061,7 @@ describe('bind-template — reports what it actually built', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map with color intensity',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -9088,7 +9081,7 @@ describe('bind-template — reports what it actually built', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of Sales by State, warmer dots for more sales',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -9106,7 +9099,7 @@ describe('bind-template — reports what it actually built', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of Sales by State',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -9118,11 +9111,12 @@ describe('bind-template — reports what it actually built', () => {
     expect(Object.keys(body).sort()).toEqual([
       'applied',
       'guidance',
-      'phase_ms',
-      'sheet_name',
+      'phaseMs',
+      'sheetName',
       'status',
-      'summary_rows_error',
+      'summaryRowsError',
       'verification',
+      'worksheetId',
     ]);
     expect(body.encodings).toBeUndefined();
   });
@@ -9141,7 +9135,7 @@ describe('bind-template — reports what it actually built', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of Sales by State, bigger warmer dots, goals on hover',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -9164,14 +9158,14 @@ describe('bind-template — reports what it actually built', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of Sales by State, bigger warmer dots, goals on hover',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
     invariant(result.content[0].type === 'text');
     const guidance = JSON.parse(result.content[0].text).guidance as string;
     expect(guidance).toContain(
-      "add-field{worksheetName:'Sales by Region',target:'encoding',encodingType:'size'",
+      "add-field{worksheetId:'00000000-0000-0000-0000-000000000001',target:'encoding',encodingType:'size'",
     );
     expect(guidance).toContain(
       "add-field{worksheetFile:<path returned by previous add-field>,target:'encoding',encodingType:'color'",
@@ -9180,7 +9174,7 @@ describe('bind-template — reports what it actually built', () => {
       "add-field{worksheetFile:<path returned by previous add-field>,target:'encoding',encodingType:'tooltip'",
     );
     expect(guidance).toContain(
-      "apply-worksheet{worksheetName:'Sales by Region',worksheetFile:<path returned by previous add-field>}",
+      "apply-worksheet{worksheetId:'00000000-0000-0000-0000-000000000001',worksheetFile:<path returned by previous add-field>}",
     );
   });
 });
@@ -9222,7 +9216,7 @@ describe('bindTemplateTool incomplete bind is not remembered as applied', () => 
       session: '1',
       ask: 'bar chart of Sales by Region sorted by Missing Sales',
       proposal: { ...sampleProposal, sort: { by: 'Missing Sales', direction: 'desc' } },
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks),
     });
     const first = body(result);
@@ -9251,7 +9245,7 @@ describe('bindTemplateTool incomplete bind is not remembered as applied', () => 
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks),
     });
     const receipt = body(result);
@@ -9272,14 +9266,14 @@ describe('bindTemplateTool incomplete bind is not remembered as applied', () => 
       await getToolResult({
         session: '1',
         ask: 'symbol map of Sales by State, warmer dots for more sales',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       }),
     );
     expect(first.applied).toBe(true);
     expect((first.encodings as { unfilled: string[] }).unfilled).toEqual(['color']);
 
-    // The same chart in new words with no target_worksheet: the exact re-bind the
+    // The same chart in new words with no worksheetId: the exact re-bind the
     // duplicate-sheet reuse path is built to collapse.
     invariant(boundWithUnfilledColorResult.status === 'bound');
     const rewordedAsk = 'color the Sales by State dots by how much they sold';
@@ -9291,7 +9285,7 @@ describe('bindTemplateTool incomplete bind is not remembered as applied', () => 
     const secondResult = await getToolResult({
       session: '1',
       ask: rewordedAsk,
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const second = body(secondResult);
@@ -9317,7 +9311,7 @@ describe('bindTemplateTool incomplete bind is not remembered as applied', () => 
     await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
 
@@ -9330,13 +9324,13 @@ describe('bindTemplateTool incomplete bind is not remembered as applied', () => 
       await getToolResult({
         session: '1',
         ask: 'Sales by Region, bars',
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       }),
     );
 
     expect(second.reused).toBe(true);
-    expect(second.guidance).toContain('still present by name');
+    expect(second.guidance).toContain('still present');
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
   });
 });
@@ -9389,7 +9383,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const mocks = setupAutoApplyMocks({
       bind: {
         ...boundResult,
-        args: { ...boundResult.args, template_name: 'ranking-ordered-bar' },
+        args: { ...boundResult.args, templateName: 'ranking-ordered-bar' },
         encodings: { filled: [], unfilled: [] },
         requestCoverage,
       },
@@ -9399,7 +9393,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: 'complete-applied',
       ask,
-      auto_apply: true,
+      autoApply: true,
       requireCompleteRequest: true,
       getExecutor: summaryRowsExecutor(mocks, {
         columns: [
@@ -9421,7 +9415,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       application: {
         status: 'applied',
         template: 'ranking-ordered-bar',
-        sheetName: applied.sheet_name,
+        sheetName: applied.sheetName,
       },
       caveats: expect.arrayContaining(['unconverted_currency', 'query_render_unverified']),
     });
@@ -9447,7 +9441,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       const mocks = setupAutoApplyMocks({
         bind: {
           ...boundResult,
-          args: { ...boundResult.args, template_name: 'ranking-ordered-bar' },
+          args: { ...boundResult.args, templateName: 'ranking-ordered-bar' },
           encodings: { filled: [], unfilled: [] },
           requestCoverage,
         },
@@ -9457,7 +9451,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       const result = await getToolResult({
         session: `completion-preview-${_label}`,
         ask,
-        auto_apply: true,
+        autoApply: true,
         requireCompleteRequest: true,
         getExecutor: summaryRowsExecutor(mocks, {
           columns: [
@@ -9477,7 +9471,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
         application: {
           status: 'applied',
           template: 'ranking-ordered-bar',
-          sheetName: applied.sheet_name,
+          sheetName: applied.sheetName,
         },
       });
       expect((applied.completionEvidence as { caveats: string[] }).caveats).toEqual(
@@ -9501,7 +9495,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     invariant(boundResult.status === 'bound');
     return {
       ...boundResult,
-      args: { ...boundResult.args, template_name: 'ranking-ordered-bar' },
+      args: { ...boundResult.args, templateName: 'ranking-ordered-bar' },
       encodings: { filled: [], unfilled: [] },
       requestCoverage: {
         version: 1,
@@ -9516,7 +9510,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     invariant(boundResult.status === 'bound');
     return {
       ...boundResult,
-      args: { ...boundResult.args, template_name: 'ranking-ordered-bar' },
+      args: { ...boundResult.args, templateName: 'ranking-ordered-bar' },
       encodings: { filled: [], unfilled: [] },
     };
   }
@@ -9542,7 +9536,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       const result = await getToolResult({
         session: `completion-${label}`,
         ask,
-        auto_apply: true,
+        autoApply: true,
         requireCompleteRequest: true,
         getExecutor: summaryRowsExecutor(mocks, SUMMARY_ROWS),
       });
@@ -9570,13 +9564,13 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: 'completion-empty-preview',
       ask,
-      auto_apply: true,
+      autoApply: true,
       requireCompleteRequest: true,
       getExecutor: summaryRowsExecutor(mocks, { columns: [], rows: [] }),
     });
     const applied = body(result);
     expect(applied.applied).toBe(true);
-    expect(applied.summary_rows).toBeUndefined();
+    expect(applied.summaryRows).toBeUndefined();
     expect(applied.completionEvidence).toBeUndefined();
     expect(applied.guidance).toContain('Summary readback returned zero rows');
     expect(result.structuredContent?.nextAction).not.toMatchObject({ kind: 'done' });
@@ -9593,7 +9587,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: 'completion-preview-error',
       ask,
-      auto_apply: true,
+      autoApply: true,
       requireCompleteRequest: true,
       getExecutor: summaryRowsExecutor(
         mocks,
@@ -9616,7 +9610,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: 'ordinary-empty-preview',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, { columns: [], rows: [] }),
     });
     const applied = body(result);
@@ -9644,7 +9638,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
         const resultPromise = getToolResult({
           session: `timeout-${complete}`,
           ask,
-          auto_apply: true,
+          autoApply: true,
           ...(complete ? { requireCompleteRequest: true } : {}),
           getExecutor: summaryRowsExecutor(mocks, 'pending'),
         });
@@ -9679,14 +9673,14 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: 'completion-doc-warnings',
       ask,
-      auto_apply: true,
+      autoApply: true,
       requireCompleteRequest: true,
       getExecutor: summaryRowsExecutor(mocks, SUMMARY_ROWS),
     });
     const applied = body(result);
     expect(applied.applied).toBe(true);
     expect(applied.completionEvidence).toBeUndefined();
-    expect(applied.desktop_warnings).toEqual([warning]);
+    expect(applied.desktopWarnings).toEqual([warning]);
     expect(applied.guidance).toContain('node-dropped: Dropped an unknown <foo> node');
     expect(result.structuredContent?.nextAction).not.toMatchObject({ kind: 'done' });
   });
@@ -9696,14 +9690,14 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const mocks = setupAutoApplyMocks({
       bind: {
         ...boundResult,
-        args: { ...boundResult.args, template_name: 'distribution-histogram' },
+        args: { ...boundResult.args, templateName: 'distribution-histogram' },
       },
       inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
     });
     const result = await getToolResult({
       session: 'ordinary-histogram',
       ask: 'histogram of Sales',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, SUMMARY_ROWS),
     });
     const applied = body(result);
@@ -9720,7 +9714,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const declined = await getToolResult({
       session: 'decline-then-ordinary',
       ask,
-      auto_apply: true,
+      autoApply: true,
       requireCompleteRequest: true,
       getExecutor: summaryRowsExecutor(mocks, SUMMARY_ROWS),
     });
@@ -9730,7 +9724,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const ordinary = await getToolResult({
       session: 'decline-then-ordinary',
       ask,
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, SUMMARY_ROWS),
     });
     expect(body(ordinary).applied).toBe(true);
@@ -9762,10 +9756,10 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
           ...boundResult,
           args: {
             ...boundResult.args,
-            template_name: 'distribution-histogram',
+            templateName: 'distribution-histogram',
             title: ask,
-            template_parameters: { DATASOURCE: datasource },
-            field_mapping: {
+            templateParameters: { DATASOURCE: datasource },
+            fieldMapping: {
               '{{field_base_1}}@cnt': `[${datasource}].[cnt:revenue:qk]`,
               '{{field_base_1}}@none': `[${datasource}].[none:revenue:qk]`,
             },
@@ -9803,7 +9797,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
             ? 'retained-histogram-legacy-warning'
             : 'retained-histogram-fixed',
         ask,
-        auto_apply: true,
+        autoApply: true,
         requireCompleteRequest: true,
         getExecutor: summaryRowsExecutor(
           mocks,
@@ -9838,7 +9832,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
           application: {
             status: 'applied',
             template: 'distribution-histogram',
-            sheetName: applied.sheet_name,
+            sheetName: applied.sheetName,
           },
           caveats: ['query_render_unverified'],
         });
@@ -9867,7 +9861,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       const mocks = setupAutoApplyMocks({
         bind: {
           ...boundResult,
-          args: { ...boundResult.args, template_name: 'trend-line-chart' },
+          args: { ...boundResult.args, templateName: 'trend-line-chart' },
           encodings: { filled: [], unfilled: [] },
         },
         inject: {
@@ -9882,7 +9876,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       const result = await getToolResult({
         session: `ordinary-line-${unitColumn}`,
         ask,
-        auto_apply: true,
+        autoApply: true,
         getExecutor: readbackExecutor(mocks),
       });
       const applied = body(result);
@@ -9898,7 +9892,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
         application: {
           status: 'applied',
           template: 'trend-line-chart',
-          sheetName: applied.sheet_name,
+          sheetName: applied.sheetName,
         },
         caveats: [
           ...(recognizedCurrency ? ['unconverted_currency'] : []),
@@ -9921,7 +9915,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks),
       progressToken: 'bind-1',
       sendNotification,
@@ -9974,7 +9968,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks, {
         fieldValidation: vi.fn().mockResolvedValue(Err({ type: 'unknown', error: 'read failed' })),
       }),
@@ -9998,7 +9992,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of Sales by State, warmer dots for more sales',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks, {
         fieldValidation: vi.fn().mockResolvedValue(Err({ type: 'unknown', error: 'read failed' })),
       }),
@@ -10019,7 +10013,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks, {
         fieldValidation: vi.fn(async (worksheetId: string) =>
           Ok({
@@ -10068,7 +10062,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of Sales by State, warmer dots for more sales',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks, {
         fieldValidation: vi.fn(async (worksheetId: string) =>
           Ok({
@@ -10106,7 +10100,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks),
     });
     const applied = body(result);
@@ -10124,7 +10118,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: 'fatal-bind-summary',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(
         mocks,
         Err({
@@ -10158,12 +10152,12 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: 'fatal-bind-apply',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks),
     });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result)).toContain('restart Tableau Desktop');
-    expect(JSON.stringify(result)).not.toContain('retry_safe');
+    expect(JSON.stringify(result)).not.toContain('retrySafe');
     expect(result.structuredContent).toBeUndefined();
     expect(mocks.applyWorkbookDocument).toHaveBeenCalledOnce();
   });
@@ -10182,12 +10176,12 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: 'fatal-bind-readback',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks),
     });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result)).toContain('restart Tableau Desktop');
-    expect(JSON.stringify(result)).not.toContain('retry_safe');
+    expect(JSON.stringify(result)).not.toContain('retrySafe');
     expect(result.structuredContent).toBeUndefined();
     expect(mocks.applyWorkbookDocument).toHaveBeenCalledOnce();
   });
@@ -10202,7 +10196,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks),
     });
     const applied = body(result);
@@ -10230,7 +10224,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks),
     });
     const applied = body(result);
@@ -10260,7 +10254,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const applied = body(result);
@@ -10287,7 +10281,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const receipt = terminalReceipt(result);
@@ -10306,7 +10300,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'symbol map of Sales by State, sized and colored by Sales',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const receipt = terminalReceipt(result);
@@ -10330,7 +10324,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
     const result = await getToolResult({
       session: '1',
       ask: 'bar chart of Sales by Region for missing-region rows',
-      auto_apply: true,
+      autoApply: true,
       getExecutor,
     });
     const applied = body(result);
@@ -10359,7 +10353,7 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       session: '1',
       ask: 'bar chart of Sales by Region sorted descending',
       proposal: { ...sampleProposal, sort: { by: 'Sales', direction: 'desc' } },
-      auto_apply: true,
+      autoApply: true,
       getExecutor: readbackExecutor(mocks),
     });
     const applied = body(result);
@@ -10412,8 +10406,8 @@ describe('bindTemplateTool escalation fallback', () => {
       await getToolResult({ session: '1', ask: 'bar chart of Sales by Region' }),
     );
 
-    expect(escalated.call_2_contract).toBeUndefined();
-    expect(escalated.guidance).not.toContain('call_2_contract');
+    expect(escalated.call2Contract).toBeUndefined();
+    expect(escalated.guidance).not.toContain('call2Contract');
     expect(escalated.guidance).not.toContain('bind-template again');
     expect(escalated.guidance).toContain('build-worksheets-from-templates');
   });
@@ -10426,9 +10420,9 @@ describe('bindTemplateTool escalation fallback', () => {
     );
 
     expect(escalated.status).toBe('escalate');
-    expect(escalated.call_2_contract).toBeUndefined();
+    expect(escalated.call2Contract).toBeUndefined();
     // Never advertise a payload that is not there.
-    expect(escalated.guidance).not.toContain('call_2_contract.proposal_choices');
+    expect(escalated.guidance).not.toContain('call2Contract.proposalChoices');
     expect(escalated.guidance).toContain('build-worksheets-from-templates');
     expect(escalated.guidance).not.toContain('build-and-apply-worksheet');
   });
@@ -10462,7 +10456,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     const result = await getToolResult({
       session: '1',
       ask,
-      auto_apply: true,
+      autoApply: true,
       ...(requireCompleteRequest ? { requireCompleteRequest: true } : {}),
       getExecutor: summaryRowsExecutor(
         mocks,
@@ -10511,7 +10505,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
       const result = await getToolResult({
         session: '1',
         ask: PIE_ASK,
-        auto_apply: true,
+        autoApply: true,
         ...(complete ? { requireCompleteRequest: true } : {}),
         getExecutor: summaryRowsExecutor(mocks, {
           columns: summaryColumns,
@@ -10531,7 +10525,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
 
     it('12 rows: terminal success with evidence, done, and sheet memory', async () => {
       const { body, result, remembered } = await run(12);
-      expect(body.pie_slice_warning).toBeUndefined();
+      expect(body.pieSliceWarning).toBeUndefined();
       expect(body.guidance).not.toContain('slices of');
       expect(body.completionEvidence).toBeDefined();
       expect(result.structuredContent?.completionEvidence).toBeDefined();
@@ -10550,17 +10544,17 @@ describe('bindTemplateTool pie slice count after apply', () => {
           (result.structuredContent?.nextAction as { kind: string } | undefined)?.kind,
         ).not.toBe('done');
         expect(remembered).toBeUndefined();
-        expect(body.pie_slice_warning).toEqual({
+        expect(body.pieSliceWarning).toEqual({
           field: 'Region',
           rows: n,
           max: 12,
-          rows_exceed_preview: n > 20,
+          rowsExceedPreview: n > 20,
         });
         expect(body.guidance).toContain(
           `The pie is already on the sheet and has ${n > 20 ? 'more than 20' : n} slices of Region, above the workable maximum of 12.`,
         );
         expect(body.guidance).toContain(
-          'A sorted bar of Sales by Region would read better. Offer to build it; only if the user says yes, call bind-template with ask "sorted bar chart of Sales by Region" and target_worksheet "Sales by Region".',
+          'A sorted bar of Sales by Region would read better. Offer to build it; only if the user says yes, call bind-template with ask "sorted bar chart of Sales by Region" and worksheetId "00000000-0000-0000-0000-000000000001".',
         );
         expect(body.guidance).toContain('If the user wants the pie, nothing more is needed.');
         expect(body.guidance).not.toContain('Do NOT call bind-template again');
@@ -10573,13 +10567,13 @@ describe('bindTemplateTool pie slice count after apply', () => {
       ...boundPieResult,
       args: {
         ...boundPieResult.args,
-        field_mapping: {
+        fieldMapping: {
           '{{field_base_1}}': '[Nope].[none:Missing:nk]',
           '{{field_base_2}}': '[Nope].[sum:Missing2:qk]',
         },
       },
     } as BinderResult);
-    expect(body.pie_slice_warning.field).toBe('the slice field');
+    expect(body.pieSliceWarning.field).toBe('the slice field');
     expect(body.guidance).toContain('A sorted bar would read better; offer it to the user.');
     expect(body.guidance).not.toContain('call bind-template with ask');
   });
@@ -10589,14 +10583,14 @@ describe('bindTemplateTool pie slice count after apply', () => {
       ...boundResult,
       args: {
         ...boundResult.args,
-        template_name: 'ranking-ordered-bar',
-        field_mapping: {
+        templateName: 'ranking-ordered-bar',
+        fieldMapping: {
           Region: '[Superstore].[none:Region:nk]',
           Sales: '[Superstore].[sum:Sales:qk]',
         },
       },
     } as BinderResult);
-    expect(body.pie_slice_warning).toBeUndefined();
+    expect(body.pieSliceWarning).toBeUndefined();
     expect(body.guidance).not.toContain('slices of');
     expect(result.structuredContent?.nextAction).toMatchObject({ kind: 'done' });
   });
@@ -10615,7 +10609,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     const result = await getToolResult({
       session: '1',
       ask: PIE_ASK,
-      auto_apply: true,
+      autoApply: true,
       getExecutor: vi.fn().mockResolvedValue(executor),
     });
     invariant(result.content[0].type === 'text');
@@ -10642,7 +10636,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     const result = await getToolResult({
       session: '1',
       ask: PIE_ASK,
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, { columns: summaryColumns, rows: pieRows(13) }),
     });
     invariant(result.content[0].type === 'text');
@@ -10663,11 +10657,11 @@ describe('bindTemplateTool pie slice count after apply', () => {
   it.each([
     ['a filter', { filters: [{ field: 'Region', values: ['Region 1'] }] }],
     ['a context filter', { filters: [{ field: 'Region', values: ['Region 1'], context: true }] }],
-    ['top_n', { top_n: 5 }],
+    ['topN', { topN: 5 }],
     [
       'an AVG derivation',
       {
-        field_mapping: {
+        fieldMapping: {
           '{{field_base_1}}': '[Superstore].[none:Region:nk]',
           '{{field_base_2}}': '[Superstore].[avg:Sales:qk]',
         },
@@ -10676,7 +10670,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     [
       'a COUNT derivation',
       {
-        field_mapping: {
+        fieldMapping: {
           '{{field_base_1}}': '[Superstore].[none:Region:nk]',
           '{{field_base_2}}': '[Superstore].[cnt:Sales:qk]',
         },
@@ -10687,7 +10681,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
       ...boundPieResult,
       args: { ...boundPieResult.args, ...extra },
     } as BinderResult);
-    expect(body.pie_slice_warning).toMatchObject({ field: 'Region', rows: 13 });
+    expect(body.pieSliceWarning).toMatchObject({ field: 'Region', rows: 13 });
     expect(body.guidance).toContain('A sorted bar would read better; offer it to the user.');
     expect(body.guidance).not.toContain('call bind-template with ask');
   });
@@ -10695,7 +10689,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
   it('a plain SUM unfiltered pie still gets the concrete bar call', async () => {
     const { body } = await applyPie(pieRows(13));
     expect(body.guidance).toContain(
-      'call bind-template with ask "sorted bar chart of Sales by Region" and target_worksheet "Sales by Region".',
+      'call bind-template with ask "sorted bar chart of Sales by Region" and worksheetId "00000000-0000-0000-0000-000000000001".',
     );
   });
 
@@ -10714,7 +10708,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     const result = await getToolResult({
       session: '1',
       ask: PIE_ASK,
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, { columns: summaryColumns, rows: pieRows(13) }),
     });
     invariant(result.content[0].type === 'text');
@@ -10724,7 +10718,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
   it('a skipped filter suppresses "nothing more is needed" and withholds done', async () => {
     const { body, result } = await applyFilteredPie(PIE_WORKBOOK_XML, 'Segment');
     expect(body.warnings).toEqual(['filter splice skipped: no unique field named "Segment"']);
-    expect(body.pie_slice_warning).toMatchObject({ rows: 13 });
+    expect(body.pieSliceWarning).toMatchObject({ rows: 13 });
     expect(body.guidance).toContain('slices of Region');
     expect(body.guidance).not.toContain('nothing more is needed');
     expect(body.completionEvidence).toBeUndefined();
@@ -10743,7 +10737,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     const result = await getToolResult({
       session: '1',
       ask: PIE_ASK,
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, { columns: summaryColumns, rows: pieRows(13) }),
     });
     invariant(result.content[0].type === 'text');
@@ -10787,13 +10781,13 @@ describe('bindTemplateTool pie slice count after apply', () => {
     const result = await getToolResult({
       session: '1',
       ask: PIE_ASK,
-      auto_apply: true,
+      autoApply: true,
       getExecutor: summaryRowsExecutor(mocks, { columns: summaryColumns, rows: pieRows(13) }),
     });
     invariant(result.content[0].type === 'text');
     const body = JSON.parse(result.content[0].text);
     expect(body.requestCoverage).toBeUndefined();
-    expect(body.applied_default).toMatchObject({ measure: 'Sales', context_measures: ['Profit'] });
+    expect(body.appliedDefault).toMatchObject({ measure: 'Sales', contextMeasures: ['Profit'] });
     expect(body.warnings).toBeUndefined();
     expect(body.guidance).toContain('slices of Region');
     expect(body.guidance).not.toContain('nothing more is needed');
@@ -10831,7 +10825,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     const result = await getToolResult({
       session: '1',
       ask: PIE_ASK,
-      auto_apply: true,
+      autoApply: true,
       getExecutor: vi.fn().mockResolvedValue(executor),
     });
     invariant(result.content[0].type === 'text');
@@ -10874,31 +10868,31 @@ describe('bindTemplateTool pie slice count after apply', () => {
     expect(body.guidance).not.toContain('nothing more is needed');
   });
 
-  describe('keep_large_pie (user already chose the pie)', () => {
+  describe('keepLargePie (user already chose the pie)', () => {
     const pieSlots = (): any[] => [
-      { slot_id: 'field_base_1', role: ['dimension'], kind: 'categorical', required: true },
-      { slot_id: 'field_base_2', role: ['measure'], kind: 'quantitative', required: true },
+      { slotId: 'field_base_1', role: ['dimension'], kind: 'categorical', required: true },
+      { slotId: 'field_base_2', role: ['measure'], kind: 'quantitative', required: true },
     ];
     const piePropose = (): BinderResult => ({
       ...proposeResult,
-      llm_input: {
-        ...(proposeResult as Extract<BinderResult, { status: 'propose' }>).llm_input,
+      llmInput: {
+        ...(proposeResult as Extract<BinderResult, { status: 'propose' }>).llmInput,
         ask: PIE_ASK,
-        candidate_templates: [
+        candidateTemplates: [
           {
             template: 'part-to-whole-pie-chart',
             description: 'Pie',
-            intent_keywords: ['pie'],
+            intentKeywords: ['pie'],
             slots: pieSlots(),
           },
           {
             template: 'ranking-ordered-bar',
             description: 'Ordered bar',
-            intent_keywords: ['ranking'],
+            intentKeywords: ['ranking'],
             slots: pieSlots(),
           },
         ],
-      } as Extract<BinderResult, { status: 'propose' }>['llm_input'],
+      } as Extract<BinderResult, { status: 'propose' }>['llmInput'],
     });
     const pieGateEscalate: BinderResult = {
       status: 'escalate',
@@ -10908,7 +10902,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
           code: 'kind-mismatch',
           detail:
             'pie slice field "Region" has 49 distinct values, above the workable maximum of 12',
-          pie_slice_gate: true,
+          pieSliceGate: true,
           datasource: 'Superstore',
         },
       ],
@@ -10917,8 +10911,8 @@ describe('bindTemplateTool pie slice count after apply', () => {
       template: 'part-to-whole-pie-chart',
       title: 'Sales by Region',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Region' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
       confidence: 1,
     };
@@ -10953,7 +10947,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
 
     function expectPieWarnsAndNotDone({ body, result }: ReturnType<typeof parse>): void {
       expect(body.applied).toBe(true);
-      expect(body.pie_slice_warning).toMatchObject({ rows: 13 });
+      expect(body.pieSliceWarning).toMatchObject({ rows: 13 });
       expect(body.completionEvidence).toBeUndefined();
       expect((result.structuredContent?.nextAction as { kind: string } | undefined)?.kind).not.toBe(
         'done',
@@ -10974,7 +10968,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
         session: '1',
         ask: PIE_ASK,
         proposal: pieProposal,
-        auto_apply: true,
+        autoApply: true,
         getExecutor,
       });
       invariant(blocked.content[0].type === 'text');
@@ -10984,8 +10978,8 @@ describe('bindTemplateTool pie slice count after apply', () => {
           session: '1',
           ask: PIE_ASK,
           proposal: pieProposal,
-          auto_apply: true,
-          keep_large_pie: true,
+          autoApply: true,
+          keepLargePie: true,
           getExecutor,
         }),
       );
@@ -10998,7 +10992,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
         keepLargePie: true,
       });
       expect(body.applied).toBe(true);
-      expect(body.pie_slice_warning).toBeUndefined();
+      expect(body.pieSliceWarning).toBeUndefined();
       expect(body.guidance).not.toContain('slices of');
       expect(body.guidance).not.toContain('sorted bar');
       expect(body.completionEvidence).toMatchObject({ coverage: 'applied_operation' });
@@ -11010,7 +11004,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
     it('(b) 13 rows without the flag: still warns and withholds done', async () => {
       const getExecutor = pieMocks();
       expectPieWarnsAndNotDone(
-        parse(await getToolResult({ session: '1', ask: PIE_ASK, auto_apply: true, getExecutor })),
+        parse(await getToolResult({ session: '1', ask: PIE_ASK, autoApply: true, getExecutor })),
       );
     });
 
@@ -11019,7 +11013,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
         ...boundPieResult,
         args: { ...boundPieResult.args, filters: [{ field: 'Segment', values: ['A'] }] },
       });
-      expect(body.pie_slice_warning).toBeUndefined();
+      expect(body.pieSliceWarning).toBeUndefined();
       expect(body.warnings).toEqual(['filter splice skipped: no unique field named "Segment"']);
       expect(body.completionEvidence).toBeUndefined();
       expect(result.structuredContent?.completionEvidence).toBeUndefined();
@@ -11035,8 +11029,8 @@ describe('bindTemplateTool pie slice count after apply', () => {
           await getToolResult({
             session: '1',
             ask: PIE_ASK,
-            auto_apply: true,
-            keep_large_pie: true,
+            autoApply: true,
+            keepLargePie: true,
             getExecutor,
           }),
         ),
@@ -11055,8 +11049,8 @@ describe('bindTemplateTool pie slice count after apply', () => {
             session: '1',
             ask: PIE_ASK,
             proposal: pieProposal,
-            auto_apply: true,
-            keep_large_pie: true,
+            autoApply: true,
+            keepLargePie: true,
             getExecutor,
           }),
         ),
@@ -11073,8 +11067,8 @@ describe('bindTemplateTool pie slice count after apply', () => {
     ...boundResult,
     args: {
       ...boundResult.args,
-      template_name: 'ranking-ordered-bar',
-      field_mapping: {
+      templateName: 'ranking-ordered-bar',
+      fieldMapping: {
         Region: '[Superstore].[none:Region:nk]',
         Sales: '[Superstore].[sum:Sales:qk]',
       },
@@ -11106,17 +11100,17 @@ describe('bindTemplateTool pie slice count after apply', () => {
     }
     const getExecutor = summaryRowsExecutor(mocks, { columns: summaryColumns, rows: pieRows(13) });
     const ask = 'pie chart of Sales by Region';
-    await getToolResult({ session: '1', ask, auto_apply: true, getExecutor });
+    await getToolResult({ session: '1', ask, autoApply: true, getExecutor });
     if (viaCall2) {
       await getToolResult({
         session: '1',
         ask,
-        auto_apply: true,
+        autoApply: true,
         proposal: sampleProposal,
         getExecutor,
       });
     }
-    const again = await getToolResult({ session: '1', ask, auto_apply: true, getExecutor });
+    const again = await getToolResult({ session: '1', ask, autoApply: true, getExecutor });
     invariant(again.content[0].type === 'text');
     const out = JSON.parse(again.content[0].text);
     return { isError: again.isError, status: out.status, reason: out.reason, applied: out.applied };
@@ -11138,12 +11132,12 @@ describe('bindTemplateTool pie slice count after apply', () => {
     mocked.mockResolvedValueOnce(boundBarResult).mockResolvedValueOnce(boundBarResult);
     const getExecutor = summaryRowsExecutor(mocks, { columns: summaryColumns, rows: pieRows(13) });
     const ask = 'pie chart of Sales by Region';
-    await getToolResult({ session: '1', ask, auto_apply: true, getExecutor });
+    await getToolResult({ session: '1', ask, autoApply: true, getExecutor });
     if (viaCall2) {
       await getToolResult({
         session: '1',
         ask,
-        auto_apply: true,
+        autoApply: true,
         proposal: sampleProposal,
         getExecutor,
       });
@@ -11151,8 +11145,8 @@ describe('bindTemplateTool pie slice count after apply', () => {
     const rebuild = await getToolResult({
       session: '1',
       ask: 'sorted bar chart of Sales by Region',
-      auto_apply: true,
-      target_worksheet: 'Sales by Region',
+      autoApply: true,
+      worksheetId: 'Sales by Region',
       getExecutor,
     });
     invariant(rebuild.content[0].type === 'text');
@@ -11196,7 +11190,7 @@ describe('bindTemplateTool pie slice count after apply', () => {
 
   it('adds no flag when the summary read errors (known gap: unchecked)', async () => {
     const { body } = await applyPie(Err({ type: 'command-timed-out', error: 'boom' }));
-    expect(body.pie_slice_warning).toBeUndefined();
-    expect(body.summary_rows_error).toBeDefined();
+    expect(body.pieSliceWarning).toBeUndefined();
+    expect(body.summaryRowsError).toBeDefined();
   });
 });

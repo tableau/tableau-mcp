@@ -8,7 +8,7 @@ sidebar_position: 7
 <span className="toolAvailability">Available November 2026 and later.</span>
 {/* /availability */}
 
-Sets the ordered story points of a story that already exists in the workbook open in %product_name%. You name the story and between one and twelve story points, each capturing one dashboard from the same workbook; the tool reads those dashboards, requires that they all use one identical fixed size, writes that size onto the story, replaces the story's entire point list in the order you gave, and then reads the story back to confirm the points and size survived. It sets points on an existing story and never creates one.
+Sets the ordered story points of a story that already exists in the workbook open in %product_name%. You give the story's id and between one and twelve story points, each capturing one dashboard from the same workbook; the tool reads those dashboards, requires that they all use one identical fixed size, writes that size onto the story, replaces the story's entire point list in the order you gave, and then reads the story back to confirm the points and size survived. It sets points on an existing story and never creates one.
 
 :::warning[Destructive]
 This tool is not read-only. It replaces the story's whole point list rather than appending to it, so any points already on the story are discarded — which is why a story that already carries points is refused unless you pass `replaceExisting`. It is idempotent: composing the same points at the same size onto a story that already matches makes no change and writes nothing.
@@ -18,8 +18,8 @@ This tool is not read-only. It replaces the story's whole point list rather than
 
 This tool acts on the workbook open in the local %product_name% instance, not on the Tableau Cloud or Tableau Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. There are no OAuth scopes: each call is authorized by the running %product_name% instance's per-session bearer token over the loopback interface.
 
-- Resolves the story you named to a single story in the open workbook.
-  - `GET /v<x>/workbook/storyboards` — list the workbook's storyboards so the name or id can be matched to one. [API reference](ext://eca/reference/index.html#tag/Storyboards/operation/listStoryboards)
+- Resolves the story id to a single story in the open workbook.
+  - `GET /v<x>/workbook/storyboards` — list the workbook's storyboards so the id can be matched to one. [API reference](ext://eca/reference/index.html#tag/Storyboards/operation/listStoryboards)
 - Resolves each story point's dashboard to a single dashboard in the same workbook.
   - `GET /v<x>/workbook/dashboards` — list the workbook's dashboards. [API reference](ext://eca/reference/index.html#tag/Dashboards/operation/listDashboards)
 - Reads each selected dashboard's document to determine its size, which is how the tool learns whether the dashboard uses a fixed size and whether all of the selected dashboards agree on one.
@@ -34,19 +34,19 @@ This tool acts on the workbook open in the local %product_name% instance, not on
 
 ## Required arguments
 
-### `storyboard`
+### `storyboardId`
 
-The story whose points you are setting, given as either its name or its id. 1–255 characters, trimmed. The story must already exist in the open workbook — this tool sets points on a story rather than creating one.
+Id of the story whose points you are setting, as listed by `get-sheets`. 1–255 characters, trimmed. The story must already exist in the open workbook — this tool sets points on a story rather than creating one.
 
 #### Example
 
 ```json
-{ "storyboard": "Executive Story" }
+{ "storyboardId": "story-1" }
 ```
 
-#### Name resolution
+#### Story resolution
 
-An exact id match is tried first, then an exact name match. A value that matches no story is reported as not found, and the message lists the available stories as `name (id)` so you can retry with a specific value. A name that matches more than one story is refused with a request to supply an id instead. A value containing XML entities (for example `&amp;`) is also matched against its decoded form.
+An exact id match is tried first; a story name is still matched when no id matches. A value that matches no story is reported as not found, and the message lists the available stories as `name (id)` so you can retry with a specific value. A name that matches more than one story is refused; pass the story's id instead. A value containing XML entities (for example `&amp;`) is also matched against its decoded form.
 
 :::note[The target must be an existing Tableau story]
 The tool composes into the story's existing document rather than generating one from scratch, so it needs the structure %product_name% puts there. A document that is not a story is refused, and so is a story missing the %product_name%-authored size, navigation, or story-points container it composes into. In both cases nothing is written; create the story in %product_name% (or with [`add-storyboard`](./add-storyboard.md)) and compose into that.
@@ -63,17 +63,17 @@ The ordered story points to set, as an array of objects. Range: 1-12 points. The
 ```json
 {
   "points": [
-    { "dashboard": "Sales Overview", "caption": "Overview" },
-    { "dashboard": "Regional Performance", "caption": "Regions" }
+    { "dashboardId": "dashboard-1", "caption": "Overview" },
+    { "dashboardId": "dashboard-2", "caption": "Regions" }
   ]
 }
 ```
 
-#### `points[].dashboard`
+#### `points[].dashboardId`
 
-Required. The dashboard this story point captures, given as either its name or its id. 1–255 characters, trimmed. It is resolved against the dashboards in the open workbook the same way `storyboard` is resolved against the stories: id first, then name, with a not-found message that lists the available dashboards and an ambiguous-name message that asks for an id.
+Required. Id of the dashboard this story point captures, as listed by `get-sheets`. 1–255 characters, trimmed. It is resolved against the dashboards in the open workbook the same way `storyboardId` is resolved against the stories: id first, then name, with a not-found message that lists the available dashboards and an ambiguous-name message that asks for an id.
 
-Every point must capture a different dashboard. Because the check compares the *resolved* dashboards, naming the same dashboard twice is caught even when one entry uses its name and the other its id, and the call is refused with `Story points must target distinct dashboards.` before anything is written.
+Every point must capture a different dashboard. Because the check compares the *resolved* dashboards, selecting the same dashboard twice is caught even when one entry uses its name and the other its id, and the call is refused with `Story points must target distinct dashboards.` before anything is written.
 
 #### `points[].caption`
 
@@ -136,17 +136,18 @@ Identifier of the target %product_name% session. When omitted, the session is re
 
 ```json
 {
-  "storyboard": "Executive Story",
+  "storyboardId": "story-1",
+  "storyboardName": "Executive Story",
   "size": { "width": 1400, "height": 1000 },
   "points": [
-    { "dashboard": "Sales Overview", "caption": "Overview" },
-    { "dashboard": "Regional Performance", "caption": "Regions" }
+    { "dashboardId": "dashboard-1", "dashboardName": "Sales Overview", "caption": "Overview" },
+    { "dashboardId": "dashboard-2", "dashboardName": "Regional Performance", "caption": "Regions" }
   ],
   "verified": true
 }
 ```
 
-The `points` echo back the *resolved* dashboard names and the captions that were actually used, so a point you selected by id, or left without a caption, comes back naming the dashboard and the caption it was given. `size` is the shared fixed size taken from those dashboards and written onto the story.
+`storyboardId` and each `points[].dashboardId` are ids you can pass to later calls; the `*Name` keys are for display. The `points` echo back the *resolved* dashboards and the captions that were actually used, so a point left without a caption comes back with the caption it was given. `size` is the shared fixed size taken from those dashboards and written onto the story.
 
 ## Related
 

@@ -41,7 +41,7 @@ a model to invent a decision path, and it moves on to involving the model rather
 | Recognizable single-view chart | [`bind-template`](../desktop-tools/binder/bind-template.md). One call can bind and apply. |
 | Calculated metric, no chart named (margin %, ratio, growth) | Create the calculation first ([`author-calc`](../desktop-tools/data-source/author-calc.md)), then follow the chart path above. [`bind-template`](../desktop-tools/binder/bind-template.md) can also author those fields in the same call via `calcs`. |
 | Unfamiliar, calculation-heavy, or "which chart?" | When an expertise library is configured, search it ([Expertise tools](../desktop-tools/expertise/search-expertise.md)) *before* building |
-| Dashboard | Finish each worksheet, then assemble with [`run-dashboard-batch`](../desktop-tools/dashboard/run-dashboard-batch.md) (`existingWorksheetNames` when the sheets are already live, or `artifactIds` when applying a queue of built artifacts) |
+| Dashboard | Finish each worksheet, then assemble with [`run-dashboard-batch`](../desktop-tools/dashboard/run-dashboard-batch.md) (`existingWorksheetIds` when the sheets are already live, or `artifactIds` when applying a queue of built artifacts) |
 | Change to an existing sheet | Edit in place: [`refine-worksheet`](../desktop-tools/worksheet/refine-worksheet.md) (top-N / sort) or [`add-field`](../desktop-tools/fields/add-field.md). New sheets only if asked |
 | Number or data question against an existing sheet | Read that worksheet's summary rows ([`get-summary-data`](../desktop-tools/data-source/get-summary-data.md)). This is not a general datasource-query tool, and the row order it returns does not prove the chart's visual order |
 
@@ -94,7 +94,7 @@ move. The three steps are:
 Take this path in these situations: 
 - The ask is **ambiguous** — more than one chart could be right, so list templates and fields
   before choosing.
-- The user wants a **preview** and nothing should be written yet. Binding with `auto_apply`
+- The user wants a **preview** and nothing should be written yet. Binding with `autoApply`
   would write; this path can build the artifact and **stop before apply**.
 - The work is **several charts**, not one sheet, so a single bind-and-apply is the wrong grain.
 - The binder returned **`escalate`** — no fast-path template fits, so leave the binder
@@ -114,15 +114,15 @@ The binder returns one of four answers, and each one has a next step:
 
 | `status` | What it means | Next step |
 | --- | --- | --- |
-| `bound` | Ready — every required slot is filled | You can write it. Done when `auto_apply` succeeded. Otherwise apply the returned arguments (or inspect them without writing). |
+| `bound` | Ready — every required slot is filled | You can write it. Done when `autoApply` succeeded. Otherwise apply the returned arguments (or inspect them without writing). |
 | `propose` | Not sure — no deterministic match | **One** follow-up allowed: send the chosen `proposal` back. It is checked for confidence and correctness before the sheet is written. |
 | `escalate` | No fit — no fast-path template covers the ask | Leave the binder and go to the next tier: [list, then build, then apply](#fall-back-to-prompt-the-model-with-expertise-list-then-build-then-apply), or lower-level authoring. Do not guess. |
 | `blocked` | Already tried, still failing | Do not retry the same ask. Change the proposal from the reported blockers, or take the fallback path. |
 
 ### Fast path for a single chart
 
-One binder call can bind and apply (`auto_apply: true`). Skip the auto-save flag if you just
-want to see what it would do: omit `auto_apply` to get the bound arguments without writing.
+One binder call can bind and apply (`autoApply: true`). Skip the auto-save flag if you just
+want to see what it would do: omit `autoApply` to get the bound arguments without writing.
 That inspection stays on the binder. It is not
 [list, then build, then apply](#fall-back-to-prompt-the-model-with-expertise-list-then-build-then-apply), which is for asks that should
 not bind-and-apply in one step.
@@ -157,7 +157,7 @@ The smaller
 authoring tools (`author-calc`, `author-parameter`, `author-set`, `author-action`) also verify
 the write on readback.
 
-`bind-template` with `auto_apply: true` checks the applied worksheet’s structure. `run-dashboard-batch` also checks the dashboard structure after assembly, even though it can involve multiple sheets. The raw `apply-workbook`, `apply-dashboard`, and `apply-storyboard` tools do not perform this structural check; their receipts identify that limitation.
+`bind-template` with `autoApply: true` checks the applied worksheet’s structure. `run-dashboard-batch` also checks the dashboard structure after assembly, even though it can involve multiple sheets. The raw `apply-workbook`, `apply-dashboard`, and `apply-storyboard` tools do not perform this structural check; their receipts identify that limitation.
 
 After each change, check the tool’s verification result. If the tool does not verify its write, read the affected workbook content back from Desktop and compare it with the intended change before reporting success. Clearly state anything that remains unverified.
 

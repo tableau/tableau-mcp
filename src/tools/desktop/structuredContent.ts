@@ -50,8 +50,8 @@ export type StructuredContent = {
  * Measured 2026-07-25 against a live client: when one result carried both a 371-char
  * `content[0]` and a 90-char `structuredContent`, only the structured block was delivered
  * to the model — the text block was dropped. A bare `{nextAction}` therefore erased the
- * whole receipt on every successful bind: status, guidance, applied, phase_ms, and the
- * sheet_name of the sheet the agent had just created. MCP (2025-06-18, "Structured
+ * whole receipt on every successful bind: status, guidance, applied, phaseMs, and the
+ * sheetName of the sheet the agent had just created. MCP (2025-06-18, "Structured
  * Content") treats the TextContent block as the backwards-compatibility copy — "a tool
  * that returns structured content SHOULD also return the serialized JSON in a TextContent
  * block" — not the authoritative one, so the structured block has to be a superset of it:

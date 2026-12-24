@@ -18,26 +18,26 @@ Talks to the open %product_name% workbook through the External Client API.
 
 ## Required arguments
 
-### `datasourceName`
+### `datasourceId`
 
-Datasource name/id.
+Datasource id.
 
 :::note
-A name or id that matches more than one datasource is refused because that datasource matched multiple datasources. Specify one id: each match is its caption, or its name when it has no caption, and its inventory id. A value that matches nothing is refused because that datasource was not found. Available datasources: the same caption-or-name and inventory id list.
+A value that matches more than one datasource is refused because that datasource matched multiple datasources. Specify one id: each match is its caption, or its name when it has no caption, and its inventory id. A value that matches nothing is refused because that datasource was not found. Available datasources: the same caption-or-name and inventory id list.
 
 - `Datasource "<name>" matched multiple datasources. Specify one id: <caption (id), ...>`
 - `Datasource "<name>" was not found. Available datasources: <caption (id), ...>`
 :::
 
-### `logicalTable`
+### `logicalTableId`
 
-A logical table caption or id from the datasource's logical tables.
+Logical table id.
 
 ## Optional arguments
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; omit if pinned or unique.
 
 ### `maxRows`
 

@@ -1,7 +1,7 @@
 import { ProductVersion } from '../../../sdks/tableau/types/serverInfo.js';
 
 /**
- * Single source of truth for turning a `datappName` into a data app's identity
+ * Single source of truth for turning a `dataAppName` into a data app's identity
  * (package id / display name) and for describing how the committed
  * placeholder template becomes a named workspace.
  *
@@ -126,10 +126,10 @@ export function packageIdParts(slugged: string): string[] {
  * 32 characters split into dot-separated parts (see `packageIdParts`); `version` and `author` are
  * the fixed defaults.
  */
-export function deriveIdentity(datappName: string): DataAppIdentity {
+export function deriveIdentity(dataAppName: string): DataAppIdentity {
   return {
-    packageId: `com.tableau.mcp.${packageIdParts(slug(datappName)).join('.')}`,
-    displayName: datappName,
+    packageId: `com.tableau.mcp.${packageIdParts(slug(dataAppName)).join('.')}`,
+    displayName: dataAppName,
     version: DEFAULT_VERSION,
     author: DEFAULT_AUTHOR,
   };

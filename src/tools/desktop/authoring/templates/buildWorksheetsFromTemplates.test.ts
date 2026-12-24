@@ -84,7 +84,7 @@ const EXACT_ARGS = {
   session: '12345',
   templateName: 'pulse-bar',
   title: 'Revenue by Segment',
-  datasource: 'target.ds',
+  datasourceId: 'target.ds',
   fieldMapping: {
     field_base_1: '[target.ds].[none:Segment:nk]',
     field_base_2: '[target.ds].[sum:Revenue:qk]',
@@ -122,13 +122,13 @@ describe('build-worksheets-from-templates', () => {
       session: expect.any(Object),
       templateName: expect.any(Object),
       title: expect.any(Object),
-      datasource: expect.any(Object),
+      datasourceId: expect.any(Object),
       fieldMapping: expect.any(Object),
       derivationOverrides: expect.any(Object),
       topN: expect.any(Object),
     });
-    expect(schema.fieldMapping.description).toBe('Slot to column_ref.');
-    expect(schema.derivationOverrides.description).toBe('Aggregation by slot.');
+    expect(schema.fieldMapping.description).toBe('Slot to columnRef.');
+    expect(schema.derivationOverrides.description).toBe('Slot aggregations.');
     expect(schema.topN.description).toBe('Rank limit.');
     expect(schema).not.toHaveProperty('templates');
     expect(schema).not.toHaveProperty('workbookFile');
@@ -162,7 +162,7 @@ describe('build-worksheets-from-templates', () => {
       artifactId: 'artifact-A',
       templateName: 'pulse-bar',
       title: 'Revenue by Segment',
-      datasource: 'target.ds',
+      datasourceId: 'target.ds',
       provenance: 'dev-override',
       bindings: [
         { slotId: 'field_base_1', field: '[target.ds].[none:Segment:nk]' },
@@ -210,7 +210,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         templateName: 'kpi-text',
         title: 'Total Sales',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
         fieldMapping: {
           field_base_1: '[Sample - Superstore].[sum:Sales:qk]',
           competing_metric: '[Sample - Superstore].[sum:Profit:qk]',
@@ -253,7 +253,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         templateName: 'kpi-text',
         title: 'Distinct Orders',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
         fieldMapping: { field_base_1: '[Sample - Superstore].[none:Order ID:nk]' },
         derivationOverrides: { field_base_1: 'ctd' },
       },
@@ -308,7 +308,7 @@ describe('build-worksheets-from-templates', () => {
           session: '12345',
           templateName: 'kpi-text',
           title: 'Total Sales',
-          datasource: 'Sample - Superstore',
+          datasourceId: 'Sample - Superstore',
           fieldMapping: { [mappingKey]: '[Sample - Superstore].[usr:Total Sales:qk]' },
           derivationOverrides: { field_base_1: derivation },
         },
@@ -345,7 +345,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         templateName: 'kpi-text',
         title: 'Total Sales',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
         fieldMapping: { field_base_1: '[Sample - Superstore].[usr:Total Sales:qk]' },
       },
       executor,
@@ -379,7 +379,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         templateName: 'kpi-text',
         title: 'Sales',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
         fieldMapping: { field_base_1: '[Sample - Superstore].[sum:Sales:qk]' },
         derivationOverrides: { field_base_1: derivation },
       },
@@ -427,7 +427,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         templateName: 'insights__bar_chart',
         title: 'Sales by Category',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
         fieldMapping: {
           field_base_1: '[Sample - Superstore].[none:Category:nk]',
           field_base_2: '[Sample - Superstore].[sum:Sales:qk]',
@@ -444,7 +444,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         artifactId: 'artifact-insights-bar',
         templatePlan: undefined,
-        worksheetName: undefined,
+        worksheetId: undefined,
         worksheetFile: undefined,
       },
       {
@@ -483,7 +483,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         templateName: 'ranking-ordered-bar',
         title: 'Top Products',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
         fieldMapping: {
           field_base_1: '[Sample - Superstore].[none:Product Name:nk]',
           field_base_2: '[Sample - Superstore].[sum:Sales:qk]',
@@ -528,7 +528,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         templateName: 'insights__bar_chart',
         title: 'Sales {{Q3}}',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
         fieldMapping: {
           field_base_1: '[Sample - Superstore].[none:Category:nk]',
           field_base_2: '[Sample - Superstore].[sum:Sales:qk]',
@@ -569,7 +569,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         templateName: 'insights__bar_chart',
         title: 'Sales by Category in Date Range',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
         fieldMapping: {
           field_base_1: '[Sample - Superstore].[none:Category:nk]',
           field_base_2: '[Sample - Superstore].[sum:Sales:qk]',
@@ -610,7 +610,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         templateName: 'part-to-whole__donut__show-parts-with-center-space-for-total',
         title: 'Orders by Region',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
         fieldMapping: {
           field_base_1: '[Sample - Superstore].[none:Region:nk]',
           field_base_2: '[Sample - Superstore].[ctd:Order ID:qk]',
@@ -647,7 +647,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         templateName: 'part-to-whole-pie-chart',
         title: 'Sales by Region',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
         fieldMapping: {
           field_base_1: '[Sample - Superstore].[none:Region:nk]',
           field_base_2: '[Sample - Superstore].[sum:Sales:qk]',
@@ -684,7 +684,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         templateName: 'gantt-task-rollup-chart',
         title: 'Order Timeline',
-        datasource: 'Sample - Superstore',
+        datasourceId: 'Sample - Superstore',
         fieldMapping: {
           field_base_1: '[Sample - Superstore].[none:Order ID:nk]',
           field_base_2: '[Sample - Superstore].[none:Order Date:ok]',
@@ -733,7 +733,7 @@ describe('build-worksheets-from-templates', () => {
         tool,
         {
           ...EXACT_ARGS,
-          datasource: requestedDatasource,
+          datasourceId: requestedDatasource,
           fieldMapping: {
             field_base_1: `[${liveDatasource}].[none:Segment:nk]`,
             field_base_2: `[${liveDatasource}].[sum:Revenue:qk]`,
@@ -743,7 +743,7 @@ describe('build-worksheets-from-templates', () => {
       );
 
       expect(result.isError).toBe(false);
-      expect(bodyOf(result).datasource).toBe(liveDatasource);
+      expect(bodyOf(result).datasourceId).toBe(encodeURIComponent(liveDatasource));
       const reserved = store.reserve('artifact-unicode', '12345');
       expect(reserved.ok).toBe(true);
       if (!reserved.ok) return;
@@ -770,7 +770,7 @@ describe('build-worksheets-from-templates', () => {
       createId: () => 'artifact-case-different',
     });
 
-    const result = await callTool(tool, { ...EXACT_ARGS, datasource: 'TARGET.ds' }, executor);
+    const result = await callTool(tool, { ...EXACT_ARGS, datasourceId: 'TARGET.ds' }, executor);
 
     expect(result.isError).toBe(true);
     expect(store.reserve('artifact-case-different', '12345')).toEqual({
@@ -803,7 +803,7 @@ describe('build-worksheets-from-templates', () => {
       createId: () => 'artifact-ambiguous-datasource',
     });
 
-    const result = await callTool(tool, { ...EXACT_ARGS, datasource: '[target.ds]' }, executor);
+    const result = await callTool(tool, { ...EXACT_ARGS, datasourceId: '[target.ds]' }, executor);
 
     expect(result.isError).toBe(true);
     expect(store.reserve('artifact-ambiguous-datasource', '12345')).toEqual({
@@ -830,7 +830,7 @@ describe('build-worksheets-from-templates', () => {
       createId: () => 'artifact-cross-datasource',
     });
 
-    const result = await callTool(tool, { ...EXACT_ARGS, datasource: 'other.ds' }, executor);
+    const result = await callTool(tool, { ...EXACT_ARGS, datasourceId: 'other.ds' }, executor);
 
     expect(result.isError).toBe(true);
     expect(store.reserve('artifact-cross-datasource', '12345')).toEqual({
@@ -910,7 +910,7 @@ describe('build-worksheets-from-templates', () => {
         session: '12345',
         artifactId: 'artifact-A',
         templatePlan: undefined,
-        worksheetName: undefined,
+        worksheetId: undefined,
         worksheetFile: undefined,
       },
       extra,
@@ -930,7 +930,7 @@ describe('build-worksheets-from-templates', () => {
             session: '12345',
             artifactId: 'artifact-B',
             templatePlan: undefined,
-            worksheetName: undefined,
+            worksheetId: undefined,
             worksheetFile: undefined,
           },
           extra,
@@ -951,7 +951,7 @@ async function callTool(
     session: string;
     templateName: string;
     title: string;
-    datasource: string;
+    datasourceId: string;
     fieldMapping: Record<string, string>;
     derivationOverrides?: Record<string, (typeof AGGREGATIONS)[number]>;
     topN?: number;

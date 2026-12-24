@@ -123,9 +123,9 @@ describe('classifyNoLlm — trend color series', () => {
     expect(result).not.toBeNull();
     expect(result!.template).toBe('trend-line-chart');
     expect(result!.bindings).toEqual([
-      { slot_id: 'order_date', field: 'month' },
-      { slot_id: 'sales', field: 'mau' },
-      { slot_id: 'color_series', field: 'product' },
+      { slotId: 'order_date', field: 'month' },
+      { slotId: 'sales', field: 'mau' },
+      { slotId: 'color_series', field: 'product' },
     ]);
   });
 
@@ -138,8 +138,8 @@ describe('classifyNoLlm — trend color series', () => {
 
     expect(result).not.toBeNull();
     expect(result!.template).toBe('trend-line-chart');
-    expect(result!.bindings).toContainEqual({ slot_id: 'facet_col', field: 'product' });
-    expect(result!.bindings.some((binding) => binding.slot_id === 'color_series')).toBe(false);
+    expect(result!.bindings).toContainEqual({ slotId: 'facet_col', field: 'product' });
+    expect(result!.bindings.some((binding) => binding.slotId === 'color_series')).toBe(false);
   });
 
   it('leaves color series unbound when no spare categorical remains', () => {
@@ -151,8 +151,8 @@ describe('classifyNoLlm — trend color series', () => {
 
     expect(result).not.toBeNull();
     expect(result!.bindings).toEqual([
-      { slot_id: 'order_date', field: 'month' },
-      { slot_id: 'sales', field: 'mau' },
+      { slotId: 'order_date', field: 'month' },
+      { slotId: 'sales', field: 'mau' },
     ]);
   });
 
@@ -165,8 +165,8 @@ describe('classifyNoLlm — trend color series', () => {
 
     expect(result).not.toBeNull();
     expect(result!.bindings).toEqual([
-      { slot_id: 'order_date', field: 'month' },
-      { slot_id: 'sales', field: 'mau' },
+      { slotId: 'order_date', field: 'month' },
+      { slotId: 'sales', field: 'mau' },
     ]);
   });
 
@@ -246,7 +246,7 @@ describe('classifyNoLlm — trend color series', () => {
     if (e1.status !== 'bound' || m1.status !== 'bound' || s7.status !== 'bound') {
       throw new Error('expected e1, m1, and s7 to remain bound');
     }
-    expect([e1.args.template_name, m1.args.template_name, s7.args.template_name]).toEqual([
+    expect([e1.args.templateName, m1.args.templateName, s7.args.templateName]).toEqual([
       'magnitude-simple-bar',
       'part-to-whole-waterfall',
       'spatial-symbol-map',
@@ -254,8 +254,8 @@ describe('classifyNoLlm — trend color series', () => {
     expect(trend).toEqual({
       template: 'trend-line-chart',
       bindings: [
-        { slot_id: 'order_date', field: 'Renewal Date' },
-        { slot_id: 'sales', field: 'ARR' },
+        { slotId: 'order_date', field: 'Renewal Date' },
+        { slotId: 'sales', field: 'ARR' },
       ],
       encodings: { filled: [], unfilled: [] },
     });

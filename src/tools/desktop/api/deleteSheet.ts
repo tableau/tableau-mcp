@@ -1,26 +1,27 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
-import { z } from 'zod';
 
 import { SheetKind } from '../../../desktop/externalApi/types.js';
 import { resolveSession } from '../../../desktop/session/sessionResolution.js';
 import { withApplyLock } from '../../../desktop/wrappers/applyMutex.js';
 import { DesktopCommandExecutionError } from '../../../errors/mcpToolError.desktop.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { commandOk, commandSuccessResult } from './desktopCommandResult.js';
 import { resolveSheetRef } from './resolveSheetRef.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  sheet: z.string().describe('Worksheet, dashboard, or storyboard name/id to delete.'),
+  sheetId: objectIdParam('sheet'),
 };
 const title = 'Delete Sheet';
 
 type DeleteSheetResult = {
   deleted: boolean;
-  sheet: { id: string; kind: SheetKind; name: string };
+  sheetId: string;
+  kind: SheetKind;
+  sheetName: string;
   message: string;
 };
 
@@ -30,7 +31,7 @@ export const getDeleteSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
     name: 'delete-sheet',
     title,
     description:
-      'Delete a worksheet, dashboard, or storyboard by name or id. Deletes the sheet and its window.',
+      'Delete a worksheet, dashboard, or storyboard by id. Deletes the sheet and its window.',
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
@@ -38,10 +39,10 @@ export const getDeleteSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
       openWorldHint: false,
     },
     paramsSchema,
-    callback: async ({ session, sheet }, extra): Promise<CallToolResult> => {
+    callback: async ({ session, sheetId }, extra): Promise<CallToolResult> => {
       return await deleteSheetTool.logAndExecute({
         extra,
-        args: { session, sheet },
+        args: { session, sheetId },
         getSuccessResult: commandSuccessResult,
         callback: async () => {
           const sessionResult = resolveSession(session);
@@ -50,7 +51,7 @@ export const getDeleteSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
           }
 
           return await withApplyLock(async () => {
-            const refResult = await resolveSheetRef({ session, sheet, extra });
+            const refResult = await resolveSheetRef({ session, sheet: sheetId, extra });
             if (refResult.isErr()) {
               return refResult.error.toErr();
             }
@@ -59,7 +60,9 @@ export const getDeleteSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
             if (ref.kind === 'worksheet' && worksheetCount === 1) {
               const refused: DeleteSheetResult = {
                 deleted: false,
-                sheet: { id: ref.id, kind: ref.kind, name: previousName },
+                sheetId: ref.id,
+                kind: ref.kind,
+                sheetName: previousName,
                 message:
                   `Refused: "${previousName}" is the only worksheet in the workbook and Tableau ` +
                   'workbooks must keep at least one. Create another worksheet first, then delete ' +
@@ -82,7 +85,9 @@ export const getDeleteSheetTool = (server: DesktopMcpServer): DesktopTool<typeof
               commandOk(
                 {
                   deleted: result.value.status === 'completed',
-                  sheet: { id: ref.id, kind: ref.kind, name: previousName },
+                  sheetId: ref.id,
+                  kind: ref.kind,
+                  sheetName: previousName,
                   message: `${subject}.`,
                 },
                 result.value,

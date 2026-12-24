@@ -188,34 +188,34 @@ describe('list-templates', () => {
         template: 'safe-bar',
         provenance: 'dev-override',
         overridesLowerPrecedence: false,
-        pass1_eligible: true,
-        pass1_blockers: [],
-        slot_signature: {
+        pass1Eligible: true,
+        pass1Blockers: [],
+        slotSignature: {
           total: 2,
           required: 2,
           kinds: ['categorical', 'quantitative'],
-          required_slots: [
+          requiredSlots: [
             {
-              slot_id: 'field_base_1',
+              slotId: 'field_base_1',
               kind: 'categorical',
               derivation: 'none',
               role: ['rows'],
-              binding_usage: 'direct',
-              calculation_channels: [],
+              bindingUsage: 'direct',
+              calculationChannels: [],
             },
             {
-              slot_id: 'field_base_2',
+              slotId: 'field_base_2',
               kind: 'quantitative',
               derivation: 'sum',
               role: ['cols'],
-              binding_usage: 'direct',
-              calculation_channels: [],
+              bindingUsage: 'direct',
+              calculationChannels: [],
             },
           ],
-          optional_slots: [],
+          optionalSlots: [],
         },
-        visible_channels: { direct: ['rows', 'cols'], calculated: [] },
-        same_field_groups: [],
+        visibleChannels: { direct: ['rows', 'cols'], calculated: [] },
+        sameFieldGroups: [],
       },
     ]);
     expect(JSON.stringify(body)).not.toMatch(
@@ -233,14 +233,14 @@ describe('list-templates', () => {
     const body = JSON.parse(result.content[0].text);
     expect(body.templates[0].slots).toEqual([
       expect.objectContaining({
-        slot_id: 'field_base_1',
+        slotId: 'field_base_1',
         kind: 'categorical',
         derivation: 'none',
         required: true,
         role: ['rows'],
       }),
       expect.objectContaining({
-        slot_id: 'field_base_2',
+        slotId: 'field_base_2',
         kind: 'quantitative',
         derivation: 'sum',
         required: true,
@@ -262,29 +262,29 @@ describe('list-templates', () => {
     });
     const template = body.templates[0];
 
-    expect(template.visible_channels).toEqual({
+    expect(template.visibleChannels).toEqual({
       direct: ['rows', 'cols', 'lod'],
       calculated: [],
     });
-    expect(template.same_field_groups).toEqual([]);
-    expect(template.visible_channels.direct).not.toContain('size');
-    expect(template.slot_signature.required_slots).toEqual(
+    expect(template.sameFieldGroups).toEqual([]);
+    expect(template.visibleChannels.direct).not.toContain('size');
+    expect(template.slotSignature.requiredSlots).toEqual(
       expect.arrayContaining([
         {
-          slot_id: 'field_base_1',
+          slotId: 'field_base_1',
           kind: 'quantitative',
           derivation: 'sum',
           role: ['rows'],
-          binding_usage: 'direct',
-          calculation_channels: [],
+          bindingUsage: 'direct',
+          calculationChannels: [],
         },
         {
-          slot_id: 'field_base_3',
+          slotId: 'field_base_3',
           kind: 'categorical',
           derivation: 'none',
           role: ['lod'],
-          binding_usage: 'direct',
-          calculation_channels: [],
+          bindingUsage: 'direct',
+          calculationChannels: [],
         },
       ]),
     );
@@ -314,8 +314,8 @@ describe('list-templates', () => {
     expect(names).not.toContain('correlation-scatter-plot-chart');
     for (const template of sizeAndColor.templates) {
       const channels = [
-        ...template.visible_channels.direct,
-        ...template.visible_channels.calculated.map(({ channel }: { channel: string }) => channel),
+        ...template.visibleChannels.direct,
+        ...template.visibleChannels.calculated.map(({ channel }: { channel: string }) => channel),
       ];
       expect(channels).toEqual(expect.arrayContaining(['size', 'color']));
     }
@@ -336,7 +336,7 @@ describe('list-templates', () => {
         (template: { template: string }) => template.template === 'box-plot-chart',
       ),
     ).toMatchObject({
-      visible_channels: { direct: expect.arrayContaining(['rows', 'cols', 'lod']) },
+      visibleChannels: { direct: expect.arrayContaining(['rows', 'cols', 'lod']) },
     });
   });
 
@@ -347,8 +347,8 @@ describe('list-templates', () => {
 
     expect(body.templates[0]?.template).toBe('gantt-task-rollup-chart');
     expect(body.templates[0]).toMatchObject({
-      pass1_eligible: false,
-      pass1_blockers: [expect.stringContaining('not-live-proven')],
+      pass1Eligible: false,
+      pass1Blockers: [expect.stringContaining('not-live-proven')],
     });
   });
 
@@ -358,7 +358,7 @@ describe('list-templates', () => {
     const first = await getBody({ query: 'bar', requiredChannels: ['rows'], limit: 1 });
     expect(first.candidateCount).toBeGreaterThan(1);
     expect(first.nextCursor).not.toBeNull();
-    expect(first.templates[0].visible_channels.direct).toContain('rows');
+    expect(first.templates[0].visibleChannels.direct).toContain('rows');
 
     const second = await getBody({
       query: 'bar',
@@ -368,7 +368,7 @@ describe('list-templates', () => {
     });
     expect(second.candidateCount).toBe(first.candidateCount);
     expect(second.templates[0].template).not.toBe(first.templates[0].template);
-    expect(second.templates[0].visible_channels.direct).toContain('rows');
+    expect(second.templates[0].visibleChannels.direct).toContain('rows');
   });
 
   it('reports a runtime-unreadable channel-filter candidate once without leaking donor data', async () => {
@@ -426,14 +426,14 @@ describe('list-templates', () => {
     expect(body.templates[0].slots).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          slot_id: 'field_base_2',
+          slotId: 'field_base_2',
           kind: 'geo',
-          semantic_role: '[Country].[ISO3166_2]',
+          semanticRole: '[Country].[ISO3166_2]',
         }),
         expect.objectContaining({
-          slot_id: 'field_base_3',
+          slotId: 'field_base_3',
           kind: 'geo',
-          semantic_role: '[State].[Name]',
+          semanticRole: '[State].[Name]',
         }),
       ]),
     );
@@ -444,21 +444,21 @@ describe('list-templates', () => {
 
     const body = await getBody({ query: 'spatial-choropleth-map', limit: 1 });
 
-    expect(body.templates[0].slot_signature.required_slots).toEqual(
+    expect(body.templates[0].slotSignature.requiredSlots).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          slot_id: 'field_base_1',
+          slotId: 'field_base_1',
           kind: 'quantitative',
         }),
         expect.objectContaining({
-          slot_id: 'field_base_2',
+          slotId: 'field_base_2',
           kind: 'geo',
-          semantic_role: '[Country].[ISO3166_2]',
+          semanticRole: '[Country].[ISO3166_2]',
         }),
         expect.objectContaining({
-          slot_id: 'field_base_3',
+          slotId: 'field_base_3',
           kind: 'geo',
-          semantic_role: '[State].[Name]',
+          semanticRole: '[State].[Name]',
         }),
       ]),
     );
@@ -475,14 +475,14 @@ describe('list-templates', () => {
 
     expect(body.templates).toHaveLength(1);
     expect(body.templates[0].template).toBe('bullet-variance-chart');
-    expect(body.templates[0].slot_signature.optional_slots).toEqual([
+    expect(body.templates[0].slotSignature.optionalSlots).toEqual([
       {
-        slot_id: 'field_base_3',
+        slotId: 'field_base_3',
         kind: 'quantitative',
         derivation: 'sum',
         role: ['lod', 'reference-line'],
-        binding_usage: 'direct',
-        calculation_channels: [],
+        bindingUsage: 'direct',
+        calculationChannels: [],
       },
     ]);
   });
@@ -502,8 +502,8 @@ describe('list-templates', () => {
     expect(
       all.templates.find((template: { template: string }) => template.template === 'blocked'),
     ).toMatchObject({
-      pass1_eligible: false,
-      pass1_blockers: [expect.stringContaining('unresolved-table-calc-bareRefs')],
+      pass1Eligible: false,
+      pass1Blockers: [expect.stringContaining('unresolved-table-calc-bareRefs')],
     });
 
     const eligibleOnly = await getBody({ limit: 10, pass1EligibleOnly: true });
@@ -520,8 +520,8 @@ describe('list-templates', () => {
       limit: 1,
     });
     expect(donut.templates[0]).toMatchObject({
-      pass1_eligible: false,
-      pass1_blockers: [expect.stringContaining('not-live-proven')],
+      pass1Eligible: false,
+      pass1Blockers: [expect.stringContaining('not-live-proven')],
     });
     const eligibleDonut = await getBody({
       query: 'part-to-whole__donut__show-parts-with-center-space-for-total',
@@ -531,12 +531,12 @@ describe('list-templates', () => {
     expect(eligibleDonut.templates).toEqual([]);
 
     const pie = await getBody({ query: 'part-to-whole-pie-chart', limit: 1 });
-    expect(pie.templates[0]).toMatchObject({ pass1_eligible: true, pass1_blockers: [] });
+    expect(pie.templates[0]).toMatchObject({ pass1Eligible: true, pass1Blockers: [] });
 
     const gantt = await getBody({ query: 'gantt-task-rollup-chart', limit: 1 });
     expect(gantt.templates[0]).toMatchObject({
-      pass1_eligible: false,
-      pass1_blockers: [expect.stringContaining('not-live-proven')],
+      pass1Eligible: false,
+      pass1Blockers: [expect.stringContaining('not-live-proven')],
     });
   });
 

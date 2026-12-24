@@ -14,14 +14,21 @@ export type ResolvedDatasourceRef = {
 
 type ListedDatasource = DatasourceItem & { id: string; name: string };
 
+export function listedDatasources(datasources: DatasourceItem[]): ListedDatasource[] {
+  return datasources.filter(
+    (datasource): datasource is ListedDatasource =>
+      typeof datasource.id === 'string' && typeof datasource.name === 'string',
+  );
+}
+
 /** Resolve a datasource id, internal name, or caption against the open workbook. */
 export async function resolveDatasourceRef({
   session,
-  datasourceName,
+  datasourceId,
   extra,
 }: {
   session: string | undefined;
-  datasourceName: string;
+  datasourceId: string;
   extra: Parameters<typeof runExternalApiReadTool>[0]['extra'];
 }): ReturnType<typeof runExternalApiReadTool<ResolvedDatasourceRef>> {
   return await runExternalApiReadTool<ResolvedDatasourceRef>({
@@ -36,7 +43,7 @@ export async function resolveDatasourceRef({
         return inventory;
       }
 
-      const resolved = resolveDatasource(datasourceName, inventory.value.datasources ?? []);
+      const resolved = resolveDatasource(datasourceId, inventory.value.datasources ?? []);
       if (resolved.isErr()) {
         return resolved.error.toErr();
       }
@@ -55,10 +62,7 @@ export function resolveDatasource(
   requested: string,
   datasources: DatasourceItem[],
 ): Result<ListedDatasource, ArgsValidationError> {
-  const candidates = datasources.filter(
-    (datasource): datasource is ListedDatasource =>
-      typeof datasource.id === 'string' && typeof datasource.name === 'string',
-  );
+  const candidates = listedDatasources(datasources);
   const trimmed = requested.trim();
   const idMatch = candidates.find((datasource) => datasource.id === trimmed);
   if (idMatch) {
@@ -85,7 +89,7 @@ export function resolveDatasource(
   ).toErr();
 }
 
-function formatDatasources(datasources: ListedDatasource[]): string {
+export function formatDatasources(datasources: ListedDatasource[]): string {
   return datasources
     .map((datasource) => `${datasource.caption ?? datasource.name} (${datasource.id})`)
     .join(', ');

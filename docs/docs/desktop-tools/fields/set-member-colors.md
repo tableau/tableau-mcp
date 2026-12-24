@@ -18,9 +18,9 @@ Talks to the open %product_name% workbook through the External Client API.
 
 ## Required arguments
 
-### `worksheetName`
+### `worksheetId`
 
-Worksheet name/id.
+Worksheet id.
 
 ### `colors`
 
@@ -30,7 +30,7 @@ Members and the color for each: an array of 1 to 100 `{ member, color }` entries
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; omit if pinned or unique.
 
 ### `field`
 

@@ -3,8 +3,8 @@
 // TWO-CALL PROTOCOL (the MCP server stays model-free):
 //   • Call 1 — `bindTemplate({ ask, ... })`: run classifyNoLlm + role-greedy
 //     binding. If it fully binds AND passes the gate → `{status:"bound"}` with
-//     `used_llm:false`. On a miss → `{status:"propose"}` carrying the compact
-//     `LlmProposeInput` and the strict JSON `output_schema`, so the
+//     `usedLlm:false`. On a miss → `{status:"propose"}` carrying the compact
+//     `LlmProposeInput` and the strict JSON `outputSchema`, so the
 //     CALLING agent produces the BindingProposal itself.
 //   • Call 2 — `bindTemplate({ ask, proposal, ... })`: validate the agent's
 //     proposal through `validateBinding` (gates 1–7) → `{status:"bound"}`
@@ -133,23 +133,23 @@ export function buildLlmInput(
 
 /** The validated, injector-ready args for the worksheet-path apply. */
 export interface InjectTemplateArgs {
-  template_name: string;
+  templateName: string;
   title: string;
-  sheet_type: 'worksheet';
-  template_parameters: { DATASOURCE: string } & Record<string, string>;
-  field_mapping: Record<string, string>;
+  sheetType: 'worksheet';
+  templateParameters: { DATASOURCE: string } & Record<string, string>;
+  fieldMapping: Record<string, string>;
   sort?: { by: string; direction: 'asc' | 'desc' };
-  top_n?: number;
+  topN?: number;
   /** Histogram-only positive bin width; undefined preserves the authored default. */
-  bin_size?: number;
+  binSize?: number;
   /** Declarative interactive dimension filters. A context:true filter is emitted at
    * Tableau OoO step 3 so a Top-N within that dimension ranks within the selection. */
   filters?: FilterSpec[];
   /** temporal_axis_from_string: when a temporal slot bound a date-like STRING, the
    * apply path injects a DATEPARSE calc for that slot (see dateparseTemporalAxis.ts). */
-  dateparse_axis?: DateparseAxisSpec;
+  dateparseAxis?: DateparseAxisSpec;
   /** Optional template refs the apply path must remove when their manifest slots are unbound. */
-  optional_field_prunes?: OptionalFieldPruneSpec[];
+  optionalFieldPrunes?: OptionalFieldPruneSpec[];
 }
 
 export type LlmProposeFn = (input: LlmProposeInput) => Promise<BindingProposal>;
@@ -159,28 +159,11 @@ export type DeclineReason = {
   detail: string;
 };
 
-/**
- * The tier-1 default APPLY chain is WORKSHEET-LEVEL (live-proven 2026-07-04):
- * create a sheet and apply the substituted template worksheet FRAGMENT — smaller,
- * faster, and free of the whole-workbook round-trip risk (the workbook path had an
- * entity-corruption bug). `args` (InjectTemplateArgs) still carries everything the
- * apply needs — `{template_name, title, field_mapping,
- * template_parameters:{DATASOURCE}}` — so `apply_hint` names the apply route
- * and `apply_instruction` is the one-line how-to. No apply is implemented
- * here; the binder only produces the validated args + the routing hint.
- */
-export type ApplyHint = 'worksheet-path';
-export const APPLY_HINT: ApplyHint = 'worksheet-path';
-export const APPLY_INSTRUCTION =
-  'Worksheet-path (tier-1 default): create a sheet with add-worksheet, substitute the template worksheet fragment using template_parameters + field_mapping, then apply-worksheet (no whole-workbook round-trip). NOTE: title, template_parameters.DATASOURCE, and every field_mapping value are already XML-escaped for verbatim substitution into (single- or double-quoted) XML attributes — substitute them as-is; do NOT escape them again.';
-
 export type BinderResult =
   | {
       status: 'bound';
       args: InjectTemplateArgs;
-      used_llm: boolean;
-      apply_hint: ApplyHint;
-      apply_instruction: string;
+      usedLlm: boolean;
       /** Advisory avoid_when cautions matching the ask; present only when non-empty. Never blocks. */
       warnings?: string[];
       /** Cardinality legibility hints; shown to the agent but never gate coverage or completion. */
@@ -201,9 +184,9 @@ export type BinderResult =
     }
   | {
       status: 'propose';
-      decline_reason: DeclineReason;
-      llm_input: LlmProposeInput;
-      output_schema: Record<string, unknown>;
+      declineReason: DeclineReason;
+      llmInput: LlmProposeInput;
+      outputSchema: Record<string, unknown>;
     }
   | { status: 'escalate'; reason: EscalateReason; blockers: Blocker[]; proposal?: BindingProposal };
 
@@ -221,7 +204,7 @@ export const DERIVATION_OVERRIDE_INSTRUCTION =
 
 /**
  * The strict JSON output schema the small-LLM is constrained to.
- * The model picks a template, maps slot_id→field name, titles the sheet, and MAY
+ * The model picks a template, maps slotId→field name, titles the sheet, and MAY
  * set an optional per-slot `derivation` override — the ONLY derivation surface it
  * controls. Datasource, instance syntax, and (in the absence of an override) the
  * aggregation are all outside its output, so the deterministic gate can fully
@@ -238,10 +221,10 @@ export const PROPOSAL_OUTPUT_SCHEMA: Record<string, unknown> = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['slot_id', 'field'],
+        required: ['slotId', 'field'],
         additionalProperties: false,
         properties: {
-          slot_id: {
+          slotId: {
             type: 'string',
             description: 'Slot id; include optional slots when the ask/data calls for them.',
           },
@@ -264,8 +247,8 @@ export const PROPOSAL_OUTPUT_SCHEMA: Record<string, unknown> = {
         direction: { type: 'string', enum: ['asc', 'desc'], description: 'Sort dir.' },
       },
     },
-    top_n: { type: 'integer', minimum: 1, description: 'Top N.' },
-    bin_size: {
+    topN: { type: 'integer', minimum: 1, description: 'Top N.' },
+    binSize: {
       type: 'number',
       exclusiveMinimum: 0,
     },
@@ -402,10 +385,10 @@ function validateAndBuild(
   }
 
   if (
-    proposal.bin_size !== undefined &&
+    proposal.binSize !== undefined &&
     (m.template !== 'distribution-histogram' ||
-      !Number.isFinite(proposal.bin_size) ||
-      proposal.bin_size <= 0)
+      !Number.isFinite(proposal.binSize) ||
+      proposal.binSize <= 0)
   ) {
     return {
       status: 'escalate',
@@ -415,8 +398,8 @@ function validateAndBuild(
           code: 'kind-mismatch',
           detail:
             m.template === 'distribution-histogram'
-              ? 'histogram bin_size must be a positive finite number'
-              : 'bin_size is supported only by distribution-histogram',
+              ? 'histogram binSize must be a positive finite number'
+              : 'binSize is supported only by distribution-histogram',
         },
       ],
       proposal,
@@ -485,11 +468,11 @@ function validateAndBuild(
     }
   }
 
-  if (proposal.top_n !== undefined && (!Number.isInteger(proposal.top_n) || proposal.top_n < 1)) {
+  if (proposal.topN !== undefined && (!Number.isInteger(proposal.topN) || proposal.topN < 1)) {
     return {
       status: 'escalate',
       reason: 'kind-mismatch',
-      blockers: [{ code: 'kind-mismatch', detail: 'top_n must be a positive integer' }],
+      blockers: [{ code: 'kind-mismatch', detail: 'topN must be a positive integer' }],
       proposal,
     };
   }
@@ -509,7 +492,7 @@ function validateAndBuild(
             {
               code: 'ambiguous-field',
               detail: `filter field "${filter.field}" matches ${r.candidates?.length ?? 0} fields; use one datasource-qualified field`,
-              candidates: (r.candidates ?? []).slice(0, 5).map((candidate) => candidate.column_ref),
+              candidates: (r.candidates ?? []).slice(0, 5).map((candidate) => candidate.columnRef),
             },
           ],
           proposal,
@@ -525,7 +508,7 @@ function validateAndBuild(
               detail:
                 foundOnlyInOtherDatasource(summary, boundSummary, filter.field, 'filters') ??
                 `no filter field named "${filter.field}" in datasource(s)`,
-              candidates: (r.candidates ?? []).slice(0, 5).map((candidate) => candidate.column_ref),
+              candidates: (r.candidates ?? []).slice(0, 5).map((candidate) => candidate.columnRef),
             },
           ],
           proposal,
@@ -539,7 +522,7 @@ function validateAndBuild(
             {
               code: 'kind-mismatch',
               detail: `filter field "${filter.field}" is a measure, not a dimension; interactive filters require dimensions`,
-              candidates: [r.field.column_ref],
+              candidates: [r.field.columnRef],
             },
           ],
           proposal,
@@ -563,31 +546,29 @@ function validateAndBuild(
   }
 
   const args: InjectTemplateArgs = {
-    template_name: m.template,
+    templateName: m.template,
     // SECURITY: the title is proposal/caller-controlled and substituted
     // verbatim into an XML attribute — escape it here, at the single point it enters the
-    // returned payload. datasource + field_mapping arrive PRE-escaped from validateBinding
+    // returned payload. datasource + fieldMapping arrive PRE-escaped from validateBinding
     // (escaped exactly once at their production), so they are NOT re-escaped here.
     title: escapeXml(proposal.title),
-    sheet_type: 'worksheet',
-    template_parameters: {
-      ...sanitizeTemplateParameters(proposal.template_parameters),
+    sheetType: 'worksheet',
+    templateParameters: {
+      ...sanitizeTemplateParameters(proposal.templateParameters),
       DATASOURCE: v.datasource,
     },
-    field_mapping: v.field_mapping,
+    fieldMapping: v.fieldMapping,
     ...(sort ? { sort } : {}),
-    ...(proposal.top_n !== undefined ? { top_n: proposal.top_n } : {}),
-    ...(proposal.bin_size !== undefined ? { bin_size: proposal.bin_size } : {}),
+    ...(proposal.topN !== undefined ? { topN: proposal.topN } : {}),
+    ...(proposal.binSize !== undefined ? { binSize: proposal.binSize } : {}),
     ...(proposal.filters && proposal.filters.length > 0 ? { filters: proposal.filters } : {}),
-    ...(v.dateparse_axis ? { dateparse_axis: v.dateparse_axis } : {}),
-    ...(v.optional_field_prunes ? { optional_field_prunes: v.optional_field_prunes } : {}),
+    ...(v.dateparseAxis ? { dateparseAxis: v.dateparseAxis } : {}),
+    ...(v.optionalFieldPrunes ? { optionalFieldPrunes: v.optionalFieldPrunes } : {}),
   };
   return {
     status: 'bound',
     args,
-    used_llm: usedLlm,
-    apply_hint: APPLY_HINT,
-    apply_instruction: APPLY_INSTRUCTION,
+    usedLlm: usedLlm,
     ...(warnings.length > 0 ? { warnings } : {}),
     ...(v.advisories && v.advisories.length > 0 ? { advisories: v.advisories } : {}),
   };
@@ -689,7 +670,7 @@ export async function bindTemplate(args: {
       template: cls.template,
       title: makeTitle(args.ask),
       bindings: cls.bindings,
-      ...(cls.top_n !== undefined ? { top_n: cls.top_n } : {}),
+      ...(cls.topN !== undefined ? { topN: cls.topN } : {}),
       ...(cls.filters ? { filters: cls.filters } : {}),
     };
     const res = validateAndBuild(proposal, args.manifests, summary, minConfidence, false, args.ask);
@@ -756,13 +737,13 @@ export async function bindTemplate(args: {
   // ── Model-free MCP server: hand the propose payload to the agent ──
   return {
     status: 'propose',
-    decline_reason: declineReason,
-    llm_input: buildLlmInput(
+    declineReason,
+    llmInput: buildLlmInput(
       args.ask,
       args.manifests,
       summary,
       pieGateDetail ? { alsoOffer: ['ranking-ordered-bar'] } : undefined,
     ),
-    output_schema: PROPOSAL_OUTPUT_SCHEMA,
+    outputSchema: PROPOSAL_OUTPUT_SCHEMA,
   };
 }

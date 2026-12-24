@@ -26,6 +26,14 @@ const DATASOURCE_COLUMNS = {
 } as const;
 
 export type WorkbookField = keyof typeof DATASOURCE_COLUMNS;
+
+export function sheetId(name: string): string {
+  return `id-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+}
+
+export function worksheetXml(name: string): string {
+  return `<worksheet name='${name}'><simple-id uuid='${sheetId(name)}' /></worksheet>`;
+}
 export type WorkbookDashboard = { name: string; zones?: string[] };
 
 // Builds a workbook document from its structured parts — the worksheets, any dashboards with their member zones,
@@ -40,11 +48,11 @@ export function buildWorkbookXml({
   fields?: WorkbookField[];
 }): string {
   const columns = fields.map((field) => DATASOURCE_COLUMNS[field]).join('');
-  const worksheetXml = worksheets.map((name) => `<worksheet name='${name}' />`).join('');
-  const dashboardXml =
+  const worksheetsXml = worksheets.map(worksheetXml).join('');
+  const dashboardsXml =
     dashboards.length === 0
       ? ''
-      : `<dashboards>${dashboards.map(renderDashboard).join('')}</dashboards>`;
+      : `<dashboards>${dashboards.map(dashboardXml).join('')}</dashboards>`;
   return [
     "<?xml version='1.0' encoding='utf-8'?>",
     "<workbook version='18.1'>",
@@ -56,18 +64,19 @@ export function buildWorkbookXml({
     columns,
     '</datasource>',
     '</datasources>',
-    `<worksheets>${worksheetXml}</worksheets>`,
-    dashboardXml,
+    `<worksheets>${worksheetsXml}</worksheets>`,
+    dashboardsXml,
     '</workbook>',
   ].join('');
 }
 
-function renderDashboard({ name, zones }: WorkbookDashboard): string {
+export function dashboardXml({ name, zones }: WorkbookDashboard): string {
+  const simpleId = `<simple-id uuid='${sheetId(name)}' />`;
   if (zones === undefined || zones.length === 0) {
-    return `<dashboard name='${name}' />`;
+    return `<dashboard name='${name}'>${simpleId}</dashboard>`;
   }
   const zoneXml = zones.map((zone) => `<zone name='${zone}' />`).join('');
-  return `<dashboard name='${name}'><zones>${zoneXml}</zones></dashboard>`;
+  return `<dashboard name='${name}'><zones>${zoneXml}</zones>${simpleId}</dashboard>`;
 }
 
 export const BASE_XML = [
@@ -83,7 +92,7 @@ export const BASE_XML = [
   "<group caption='Ad Hoc Group' name='[Ad Hoc Group]' />",
   '</datasource>',
   '</datasources>',
-  "<worksheets><worksheet name='Profit' /></worksheets>",
+  `<worksheets>${worksheetXml('Profit')}</worksheets>`,
   '</workbook>',
 ].join('');
 
@@ -99,15 +108,15 @@ export type AuthorActionArgs = {
   actionName?: string;
   mode?: 'parameter' | 'set' | 'url' | 'filter' | 'highlight';
   caption?: string;
-  sourceWorksheet?: string;
+  sourceWorksheetId?: string;
   sourceField?: string;
   targetParameter?: string;
   targetSet?: string;
-  targetSheet?: string;
+  targetSheetId?: string;
   filterFields?: string[];
   highlightFields?: string[];
   highlightBy?: 'all-fields' | 'dates-and-times';
-  datasource?: string;
+  datasourceId?: string;
   setMembership?: 'assign' | 'add' | 'remove';
   clearSelection?: 'do-nothing' | 'show-all' | 'exclude-all';
   sourceFieldAggregation?: SourceFieldAggregation;
@@ -116,9 +125,9 @@ export type AuthorActionArgs = {
   singleSelect?: boolean;
   activation?: 'on-select' | 'on-hover' | 'on-menu';
   url?: string;
-  sourceDashboard?: string;
-  excludeSourceSheets?: string[];
-  excludeTargetSheets?: string[];
+  sourceDashboardId?: string;
+  excludeSourceSheetIds?: string[];
+  excludeTargetSheetIds?: string[];
   urlTarget?: 'default-zone-or-browser' | 'browser' | 'specific-zone';
   zoneId?: string;
   urlEncode?: boolean;
@@ -169,16 +178,16 @@ export async function getToolResult({
       operation: parsedArgs.operation,
       actionName: parsedArgs.actionName,
       caption: parsedArgs.caption,
-      sourceWorksheet: parsedArgs.sourceWorksheet,
+      sourceWorksheetId: parsedArgs.sourceWorksheetId,
       mode: parsedArgs.mode,
       sourceField: parsedArgs.sourceField,
       targetParameter: parsedArgs.targetParameter,
       targetSet: parsedArgs.targetSet,
-      targetSheet: parsedArgs.targetSheet,
+      targetSheetId: parsedArgs.targetSheetId,
       filterFields: parsedArgs.filterFields,
       highlightFields: parsedArgs.highlightFields,
       highlightBy: parsedArgs.highlightBy,
-      datasource: parsedArgs.datasource,
+      datasourceId: parsedArgs.datasourceId,
       singleSelect: parsedArgs.singleSelect,
       activation: parsedArgs.activation,
       setMembership: parsedArgs.setMembership,
@@ -187,9 +196,9 @@ export async function getToolResult({
       clearValue: parsedArgs.clearValue,
       onClear: parsedArgs.onClear,
       url: parsedArgs.url,
-      sourceDashboard: parsedArgs.sourceDashboard,
-      excludeSourceSheets: parsedArgs.excludeSourceSheets,
-      excludeTargetSheets: parsedArgs.excludeTargetSheets,
+      sourceDashboardId: parsedArgs.sourceDashboardId,
+      excludeSourceSheetIds: parsedArgs.excludeSourceSheetIds,
+      excludeTargetSheetIds: parsedArgs.excludeTargetSheetIds,
       urlTarget: parsedArgs.urlTarget,
       zoneId: parsedArgs.zoneId,
       urlEncode: parsedArgs.urlEncode,

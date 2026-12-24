@@ -8,15 +8,15 @@ import { resolveShowMeSelection } from '../../../desktop/metadata/showMeSelectio
 import { withApplyLock } from '../../../desktop/wrappers/applyMutex.js';
 import { runExternalApiTool } from '../../../desktop/wrappers/readHarness.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { commandOk, commandSuccessResult } from './desktopCommandResult.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  worksheet: z.string().min(1).describe('Worksheet name or stable id.'),
+  worksheetId: objectIdParam('worksheet', { min: 1 }),
   showMeType: z.string().min(1).describe('Applicable showMeType returned by discovery.'),
-  dataSource: z.string().optional().describe('Same optional datasource name or caption.'),
+  datasourceId: objectIdParam('datasource').optional(),
   fieldsSelectedInSchemaViewer: z
     .array(z.string())
     .optional()
@@ -41,12 +41,12 @@ export const getShowMeTool = (server: DesktopMcpServer): DesktopTool<typeof para
     },
     paramsSchema,
     callback: async (
-      { session, worksheet, showMeType, dataSource, fieldsSelectedInSchemaViewer },
+      { session, worksheetId, showMeType, datasourceId, fieldsSelectedInSchemaViewer },
       extra,
     ): Promise<CallToolResult> => {
       return await showMeTool.logAndExecute({
         extra,
-        args: { session, worksheet, showMeType, dataSource, fieldsSelectedInSchemaViewer },
+        args: { session, worksheetId, showMeType, datasourceId, fieldsSelectedInSchemaViewer },
         getSuccessResult: commandSuccessResult,
         callback: async () => {
           return await withApplyLock(async () => {
@@ -63,7 +63,7 @@ export const getShowMeTool = (server: DesktopMcpServer): DesktopTool<typeof para
                 }
                 const resolved = resolveItemByNameOrId(
                   'Worksheet',
-                  worksheet,
+                  worksheetId,
                   worksheets.value.worksheets ?? [],
                 );
                 if (resolved.isErr()) {
@@ -71,7 +71,7 @@ export const getShowMeTool = (server: DesktopMcpServer): DesktopTool<typeof para
                 }
 
                 const needsMetadata =
-                  dataSource !== undefined || fieldsSelectedInSchemaViewer !== undefined;
+                  datasourceId !== undefined || fieldsSelectedInSchemaViewer !== undefined;
                 let selection: { dataSource?: string; fieldsSelectedInSchemaViewer?: string[] } =
                   {};
                 let expectedInstanceId: string | undefined;
@@ -82,7 +82,7 @@ export const getShowMeTool = (server: DesktopMcpServer): DesktopTool<typeof para
                   );
                   if (metadata.isErr()) return metadata;
                   const resolvedSelection = resolveShowMeSelection(metadata.value.xml, {
-                    dataSource,
+                    dataSource: datasourceId,
                     fieldsSelectedInSchemaViewer,
                   });
                   if (resolvedSelection.isErr()) return resolvedSelection.error.toErr();
@@ -118,7 +118,8 @@ export const getShowMeTool = (server: DesktopMcpServer): DesktopTool<typeof para
                     {
                       showMeRequested: true,
                       operationStatus: result.value.status,
-                      worksheet: { id, name },
+                      worksheetId: id,
+                      worksheetName: name,
                       showMeType,
                       message: `${subject}.${note}`,
                     },

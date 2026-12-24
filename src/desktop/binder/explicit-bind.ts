@@ -38,7 +38,7 @@ export interface AvailableFieldLike {
   table?: string;
   isAggregated?: boolean;
   isGroup?: boolean;
-  column_ref: string;
+  columnRef: string;
 }
 
 export interface ExplicitBindOptions {
@@ -54,7 +54,7 @@ export interface ExplicitBindOptions {
 
 export interface ExplicitBindError {
   code: string;
-  slot_id?: string;
+  slotId?: string;
   detail: string;
   candidates?: string[];
   fix: string;
@@ -122,7 +122,7 @@ export function schemaSummaryFromAvailableFields(fields: AvailableFieldLike[]): 
       isAggregated: !!f.isAggregated,
       ...(f.isGroup ? { isGroup: true } : {}),
       ...(f.table ? { table: f.table } : {}),
-      column_ref: f.column_ref,
+      columnRef: f.columnRef,
     };
   });
 
@@ -187,14 +187,14 @@ export function bindExplicitTemplate(
     : buildProposalFromFieldMapping(contract, input, schema, opts.title, opts.derivationOverrides);
   warnings.push(...built.warnings);
 
-  const boundSlotIds = new Set(built.proposal.bindings.map((binding) => binding.slot_id));
+  const boundSlotIds = new Set(built.proposal.bindings.map((binding) => binding.slotId));
   const unusedOverrideSlots = Object.keys(opts.derivationOverrides ?? {}).filter(
     (slotId) => !boundSlotIds.has(slotId),
   );
   if (unusedOverrideSlots.length > 0) {
     const blockers: Blocker[] = unusedOverrideSlots.map((slotId) => ({
       code: 'kind-mismatch',
-      slot_id: slotId,
+      slotId,
       detail: `derivation override names unknown or unbound slot '${slotId}'`,
     }));
     return {
@@ -242,7 +242,7 @@ export function formatExplicitBindErrors(
 ): string {
   const rendered = errors
     .map((e) => {
-      const slot = e.slot_id ? ` (slot '${e.slot_id}')` : '';
+      const slot = e.slotId ? ` (slot '${e.slotId}')` : '';
       const candidates =
         e.candidates && e.candidates.length > 0
           ? `\n      candidates: ${e.candidates.join(', ')}`
@@ -308,8 +308,8 @@ function buildProposalFromOrderedRefs(
     reusableByTemplateField.set(slot.template_field, source);
     fieldBySlot.set(slot.slot_id, source.field);
     bindings.push({
-      slot_id: slot.slot_id,
-      field: source.field.column_ref,
+      slotId: slot.slot_id,
+      field: source.field.columnRef,
       ...(assignedOverrides[slot.slot_id] !== undefined
         ? { derivation: assignedOverrides[slot.slot_id] }
         : {}),
@@ -379,8 +379,8 @@ function buildProposalFromFieldMapping(
 
     fieldBySlot.set(slot.slot_id, resolved.field);
     bindings.push({
-      slot_id: slot.slot_id,
-      field: resolved.field.column_ref,
+      slotId: slot.slot_id,
+      field: resolved.field.columnRef,
       ...(derivationOverrides[slot.slot_id] !== undefined
         ? { derivation: derivationOverrides[slot.slot_id] }
         : {}),
@@ -420,12 +420,12 @@ function unmatchedMappingKeyWarnings(
       const near = validNames.find((name) => name.toLowerCase() === key.toLowerCase());
       if (ambiguous.has(key)) {
         return (
-          `field_mapping key '${key}' is ambiguous: ${bareCounts.get(key)} slots use it, so it was ignored.` +
+          `fieldMapping key '${key}' is ambiguous: ${bareCounts.get(key)} slots use it, so it was ignored.` +
           ` Use one of: ${validNames.filter((n) => n.startsWith(`${key}@`) || manifest.slots.some((s) => s.bindable && s.template_field === key && s.slot_id === n)).join(', ')}`
         );
       }
       return (
-        `Unmatched field_mapping key '${key}' matches no slot and was ignored.` +
+        `Unmatched fieldMapping key '${key}' matches no slot and was ignored.` +
         (near ? ` Did you mean '${near}'?` : '') +
         ` Valid keys: ${validNames.join(', ')}`
       );
@@ -542,7 +542,7 @@ function mappingKeyForSlot(
 }
 
 function resolveSource(raw: string, schema: SchemaSummary): ResolvedSource | ExplicitBindError {
-  const exact = schema.fields.find((f) => f.column_ref === raw);
+  const exact = schema.fields.find((f) => f.columnRef === raw);
   if (exact) return { raw, field: exact };
 
   const parsed = parseColumnRef(raw);
@@ -557,14 +557,14 @@ function resolveSource(raw: string, schema: SchemaSummary): ResolvedSource | Exp
       return {
         code: 'ambiguous-field',
         detail: `"${raw}" matches ${matches.length} fields in schema`,
-        candidates: matches.map((f) => f.column_ref),
-        fix: 'Pass a fully qualified column_ref or resolve the field before applying the template.',
+        candidates: matches.map((f) => f.columnRef),
+        fix: 'Pass a fully qualified columnRef or resolve the field before applying the template.',
       };
     }
     return {
       code: 'field-not-found',
       detail: `no schema field matches "${raw}"`,
-      fix: 'Use list-available-fields or resolve-field, then retry with a valid column_ref.',
+      fix: 'Use list-available-fields or resolve-field, then retry with a valid columnRef.',
     };
   }
 
@@ -576,8 +576,8 @@ function resolveSource(raw: string, schema: SchemaSummary): ResolvedSource | Exp
     return {
       code: 'ambiguous-field',
       detail: `"${raw}" matches ${named.length} fields in schema`,
-      candidates: named.map((f) => f.column_ref),
-      fix: 'Pass an exact column_ref instead of a bare field name.',
+      candidates: named.map((f) => f.columnRef),
+      fix: 'Pass an exact columnRef instead of a bare field name.',
     };
   }
 
@@ -665,7 +665,7 @@ function consumedFieldRefsFor(
   const seen = new Set<string>();
   for (const slot of manifest.slots) {
     if (!slot.bindable) continue;
-    const ref = fieldBySlot.get(slot.slot_id)?.column_ref;
+    const ref = fieldBySlot.get(slot.slot_id)?.columnRef;
     if (!ref || seen.has(ref)) continue;
     seen.add(ref);
     refs.push(ref);
@@ -680,7 +680,7 @@ function rawDatasourceFor(fieldBySlot: Map<string, SchemaField>, fallback: strin
 function blockerToFixError(b: Blocker): ExplicitBindError {
   return {
     code: String(b.code),
-    slot_id: b.slot_id,
+    slotId: b.slotId,
     detail: b.detail,
     candidates: b.candidates,
     fix: fixForBlocker(b),
@@ -692,13 +692,13 @@ function fixForBlocker(b: Blocker): string {
     case 'field-not-found':
       return 'Choose a candidate from list-available-fields or resolve the field, then retry.';
     case 'ambiguous-field':
-      return 'Disambiguate with resolve-field and retry with an exact column_ref.';
+      return 'Disambiguate with resolve-field and retry with an exact columnRef.';
     case 'missing-required-slot':
       return 'Provide a compatible field for this required manifest slot.';
     case 'kind-mismatch':
       return 'Bind a field whose role/type/datatype matches the manifest slot kind.';
     case 'duplicate-slot-binding':
-      return 'Keep exactly one binding per slot_id; remove the repeated binding and retry.';
+      return 'Keep exactly one binding per slotId; remove the repeated binding and retry.';
     case 'derivation-illegal':
       return 'Drop the illegal derivation override or bind a field whose datatype supports it.';
     case 'aggregation-level-mismatch':

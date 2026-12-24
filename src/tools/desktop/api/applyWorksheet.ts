@@ -47,7 +47,7 @@ import { ArgsValidationError, McpToolError } from '../../../errors/mcpToolError.
 import { DesktopMcpServer } from '../../../server.desktop.js';
 import { resolveWorksheetSimpleId } from '../authoring/fields/worksheetCache.js';
 import { clearStickyWorksheetFile } from '../authoring/fields/worksheetEditBuffer.js';
-import { artifactFileParam, artifactNameParam, sessionParam } from '../params.js';
+import { artifactFileParam, objectIdParam, sessionParam } from '../params.js';
 import {
   doneNextAction,
   jsonToolResult,
@@ -66,9 +66,9 @@ import {
 } from './applyWorksheetArtifact.js';
 
 const templatePlanSchema = z.object({
-  templateName: z.string().trim().min(1).max(128).describe('Template ID.'),
+  templateName: z.string().trim().min(1).max(128).describe('Listed template name.'),
   title: z.string().trim().min(1).max(255).describe('Worksheet name.'),
-  datasource: z.string().trim().min(1).max(255).describe('Datasource name.'),
+  datasourceId: objectIdParam('datasource').trim().min(1).max(255),
   fieldMapping: z
     .record(z.string().trim().min(1).max(128), z.string().trim().min(1).max(255))
     .describe('Slot ID to exact live field ref.'),
@@ -88,9 +88,7 @@ const paramsSchema = {
     .optional()
     .describe('Artifact ID; omit with plan/file.'),
   templatePlan: templatePlanSchema.optional().describe('Exact binding to build and apply.'),
-  worksheetName: artifactNameParam('worksheet', { min: 1, max: 255 })
-    .optional()
-    .describe('Target id/name or plan/artifact title.'),
+  worksheetId: objectIdParam('worksheet', { min: 1, max: 255 }).optional(),
   worksheetFile: artifactFileParam('worksheet', { max: 4096 })
     .optional()
     .describe('Cached-file path.'),
@@ -101,14 +99,16 @@ const title = 'Updating worksheet';
 type ApplyWorksheetResult =
   | {
       message: string;
-      title: string;
+      worksheetName: string;
+      worksheetId?: string;
       applied: true;
       retrySafe: false;
       verification: ReadbackVerificationResult;
     }
   | {
       artifactId?: string;
-      title: string;
+      worksheetName: string;
+      worksheetId?: string;
       applied: true;
       retrySafe: false;
       verification: ReadbackVerificationResult;
@@ -138,35 +138,23 @@ export const getApplyWorksheetTool = (
       idempotentHint: false,
     },
     callback: async (
-      { session, artifactId, templatePlan, worksheetName, worksheetFile },
+      { session, artifactId, templatePlan, worksheetId, worksheetFile },
       extra,
     ): Promise<CallToolResult> => {
       return await applyWorksheetTool.logAndExecute({
         extra,
-        args: { session, artifactId, templatePlan, worksheetName, worksheetFile },
+        args: { session, artifactId, templatePlan, worksheetId, worksheetFile },
         callback: async (): Promise<
           Result<StructuredResult<ApplyWorksheetResult>, McpToolError>
         > => {
-          const cachedModeSelected =
-            worksheetFile !== undefined ||
-            (artifactId === undefined && templatePlan === undefined && worksheetName !== undefined);
+          const cachedModeSelected = worksheetFile !== undefined || worksheetId !== undefined;
           const modeCount =
             Number(artifactId !== undefined) +
             Number(templatePlan !== undefined) +
             Number(cachedModeSelected);
           if (modeCount !== 1) {
             return new ArgsValidationError(
-              'Provide exactly one apply mode: artifactId, templatePlan, or worksheetFile (worksheetName optional).',
-            ).toErr();
-          }
-
-          if (
-            templatePlan !== undefined &&
-            worksheetName !== undefined &&
-            worksheetName !== templatePlan.title
-          ) {
-            return new ArgsValidationError(
-              `worksheetName "${worksheetName}" must match templatePlan.title "${templatePlan.title}".`,
+              'Provide exactly one apply mode: artifactId, templatePlan, or worksheetFile (with optional worksheetId).',
             ).toErr();
           }
 
@@ -177,12 +165,6 @@ export const getApplyWorksheetTool = (
             const reservation = artifactStore.reserve(artifactId, resolvedSession);
             if (!reservation.ok) {
               return templateArtifactUnavailableError(artifactId, reservation.reason).toErr();
-            }
-            if (worksheetName !== undefined && worksheetName !== reservation.artifact.title) {
-              artifactStore.release(reservation.lease);
-              return new ArgsValidationError(
-                `worksheetName "${worksheetName}" must match artifact title "${reservation.artifact.title}".`,
-              ).toErr();
             }
             try {
               const executor = await extra.getExecutor(resolvedSession);
@@ -200,16 +182,16 @@ export const getApplyWorksheetTool = (
                 reservation,
               });
 
+              const appliedArtifactWorksheetId =
+                outcome.state === 'applied'
+                  ? await resolveWorksheetSimpleId({
+                      worksheetRef: reservation.artifact.title,
+                      resolvedSession,
+                      extra,
+                    })
+                  : undefined;
               if (outcome.state !== 'failed') {
-                const artifactBufferId =
-                  existingArtifactBufferId ??
-                  (outcome.state === 'applied'
-                    ? await resolveWorksheetSimpleId({
-                        worksheetRef: reservation.artifact.title,
-                        resolvedSession,
-                        extra,
-                      })
-                    : undefined);
+                const artifactBufferId = existingArtifactBufferId ?? appliedArtifactWorksheetId;
                 if (artifactBufferId) {
                   clearStickyWorksheetFile({
                     session: resolvedSession,
@@ -229,7 +211,10 @@ export const getApplyWorksheetTool = (
                 withNextAction(
                   {
                     artifactId: outcome.receipt.artifactId,
-                    title: outcome.receipt.title,
+                    worksheetName: outcome.receipt.title,
+                    ...(appliedArtifactWorksheetId
+                      ? { worksheetId: appliedArtifactWorksheetId }
+                      : {}),
                     applied: true as const,
                     retrySafe: false as const,
                     verification,
@@ -308,16 +293,17 @@ export const getApplyWorksheetTool = (
               signal: extra.signal,
             });
 
+            const appliedTemplatePlanWorksheetId =
+              outcome.state === 'applied'
+                ? await resolveWorksheetSimpleId({
+                    worksheetRef: built.value.artifact.title,
+                    resolvedSession,
+                    extra,
+                  })
+                : undefined;
             if (outcome.state !== 'failed') {
               const templatePlanBufferId =
-                existingTemplatePlanBufferId ??
-                (outcome.state === 'applied'
-                  ? await resolveWorksheetSimpleId({
-                      worksheetRef: built.value.artifact.title,
-                      resolvedSession,
-                      extra,
-                    })
-                  : undefined);
+                existingTemplatePlanBufferId ?? appliedTemplatePlanWorksheetId;
               if (templatePlanBufferId) {
                 clearStickyWorksheetFile({
                   session: resolvedSession,
@@ -332,7 +318,10 @@ export const getApplyWorksheetTool = (
             return Ok(
               withNextAction(
                 {
-                  title: outcome.receipt.title,
+                  worksheetName: outcome.receipt.title,
+                  ...(appliedTemplatePlanWorksheetId
+                    ? { worksheetId: appliedTemplatePlanWorksheetId }
+                    : {}),
                   applied: true as const,
                   retrySafe: false as const,
                   verification,
@@ -379,7 +368,7 @@ export const getApplyWorksheetTool = (
           }
           const { xml: worksheetXml, resolvedSession, sourceHash } = preamble.value;
 
-          const canonical = resolveCanonicalWorksheetName(worksheetName, worksheetXml);
+          const canonical = resolveCanonicalWorksheetName(worksheetId, worksheetXml);
           if (canonical.isErr()) {
             return new WorksheetXmlLoadFailedError(canonical.error).toErr();
           }
@@ -405,7 +394,7 @@ export const getApplyWorksheetTool = (
             executor,
             signal: extra.signal,
             // apply-worksheet updates an existing worksheet in place via the per-sheet `/document`
-            // route; a name that does not resolve surfaces as an error rather than creating a sheet
+            // route; a worksheet that does not resolve surfaces as an error rather than creating a sheet
             // through the whole-workbook path (build-worksheets-from-templates owns net-new creation).
             requireExistingSheet: true,
             expectedSourceHash: sourceHash,
@@ -475,7 +464,7 @@ export const getApplyWorksheetTool = (
             ? (result.value.appliedName ?? canonicalWorksheetName)
             : canonicalWorksheetName;
 
-          // The edits just landed — close the buffer so a later name-only call starts from a
+          // The edits just landed — close the buffer so a later worksheetId-only call starts from a
           // fresh live read. Resolve the id from the live name, not the fragment: a cached
           // fragment may carry no <simple-id>, and keying the clear on that would skip it.
           const appliedBufferId = await resolveWorksheetSimpleId({
@@ -498,7 +487,8 @@ export const getApplyWorksheetTool = (
                   readback?.status === 'failed'
                     ? `${staleLead}Desktop applied the worksheet update for "${appliedWorksheetName}", but verification found invalid or dropped worksheet state. Diagnose the verification findings; do not retry automatically.${readbackWarning}${colorNote}${hostVerification}`
                     : `${staleLead}Successfully applied worksheet update for "${appliedWorksheetName}". The worksheet has been updated.${readbackWarning}${colorNote}${hostVerification}`,
-                title: appliedWorksheetName,
+                worksheetName: appliedWorksheetName,
+                ...(appliedBufferId ? { worksheetId: appliedBufferId } : {}),
                 applied: true as const,
                 retrySafe: false as const,
                 verification: readback ?? {

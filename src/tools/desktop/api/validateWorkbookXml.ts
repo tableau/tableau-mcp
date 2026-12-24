@@ -10,7 +10,7 @@ import { DesktopMcpServer } from '../../../server.desktop.js';
 import { DesktopTool } from '../tool.js';
 
 const paramsSchema = {
-  session: z.string().optional().describe('Session ID; optional if pinned or unique.'),
+  session: z.string().optional().describe('Session ID; omit if pinned or unique.'),
   xml: z.string().describe(''),
 };
 

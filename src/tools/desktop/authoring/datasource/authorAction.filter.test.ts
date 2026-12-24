@@ -5,6 +5,7 @@ import {
   DATASOURCE_CAPTION,
   DATASOURCE_NAME,
   getToolResult,
+  sheetId,
   withActions,
 } from './authorActionTestFixtures.js';
 
@@ -42,7 +43,7 @@ const FILTER_DS_CAPTION = DATASOURCE_CAPTION;
 // The success-hint warning for a worksheet-only source whose sheets share a dashboard.
 const STANDALONE_SOURCE_MARKER = "won't run this action";
 const standaloneSourceWarning = (dashboard: string): string =>
-  `. Clicks on dashboard '${dashboard}' won't run this action because its source is the standalone sheet 'Profit'. To run it from '${dashboard}', resend the full action with sourceDashboard '${dashboard}'.`;
+  `. Clicks on dashboard '${dashboard}' (${sheetId(dashboard)}) won't run this action because its source is the standalone sheet 'Profit'. To run it from '${dashboard}' (${sheetId(dashboard)}), resend the full action with its id as sourceDashboardId.`;
 const receiptHint = (result: Awaited<ReturnType<typeof getToolResult>>['result']): string => {
   invariant(result.content[0].type === 'text');
   return JSON.parse(result.content[0].text).hint;
@@ -75,8 +76,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Filter to Details',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: WORKSHEETS_ONLY,
       readbackXml: withActions(WORKSHEETS_ONLY, expectedAction),
@@ -87,8 +88,9 @@ describe('authorActionTool (filter mode)', () => {
     const parsed = JSON.parse(result.content[0].text);
     expect(parsed.mode).toBe('filter');
     expect(parsed.actionName).toBe('[Action1]');
-    expect(parsed.target).toBe('Details');
-    expect(parsed.targetSheet).toBe('Details');
+    expect(parsed).not.toHaveProperty('target');
+    expect(parsed.targetSheetId).toBe(sheetId('Details'));
+    expect(parsed.targetSheetName).toBe('Details');
 
     const loaded = appliedDocumentXml(applyWorkbookDocument);
     expect(loaded).toContain(expectedAction);
@@ -120,8 +122,8 @@ describe('authorActionTool (filter mode)', () => {
         args: {
           mode: 'filter',
           caption: 'Cross Filter',
-          sourceWorksheet: 'Profit',
-          targetSheet: 'Details',
+          sourceWorksheetId: sheetId('Profit'),
+          targetSheetId: sheetId('Details'),
           clearSelection,
         },
         initialXml: WORKSHEETS_ONLY,
@@ -153,8 +155,8 @@ describe('authorActionTool (filter mode)', () => {
         args: {
           mode: 'filter',
           caption: 'Cross Filter',
-          sourceWorksheet: 'Profit',
-          targetSheet: 'Details',
+          sourceWorksheetId: sheetId('Profit'),
+          targetSheetId: sheetId('Details'),
           activation,
         },
         initialXml: WORKSHEETS_ONLY,
@@ -184,10 +186,10 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Cross Filter',
-        sourceDashboard: 'Overview',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Overview',
-        excludeTargetSheets: ['Profit'],
+        sourceDashboardId: sheetId('Overview'),
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Overview'),
+        excludeTargetSheetIds: [sheetId('Profit')],
         clearSelection: 'exclude-all',
         singleSelect: true,
       },
@@ -214,8 +216,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Cross Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         singleSelect: false,
       },
       initialXml: WORKSHEETS_ONLY,
@@ -249,8 +251,8 @@ describe('authorActionTool (filter mode)', () => {
         args: {
           mode: 'filter',
           caption: 'Filter Selected',
-          sourceWorksheet: 'Profit',
-          targetSheet: 'Details',
+          sourceWorksheetId: sheetId('Profit'),
+          targetSheetId: sheetId('Details'),
           filterFields: ['Category', 'Sub-Category'],
         },
         initialXml:
@@ -299,8 +301,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Filter Selected',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         filterFields: ['Category', 'Sub-Category'],
       },
       initialXml: workbook,
@@ -331,8 +333,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Filter Selected',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         filterFields: ['Category', 'Sub-Category'],
       },
       initialXml: WORKSHEETS_WITH_FILTER_FIELDS,
@@ -362,8 +364,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Filter Selected',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         filterFields: ['Category', 'Sub-Category'],
       },
       initialXml: WORKSHEETS_WITH_FILTER_FIELDS,
@@ -385,8 +387,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Bad Field',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         filterFields: ['Nonexistent'],
       },
       initialXml: WORKSHEETS_WITH_FILTER_FIELDS,
@@ -426,8 +428,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Special Characters Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         filterFields: ['Special Characters Field'],
       },
       initialXml,
@@ -454,10 +456,10 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Dash Filter',
-        sourceWorksheet: 'Profit',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Overview',
-        excludeTargetSheets: ['Profit'],
+        sourceWorksheetId: sheetId('Profit'),
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Overview'),
+        excludeTargetSheetIds: [sheetId('Profit')],
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
       readbackXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, expectedAction),
@@ -472,9 +474,9 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'No Zones Exclude',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Overview',
-        excludeTargetSheets: ['Profit'],
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Overview'),
+        excludeTargetSheetIds: [sheetId('Profit')],
       },
       initialXml: DASHBOARD_WITHOUT_ZONES,
     });
@@ -500,8 +502,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'External',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Overview',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Overview'),
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
       readbackXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, expectedAction),
@@ -528,8 +530,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Cross Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
       readbackXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, expectedAction),
@@ -538,8 +540,8 @@ describe('authorActionTool (filter mode)', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const parsed = JSON.parse(result.content[0].text);
-    expect(parsed.target).toBe('Details');
-    expect(parsed.targetSheet).toBe('Details');
+    expect(parsed).not.toHaveProperty('target');
+    expect(parsed.targetSheetName).toBe('Details');
     expect(parsed.hint).toContain("drive the filter. Clicks on dashboard 'Overview'");
     expect(parsed.hint.endsWith(`drive the filter${standaloneSourceWarning('Overview')}`)).toBe(
       true,
@@ -568,8 +570,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Cross Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: workbook,
       readbackXml: withActions(workbook, expectedAction),
@@ -578,7 +580,7 @@ describe('authorActionTool (filter mode)', () => {
     expect(result.isError).toBe(false);
     const hint = receiptHint(result);
     expect(hint).toContain(
-      "drive the filter. Clicks on dashboards 'Overview', 'Summary' won't run this action because its source is the standalone sheet 'Profit'. To run it from one, resend the full action with that dashboard as sourceDashboard.",
+      "drive the filter. Clicks on dashboards 'Overview' (id-overview), 'Summary' (id-summary) won't run this action because its source is the standalone sheet 'Profit'. To run it from one, resend the full action with that dashboard's id as sourceDashboardId.",
     );
     expect(hint).not.toContain('Details Only');
   });
@@ -601,8 +603,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Cross Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: workbook,
       readbackXml: withActions(workbook, expectedAction),
@@ -611,7 +613,7 @@ describe('authorActionTool (filter mode)', () => {
     expect(result.isError).toBe(false);
     const hint = receiptHint(result);
     expect(hint).toContain(
-      ". Clicks on dashboards 'D1', 'D2', 'D3' and 2 more won't run this action because its source is the standalone sheet 'Profit'.",
+      ". Clicks on dashboards 'D1' (id-d1), 'D2' (id-d2), 'D3' (id-d3) and 2 more won't run this action because its source is the standalone sheet 'Profit'.",
     );
     expect(hint).not.toContain("'D4'");
   });
@@ -639,8 +641,8 @@ describe('authorActionTool (filter mode)', () => {
         actionName: '[Action7]',
         mode: 'filter',
         caption: 'Cross Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, original),
       readbackXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, edited),
@@ -664,8 +666,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Cross Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: STORY_WITH_BOTH_SHEETS,
       readbackXml: withActions(STORY_WITH_BOTH_SHEETS, expectedAction),
@@ -685,8 +687,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'highlight',
         caption: 'Highlight Details',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
       readbackXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, expectedAction),
@@ -713,8 +715,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Self Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Profit'),
         filterFields: ['Category', 'Sub-Category'],
       },
       initialXml: DASHBOARD_WITH_FILTER_FIELDS,
@@ -724,8 +726,8 @@ describe('authorActionTool (filter mode)', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const parsed = JSON.parse(result.content[0].text);
-    expect(parsed.target).toBe('Profit');
-    expect(parsed.targetSheet).toBe('Profit');
+    expect(parsed).not.toHaveProperty('target');
+    expect(parsed.targetSheetName).toBe('Profit');
     expect(parsed.hint).not.toContain(STANDALONE_SOURCE_MARKER);
     const loaded = appliedDocumentXml(applyWorkbookDocument);
     expect(loaded).toContain(expectedAction);
@@ -750,9 +752,9 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Category Filter',
-        sourceWorksheet: '',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Overview',
+        sourceWorksheetId: '',
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Overview'),
         filterFields: ['Category'],
       },
       initialXml: DASHBOARD_WITH_FILTER_FIELDS,
@@ -786,11 +788,11 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Region Cross Filter',
-        sourceWorksheet: 'Profit',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Overview',
+        sourceWorksheetId: sheetId('Profit'),
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Overview'),
         filterFields: ['Category', 'Sub-Category'],
-        excludeTargetSheets: ['Profit'],
+        excludeTargetSheetIds: [sheetId('Profit')],
         clearSelection: 'exclude-all',
       },
       initialXml: DASHBOARD_WITH_FILTER_FIELDS,
@@ -822,8 +824,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Dash Cross Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Overview',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Overview'),
         filterFields: ['Category', 'Sub-Category'],
       },
       initialXml: DASHBOARD_WITH_FILTER_FIELDS,
@@ -839,7 +841,7 @@ describe('authorActionTool (filter mode)', () => {
     expect(loaded).not.toContain('special-fields');
   });
 
-  it('honors a worksheet target even when sourceDashboard names the source dashboard', async () => {
+  it('honors a worksheet target even when sourceDashboardId names the source dashboard', async () => {
     const expectedAction =
       "<action caption='Scoped Source' name='[Action1]'>" +
       "<activation type='on-select' />" +
@@ -852,9 +854,9 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Scoped Source',
-        sourceWorksheet: 'Profit',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
       readbackXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, expectedAction),
@@ -862,7 +864,7 @@ describe('authorActionTool (filter mode)', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).target).toBe('Details');
+    expect(JSON.parse(result.content[0].text).targetSheetName).toBe('Details');
     expect(receiptHint(result)).not.toContain(STANDALONE_SOURCE_MARKER);
     expect(appliedDocumentXml(applyWorkbookDocument)).toContain(expectedAction);
   });
@@ -880,8 +882,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Plain Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: DASHBOARD_WITH_TARGET_SHEET_ONLY,
       readbackXml: withActions(DASHBOARD_WITH_TARGET_SHEET_ONLY, expectedAction),
@@ -889,7 +891,7 @@ describe('authorActionTool (filter mode)', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).target).toBe('Details');
+    expect(JSON.parse(result.content[0].text).targetSheetName).toBe('Details');
     expect(receiptHint(result)).not.toContain(STANDALONE_SOURCE_MARKER);
     expect(appliedDocumentXml(applyWorkbookDocument)).toContain(expectedAction);
   });
@@ -916,8 +918,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Cross Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml,
       readbackXml: withActions(WORKSHEETS_ONLY, added + existing),
@@ -958,8 +960,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Specific Cross Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         filterFields: ['Category'],
       },
       initialXml,
@@ -986,19 +988,19 @@ describe('authorActionTool (filter mode)', () => {
     expect(depsAt).toBeLessThan(paramAt);
   });
 
-  it('requires targetSheet in filter mode', async () => {
+  it('requires targetSheetId in filter mode', async () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         mode: 'filter',
         caption: 'No Target',
-        sourceWorksheet: 'Profit',
+        sourceWorksheetId: sheetId('Profit'),
       },
       initialXml: WORKSHEETS_ONLY,
     });
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('targetSheet is required in filter mode');
+    expect(result.content[0].text).toContain('targetSheetId is required in filter mode');
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
@@ -1007,8 +1009,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Mixed',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         targetParameter: '[Parameters].[Parameter 1]',
       },
       initialXml: WORKSHEETS_ONLY,
@@ -1020,9 +1022,9 @@ describe('authorActionTool (filter mode)', () => {
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('treats an omitted sourceWorksheet like an empty one for a dashboard-only create', async () => {
+  it('treats an omitted sourceWorksheetId like an empty one for a dashboard-only create', async () => {
     const run = async (
-      sourceWorksheet: string | undefined,
+      sourceWorksheetId: string | undefined,
     ): Promise<{
       result: Awaited<ReturnType<typeof getToolResult>>['result'];
       applied: string;
@@ -1030,9 +1032,9 @@ describe('authorActionTool (filter mode)', () => {
       const args = {
         mode: 'filter',
         caption: 'Dash Only',
-        sourceWorksheet,
-        sourceDashboard: 'Overview',
-        targetSheet: 'Details',
+        sourceWorksheetId,
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Details'),
       } as const;
       // The first pass captures the applied document; the second feeds it back as the readback.
       const probe = await getToolResult({ args, initialXml: DASHBOARD_WITH_BOTH_SHEETS });
@@ -1053,13 +1055,13 @@ describe('authorActionTool (filter mode)', () => {
     expect(omitted.applied).toContain("<source type='sheet' dashboard='Overview' />");
   });
 
-  it('rejects a create with neither sourceWorksheet nor sourceDashboard', async () => {
+  it('rejects a create with neither sourceWorksheetId nor sourceDashboardId', async () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         mode: 'filter',
         caption: 'No Source',
-        sourceWorksheet: undefined,
-        targetSheet: 'Details',
+        sourceWorksheetId: undefined,
+        targetSheetId: sheetId('Details'),
       },
       initialXml: WORKSHEETS_ONLY,
     });
@@ -1070,7 +1072,7 @@ describe('authorActionTool (filter mode)', () => {
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('refuses an edit that omits sourceWorksheet even with sourceDashboard set', async () => {
+  it('refuses an edit that omits sourceWorksheetId even with sourceDashboardId set', async () => {
     const existingAction =
       "<action caption='Dash Only' name='[Action1]'>" +
       "<activation type='on-select' />" +
@@ -1085,9 +1087,9 @@ describe('authorActionTool (filter mode)', () => {
         actionName: '[Action1]',
         mode: 'filter',
         caption: 'Dash Only',
-        sourceWorksheet: undefined,
-        sourceDashboard: 'Overview',
-        targetSheet: 'Details',
+        sourceWorksheetId: undefined,
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, existingAction),
     });
@@ -1095,7 +1097,7 @@ describe('authorActionTool (filter mode)', () => {
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toContain(
-      "pass sourceWorksheet, or '' for a dashboard-only url, filter, or highlight source",
+      "pass sourceWorksheetId, or '' for a dashboard-only url, filter, or highlight source",
     );
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
@@ -1105,8 +1107,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'No Source',
-        sourceWorksheet: '',
-        targetSheet: 'Details',
+        sourceWorksheetId: '',
+        targetSheetId: sheetId('Details'),
       },
       initialXml: WORKSHEETS_ONLY,
     });
@@ -1117,13 +1119,13 @@ describe('authorActionTool (filter mode)', () => {
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('rejects a targetSheet that is not a real sheet or dashboard', async () => {
+  it('rejects a targetSheetId that is not a real sheet or dashboard', async () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         mode: 'filter',
         caption: 'Typo Target',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Detials',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Detials'),
       },
       initialXml: WORKSHEETS_ONLY,
     });
@@ -1140,15 +1142,17 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Typo Source',
-        sourceWorksheet: 'Proft',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Proft'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: WORKSHEETS_ONLY,
     });
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('sourceWorksheet "Proft" was not found');
+    expect(result.content[0].text).toContain(
+      `sourceWorksheetId "${sheetId('Proft')}" was not found`,
+    );
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
@@ -1157,16 +1161,18 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Typo Source Dashboard',
-        sourceWorksheet: '',
-        sourceDashboard: 'Overvew',
-        targetSheet: 'Details',
+        sourceWorksheetId: '',
+        sourceDashboardId: sheetId('Overvew'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
     });
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('sourceDashboard "Overvew" was not found');
+    expect(result.content[0].text).toContain(
+      `sourceDashboardId "${sheetId('Overvew')}" was not found`,
+    );
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
@@ -1175,9 +1181,9 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Unrelated Pair',
-        sourceWorksheet: 'Profit',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: DASHBOARD_WITH_TARGET_SHEET_ONLY,
     });
@@ -1194,9 +1200,9 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Unverifiable Source',
-        sourceWorksheet: 'Profit',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: DASHBOARD_WITHOUT_ZONES,
     });
@@ -1204,7 +1210,7 @@ describe('authorActionTool (filter mode)', () => {
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
     expect(result.content[0].text).toContain(
-      'sourceDashboard "Overview" has no zones but sourceWorksheet "Profit" was passed.',
+      'dashboard "Overview" has no zones but worksheet "Profit" was passed as sourceWorksheetId.',
     );
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
@@ -1220,8 +1226,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Filter to Details',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: WORKSHEETS_ONLY,
       readbackXml: withActions(WORKSHEETS_ONLY, incompleteAction),
@@ -1247,8 +1253,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Filter Selected',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         filterFields: ['Category', 'Sub-Category'],
       },
       initialXml: WORKSHEETS_WITH_FILTER_FIELDS,
@@ -1274,9 +1280,9 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Scoped',
-        sourceWorksheet: 'Profit',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
       readbackXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, scopeDropped),
@@ -1301,8 +1307,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Hover Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         activation: 'on-hover',
       },
       initialXml: WORKSHEETS_ONLY,
@@ -1328,8 +1334,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Clear Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         clearSelection: 'exclude-all',
       },
       initialXml: WORKSHEETS_ONLY,
@@ -1355,10 +1361,10 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Excluded',
-        sourceWorksheet: 'Profit',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Overview',
-        excludeTargetSheets: ['Profit'],
+        sourceWorksheetId: sheetId('Profit'),
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Overview'),
+        excludeTargetSheetIds: [sheetId('Profit')],
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
       readbackXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, excludeDropped),
@@ -1385,10 +1391,10 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Source Excludes',
-        sourceWorksheet: '',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Details',
-        excludeSourceSheets: ['Details'],
+        sourceWorksheetId: '',
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Details'),
+        excludeSourceSheetIds: [sheetId('Details')],
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
       readbackXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, expectedAction),
@@ -1397,7 +1403,8 @@ describe('authorActionTool (filter mode)', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const parsed = JSON.parse(result.content[0].text);
-    expect(parsed.excludeSourceSheets).toEqual(['Details']);
+    expect(parsed.excludeSourceSheetIds).toEqual([sheetId('Details')]);
+    expect(parsed.excludeSourceSheetNames).toEqual(['Details']);
     expect(appliedDocumentXml(applyWorkbookDocument)).toContain(expectedAction);
   });
 
@@ -1420,11 +1427,11 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Filter by Category',
-        sourceWorksheet: '',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Overview',
-        excludeSourceSheets: ['Details'],
-        excludeTargetSheets: ['Profit'],
+        sourceWorksheetId: '',
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Overview'),
+        excludeSourceSheetIds: [sheetId('Details')],
+        excludeTargetSheetIds: [sheetId('Profit')],
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
       readbackXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, expectedAction),
@@ -1433,8 +1440,10 @@ describe('authorActionTool (filter mode)', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     const parsed = JSON.parse(result.content[0].text);
-    expect(parsed.excludeSourceSheets).toEqual(['Details']);
-    expect(parsed.excludeTargetSheets).toEqual(['Profit']);
+    expect(parsed.excludeSourceSheetIds).toEqual([sheetId('Details')]);
+    expect(parsed.excludeSourceSheetNames).toEqual(['Details']);
+    expect(parsed.excludeTargetSheetIds).toEqual([sheetId('Profit')]);
+    expect(parsed.excludeTargetSheetNames).toEqual(['Profit']);
     expect(appliedDocumentXml(applyWorkbookDocument)).toContain(expectedAction);
   });
 
@@ -1458,10 +1467,10 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Reordered Excludes',
-        sourceWorksheet: '',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Overview',
-        excludeTargetSheets: ['Profit', 'Details'],
+        sourceWorksheetId: '',
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Overview'),
+        excludeTargetSheetIds: [sheetId('Profit'), sheetId('Details')],
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
       readbackXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, reorderedReadback),
@@ -1484,10 +1493,10 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Source Excludes',
-        sourceWorksheet: '',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Details',
-        excludeSourceSheets: ['Details'],
+        sourceWorksheetId: '',
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Details'),
+        excludeSourceSheetIds: [sheetId('Details')],
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
       readbackXml: withActions(DASHBOARD_WITH_BOTH_SHEETS, sourceExcludeDropped),
@@ -1499,33 +1508,33 @@ describe('authorActionTool (filter mode)', () => {
     expect(applyWorkbookDocument).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects excludeSourceSheets when a worksheet source is present in filter mode', async () => {
+  it('rejects excludeSourceSheetIds when a worksheet source is present in filter mode', async () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         mode: 'filter',
         caption: 'Bad Source Exclude',
-        sourceWorksheet: 'Profit',
-        sourceDashboard: 'Overview',
-        targetSheet: 'Details',
-        excludeSourceSheets: ['Details'],
+        sourceWorksheetId: sheetId('Profit'),
+        sourceDashboardId: sheetId('Overview'),
+        targetSheetId: sheetId('Details'),
+        excludeSourceSheetIds: [sheetId('Details')],
       },
       initialXml: DASHBOARD_WITH_BOTH_SHEETS,
     });
 
     expect(result.isError).toBe(true);
     invariant(result.content[0].type === 'text');
-    expect(result.content[0].text).toContain('excludeSourceSheets is only allowed');
+    expect(result.content[0].text).toContain('excludeSourceSheetIds is only allowed');
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('rejects an excludeTargetSheets entry that is not on the target dashboard', async () => {
+  it('rejects an excludeTargetSheetIds entry that is not on the target dashboard', async () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         mode: 'filter',
         caption: 'Bad Target Exclude',
-        sourceWorksheet: 'Details',
-        targetSheet: 'Overview',
-        excludeTargetSheets: ['Profit'],
+        sourceWorksheetId: sheetId('Details'),
+        targetSheetId: sheetId('Overview'),
+        excludeTargetSheetIds: [sheetId('Profit')],
       },
       initialXml: DASHBOARD_WITH_TARGET_SHEET_ONLY,
     });
@@ -1541,14 +1550,14 @@ describe('authorActionTool (filter mode)', () => {
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
-  it('rejects excludeTargetSheets when the target is a worksheet, not a dashboard', async () => {
+  it('rejects excludeTargetSheetIds when the target is a worksheet, not a dashboard', async () => {
     const { result, applyWorkbookDocument } = await getToolResult({
       args: {
         mode: 'filter',
         caption: 'Worksheet Target Exclude',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
-        excludeTargetSheets: ['Profit'],
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
+        excludeTargetSheetIds: [sheetId('Profit')],
       },
       initialXml: WORKSHEETS_ONLY,
     });
@@ -1574,8 +1583,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Single Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         singleSelect: true,
       },
       initialXml: WORKSHEETS_ONLY,
@@ -1601,8 +1610,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'New Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: withActions(WORKSHEETS_ONLY, existing),
     });
@@ -1641,8 +1650,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'Sub-Category Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         filterFields: ['Sub-Category'],
       },
       initialXml,
@@ -1674,8 +1683,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'New Category Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         filterFields: ['Category'],
       },
       initialXml: withActions(WORKSHEETS_WITH_FILTER_FIELDS, existing),
@@ -1700,8 +1709,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'New Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
       },
       initialXml: withActions(WORKSHEETS_ONLY, existing),
     });
@@ -1734,8 +1743,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'New Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         activation: 'on-hover',
       },
       initialXml,
@@ -1771,8 +1780,8 @@ describe('authorActionTool (filter mode)', () => {
       args: {
         mode: 'filter',
         caption: 'New Filter',
-        sourceWorksheet: 'Profit',
-        targetSheet: 'Details',
+        sourceWorksheetId: sheetId('Profit'),
+        targetSheetId: sheetId('Details'),
         clearSelection: 'exclude-all',
       },
       initialXml,
@@ -1794,7 +1803,7 @@ describe('authorActionTool (filter mode)', () => {
     ],
   ] as const)(
     'pins the click-to-filter offer action (%s)',
-    async (_label, excludeSourceSheets, sourceXml) => {
+    async (_label, excludeSourceSheetIds, sourceXml) => {
       const workbook = buildWorkbookXml({
         worksheets: ['KPI Sales', 'Profit', 'Details'],
         dashboards: [{ name: 'Overview', zones: ['KPI Sales', 'Profit', 'Details'] }],
@@ -1811,11 +1820,11 @@ describe('authorActionTool (filter mode)', () => {
         args: {
           mode: 'filter',
           caption: 'Click to filter (Overview)',
-          sourceWorksheet: '',
-          sourceDashboard: 'Overview',
-          targetSheet: 'Overview',
+          sourceWorksheetId: '',
+          sourceDashboardId: sheetId('Overview'),
+          targetSheetId: sheetId('Overview'),
           clearSelection: 'show-all',
-          ...(excludeSourceSheets ? { excludeSourceSheets: [...excludeSourceSheets] } : {}),
+          ...(excludeSourceSheetIds ? { excludeSourceSheetIds: [...excludeSourceSheetIds] } : {}),
         },
         initialXml: workbook,
         readbackXml: withActions(workbook, expectedAction),

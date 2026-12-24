@@ -62,10 +62,11 @@ import {
 } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, UnknownError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 
 type RefineOperation =
-  'top_n' | 'sort_direction' | 'sort_by_field' | 'mark_type' | 'round_bar' | 'round_stacked_bar';
+  'topN' | 'sortDirection' | 'sortByField' | 'markType' | 'roundBar' | 'roundStackedBar';
 
 type ProgrammaticRoundedBarVerification = {
   helperFields: number;
@@ -77,6 +78,7 @@ type RefineWorksheetToolResult =
   | {
       refined: true;
       operation: RefineOperation;
+      worksheetId: string;
       worksheetName: string;
       message: string;
       applied?: true;
@@ -86,20 +88,23 @@ type RefineWorksheetToolResult =
   | {
       refined: false;
       operation: RefineOperation;
-      worksheetName: string;
+      worksheetId: string;
+      worksheetName?: string;
       reason: string;
       applied?: true;
       retrySafe?: false;
       verification?: ReadbackVerificationResult;
     };
 
+type RefineTarget = { worksheetId: string; worksheetName?: string };
+
 /** A hand-back-to-the-standard-path refusal — not an error, so isError stays false. */
 function refusal(
   operation: RefineOperation,
-  worksheetName: string,
+  target: RefineTarget,
   reason: string,
 ): Ok<RefineWorksheetToolResult> {
-  return new Ok({ refined: false, operation, worksheetName, reason });
+  return new Ok({ refined: false, operation, ...target, reason });
 }
 
 /** Compact one-line summary of the error-severity preflight issues (rule id + message). */
@@ -112,7 +117,7 @@ function formatValidationErrors(issues: ValidationIssue[]): string {
 
 function appliedButUnconfirmed(
   operation: RefineOperation,
-  worksheetName: string,
+  target: Required<RefineTarget>,
   reason: string,
   verification: ReadbackVerificationResult | undefined,
   confirmationStatus: 'failed' | 'skipped',
@@ -137,7 +142,7 @@ function appliedButUnconfirmed(
     retrySafe: false as const,
     stage: 'readback',
     operation,
-    worksheetName,
+    ...target,
     reason: readbackDiffers
       ? `${reason} The write landed but the readback differs from what was asked; do not automatically retry.`
       : `${reason} The write may have landed; do not automatically retry.`,
@@ -146,17 +151,10 @@ function appliedButUnconfirmed(
 }
 
 const paramsSchema = {
-  session: z.string().optional().describe('Session; omit if one.'),
-  worksheetName: z.string().min(1).describe('Sheet.'),
+  session: sessionParam(),
+  worksheetId: objectIdParam('worksheet', { min: 1 }),
   operation: z
-    .enum([
-      'top_n',
-      'sort_direction',
-      'sort_by_field',
-      'mark_type',
-      'round_bar',
-      'round_stacked_bar',
-    ])
+    .enum(['topN', 'sortDirection', 'sortByField', 'markType', 'roundBar', 'roundStackedBar'])
     .describe('Operation'),
   topN: z
     .object({
@@ -164,18 +162,18 @@ const paramsSchema = {
       end: z.enum(['top', 'bottom']).optional().describe('End; default top.'),
     })
     .optional()
-    .describe('top_n.'),
+    .describe('topN.'),
   sortDirection: z
     .object({
-      direction: z.enum(['ASC', 'DESC']).describe('ASC/DESC.'),
+      direction: z.enum(['asc', 'desc']).describe('asc/desc.'),
     })
     .optional()
-    .describe('sort_direction; numeric DESC=largest.'),
+    .describe('sortDirection; numeric desc=largest.'),
   targetField: z.string().min(1).optional().describe('Omit=innermost nested dim.'),
   sortByField: z.string().min(1).optional().describe('Sort measure.'),
-  direction: z.enum(['asc', 'desc']).optional().describe('sort_by_field; numeric desc=largest.'),
-  markType: z.enum(TABLEAU_MARK_TYPES).optional().describe('mark_type target.'),
-  preset: z.enum(['subtle']).optional().describe('round_bar|round_stacked_bar'),
+  direction: z.enum(['asc', 'desc']).optional().describe('sortByField; numeric desc=largest.'),
+  markType: z.enum(TABLEAU_MARK_TYPES).optional().describe('markType target.'),
+  preset: z.enum(['subtle']).optional().describe('roundBar|roundStackedBar'),
 };
 
 const title = 'Refining worksheet';
@@ -201,7 +199,7 @@ export const getRefineWorksheetTool = (
     callback: async (
       {
         session,
-        worksheetName,
+        worksheetId,
         operation,
         topN,
         sortDirection,
@@ -217,7 +215,7 @@ export const getRefineWorksheetTool = (
         extra,
         args: {
           session,
-          worksheetName,
+          worksheetId,
           operation,
           topN,
           sortDirection,
@@ -228,36 +226,33 @@ export const getRefineWorksheetTool = (
           preset,
         },
         callback: async () => {
-          if (!worksheetName || !worksheetName.trim()) {
-            return new ArgsValidationError('worksheetName is required.').toErr();
+          if (!worksheetId || !worksheetId.trim()) {
+            return new ArgsValidationError('worksheetId is required.').toErr();
           }
 
           // Per-operation required params — enforced here (not in the JSON Schema) so the
           // schema stays flat and host-portable, matching add-field's encodingType guard.
-          if (operation === 'top_n' && topN === undefined) {
-            return new ArgsValidationError('topN is required when operation=top_n.').toErr();
+          if (operation === 'topN' && topN === undefined) {
+            return new ArgsValidationError('topN is required when operation=topN.').toErr();
           }
-          if (operation === 'sort_direction' && sortDirection === undefined) {
+          if (operation === 'sortDirection' && sortDirection === undefined) {
             return new ArgsValidationError(
-              'sortDirection is required when operation=sort_direction.',
+              'sortDirection is required when operation=sortDirection.',
             ).toErr();
           }
-          if (operation === 'sort_by_field' && (!sortByField || !sortByField.trim())) {
+          if (operation === 'sortByField' && (!sortByField || !sortByField.trim())) {
             return new ArgsValidationError(
-              'sortByField is required when operation=sort_by_field.',
+              'sortByField is required when operation=sortByField.',
             ).toErr();
           }
-          if (operation === 'mark_type' && markType === undefined) {
-            return new ArgsValidationError(
-              'markType is required when operation=mark_type.',
-            ).toErr();
+          if (operation === 'markType' && markType === undefined) {
+            return new ArgsValidationError('markType is required when operation=markType.').toErr();
           }
-          const isRoundBarOperation =
-            operation === 'round_bar' || operation === 'round_stacked_bar';
+          const isRoundBarOperation = operation === 'roundBar' || operation === 'roundStackedBar';
           if (isRoundBarOperation && preset !== 'subtle') {
             return refusal(
               operation,
-              worksheetName,
+              { worksheetId },
               `${operation} requires preset=subtle; no worksheet change was sent.`,
             );
           }
@@ -270,7 +265,7 @@ export const getRefineWorksheetTool = (
 
           // 1. Initial fetch of the target worksheet.
           const fetched = await getWorksheetXml({
-            worksheetName,
+            worksheetName: worksheetId,
             executor,
             signal: extra.signal,
           });
@@ -289,21 +284,26 @@ export const getRefineWorksheetTool = (
           }
           const sourceXml = fetched.value.xml;
           const canonicalWorksheetName = fetched.value.name;
+          const sourceSimpleId = worksheetFragmentSimpleId(sourceXml);
           // Read back by the fragment's stable simple-id, not the display name, so a rename between
           // this fetch and the readback can't miss.
-          const readbackRef = worksheetFragmentSimpleId(sourceXml) ?? canonicalWorksheetName;
+          const readbackRef = sourceSimpleId ?? canonicalWorksheetName;
+          const target = {
+            worksheetId: sourceSimpleId ?? worksheetId,
+            worksheetName: canonicalWorksheetName,
+          };
 
           if (isRoundBarOperation) {
             const plan = planRoundStackedBar(sourceXml, {
               preset: preset as RoundStackedBarPreset,
             });
             if (!plan.ok) {
-              return refusal(operation, canonicalWorksheetName, plan.reason);
+              return refusal(operation, target, plan.reason);
             }
             if (plan.alreadyRounded) {
               return refusal(
                 operation,
-                canonicalWorksheetName,
+                target,
                 'The worksheet already has the deterministic subtle rounded bar structure; no write was sent.',
               );
             }
@@ -324,7 +324,7 @@ export const getRefineWorksheetTool = (
               return new IncompleteOperationError({
                 refined: 'unknown' as const,
                 operation,
-                worksheetName: canonicalWorksheetName,
+                ...target,
                 mutation: 'unknown' as const,
                 retrySafe: false as const,
                 stage: 'wrapper',
@@ -338,17 +338,13 @@ export const getRefineWorksheetTool = (
               if (fatal) return fatal.toErr();
             }
             if (outcome.state === 'failed') {
-              return refusal(
-                operation,
-                canonicalWorksheetName,
-                `${outcome.stage}: ${outcome.message}`,
-              );
+              return refusal(operation, target, `${outcome.stage}: ${outcome.message}`);
             }
             if (outcome.state === 'unknown') {
               return new IncompleteOperationError({
                 refined: 'unknown' as const,
                 operation,
-                worksheetName: canonicalWorksheetName,
+                ...target,
                 mutation: outcome.mutation,
                 retrySafe: false as const,
                 stage: outcome.stage,
@@ -369,6 +365,7 @@ export const getRefineWorksheetTool = (
             return new Ok({
               refined: true,
               operation,
+              worksheetId: outcome.worksheet.id,
               worksheetName: outcome.worksheet.name,
               verification,
               message:
@@ -384,69 +381,58 @@ export const getRefineWorksheetTool = (
           let patched: string;
           let confirm: (readback: string) => boolean;
           let nodeLabel: string;
-          // For sort_by_field: when the sort node lands but with a DIFFERENT direction than
+          // For sortByField: when the sort node lands but with a DIFFERENT direction than
           // requested (e.g. Desktop silently reverted DESC to ASC), produce a precise refusal
           // instead of the generic "did not contain" async-settle message — a wrong-direction
           // apply must never be reported as success, and the reason must say what went wrong.
           let readbackMiss: ((readback: string) => string | null) | undefined;
 
-          if (operation === 'top_n') {
+          if (operation === 'topN') {
             const plan = planTopN(sourceXml, {
               n: topN?.n as number,
               end: topN?.end as TopNEnd | undefined,
             });
             if (!plan.ok) {
-              return refusal(operation, canonicalWorksheetName, plan.reason);
+              return refusal(operation, target, plan.reason);
             }
             patched = plan.xml;
             const col = plan.filterColumn;
             confirm = (rb) => confirmTopNApplied(rb, col);
             nodeLabel = `Top-N filter (function="end") on ${col}`;
-          } else if (operation === 'sort_direction') {
+          } else if (operation === 'sortDirection') {
             const plan = planSortDirection(sourceXml, {
-              direction: sortDirection?.direction as SortDirection,
+              direction: sortDirection?.direction.toUpperCase() as SortDirection,
             });
             if (!plan.ok) {
-              return refusal(operation, canonicalWorksheetName, plan.reason);
+              return refusal(operation, target, plan.reason);
             }
             patched = plan.xml;
             const col = plan.column;
             const dir = plan.direction;
             confirm = (rb) => confirmSortDirectionApplied(rb, col, dir);
             nodeLabel = `<computed-sort direction="${dir}">${col ? ` on ${col}` : ''}`;
-          } else if (operation === 'mark_type') {
+          } else if (operation === 'markType') {
             const plan = planMarkType(sourceXml, {
               markType: markType as TableauMarkType,
             });
             if (!plan.ok) {
-              return refusal(operation, canonicalWorksheetName, plan.reason);
+              return refusal(operation, target, plan.reason);
             }
             patched = plan.xml;
             const markClass = plan.markClass;
             confirm = (rb) => confirmMarkTypeApplied(rb, markClass);
             nodeLabel = `<mark class="${markClass}">`;
           } else {
-            // Accept the model's natural nested shape sortDirection.direction ('ASC'/'DESC')
-            // as an alias for the flat lowercase `direction` on sort_by_field. Without this,
-            // a call passing only sortDirection silently dropped the requested direction and
-            // defaulted to ASC — then falsely confirmed success on the wrong direction. The
-            // flat param wins when both are present; the nested alias is normalized to lower.
-            const requestedDirection =
-              direction ??
-              (sortDirection?.direction ? sortDirection.direction.toLowerCase() : undefined);
-            const sortByDirection =
-              requestedDirection === 'desc'
-                ? 'DESC'
-                : requestedDirection === 'asc'
-                  ? 'ASC'
-                  : undefined;
+            // sortByField also honors the nested sortDirection; the flat param wins.
+            const sortByDirection = (direction ?? sortDirection?.direction)?.toUpperCase() as
+              SortDirection | undefined;
             const plan = planSortByField(sourceXml, {
               targetField,
               sortByField: sortByField as string,
               direction: sortByDirection,
             });
             if (!plan.ok) {
-              return refusal(operation, canonicalWorksheetName, plan.reason);
+              return refusal(operation, target, plan.reason);
             }
             patched = plan.xml;
             const col = plan.column;
@@ -472,7 +458,7 @@ export const getRefineWorksheetTool = (
           if (blockingIssues.length > 0) {
             return refusal(
               operation,
-              canonicalWorksheetName,
+              target,
               `preflight validation failed — not applying. ${formatValidationErrors(blockingIssues)}`,
             );
           }
@@ -531,7 +517,7 @@ export const getRefineWorksheetTool = (
               case 'get-worksheet-xml-error':
                 return appliedButUnconfirmed(
                   operation,
-                  canonicalWorksheetName,
+                  target,
                   `The ${nodeLabel} node could not be confirmed because readback failed: ${error.message}`,
                   verification,
                   'skipped',
@@ -539,7 +525,7 @@ export const getRefineWorksheetTool = (
               case 'execute-command-error':
                 return appliedButUnconfirmed(
                   operation,
-                  canonicalWorksheetName,
+                  target,
                   `The ${nodeLabel} node could not be confirmed because readback failed: ${new DesktopCommandExecutionError(error).message}`,
                   verification,
                   'skipped',
@@ -564,7 +550,7 @@ export const getRefineWorksheetTool = (
               applied: true,
               retrySafe: false,
               operation,
-              worksheetName: canonicalWorksheetName,
+              ...target,
               message: `Applied ${operation} to worksheet "${canonicalWorksheetName}" and confirmed the ${nodeLabel} on readback.${verificationCaveat}`,
               verification,
             });
@@ -579,7 +565,7 @@ export const getRefineWorksheetTool = (
           if (mismatchReason) {
             return appliedButUnconfirmed(
               operation,
-              canonicalWorksheetName,
+              target,
               mismatchReason,
               verification,
               'failed',
@@ -589,7 +575,7 @@ export const getRefineWorksheetTool = (
 
           return appliedButUnconfirmed(
             operation,
-            canonicalWorksheetName,
+            target,
             `The ${nodeLabel} node was not confirmed because the readback did not contain it after ` +
               `${READBACK_POLL_MAX_ATTEMPTS} polls (${READBACK_POLL_INTERVAL_MS}ms apart) — ` +
               'the refinement was not durable, or this is an async-settle miss.',

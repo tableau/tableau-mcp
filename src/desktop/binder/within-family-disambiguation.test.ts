@@ -37,7 +37,7 @@ function field(
     datatype,
     datasource: 'DS',
     isAggregated: role === 'measure',
-    column_ref: `[DS].[${name}]`,
+    columnRef: `[DS].[${name}]`,
   };
 }
 
@@ -108,8 +108,8 @@ describe('classifyNoLlm — intra-family tiebreak', () => {
     // Deterministic representative: lexicographically-first template name.
     expect(res!.template).toBe('rank-a');
     expect(res!.bindings).toEqual([
-      { slot_id: 'cat', field: 'Region' },
-      { slot_id: 'val', field: 'Sales' },
+      { slotId: 'cat', field: 'Region' },
+      { slotId: 'val', field: 'Sales' },
     ]);
   });
 
@@ -243,9 +243,9 @@ describe('classifyNoLlm — geo slot name affinity', () => {
     );
     expect(res).not.toBeNull();
     expect(res!.bindings).toEqual([
-      { slot_id: 'country', field: 'Country/Region' },
-      { slot_id: 'state', field: 'State/Province' },
-      { slot_id: 'val', field: 'Profit' },
+      { slotId: 'country', field: 'Country/Region' },
+      { slotId: 'state', field: 'State/Province' },
+      { slotId: 'val', field: 'Profit' },
     ]);
   });
 
@@ -260,8 +260,8 @@ describe('classifyNoLlm — geo slot name affinity', () => {
       SUMMARY,
     );
     expect(res).not.toBeNull();
-    expect(res!.bindings.find((b) => b.slot_id === 'country')!.field).toBe('Country/Region');
-    expect(res!.bindings.find((b) => b.slot_id === 'state')!.field).toBe('State/Province');
+    expect(res!.bindings.find((b) => b.slotId === 'country')!.field).toBe('Country/Region');
+    expect(res!.bindings.find((b) => b.slotId === 'state')!.field).toBe('State/Province');
   });
 
   it('AMBIGUOUS -> propose: a geo slot with 2+ affinity candidates fails closed', () => {
@@ -301,7 +301,7 @@ describe('classifyNoLlm — geo slot name affinity', () => {
       SUMMARY,
     );
     expect(res).not.toBeNull();
-    const byId = Object.fromEntries(res!.bindings.map((b) => [b.slot_id, b.field]));
+    const byId = Object.fromEntries(res!.bindings.map((b) => [b.slotId, b.field]));
     expect(byId.country_region).toBe('Country/Region');
     expect(byId.state_province).toBe('State/Province');
   });
@@ -350,9 +350,9 @@ describe('classifyNoLlm — geo-slot completion', () => {
     const res = classifyNoLlm('choropleth of Profit by State/Province', m, SUMMARY);
     expect(res).not.toBeNull();
     expect(res!.bindings).toEqual([
-      { slot_id: 'country', field: 'Country/Region' },
-      { slot_id: 'state', field: 'State/Province' },
-      { slot_id: 'val', field: 'Profit' },
+      { slotId: 'country', field: 'Country/Region' },
+      { slotId: 'state', field: 'State/Province' },
+      { slotId: 'val', field: 'Profit' },
     ]);
     // Provenance surfaces the auto-completed field for the required geo slot.
     const note = res!.notes?.find((n) => n.includes('Country/Region'));
@@ -556,9 +556,9 @@ describe('classifyNoLlm — temporal completion named-dimension guard', () => {
     const res = classifyNoLlm('trend of Sales by Region', m, superstoreLoneDate);
     expect(res).not.toBeNull();
     expect(res!.bindings).toEqual([
-      { slot_id: 't', field: 'Order Date' },
-      { slot_id: 'cat', field: 'Region' },
-      { slot_id: 'v', field: 'Sales' },
+      { slotId: 't', field: 'Order Date' },
+      { slotId: 'cat', field: 'Region' },
+      { slotId: 'v', field: 'Sales' },
     ]);
   });
 
@@ -567,9 +567,9 @@ describe('classifyNoLlm — temporal completion named-dimension guard', () => {
     const res = classifyNoLlm('trend of Sales per Region', m, superstoreLoneDate);
     expect(res).not.toBeNull();
     expect(res!.bindings).toEqual([
-      { slot_id: 't', field: 'Order Date' },
-      { slot_id: 'v', field: 'Sales' },
-      { slot_id: 'facet_col', field: 'Region' },
+      { slotId: 't', field: 'Order Date' },
+      { slotId: 'v', field: 'Sales' },
+      { slotId: 'facet_col', field: 'Region' },
     ]);
   });
 

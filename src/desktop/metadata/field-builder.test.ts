@@ -62,7 +62,7 @@ describe('listAvailableFields', () => {
       expect(f.datasource).toBeDefined();
       expect(f.columnName).toBeDefined();
       expect(f.columnInstanceName).toBeDefined();
-      expect(f.column_ref).toBeDefined();
+      expect(f.columnRef).toBeDefined();
       expect(f.role).toBeDefined();
       expect(f.type).toBeDefined();
     }
@@ -204,7 +204,7 @@ describe('listAvailableFields', () => {
         datasource: 'DS &#13;',
         columnName: '[Literal &#13;]',
         caption: 'Caption &#13;',
-        column_ref: '[DS &#13;].[none:Literal &#13;:nk]',
+        columnRef: '[DS &#13;].[none:Literal &#13;:nk]',
       }),
     ]);
   });

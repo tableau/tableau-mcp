@@ -1,6 +1,5 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
-import { z } from 'zod';
 
 import type { ExecuteCommandWarning } from '../../../desktop/externalApi/executorTypes.js';
 import { resolveItemByNameOrId } from '../../../desktop/externalApi/toolUtils.js';
@@ -9,7 +8,7 @@ import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js
 import { DesktopCommandExecutionError } from '../../../errors/mcpToolError.desktop.js';
 import { McpToolError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import {
   prefillNextAction,
   type WireStructuredContent,
@@ -20,30 +19,33 @@ import { commandOk, commandSuccessResult } from './desktopCommandResult.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  sheetName: z.string().min(1).describe('Worksheet or dashboard name to make active.'),
+  sheetId: objectIdParam('sheet', { min: 1 }),
 };
 
-// `focus_requested`, not `activated`: the goToSheet route settles asynchronously, so the
+// `focusRequested`, not `activated`: the goToSheet route settles asynchronously, so the
 // tool knows it asked and does not know Tableau has repainted.
+type AvailableSheet = { id: string; name: string };
+
 type ActivateSheetToolResult = {
-  focus_requested: boolean;
+  focusRequested: boolean;
+  sheetId: string;
   sheetName: string;
   message: string;
-  availableSheets: string[];
+  availableSheets: AvailableSheet[];
   warnings?: ExecuteCommandWarning[];
 };
 
 class ActivateSheetNotFoundError extends McpToolError {
-  readonly availableSheets: string[];
+  readonly availableSheets: AvailableSheet[];
   readonly structuredContent: WireStructuredContent;
 
-  constructor(sheetName: string, availableSheets: string[]) {
+  constructor(sheetId: string, availableSheets: AvailableSheet[]) {
     const message = [
-      `Sheet "${sheetName}" was not found in the live workbook worksheet/dashboard/storyboard list.`,
+      `Sheet "${sheetId}" was not found in the live workbook worksheet/dashboard/storyboard list.`,
       availableSheets.length > 0
-        ? `Available sheets: ${availableSheets.map((name) => `"${name}"`).join(', ')}.`
+        ? `Available sheets: ${availableSheets.map(({ id, name }) => `"${name}" (${id})`).join(', ')}.`
         : 'The workbook has no activatable worksheets, dashboards, or storyboards.',
-      'Use get-sheets to confirm the current names.',
+      'Retry with one of these ids.',
     ].join(' ');
     super({
       type: 'sheet-not-found',
@@ -53,7 +55,7 @@ class ActivateSheetNotFoundError extends McpToolError {
     this.availableSheets = availableSheets;
     this.structuredContent = wireStructuredContent(
       { message, availableSheets },
-      { nextAction: prefillNextAction('Choose an available sheet and retry') },
+      { nextAction: prefillNextAction('Choose an available sheet id and retry') },
     );
   }
 }
@@ -66,7 +68,7 @@ export const getActivateSheetTool = (
     server,
     name: 'activate-sheet',
     title,
-    description: 'Activate an existing worksheet, dashboard, or storyboard by exact name or id.',
+    description: 'Activate an existing worksheet, dashboard, or storyboard by id.',
     paramsSchema,
     annotations: {
       readOnlyHint: false,
@@ -74,10 +76,10 @@ export const getActivateSheetTool = (
       destructiveHint: false,
       idempotentHint: true,
     },
-    callback: async ({ session, sheetName }, extra): Promise<CallToolResult> => {
+    callback: async ({ session, sheetId }, extra): Promise<CallToolResult> => {
       return await activateSheetTool.logAndExecute<ActivateSheetToolResult>({
         extra,
-        args: { session, sheetName },
+        args: { session, sheetId },
         getSuccessResult: commandSuccessResult,
         callback: async () => {
           const sessionResult = resolveSession(session);
@@ -116,12 +118,20 @@ export const getActivateSheetTool = (
                 ...(dashboards.value.dashboards ?? []),
                 ...(storyboards.value.storyboards ?? []),
               ];
-              const availableSheets = candidates.map((candidate) => candidate.name);
-              const match = resolveItemByNameOrId('Sheet', sheetName, candidates);
+              const availableSheets = candidates.map(({ id, name }) => ({ id, name }));
+              const match = resolveItemByNameOrId('Sheet', sheetId, candidates);
               if (match.isErr()) {
-                return new ActivateSheetNotFoundError(sheetName, availableSheets).toErr();
+                const trimmed = sheetId.trim();
+                if (candidates.some((candidate) => candidate.name === trimmed)) {
+                  return match.error.toErr();
+                }
+                return new ActivateSheetNotFoundError(sheetId, availableSheets).toErr();
               }
-              return new Ok({ id: match.value.id, name: match.value.name, availableSheets });
+              return new Ok({
+                id: match.value.id,
+                name: match.value.name,
+                availableSheets,
+              });
             },
           });
           if (resolved.isErr()) {
@@ -141,7 +151,8 @@ export const getActivateSheetTool = (
           return new Ok(
             commandOk(
               {
-                focus_requested: true,
+                focusRequested: true,
+                sheetId: resolved.value.id,
                 sheetName: resolved.value.name,
                 message: `${subject}.`,
                 availableSheets: resolved.value.availableSheets,

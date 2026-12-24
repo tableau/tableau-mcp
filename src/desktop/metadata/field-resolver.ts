@@ -32,12 +32,12 @@ import { AggregationType, type FieldReference, type ParsedWorkbook } from './typ
 export type FieldResolutionKind = 'exact' | 'rewritten' | 'ambiguous' | 'not_found';
 
 export interface FieldCandidate {
-  column_ref: string;
+  columnRef: string;
   datasource: string;
   caption?: string;
-  column_name: string;
+  columnName: string;
   role: string;
-  is_aggregated: boolean;
+  isAggregated: boolean;
 }
 
 export interface FieldResolution {
@@ -45,10 +45,10 @@ export interface FieldResolution {
   /** The original user-supplied query (echoed back for logging). */
   query: string;
   /**
-   * The resolved column_ref. Present for `exact` and `rewritten`. Absent for
+   * The resolved columnRef. Present for `exact` and `rewritten`. Absent for
    * `ambiguous` (caller must pick from `candidates`) and `not_found`.
    */
-  column_ref?: string;
+  columnRef?: string;
   /** Datasource the resolved field belongs to (when single). */
   datasource?: string;
   /**
@@ -156,7 +156,7 @@ function normalizeName(s: string): string {
 }
 
 /** Strict match — same string, not normalized. */
-function fieldMatchesExact(field: FieldReference & { column_ref: string }, name: string): boolean {
+function fieldMatchesExact(field: FieldReference & { columnRef: string }, name: string): boolean {
   if (field.caption && field.caption === name) return true;
   if (field.columnName === name) return true;
   return false;
@@ -164,7 +164,7 @@ function fieldMatchesExact(field: FieldReference & { column_ref: string }, name:
 
 /** Loose match — strip brackets from both sides before comparing. */
 function fieldMatchesByBareName(
-  field: FieldReference & { column_ref: string },
+  field: FieldReference & { columnRef: string },
   name: string,
 ): boolean {
   const target = normalizeName(name);
@@ -205,9 +205,9 @@ function aggregationPrefix(agg: AggregationType): string {
   }
 }
 
-/** Construct an aggregated column_ref from a base field candidate. */
+/** Construct an aggregated columnRef from a base field candidate. */
 function buildAggregatedRef(
-  base: FieldReference & { column_ref: string },
+  base: FieldReference & { columnRef: string },
   agg: AggregationType,
 ): string {
   const bareName = normalizeName(base.columnName);
@@ -221,18 +221,18 @@ function buildAggregatedRef(
   });
 }
 
-function toCandidate(field: FieldReference & { column_ref: string }): FieldCandidate {
+function toCandidate(field: FieldReference & { columnRef: string }): FieldCandidate {
   return {
-    column_ref: field.column_ref,
+    columnRef: field.columnRef,
     datasource: field.datasource,
     caption: field.caption,
-    column_name: field.columnName,
+    columnName: field.columnName,
     role: field.role,
-    is_aggregated: !!field.isAggregated,
+    isAggregated: !!field.isAggregated,
   };
 }
 
-function displayName(field: FieldReference & { column_ref: string }): string {
+function displayName(field: FieldReference & { columnRef: string }): string {
   return field.caption ?? normalizeName(field.columnName);
 }
 
@@ -243,8 +243,8 @@ function numericSuffixParts(name: string): { base: string; suffix: string | null
 }
 
 function nearDuplicateNote(
-  fields: Array<FieldReference & { column_ref: string }>,
-  chosen: FieldReference & { column_ref: string },
+  fields: Array<FieldReference & { columnRef: string }>,
+  chosen: FieldReference & { columnRef: string },
 ): string | undefined {
   const chosenName = displayName(chosen);
   const chosenParts = numericSuffixParts(chosenName);
@@ -266,14 +266,14 @@ function nearDuplicateNote(
 
 function exactResolution(
   query: string,
-  fields: Array<FieldReference & { column_ref: string }>,
-  field: FieldReference & { column_ref: string },
+  fields: Array<FieldReference & { columnRef: string }>,
+  field: FieldReference & { columnRef: string },
 ): FieldResolution {
   const note = nearDuplicateNote(fields, field);
   return {
     kind: 'exact',
     query,
-    column_ref: field.column_ref,
+    columnRef: field.columnRef,
     datasource: field.datasource,
     ...(note ? { notes: [note] } : {}),
   };
@@ -281,15 +281,15 @@ function exactResolution(
 
 function rewrittenResolution(
   query: string,
-  fields: Array<FieldReference & { column_ref: string }>,
-  field: FieldReference & { column_ref: string },
-  extras: Omit<FieldResolution, 'kind' | 'query' | 'column_ref' | 'datasource' | 'notes'> = {},
+  fields: Array<FieldReference & { columnRef: string }>,
+  field: FieldReference & { columnRef: string },
+  extras: Omit<FieldResolution, 'kind' | 'query' | 'columnRef' | 'datasource' | 'notes'> = {},
 ): FieldResolution {
   const note = nearDuplicateNote(fields, field);
   return {
     kind: 'rewritten',
     query,
-    column_ref: field.column_ref,
+    columnRef: field.columnRef,
     datasource: field.datasource,
     ...extras,
     ...(note ? { notes: [note] } : {}),
@@ -297,9 +297,9 @@ function rewrittenResolution(
 }
 
 function disambiguateRanked(
-  candidates: Array<FieldReference & { column_ref: string }>,
+  candidates: Array<FieldReference & { columnRef: string }>,
   query: string,
-  fields: Array<FieldReference & { column_ref: string }>,
+  fields: Array<FieldReference & { columnRef: string }>,
 ): FieldResolution | null {
   const captionMatches = candidates.filter((field) => field.caption === query);
   if (captionMatches.length === 1) return exactResolution(query, fields, captionMatches[0]);
@@ -361,6 +361,8 @@ export function resolveUniqueDatasourceNameFromWorkbook(
 ): string | null {
   const names = datasourceNames(workbook);
   if (names.has(requestedDatasource)) return requestedDatasource;
+  const decodedId = decodeDatasourceId(requestedDatasource);
+  if (decodedId !== requestedDatasource && names.has(decodedId)) return decodedId;
 
   const normalizedRequested = requestedDatasource.normalize('NFC');
   const normalizedNameMatches = [...names].filter(
@@ -387,13 +389,26 @@ export function resolveUniqueDatasourceNameFromWorkbook(
   return captionMatches.size === 1 ? [...captionMatches][0] : null;
 }
 
+// The External Client API datasource id is the URL-encoded datasource name.
+export function datasourceIdFromName(name: string): string {
+  return encodeURIComponent(name);
+}
+
+export function decodeDatasourceId(id: string): string {
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return id;
+  }
+}
+
 function matchingFieldsForDatasource(
   workbookXml: string,
-  fields: Array<FieldReference & { column_ref: string }>,
+  fields: Array<FieldReference & { columnRef: string }>,
   datasource: string,
 ):
-  | { kind: 'exact'; fields: Array<FieldReference & { column_ref: string }> }
-  | { kind: 'ambiguous'; fields: Array<FieldReference & { column_ref: string }> }
+  | { kind: 'exact'; fields: Array<FieldReference & { columnRef: string }> }
+  | { kind: 'ambiguous'; fields: Array<FieldReference & { columnRef: string }> }
   | { kind: 'not_found'; fields: [] } {
   const internalMatches = fields.filter((f) => f.datasource === datasource);
   if (internalMatches.length > 0) {
@@ -415,9 +430,9 @@ function matchingFieldsForDatasource(
 }
 
 function matchingCandidates(
-  fields: Array<FieldReference & { column_ref: string }>,
+  fields: Array<FieldReference & { columnRef: string }>,
   query: string,
-): Array<FieldReference & { column_ref: string }> {
+): Array<FieldReference & { columnRef: string }> {
   return fields.filter((f) => fieldMatchesExact(f, query) || fieldMatchesByBareName(f, query));
 }
 
@@ -441,7 +456,7 @@ export function resolveField(
   }
 
   let allFields = listAvailableFields(workbookXml);
-  const exactRefMatch = allFields.find((f) => f.column_ref === trimmed);
+  const exactRefMatch = allFields.find((f) => f.columnRef === trimmed);
   if (exactRefMatch) {
     return exactResolution(query, allFields, exactRefMatch);
   }
@@ -450,7 +465,7 @@ export function resolveField(
     return {
       kind: 'not_found',
       query,
-      reason: `no field matches exact column_ref "${trimmed}"`,
+      reason: `no field matches exact columnRef "${trimmed}"`,
       candidates: [],
     };
   }
@@ -463,7 +478,7 @@ export function resolveField(
         kind: 'ambiguous',
         query,
         candidates: (matches.length > 0 ? matches : scoped.fields).map(toCandidate),
-        reason: `datasource selector "${options.datasource}" matches multiple datasources; use an internal datasource name or exact column_ref.`,
+        reason: `datasource selector "${options.datasource}" matches multiple datasources; pass the datasource id or an exact columnRef.`,
       };
     }
     allFields = scoped.fields;
@@ -500,7 +515,7 @@ export function resolveField(
       candidates: exactMatches.map(toCandidate),
       reason: `${exactMatches.length} fields match "${trimmed}" (across ${
         new Set(exactMatches.map((f) => f.datasource)).size
-      } datasource(s)). Disambiguate with options.datasource or by picking a column_ref.`,
+      } datasource(s)). Disambiguate by passing the datasource id or picking a columnRef.`,
     };
   }
 
@@ -525,7 +540,7 @@ export function resolveField(
       kind: 'ambiguous',
       query,
       candidates: bareMatches.map(toCandidate),
-      reason: `"${trimmed}" matches ${bareMatches.length} fields. Disambiguate with options.datasource or by picking a column_ref.`,
+      reason: `"${trimmed}" matches ${bareMatches.length} fields. Disambiguate by passing the datasource id or picking a columnRef.`,
     };
   }
 
@@ -549,13 +564,13 @@ export function resolveField(
           kind: 'not_found',
           query,
           candidates: [toCandidate(base)],
-          reason: `aggregation "${reqAgg}" is not supported by the resolver. Pick a column_ref from candidates and apply the aggregation explicitly.`,
+          reason: `aggregation "${reqAgg}" is not supported by the resolver. Pick a columnRef from candidates and apply the aggregation explicitly.`,
         };
       }
       return {
         kind: 'rewritten',
         query,
-        column_ref: buildAggregatedRef(base, mapped),
+        columnRef: buildAggregatedRef(base, mapped),
         datasource: base.datasource,
         reason: `applied aggregation "${reqAgg}" to base field "${baseName}"`,
         rewrites,
@@ -564,8 +579,8 @@ export function resolveField(
     }
     if (baseCandidates.length > 1) {
       const ranked = disambiguateRanked(baseCandidates, baseName, allFields);
-      if (ranked?.column_ref) {
-        const base = allFields.find((field) => field.column_ref === ranked.column_ref);
+      if (ranked?.columnRef) {
+        const base = allFields.find((field) => field.columnRef === ranked.columnRef);
         if (base?.isAggregated) {
           return ignoredRedundantAggregation(
             query,
@@ -581,7 +596,7 @@ export function resolveField(
             ...ranked,
             query,
             kind: 'rewritten',
-            column_ref: buildAggregatedRef(base, mapped),
+            columnRef: buildAggregatedRef(base, mapped),
             reason: `applied aggregation "${reqAgg}" to base field "${baseName}"`,
             rewrites: ['parsed-aggregation-prefix'],
           };
@@ -621,7 +636,7 @@ export function resolveField(
 // An already-aggregated calc (SUM(...) etc.) keeps its own ref: wrapping it again would double-aggregate.
 function ignoredRedundantAggregation(
   query: string,
-  base: FieldReference & { column_ref: string },
+  base: FieldReference & { columnRef: string },
   baseName: string,
   reqAgg: string,
   note: string | undefined,
@@ -629,7 +644,7 @@ function ignoredRedundantAggregation(
   return {
     kind: 'rewritten',
     query,
-    column_ref: base.column_ref,
+    columnRef: base.columnRef,
     datasource: base.datasource,
     reason: `field "${baseName}" is already aggregated (formula: ${
       base.formula ?? '?'

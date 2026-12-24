@@ -153,15 +153,15 @@ If the metadata for the page cannot fit, the tool refuses: template catalog meta
 
 When `true`, include the template's slots (`limit` must be 1). The returned template then
 carries its full per-slot structural facts as a `slots` array, instead of only the compact
-`slot_signature` every summary has. Defaults to `false`.
+`slotSignature` every summary has. Defaults to `false`.
 
-Each entry in `slots` reports the slot's `slot_id`, its `kind` (for example `categorical`,
+Each entry in `slots` reports the slot's `slotId`, its `kind` (for example `categorical`,
 `quantitative`, `geo`, or `temporal`), whether it is `required`, whether it is `bindable` (a
 generated or calculated slot is not — the binder must not fill it), its `derivation` (the
 aggregation the template applies at that position, such as `none` or `sum`), the structural
 `role` it fills on the sheet (for example `rows` or `cols`), how the slot is used for binding
-(`binding_usage`) and which channels a calculation on it feeds (`calculation_channels`), and —
-when the template declares them — its `semantic_role`, `communicative_role`, and `purpose`.
+(`bindingUsage`) and which channels a calculation on it feeds (`calculationChannels`), and —
+when the template declares them — its `semanticRole`, `communicativeRole`, and `purpose`.
 
 Detail is deliberately one template at a time: `includeSlots` requires `limit` to be `1`.
 Omitting `limit` satisfies that (it defaults to `1` in this mode); any other value is refused
@@ -179,9 +179,9 @@ a descriptor over the budget fails rather than coming back partial.
 
 ### `pass1EligibleOnly`
 
-When `true`, only validation-passing templates (`pass1_eligible: true`) are returned.
-Defaults to `false`, which returns every examined template along with its `pass1_eligible`
-flag and its `pass1_blockers`.
+When `true`, only validation-passing templates (`pass1Eligible: true`) are returned.
+Defaults to `false`, which returns every examined template along with its `pass1Eligible`
+flag and its `pass1Blockers`.
 
 Eligibility is computed from the template itself at call time, not read from a stored policy: a
 template is ineligible when converting it leaves an unresolved reference behind, or when the
@@ -249,37 +249,37 @@ A template is kept only when it provides **every** listed channel. Combine with 
       "template": "ranking-ordered-bar",
       "provenance": "protected",
       "overridesLowerPrecedence": false,
-      "pass1_eligible": true,
-      "pass1_blockers": [],
-      "slot_signature": {
+      "pass1Eligible": true,
+      "pass1Blockers": [],
+      "slotSignature": {
         "total": 2,
         "required": 2,
         "kinds": ["categorical", "quantitative"],
-        "required_slots": [
+        "requiredSlots": [
           {
-            "slot_id": "field_base_1",
+            "slotId": "field_base_1",
             "kind": "categorical",
             "derivation": "none",
             "role": ["rows"],
-            "binding_usage": "direct",
-            "calculation_channels": []
+            "bindingUsage": "direct",
+            "calculationChannels": []
           },
           {
-            "slot_id": "field_base_2",
+            "slotId": "field_base_2",
             "kind": "quantitative",
             "derivation": "sum",
             "role": ["cols"],
-            "binding_usage": "direct",
-            "calculation_channels": []
+            "bindingUsage": "direct",
+            "calculationChannels": []
           }
         ],
-        "optional_slots": []
+        "optionalSlots": []
       },
-      "visible_channels": {
+      "visibleChannels": {
         "direct": ["rows", "cols"],
         "calculated": []
       },
-      "same_field_groups": []
+      "sameFieldGroups": []
     }
   ]
 }
@@ -303,58 +303,58 @@ Called as `{ "query": "bar", "limit": 1, "cursor": "part-to-whole-stacked-bar-ch
       "template": "part-to-whole-proportional-stacked-bar",
       "provenance": "protected",
       "overridesLowerPrecedence": false,
-      "pass1_eligible": true,
-      "pass1_blockers": [],
-      "slot_signature": {
+      "pass1Eligible": true,
+      "pass1Blockers": [],
+      "slotSignature": {
         "total": 4,
         "required": 4,
         "kinds": ["categorical", "quantitative"],
-        "required_slots": [
+        "requiredSlots": [
           {
-            "slot_id": "field_base_1",
+            "slotId": "field_base_1",
             "kind": "categorical",
             "derivation": "none",
             "role": ["rows"],
-            "binding_usage": "both",
-            "calculation_channels": ["size"]
+            "bindingUsage": "both",
+            "calculationChannels": ["size"]
           },
           {
-            "slot_id": "field_base_2_sum",
+            "slotId": "field_base_2_sum",
             "kind": "quantitative",
             "derivation": "sum",
             "role": ["cols"],
-            "binding_usage": "direct",
-            "calculation_channels": []
+            "bindingUsage": "direct",
+            "calculationChannels": []
           },
           {
-            "slot_id": "field_base_3",
+            "slotId": "field_base_3",
             "kind": "categorical",
             "derivation": "none",
             "role": ["color"],
-            "binding_usage": "direct",
-            "calculation_channels": []
+            "bindingUsage": "direct",
+            "calculationChannels": []
           },
           {
-            "slot_id": "field_base_2_none",
+            "slotId": "field_base_2_none",
             "kind": "quantitative",
             "derivation": "none",
             "role": [],
-            "binding_usage": "calculation-input",
-            "calculation_channels": ["size"]
+            "bindingUsage": "calculation-input",
+            "calculationChannels": ["size"]
           }
         ],
-        "optional_slots": []
+        "optionalSlots": []
       },
-      "visible_channels": {
+      "visibleChannels": {
         "direct": ["rows", "cols", "color"],
         "calculated": [
           {
             "channel": "size",
-            "dependency_slot_ids": ["field_base_1", "field_base_2_none"]
+            "dependencySlotIds": ["field_base_1", "field_base_2_none"]
           }
         ]
       },
-      "same_field_groups": [
+      "sameFieldGroups": [
         ["field_base_2_sum", "field_base_2_none"]
       ]
     }
@@ -380,60 +380,60 @@ Called as `{ "query": "ranking-ordered-bar", "includeSlots": true }`, so `limit`
       "template": "ranking-ordered-bar",
       "provenance": "protected",
       "overridesLowerPrecedence": false,
-      "pass1_eligible": true,
-      "pass1_blockers": [],
-      "slot_signature": {
+      "pass1Eligible": true,
+      "pass1Blockers": [],
+      "slotSignature": {
         "total": 2,
         "required": 2,
         "kinds": ["categorical", "quantitative"],
-        "required_slots": [
+        "requiredSlots": [
           {
-            "slot_id": "field_base_1",
+            "slotId": "field_base_1",
             "kind": "categorical",
             "derivation": "none",
             "role": ["rows"],
-            "binding_usage": "direct",
-            "calculation_channels": []
+            "bindingUsage": "direct",
+            "calculationChannels": []
           },
           {
-            "slot_id": "field_base_2",
+            "slotId": "field_base_2",
             "kind": "quantitative",
             "derivation": "sum",
             "role": ["cols"],
-            "binding_usage": "direct",
-            "calculation_channels": []
+            "bindingUsage": "direct",
+            "calculationChannels": []
           }
         ],
-        "optional_slots": []
+        "optionalSlots": []
       },
-      "visible_channels": {
+      "visibleChannels": {
         "direct": ["rows", "cols"],
         "calculated": []
       },
-      "same_field_groups": [],
+      "sameFieldGroups": [],
       "slots": [
         {
-          "slot_id": "field_base_1",
+          "slotId": "field_base_1",
           "kind": "categorical",
           "required": true,
           "bindable": true,
           "derivation": "none",
           "role": ["rows"],
-          "binding_usage": "direct",
-          "calculation_channels": [],
-          "communicative_role": "axis-partition",
+          "bindingUsage": "direct",
+          "calculationChannels": [],
+          "communicativeRole": "axis-partition",
           "purpose": "Categorical dimension that partitions rows (one mark group per member)."
         },
         {
-          "slot_id": "field_base_2",
+          "slotId": "field_base_2",
           "kind": "quantitative",
           "required": true,
           "bindable": true,
           "derivation": "sum",
           "role": ["cols"],
-          "binding_usage": "direct",
-          "calculation_channels": [],
-          "communicative_role": "measure-value",
+          "bindingUsage": "direct",
+          "calculationChannels": [],
+          "communicativeRole": "measure-value",
           "purpose": "Continuous measure that drives the primary quantitative axis (bar length / position)."
         }
       ]
@@ -459,62 +459,62 @@ An ineligible template is still returned by default, with the reasons it cannot 
       "template": "ranking-bump-chart",
       "provenance": "protected",
       "overridesLowerPrecedence": false,
-      "pass1_eligible": false,
-      "pass1_blockers": ["unresolved-table-calc-bareRefs: {{field_base_2}}"],
-      "slot_signature": {
+      "pass1Eligible": false,
+      "pass1Blockers": ["unresolved-table-calc-bareRefs: {{field_base_2}}"],
+      "slotSignature": {
         "total": 4,
         "required": 4,
         "kinds": ["categorical", "quantitative", "temporal"],
-        "required_slots": [
+        "requiredSlots": [
           {
-            "slot_id": "field_base_1_yr",
+            "slotId": "field_base_1_yr",
             "kind": "temporal",
             "derivation": "yr",
             "role": ["cols", "filter"],
-            "binding_usage": "direct",
-            "calculation_channels": []
+            "bindingUsage": "direct",
+            "calculationChannels": []
           },
           {
-            "slot_id": "field_base_1_mn",
+            "slotId": "field_base_1_mn",
             "kind": "temporal",
             "derivation": "mn",
             "role": ["cols"],
-            "binding_usage": "direct",
-            "calculation_channels": []
+            "bindingUsage": "direct",
+            "calculationChannels": []
           },
           {
-            "slot_id": "field_base_2",
+            "slotId": "field_base_2",
             "kind": "categorical",
             "derivation": "none",
             "role": ["color"],
-            "binding_usage": "direct",
-            "calculation_channels": []
+            "bindingUsage": "direct",
+            "calculationChannels": []
           },
           {
-            "slot_id": "field_base_3",
+            "slotId": "field_base_3",
             "kind": "quantitative",
             "derivation": "none",
             "role": [],
-            "binding_usage": "calculation-input",
-            "calculation_channels": ["rows", "text"]
+            "bindingUsage": "calculation-input",
+            "calculationChannels": ["rows", "text"]
           }
         ],
-        "optional_slots": []
+        "optionalSlots": []
       },
-      "visible_channels": {
+      "visibleChannels": {
         "direct": ["cols", "color"],
         "calculated": [
           {
             "channel": "rows",
-            "dependency_slot_ids": ["field_base_3"]
+            "dependencySlotIds": ["field_base_3"]
           },
           {
             "channel": "text",
-            "dependency_slot_ids": ["field_base_3"]
+            "dependencySlotIds": ["field_base_3"]
           }
         ]
       },
-      "same_field_groups": [
+      "sameFieldGroups": [
         ["field_base_1_yr", "field_base_1_mn"]
       ]
     }

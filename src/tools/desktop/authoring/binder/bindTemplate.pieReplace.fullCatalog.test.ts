@@ -2,7 +2,11 @@ import { Ok } from 'ts-results-es';
 
 import { Config } from '../../../../config.desktop.js';
 import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
-import { extractSheetXml } from '../../../../desktop/metadata/sheets.js';
+import {
+  extractSheetXml,
+  listWorksheetRefs,
+  resolveWorksheetRef,
+} from '../../../../desktop/metadata/sheets.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
@@ -70,7 +74,7 @@ describe('bind-template offered sorted-bar replacement on the full template cata
       listWorksheets: vi.fn(async () =>
         Ok({
           worksheets: worksheetNames(liveXml).map((name) => ({
-            id: `id-${name}`,
+            id: listWorksheetRefs(liveXml).find((ref) => ref.name === name)?.id ?? `id-${name}`,
             name,
             datasources,
           })),
@@ -80,7 +84,13 @@ describe('bind-template offered sorted-bar replacement on the full template cata
         Ok({ worksheets: [{ worksheetId, status: 'complete', invalidFields: [] }] }),
       ),
       getWorksheetDocument: vi.fn(async (id: string) =>
-        Ok({ xml: extractSheetXml(liveXml, id.replace(/^id-/, '')) ?? '' }),
+        Ok({
+          xml:
+            extractSheetXml(
+              liveXml,
+              resolveWorksheetRef(liveXml, id.replace(/^id-/, ''))?.name ?? '',
+            ) ?? '',
+        }),
       ),
       getWorksheetSummaryData: vi.fn(async (_id: string, options: { maxRows: number }) =>
         Ok({
@@ -102,7 +112,7 @@ describe('bind-template offered sorted-bar replacement on the full template cata
     };
     const call = async (args: Record<string, unknown>): Promise<any> => {
       const callback = await Provider.from(getBindTemplateTool(new DesktopMcpServer()).callback);
-      const result = await callback({ session: '7', auto_apply: true, ...args } as any, extra);
+      const result = await callback({ session: '7', autoApply: true, ...args } as any, extra);
       invariant(result.content[0].type === 'text');
       return JSON.parse(result.content[0].text);
     };
@@ -134,24 +144,23 @@ describe('bind-template offered sorted-bar replacement on the full template cata
         title: 'pie',
         confidence: 0.9,
         bindings: [
-          { slot_id: 'field_base_1', field: '[Superstore].[none:Region:nk]' },
-          { slot_id: 'field_base_2', field: '[Superstore].[sum:Sales:qk]' },
+          { slotId: 'field_base_1', field: '[Superstore].[none:Region:nk]' },
+          { slotId: 'field_base_2', field: '[Superstore].[sum:Sales:qk]' },
         ],
       },
     });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
-    const m = /call bind-template with ask "([^"]+)" and target_worksheet "([^"]+)"/.exec(
-      body.guidance,
-    );
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
+    const m = /call bind-template with ask "([^"]+)" and worksheetId "([^"]+)"/.exec(body.guidance);
     invariant(m, body.guidance);
-    const bar = await h.call({ ask: m[1], target_worksheet: m[2] });
-    expect(bar).toMatchObject({ applied: true, sheet_name: m[2] });
-    const sheet = extractSheetXml(h.live(), m[2]);
+    expect(m[2]).toBe(body.worksheetId);
+    const bar = await h.call({ ask: m[1], worksheetId: m[2] });
+    expect(bar).toMatchObject({ applied: true, sheetName: body.sheetName });
+    const sheet = extractSheetXml(h.live(), body.sheetName);
     expect(sheet).toMatch(/<rows>\[Superstore\]\.\[none:Region:nk\]<\/rows>/);
     expect(sheet).toMatch(/<cols>\[Superstore\]\.\[sum:Sales:qk\]<\/cols>/);
   });
 
-  it('a pie on a measure captioned "Top 5 Sales" gets the plain offer, never a call that adds top_n', async () => {
+  it('a pie on a measure captioned "Top 5 Sales" gets the plain offer, never a call that adds topN', async () => {
     const h = makeHarness(
       wb(ds('Superstore', `${dim}${meas('Metric', 'Top 5 Sales')}`)),
       ['Superstore'],
@@ -164,13 +173,13 @@ describe('bind-template offered sorted-bar replacement on the full template cata
         title: 'pie',
         confidence: 0.9,
         bindings: [
-          { slot_id: 'field_base_1', field: '[Superstore].[none:Region:nk]' },
-          { slot_id: 'field_base_2', field: '[Superstore].[sum:Metric:qk]' },
+          { slotId: 'field_base_1', field: '[Superstore].[none:Region:nk]' },
+          { slotId: 'field_base_2', field: '[Superstore].[sum:Metric:qk]' },
         ],
       },
     });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
-    const offer = /call bind-template with ask "([^"]+)" and target_worksheet "([^"]+)"/.exec(
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
+    const offer = /call bind-template with ask "([^"]+)" and worksheetId "([^"]+)"/.exec(
       body.guidance,
     );
     expect(offer, body.guidance).toBeNull();

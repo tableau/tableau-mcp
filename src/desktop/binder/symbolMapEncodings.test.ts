@@ -77,12 +77,12 @@ describe('classifyNoLlm — optional symbol-map encodings', () => {
     expect(result!.template).toBe('spatial-symbol-map-latlon');
     expect(result!.bindings).toEqual(
       expect.arrayContaining([
-        { slot_id: 'field_base_2', field: 'Longitude' },
-        { slot_id: 'field_base_1', field: 'Latitude' },
-        { slot_id: 'field_base_6', field: 'Country' },
-        { slot_id: 'field_base_3', field: 'Points' },
-        { slot_id: 'field_base_4', field: 'Points' },
-        { slot_id: 'field_base_5', field: 'Points' },
+        { slotId: 'field_base_2', field: 'Longitude' },
+        { slotId: 'field_base_1', field: 'Latitude' },
+        { slotId: 'field_base_6', field: 'Country' },
+        { slotId: 'field_base_3', field: 'Points' },
+        { slotId: 'field_base_4', field: 'Points' },
+        { slotId: 'field_base_5', field: 'Points' },
       ]),
     );
   });
@@ -97,8 +97,8 @@ describe('classifyNoLlm — optional symbol-map encodings', () => {
     expect(result).toEqual({
       template: 'spatial-symbol-map',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Points' },
-        { slot_id: 'field_base_2', field: 'Country' },
+        { slotId: 'field_base_1', field: 'Points' },
+        { slotId: 'field_base_2', field: 'Country' },
       ],
       encodings: { filled: ['size'], unfilled: ['color', 'tooltip'] },
     });
@@ -114,12 +114,12 @@ describe('classifyNoLlm — optional symbol-map encodings', () => {
     expect(result).toEqual({
       template: 'spatial-symbol-map-latlon',
       bindings: [
-        { slot_id: 'field_base_2', field: 'Longitude' },
-        { slot_id: 'field_base_1', field: 'Latitude' },
-        { slot_id: 'field_base_6', field: 'Country' },
-        { slot_id: 'field_base_3', field: 'Points' },
-        { slot_id: 'field_base_4', field: 'Points' },
-        { slot_id: 'field_base_5', field: 'Points' },
+        { slotId: 'field_base_2', field: 'Longitude' },
+        { slotId: 'field_base_1', field: 'Latitude' },
+        { slotId: 'field_base_6', field: 'Country' },
+        { slotId: 'field_base_3', field: 'Points' },
+        { slotId: 'field_base_4', field: 'Points' },
+        { slotId: 'field_base_5', field: 'Points' },
       ],
       encodings: { filled: ['size', 'color', 'tooltip'], unfilled: [] },
     });
@@ -135,11 +135,11 @@ describe('classifyNoLlm — optional symbol-map encodings', () => {
     expect(result).toEqual({
       template: 'spatial-symbol-map-latlon',
       bindings: [
-        { slot_id: 'field_base_2', field: 'Longitude' },
-        { slot_id: 'field_base_1', field: 'Latitude' },
-        { slot_id: 'field_base_6', field: 'Country Code' },
-        { slot_id: 'field_base_3', field: 'Goals For' },
-        { slot_id: 'field_base_4', field: 'Goals Against' },
+        { slotId: 'field_base_2', field: 'Longitude' },
+        { slotId: 'field_base_1', field: 'Latitude' },
+        { slotId: 'field_base_6', field: 'Country Code' },
+        { slotId: 'field_base_3', field: 'Goals For' },
+        { slotId: 'field_base_4', field: 'Goals Against' },
       ],
       encodings: { filled: ['size', 'color'], unfilled: [] },
     });
@@ -157,10 +157,10 @@ describe('classifyNoLlm — optional symbol-map encodings', () => {
       expect(result).toEqual({
         template: 'spatial-symbol-map-latlon',
         bindings: [
-          { slot_id: 'field_base_2', field: 'Longitude' },
-          { slot_id: 'field_base_1', field: 'Latitude' },
-          { slot_id: 'field_base_6', field: 'Country' },
-          { slot_id: 'field_base_3', field },
+          { slotId: 'field_base_2', field: 'Longitude' },
+          { slotId: 'field_base_1', field: 'Latitude' },
+          { slotId: 'field_base_6', field: 'Country' },
+          { slotId: 'field_base_3', field },
         ],
         encodings: { filled: ['size'], unfilled: [] },
       });
@@ -177,9 +177,9 @@ describe('classifyNoLlm — optional symbol-map encodings', () => {
     expect(result).not.toBeNull();
     expect(result!.template).toBe('spatial-symbol-map-latlon');
     expect(result!.bindings).toEqual([
-      { slot_id: 'field_base_2', field: 'Longitude' },
-      { slot_id: 'field_base_1', field: 'Latitude' },
-      { slot_id: 'field_base_6', field: 'Country' },
+      { slotId: 'field_base_2', field: 'Longitude' },
+      { slotId: 'field_base_1', field: 'Latitude' },
+      { slotId: 'field_base_6', field: 'Country' },
     ]);
   });
 

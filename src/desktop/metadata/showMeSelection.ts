@@ -3,6 +3,7 @@ import { Err, Ok, Result } from 'ts-results-es';
 import { ArgsValidationError } from '../../errors/mcpToolError.js';
 import { listAvailableFieldsFromWorkbook } from './field-builder.js';
 import {
+  datasourceIdFromName,
   parseColumnInstanceRef,
   parseDatasourceQualifiedColumnRef,
   resolveUniqueDatasourceNameFromWorkbook,
@@ -143,7 +144,7 @@ function datasourceCandidates(
             caption.normalize('NFC') === normalizedRequested,
         );
   return (matching.length > 0 ? matching : candidates).map(
-    ({ name, caption }) => `${caption} (${name})`,
+    ({ name, caption }) => `${caption} (${datasourceIdFromName(name)})`,
   );
 }
 
@@ -154,7 +155,7 @@ function datasourceError(
 ): ArgsValidationError {
   const available = datasourceCandidates(workbook, fields);
   return new ArgsValidationError(
-    `dataSource "${input}" was not found or is ambiguous. Candidates: ${available.join(', ')}. Show Me was not called.`,
+    `datasourceId "${input}" was not found or is ambiguous. Candidates: ${available.join(', ')}. Show Me was not called.`,
   );
 }
 
@@ -171,7 +172,7 @@ function fieldError(
 }
 
 function fieldCandidates(fields: AvailableField[]): string[] {
-  return fields.map((field) => `${field.caption ?? field.columnName} (${field.column_ref})`);
+  return fields.map((field) => `${field.caption ?? field.columnName} (${field.columnRef})`);
 }
 
 function normalizeFieldName(value: string): string {
@@ -202,7 +203,7 @@ function canonicalField(
   return fields.find(
     (field) =>
       field.datasource === datasource &&
-      (field.column_ref === input || baseColumnRef(field) === input),
+      (field.columnRef === input || baseColumnRef(field) === input),
   );
 }
 
@@ -284,7 +285,7 @@ export function resolveShowMeSelection(
       }
       if (fieldDatasource !== undefined && fieldDatasource !== qualifiedDatasource) {
         return new Err(
-          fieldError(input, index, `conflicts with dataSource "${selection.dataSource}"`),
+          fieldError(input, index, `conflicts with datasourceId "${selection.dataSource}"`),
         );
       }
       fieldDatasource = qualifiedDatasource;

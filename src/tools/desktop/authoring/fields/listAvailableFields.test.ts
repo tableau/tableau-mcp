@@ -43,7 +43,7 @@ const mockFields = [
     datatype: 'real',
     caption: undefined,
     isAggregated: false,
-    column_ref: '[Sample - Superstore].[sum:Profit:qk]',
+    columnRef: '[Sample - Superstore].[sum:Profit:qk]',
   },
   {
     datasource: 'Sample - Superstore',
@@ -56,7 +56,7 @@ const mockFields = [
     datatype: 'string',
     caption: undefined,
     isAggregated: false,
-    column_ref: '[Sample - Superstore].[none:Category:nk]',
+    columnRef: '[Sample - Superstore].[none:Category:nk]',
   },
 ];
 
@@ -71,7 +71,7 @@ const mockLiveFields = [
     datatype: 'real',
     caption: 'Sales',
     isAggregated: false,
-    column_ref: '[Fresh DS].[sum:Sales:qk]',
+    columnRef: '[Fresh DS].[sum:Sales:qk]',
   },
 ];
 
@@ -156,6 +156,9 @@ describe('listAvailableFieldsTool', () => {
     expect(body.message).toContain('Text');
     expect(body.message).toContain('Number (decimal)');
     expect(body.fields).toHaveLength(2);
+    const [field] = JSON.parse(result.content[0].text).fields;
+    expect(field).toMatchObject({ datasourceId: 'Sample%20-%20Superstore' });
+    expect(field).not.toHaveProperty('datasource');
   });
 
   it('omitted verbosity is byte-for-byte identical to explicit full output', async () => {
@@ -174,7 +177,7 @@ describe('listAvailableFieldsTool', () => {
     const body = resultSchema.parse(JSON.parse(defaultResult.content[0].text));
     expect(body.message).toContain('DIMENSIONS');
     expect(body.message).toContain('MEASURES');
-    expect(body.fields[0].column_ref).toBe('[Sample - Superstore].[sum:Profit:qk]');
+    expect(body.fields[0].columnRef).toBe('[Sample - Superstore].[sum:Profit:qk]');
   });
 
   it('groups the message by datasource when fields span multiple datasources', async () => {
@@ -340,7 +343,7 @@ describe('listAvailableFieldsTool', () => {
   const slimBodySchema = z.object({
     datasources: z.array(
       z.object({
-        datasource: z.string(),
+        datasourceId: z.string(),
         name: z.string().optional(),
         luid: z.string().optional(),
         fieldTables: z.record(z.string(), z.string()),
@@ -371,7 +374,7 @@ describe('listAvailableFieldsTool', () => {
     expect('count' in body).toBe(false);
     expect(body.datasources).toHaveLength(1);
     expect(body.datasources[0]).toEqual({
-      datasource: 'Sample - Superstore',
+      datasourceId: 'Sample%20-%20Superstore',
       fieldTables: {},
       measures: [['Profit', 'Profit', 'Sum', 'base']],
       timeDimensions: [],
@@ -379,7 +382,7 @@ describe('listAvailableFieldsTool', () => {
     });
     expect(JSON.stringify(body)).not.toContain('contentUrl');
     expect(JSON.stringify(body)).not.toContain('columnInstanceName');
-    expect(JSON.stringify(body)).not.toContain('column_ref');
+    expect(JSON.stringify(body)).not.toContain('columnRef');
   });
 
   it('verbosity=slim marks already-aggregated calculation measures', async () => {
@@ -392,7 +395,7 @@ describe('listAvailableFieldsTool', () => {
         caption: 'Profit Ratio',
         isAggregated: true,
         formula: 'SUM([Profit]) / SUM([Sales])',
-        column_ref: '[Sample - Superstore].[usr:Calculation_123:qk]',
+        columnRef: '[Sample - Superstore].[usr:Calculation_123:qk]',
       },
     ];
     vi.mocked(existsSync).mockReturnValue(true);
@@ -449,9 +452,9 @@ describe('listAvailableFieldsTool', () => {
     invariant(result.content[0].type === 'text');
     const body = slimBodySchema.parse(JSON.parse(result.content[0].text));
 
-    expect(body.datasources.map((g) => g.datasource)).toEqual([
-      'Sample - Superstore',
-      'Finance Extract',
+    expect(body.datasources.map((g) => g.datasourceId)).toEqual([
+      'Sample%20-%20Superstore',
+      'Finance%20Extract',
     ]);
     expect(body.datasources[0].measures).toEqual([['Profit', 'Profit', 'Sum', 'base']]);
     expect(body.datasources[0].breakdownDimensions).toEqual([['Category', 'Category', 'nominal']]);
@@ -476,7 +479,7 @@ describe('listAvailableFieldsTool', () => {
 
     expect(body.datasources).toEqual([
       {
-        datasource: 'Fresh DS',
+        datasourceId: 'Fresh%20DS',
         fieldTables: {},
         measures: [['Sales', 'Sales', 'Sum', 'base']],
         timeDimensions: [],
@@ -529,7 +532,7 @@ describe('listAvailableFieldsTool', () => {
       const body = slimBodySchema.parse(parseBody(result));
       expect(body.datasources).toEqual([
         expect.objectContaining({
-          datasource: 'Sample - Superstore',
+          datasourceId: 'Sample%20-%20Superstore',
           name: 'Sample - Superstore',
           luid: 'luid-superstore',
         }),
@@ -560,7 +563,7 @@ describe('listAvailableFieldsTool', () => {
     });
 
     expect(slimBodySchema.parse(parseBody(result)).datasources).toEqual([
-      expect.objectContaining({ datasource: 'Finance', luid: 'luid-finance' }),
+      expect.objectContaining({ datasourceId: 'Finance', luid: 'luid-finance' }),
     ]);
   });
 
@@ -606,7 +609,7 @@ describe('listAvailableFieldsTool', () => {
     });
 
     expect(slimBodySchema.parse(parseBody(result)).datasources).toEqual([
-      expect.objectContaining({ datasource: 'Finance', luid: 'luid-finance' }),
+      expect.objectContaining({ datasourceId: 'Finance', luid: 'luid-finance' }),
     ]);
   });
 

@@ -19,6 +19,7 @@ import { getRefreshAutoUpdatesTool } from './refreshAutoUpdates.js';
 vi.mock('../../../desktop/session/sessionResolution.js');
 
 const STORYBOARD_ID = 'story-qbr';
+const STORYBOARD_NAME = 'QBR Story';
 const REFRESH_ROUTE = `/v0/workbook/storyboards/${STORYBOARD_ID}:refreshNow`;
 
 beforeEach(() => {
@@ -45,11 +46,13 @@ describe('refresh-auto-updates on a storyboard', () => {
         body: '',
       });
       expect(parseResult(result)).toEqual({
-        sheet: { id: STORYBOARD_ID, kind: 'storyboard' },
+        sheetId: STORYBOARD_ID,
+        kind: 'storyboard',
+        sheetName: STORYBOARD_NAME,
         outcome: 'COMPLETE',
         refreshed: [{ worksheetId: 'sheet-sales', worksheetName: 'Sales by Region' }],
         failed: [],
-        message: `Refreshed auto-updates for the current point of storyboard "${STORYBOARD_ID}".`,
+        message: `Refreshed auto-updates for the current point of storyboard "${STORYBOARD_NAME}".`,
       });
       expect(JSON.stringify(parseResult(result))).not.toContain('operation');
       expect(result.structuredContent).toBeUndefined();
@@ -120,7 +123,7 @@ describe('refresh-auto-updates on a storyboard', () => {
 
         expect(result.isError).toBe(false);
         expect(body.message).toBe(
-          `Desktop reported a ${outcome} refresh of auto-updates for the current point of storyboard "${STORYBOARD_ID}": ${counts}.`,
+          `Desktop reported a ${outcome} refresh of auto-updates for the current point of storyboard "${STORYBOARD_NAME}": ${counts}.`,
         );
         expect(body).toMatchObject({ outcome });
         expect(result.structuredContent).toHaveProperty('nextAction.kind', 'prefill');
@@ -153,7 +156,7 @@ describe('refresh-auto-updates on a storyboard', () => {
 
       expect(result.isError).toBe(false);
       expect(body.message).toContain(
-        `Desktop reported a PARTIAL refresh of auto-updates for the current point of storyboard "${STORYBOARD_ID}": 0 worksheets refreshed, 0 failed, but Desktop reported 1 warning(s).`,
+        `Desktop reported a PARTIAL refresh of auto-updates for the current point of storyboard "${STORYBOARD_NAME}": 0 worksheets refreshed, 0 failed, but Desktop reported 1 warning(s).`,
       );
       expect(body.message).toContain('Refresh was slow.');
       expect(body.warnings).toEqual([{ code: 'slow-refresh', message: 'Refresh was slow.' }]);
@@ -254,7 +257,9 @@ describe('refresh-auto-updates on a storyboard', () => {
 
         expect(result.isError).toBe(true);
         expect(body).toMatchObject({
-          sheet: { id: STORYBOARD_ID, kind: 'storyboard' },
+          sheetId: STORYBOARD_ID,
+          kind: 'storyboard',
+          sheetName: STORYBOARD_NAME,
           outcome,
           refreshed,
           failed,
@@ -372,7 +377,9 @@ function refreshRequests(server: MockExternalApiServer): RecordedRequest[] {
 
 type RefreshResult = {
   refreshed: boolean | { worksheetId: string; worksheetName: string }[];
-  sheet: { id: string; kind: string };
+  sheetId: string;
+  kind: string;
+  sheetName: string;
   message: string;
 };
 

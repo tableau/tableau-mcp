@@ -5,7 +5,7 @@
 //
 // ESCAPING CONTRACT: {{TITLE}} and every non-DATASOURCE
 // {{PLACEHOLDER}} value are XML-escaped HERE before substitution; DATASOURCE and
-// the field_mapping values are handed RAW to rewriteFieldReferences, which escapes
+// the fieldMapping values are handed RAW to rewriteFieldReferences, which escapes
 // them EXACTLY ONCE via DOM serialization. Callers pass values verbatim —
 // bind-template passes the binder's args as-is.
 
@@ -88,7 +88,7 @@ export function escapeXml(str: string): string {
 }
 
 /**
- * Bare local field name out of a field_mapping VALUE. Values are
+ * Bare local field name out of a fieldMapping VALUE. Values are
  * `[datasource].[deriv:Field Name:suffix]` (or the unqualified `[deriv:Field:suffix]`),
  * pre-escaped for XML attributes — so unescape before matching a schema name that
  * carries an apostrophe or ampersand.
@@ -230,7 +230,7 @@ function spliceHistogramBinSize(templateXml: string, binSize: number | undefined
   const matches = [...templateXml.matchAll(binCalculation)];
   if (matches.length !== 1) {
     throw new Error(
-      `Histogram bin_size requires exactly one authored bin calculation; found ${matches.length}`,
+      `Histogram binSize requires exactly one authored bin calculation; found ${matches.length}`,
     );
   }
   return templateXml.replace(binCalculation, (tag) =>
@@ -432,7 +432,7 @@ export function buildInjectedWorkbookXml({
     processed = ensureUserNamespace(processed);
     // temporal_axis_from_string: convert the temporal base column into a DATEPARSE calc
     // BEFORE the core rewrite (identity no-op when no dateparse axis). The binder skipped
-    // this slot's field_mapping key, so the rewrite leaves the (now-calc) column and its
+    // this slot's fieldMapping key, so the rewrite leaves the (now-calc) column and its
     // Month-Trunc CI alone — the axis truncates a parsed date instead of a raw string.
     processed = spliceDateparseTemporalAxis(processed, dateparseAxis ?? null);
     processed = spliceBoundFacet(processed, fieldMapping ?? {}, templateSlots);
@@ -457,7 +457,7 @@ export function buildInjectedWorkbookXml({
   if (templateParameters) {
     for (const [key, value] of Object.entries(templateParameters)) {
       // Field placeholders are resolved only through runtime slot-backed
-      // field_mapping. Generic parameter replacement would bypass derivation,
+      // fieldMapping. Generic parameter replacement would bypass derivation,
       // metadata, optional-prune, and survivor guards.
       if (key === 'DATASOURCE' || /^field_base_[1-9]\d*$/.test(key)) continue;
       processed = processed.replace(new RegExp(`\\{\\{${escapeRegExp(key)}\\}\\}`, 'g'), () =>

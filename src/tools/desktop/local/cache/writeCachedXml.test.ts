@@ -218,7 +218,7 @@ describe('writeCachedXmlTool', () => {
       const modified =
         "<worksheet name='Sales'><table><rows>[Sales Modified]</rows></table></worksheet>";
 
-      const result = await getResult(CACHED_FILE, modified, { worksheet: 'Sales' });
+      const result = await getResult(CACHED_FILE, modified, { worksheetName: 'Sales' });
 
       expect(result.isError).toBeFalsy();
       const written = vi.mocked(cachePathModule.writeContainedCacheTextFile).mock.calls[0][1];
@@ -227,35 +227,9 @@ describe('writeCachedXmlTool', () => {
       expect(written).not.toContain('[Sales]</rows>');
     });
 
-    it('splices via the aligned worksheetName key too', async () => {
-      const modified =
-        "<worksheet name='Sales'><table><rows>[Sales Modified]</rows></table></worksheet>";
-
-      const result = await getResult(CACHED_FILE, modified, { worksheetName: 'Sales' });
-
-      expect(result.isError).toBeFalsy();
-      const written = vi.mocked(cachePathModule.writeContainedCacheTextFile).mock.calls[0][1];
-      expect(written).toContain('[Sales Modified]');
-      expect(written).toContain('[Profit]');
-    });
-
-    it('rejects a worksheetName/worksheet conflict without writing', async () => {
-      const result = await getResult(
-        CACHED_FILE,
-        "<worksheet name='Sales'><rows>[x]</rows></worksheet>",
-        { worksheetName: 'Sales', worksheet: 'Profit' },
-      );
-
-      expect(result.isError).toBe(true);
-      invariant(result.content[0].type === 'text');
-      expect(result.content[0].text).toContain('worksheetName ("Sales")');
-      expect(result.content[0].text).toContain('Pass one of them.');
-      expect(cachePathModule.writeContainedCacheTextFile).not.toHaveBeenCalled();
-    });
-
     it('errors (without writing) when the element to splice is absent', async () => {
       const result = await getResult(CACHED_FILE, "<worksheet name='Nope'/>", {
-        worksheet: 'Nope',
+        worksheetName: 'Nope',
       });
 
       expect(result.isError).toBe(true);
@@ -268,7 +242,7 @@ describe('writeCachedXmlTool', () => {
 
     it('rejects a malformed replacement fragment without writing', async () => {
       const result = await getResult(CACHED_FILE, '<worksheet name="Sales"><table>', {
-        worksheet: 'Sales',
+        worksheetName: 'Sales',
       });
 
       expect(result.isError).toBe(true);
@@ -283,7 +257,7 @@ describe('writeCachedXmlTool', () => {
       const result = await getResult(
         CACHED_FILE,
         "<worksheet name='Profit'><table><rows>[oops]</rows></table></worksheet>",
-        { worksheet: 'Sales' },
+        { worksheetName: 'Sales' },
       );
 
       expect(result.isError).toBe(true);
@@ -296,7 +270,7 @@ describe('writeCachedXmlTool', () => {
     it('rejects (without writing) when the fragment tag does not match the selector', async () => {
       // Selector is a worksheet but the fragment is a <dashboard>.
       const result = await getResult(CACHED_FILE, "<dashboard name='Sales'><zones/></dashboard>", {
-        worksheet: 'Sales',
+        worksheetName: 'Sales',
       });
 
       expect(result.isError).toBe(true);
@@ -310,7 +284,7 @@ describe('writeCachedXmlTool', () => {
       const result = await getResult(
         CACHED_FILE,
         "<worksheet name='Sales'><rows>[x]</rows></worksheet>",
-        { worksheet: 'Sales', dashboard: 'Main' },
+        { worksheetName: 'Sales', dashboardName: 'Main' },
       );
 
       expect(result.isError).toBe(true);
@@ -329,7 +303,7 @@ describe('writeCachedXmlTool', () => {
       const result = await getResult(
         CACHED_FILE,
         "<dashboard name='Main'><zones><zone name='Profit'/></zones></dashboard>",
-        { dashboard: 'Main' },
+        { dashboardName: 'Main' },
       );
 
       expect(result.isError).toBeFalsy();
@@ -349,7 +323,7 @@ describe('writeCachedXmlTool', () => {
       const result = await getResult(
         CACHED_FILE,
         '<worksheet name="Sales &amp; Profit"><rows>[new]</rows></worksheet>',
-        { worksheet: 'Sales & Profit' },
+        { worksheetName: 'Sales & Profit' },
       );
 
       expect(result.isError).toBeFalsy();
@@ -365,9 +339,7 @@ async function getResult(
   xmlContent: string,
   selectors: {
     worksheetName?: string;
-    worksheet?: string;
     dashboardName?: string;
-    dashboard?: string;
   } = {},
   ...requestedSession: [string | undefined] | []
 ): Promise<CallToolResult> {
@@ -380,9 +352,7 @@ async function getResult(
       filePath,
       xmlContent,
       worksheetName: selectors.worksheetName,
-      worksheet: selectors.worksheet,
       dashboardName: selectors.dashboardName,
-      dashboard: selectors.dashboard,
     },
     getMockRequestHandlerExtra(),
   );

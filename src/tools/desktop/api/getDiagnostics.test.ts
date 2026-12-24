@@ -34,7 +34,7 @@ describe('get-diagnostics tool', () => {
     expect(tool.name).toBe('get-diagnostics');
     expect(tool.paramsSchema).toMatchObject({
       session: expect.any(Object),
-      worksheetName: expect.any(Object),
+      worksheetId: expect.any(Object),
     });
     expect(description).toContain('Inspect the existing workbook before editing');
     expect(description).toContain(
@@ -61,7 +61,7 @@ describe('get-diagnostics tool', () => {
       }),
     };
 
-    const result = await invokeTool({ session: undefined, worksheetName: undefined }, extra);
+    const result = await invokeTool({ session: undefined, worksheetId: undefined }, extra);
 
     expect(parseResult(result)).toEqual(diagnostics);
     expect(getWorkbookDiagnostics).toHaveBeenCalledExactlyOnceWith(controller.signal, 'inst-test');
@@ -91,7 +91,7 @@ describe('get-diagnostics tool', () => {
       }),
     };
 
-    const result = await invokeTool({ session: '999', worksheetName: 'Sales' }, extra);
+    const result = await invokeTool({ session: '999', worksheetId: 'Sales' }, extra);
 
     expect(parseResult(result)).toEqual(targetDiagnostics);
     expect(listWorksheets).toHaveBeenCalledExactlyOnceWith(controller.signal);
@@ -104,7 +104,7 @@ describe('get-diagnostics tool', () => {
 });
 
 async function invokeTool(
-  args: { session: string | undefined; worksheetName: string | undefined },
+  args: { session: string | undefined; worksheetId: string | undefined },
   extra: ReturnType<typeof getMockRequestHandlerExtra>,
 ): Promise<CallToolResult> {
   const tool = getDiagnosticsTool(new DesktopMcpServer());

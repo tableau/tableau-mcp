@@ -141,8 +141,8 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: 'Sales over time',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Sales' },
-          { slot_id: 'field_base_2', field: 'Order Date' },
+          { slotId: 'field_base_1', field: 'Sales' },
+          { slotId: 'field_base_2', field: 'Order Date' },
         ],
         confidence: 0.9,
       },
@@ -154,9 +154,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: targetWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'superstore-line-neutral-format',
     });
@@ -175,9 +175,9 @@ describe('createPuppetCompatibilityProjection', () => {
       template,
       title: 'P&L Waterfall',
       bindings: [
-        { slot_id: 'field_base_1_sum', field: 'amount' },
-        { slot_id: 'field_base_2', field: 'line_item' },
-        { slot_id: 'field_base_1_none', field: 'amount' },
+        { slotId: 'field_base_1_sum', field: 'amount' },
+        { slotId: 'field_base_2', field: 'line_item' },
+        { slotId: 'field_base_1_none', field: 'amount' },
       ],
       confidence: 0.9,
     };
@@ -197,7 +197,7 @@ describe('createPuppetCompatibilityProjection', () => {
     });
     expect(rawResult.status, JSON.stringify(rawResult)).toBe('bound');
     if (rawResult.status !== 'bound') return;
-    expect(rawResult.args.field_mapping).toEqual({
+    expect(rawResult.args.fieldMapping).toEqual({
       '{{field_base_1}}@sum': '[PL].[sum:amount:qk]',
       '{{field_base_2}}': '[PL].[none:line_item:nk]',
       '{{field_base_1}}@none': '[PL].[none:amount:qk]',
@@ -206,8 +206,8 @@ describe('createPuppetCompatibilityProjection', () => {
     const result = projection.expandBinderResult(rawResult, summarizeSchema(PL_WORKBOOK));
     expect(result.status).toBe('bound');
     if (result.status === 'bound') {
-      expect(result.args.field_mapping).toEqual({
-        ...rawResult.args.field_mapping,
+      expect(result.args.fieldMapping).toEqual({
+        ...rawResult.args.fieldMapping,
         'Anchor Category': '[PL].[none:category:nk]',
       });
       expect(result.warnings?.join(' ')).toContain('auto-bound anchor_category');
@@ -218,11 +218,11 @@ describe('createPuppetCompatibilityProjection', () => {
         workbookXml: PL_WORKBOOK,
         templateXml: catalogValue.snapshot.xml,
         title: result.args.title,
-        sheetType: result.args.sheet_type,
-        templateParameters: result.args.template_parameters,
-        fieldMapping: result.args.field_mapping,
+        sheetType: result.args.sheetType,
+        templateParameters: result.args.templateParameters,
+        fieldMapping: result.args.fieldMapping,
         templateSlots: catalogValue.snapshot.descriptor.slots,
-        optionalFieldPrunes: result.args.optional_field_prunes,
+        optionalFieldPrunes: result.args.optionalFieldPrunes,
         applyNonce: 'waterfall-raw-slots',
       });
       expect(injected.ok).toBe(true);
@@ -237,9 +237,9 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'magnitude-paired-bar',
       ask: 'grouped bar chart of Sales by Category and Region',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Category' },
-        { slot_id: 'field_base_2', field: 'Region' },
-        { slot_id: 'field_base_3', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Category' },
+        { slotId: 'field_base_2', field: 'Region' },
+        { slotId: 'field_base_3', field: 'Sales' },
       ],
       slots: [
         { slot_id: 'field_base_1', kind: 'categorical', derivation: 'none', role: ['rows'] },
@@ -266,9 +266,9 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'trend-line-chart',
       ask: 'line chart of Sales over Order Date by Category',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Sales' },
-        { slot_id: 'field_base_2', field: 'Order Date' },
-        { slot_id: 'field_base_3', field: 'Category' },
+        { slotId: 'field_base_1', field: 'Sales' },
+        { slotId: 'field_base_2', field: 'Order Date' },
+        { slotId: 'field_base_3', field: 'Category' },
       ],
       slots: [
         { slot_id: 'field_base_1', kind: 'quantitative', derivation: 'sum', role: ['rows'] },
@@ -286,9 +286,9 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'correlation-scatter-plot-chart',
       ask: 'scatter plot of Sales vs Profit by Product Name',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Sales' },
-        { slot_id: 'field_base_2', field: 'Profit' },
-        { slot_id: 'field_base_3', field: 'Product Name' },
+        { slotId: 'field_base_1', field: 'Sales' },
+        { slotId: 'field_base_2', field: 'Profit' },
+        { slotId: 'field_base_3', field: 'Product Name' },
       ],
       slots: [
         { slot_id: 'field_base_1', kind: 'quantitative', derivation: 'sum', role: ['rows'] },
@@ -309,8 +309,8 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'spatial-symbol-map',
       ask: 'symbol map of Sales by State/Province',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Sales' },
-        { slot_id: 'field_base_2', field: 'State/Province' },
+        { slotId: 'field_base_1', field: 'Sales' },
+        { slotId: 'field_base_2', field: 'State/Province' },
       ],
       slots: [
         { slot_id: 'field_base_1', kind: 'quantitative', derivation: 'sum', role: ['size'] },
@@ -332,9 +332,9 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'part-to-whole-treemap-chart',
       ask: 'treemap of Sales by Category and Sub-Category',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Category' },
-        { slot_id: 'field_base_2', field: 'Sub-Category' },
-        { slot_id: 'field_base_3', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Category' },
+        { slotId: 'field_base_2', field: 'Sub-Category' },
+        { slotId: 'field_base_3', field: 'Sales' },
       ],
       slots: [
         {
@@ -373,9 +373,9 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'correlation-highlight-table',
       ask: 'heatmap of Sales by Category and Region',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Category' },
-        { slot_id: 'field_base_2', field: 'Region' },
-        { slot_id: 'field_base_3', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Category' },
+        { slotId: 'field_base_2', field: 'Region' },
+        { slotId: 'field_base_3', field: 'Sales' },
       ],
       slots: [
         { slot_id: 'field_base_1', kind: 'categorical', derivation: 'none', role: ['rows'] },
@@ -406,8 +406,8 @@ describe('createPuppetCompatibilityProjection', () => {
       template: 'part-to-whole-pie-chart',
       ask: 'pie chart of Sales by Region',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Region' },
-        { slot_id: 'field_base_2', field: 'Sales' },
+        { slotId: 'field_base_1', field: 'Region' },
+        { slotId: 'field_base_2', field: 'Sales' },
       ],
       slots: [
         {
@@ -472,12 +472,12 @@ describe('createPuppetCompatibilityProjection', () => {
         workbookXml: superstoreWorkbook,
         templateXml: catalogValue.snapshot.xml,
         title: result.args.title,
-        sheetType: result.args.sheet_type,
-        templateParameters: result.args.template_parameters,
-        fieldMapping: result.args.field_mapping,
+        sheetType: result.args.sheetType,
+        templateParameters: result.args.templateParameters,
+        fieldMapping: result.args.fieldMapping,
         templateSlots: catalogValue.snapshot.descriptor.slots,
-        optionalFieldPrunes: result.args.optional_field_prunes,
-        dateparseAxis: result.args.dateparse_axis,
+        optionalFieldPrunes: result.args.optionalFieldPrunes,
+        dateparseAxis: result.args.dateparseAxis,
         applyNonce: `${testCase.template}-raw-slots`,
       });
 
@@ -533,9 +533,9 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: template,
         bindings: [
-          { slot_id: 'field_base_1', field: 'Region' },
-          { slot_id: 'field_base_2', field: 'Sales' },
-          { slot_id: 'field_base_3', field: 'Target' },
+          { slotId: 'field_base_1', field: 'Region' },
+          { slotId: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_3', field: 'Target' },
         ],
         confidence: 0.9,
       },
@@ -546,11 +546,11 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: BULLET_WORKBOOK,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
-      optionalFieldPrunes: result.args.optional_field_prunes,
+      optionalFieldPrunes: result.args.optionalFieldPrunes,
       applyNonce: 'quota-attainment-bullet-actual-target',
     });
     expect(injected.ok).toBe(true);
@@ -581,9 +581,9 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: template,
         bindings: [
-          { slot_id: 'field_base_1', field: 'Sales' },
-          { slot_id: 'field_base_2', field: 'Category' },
-          { slot_id: 'field_base_3', field: 'Order ID' },
+          { slotId: 'field_base_1', field: 'Sales' },
+          { slotId: 'field_base_2', field: 'Category' },
+          { slotId: 'field_base_3', field: 'Order ID' },
         ],
         confidence: 0.9,
       },
@@ -594,9 +594,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: superstoreWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'advanced-box',
     });
@@ -620,8 +620,8 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: template,
         bindings: [
-          { slot_id: 'field_base_1', field: 'Category' },
-          { slot_id: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_1', field: 'Category' },
+          { slotId: 'field_base_2', field: 'Sales' },
         ],
         confidence: 0.9,
       },
@@ -632,9 +632,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: superstoreWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'ordered-bar-visible-axis-title',
     });
@@ -653,10 +653,10 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: template,
         bindings: [
-          { slot_id: 'field_base_1', field: 'Order ID' },
-          { slot_id: 'field_base_2_min', field: 'Order Date' },
-          { slot_id: 'field_base_2_none', field: 'Order Date' },
-          { slot_id: 'field_base_3', field: 'Ship Date' },
+          { slotId: 'field_base_1', field: 'Order ID' },
+          { slotId: 'field_base_2_min', field: 'Order Date' },
+          { slotId: 'field_base_2_none', field: 'Order Date' },
+          { slotId: 'field_base_3', field: 'Ship Date' },
         ],
         confidence: 0.9,
       },
@@ -680,11 +680,11 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: template,
         bindings: [
-          { slot_id: 'field_base_1_cnt', field: 'Sales' },
-          { slot_id: 'field_base_1_none', field: 'Sales' },
+          { slotId: 'field_base_1_cnt', field: 'Sales' },
+          { slotId: 'field_base_1_none', field: 'Sales' },
         ],
         confidence: 0.9,
-        bin_size: 250,
+        binSize: 250,
       },
     });
     expect(result.status, JSON.stringify(result)).toBe('bound');
@@ -693,12 +693,12 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: superstoreWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'advanced-histogram',
-      histogramBinSize: result.args.bin_size,
+      histogramBinSize: result.args.binSize,
     });
     expect(injected.ok).toBe(true);
     if (!injected.ok) return;
@@ -719,9 +719,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: superstoreWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'advanced-histogram-default',
     });
@@ -748,9 +748,9 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: template,
         bindings: [
-          { slot_id: 'field_base_1_sum', field: 'amount' },
-          { slot_id: 'field_base_2', field: 'line_item' },
-          { slot_id: 'field_base_1_none', field: 'amount' },
+          { slotId: 'field_base_1_sum', field: 'amount' },
+          { slotId: 'field_base_2', field: 'line_item' },
+          { slotId: 'field_base_1_none', field: 'amount' },
         ],
         confidence: 0.9,
       },
@@ -763,9 +763,9 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: PL_WORKBOOK,
       templateXml: catalogValue.snapshot.xml,
       title: result.args.title,
-      sheetType: result.args.sheet_type,
-      templateParameters: result.args.template_parameters,
-      fieldMapping: result.args.field_mapping,
+      sheetType: result.args.sheetType,
+      templateParameters: result.args.templateParameters,
+      fieldMapping: result.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
       applyNonce: 'advanced-waterfall',
     });
@@ -796,11 +796,11 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: 'colored bubble',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Profit' },
-          { slot_id: 'field_base_2', field: 'Sales' },
-          { slot_id: 'field_base_3', field: 'Quantity' },
-          { slot_id: 'field_base_4', field: 'Product Name' },
-          { slot_id: 'field_base_5', field: 'Category' },
+          { slotId: 'field_base_1', field: 'Profit' },
+          { slotId: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_3', field: 'Quantity' },
+          { slotId: 'field_base_4', field: 'Product Name' },
+          { slotId: 'field_base_5', field: 'Category' },
         ],
         confidence: 0.9,
       },
@@ -811,11 +811,11 @@ describe('createPuppetCompatibilityProjection', () => {
       workbookXml: superstoreWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: colored.args.title,
-      sheetType: colored.args.sheet_type,
-      templateParameters: colored.args.template_parameters,
-      fieldMapping: colored.args.field_mapping,
+      sheetType: colored.args.sheetType,
+      templateParameters: colored.args.templateParameters,
+      fieldMapping: colored.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
-      optionalFieldPrunes: colored.args.optional_field_prunes,
+      optionalFieldPrunes: colored.args.optionalFieldPrunes,
       applyNonce: 'advanced-bubble-color',
     });
     expect(coloredXml.ok).toBe(true);
@@ -830,26 +830,26 @@ describe('createPuppetCompatibilityProjection', () => {
         template,
         title: 'plain bubble',
         bindings: [
-          { slot_id: 'field_base_1', field: 'Profit' },
-          { slot_id: 'field_base_2', field: 'Sales' },
-          { slot_id: 'field_base_3', field: 'Quantity' },
-          { slot_id: 'field_base_4', field: 'Product Name' },
+          { slotId: 'field_base_1', field: 'Profit' },
+          { slotId: 'field_base_2', field: 'Sales' },
+          { slotId: 'field_base_3', field: 'Quantity' },
+          { slotId: 'field_base_4', field: 'Product Name' },
         ],
         confidence: 0.9,
       },
     });
     expect(uncolored.status, JSON.stringify(uncolored)).toBe('bound');
     if (uncolored.status !== 'bound') return;
-    expect(uncolored.args.field_mapping).not.toHaveProperty('{{field_base_5}}');
+    expect(uncolored.args.fieldMapping).not.toHaveProperty('{{field_base_5}}');
     const plainXml = buildInjectedWorkbookXml({
       workbookXml: superstoreWorkbook,
       templateXml: catalogValue.snapshot.xml,
       title: uncolored.args.title,
-      sheetType: uncolored.args.sheet_type,
-      templateParameters: uncolored.args.template_parameters,
-      fieldMapping: uncolored.args.field_mapping,
+      sheetType: uncolored.args.sheetType,
+      templateParameters: uncolored.args.templateParameters,
+      fieldMapping: uncolored.args.fieldMapping,
       templateSlots: catalogValue.snapshot.descriptor.slots,
-      optionalFieldPrunes: uncolored.args.optional_field_prunes,
+      optionalFieldPrunes: uncolored.args.optionalFieldPrunes,
       applyNonce: 'advanced-bubble-plain',
     });
     expect(plainXml.ok).toBe(true);
@@ -917,8 +917,8 @@ describe('createPuppetCompatibilityProjection', () => {
 
     expect(result.status, JSON.stringify(result)).toBe('bound');
     if (result.status !== 'bound') return;
-    expect(result.args.template_name).toBe('spatial-choropleth-map');
-    expect(result.args.field_mapping).toMatchObject({
+    expect(result.args.templateName).toBe('spatial-choropleth-map');
+    expect(result.args.fieldMapping).toMatchObject({
       '{{field_base_1}}': '[Sample - Superstore].[sum:Profit:qk]',
       '{{field_base_2}}': '[Sample - Superstore].[none:Country/Region:nk]',
       '{{field_base_3}}': '[Sample - Superstore].[none:State/Province:nk]',
@@ -942,6 +942,6 @@ describe('createPuppetCompatibilityProjection', () => {
     });
 
     expect(result.status).toBe(status);
-    if (result.status === 'bound') expect(result.args.template_name).toBe(template);
+    if (result.status === 'bound') expect(result.args.templateName).toBe(template);
   });
 });

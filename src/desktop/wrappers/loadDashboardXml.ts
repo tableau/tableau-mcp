@@ -45,7 +45,7 @@ import { pollReadback } from './pollReadback.js';
 export type LoadDashboardXmlError =
   | { type: 'invalid-xml' }
   | { type: 'validation-failed'; issues: Array<ValidationIssue> }
-  // The caller's dashboard_name disagrees with the `<dashboard name>` in the authored XML, or the
+  // The caller's dashboard ref disagrees with the `<dashboard name>` in the authored XML, or the
   // payload carries no top-level `<dashboard>` fragment to gate on (e.g. a whole `<workbook>`
   // document). Caught BEFORE apply so the agent gets an actionable message instead of a misleading
   // empty-name mismatch.
@@ -81,7 +81,8 @@ type LoadDashboardXmlResult = Result<
 
 /**
  * Canonical-name gate. The `<dashboard name>` in the authored XML is the identity Tableau
- * applies, so require the caller's `dashboardName` to agree with it before we touch Desktop.
+ * applies, so require the caller's ref to match the fragment's `<simple-id uuid>` (the External
+ * Client API id) or, for a fragment without one, its name before we touch Desktop.
  * Names are compared after trim and Unicode NFC normalization (case-sensitive) so visually
  * identical NFD/NFC spellings do not false-mismatch. Returns the validated canonical name — the
  * name exactly as authored in the XML (trimmed), which is what Tableau stores when it applies the
@@ -97,7 +98,7 @@ function resolveCanonicalDashboardName(
   xml: string,
   kind: LoadDashboardKind,
 ): Result<string, Extract<LoadDashboardXmlError, { type: 'name-mismatch' }>> {
-  const param = kind === 'storyboard' ? 'storyboardName' : 'dashboardName';
+  const param = kind === 'storyboard' ? 'storyboardId' : 'dashboardId';
   const callerRef = dashboardName.trim();
   let xmlName = '';
   let xmlId = '';
@@ -119,12 +120,12 @@ function resolveCanonicalDashboardName(
       type: 'name-mismatch',
       message: isWorkbookDocument
         ? 'Applying a dashboard needs a single <dashboard name="..."> fragment, but the cached file holds ' +
-          `a whole <workbook> document. FIX: read-cached-xml with dashboard="${callerRef}" to pull just ` +
-          'that element, write-cached-xml with the same selector to splice your edit back, then apply ' +
-          'that file.'
+          `a whole <workbook> document. FIX: read-cached-xml with dashboardName set to the ${kind}'s name ` +
+          'to pull just that element, write-cached-xml with the same selector to splice your edit back, ' +
+          'then apply that file.'
         : 'No top-level <dashboard name="..."> element was found in the cached file. ' +
-          `FIX: the file must hold a single <dashboard name="${callerRef}"> fragment. Use read-cached-xml ` +
-          'with that dashboard selector to check what the file actually contains.',
+          `FIX: the file must hold a single <dashboard> fragment for ${param} "${callerRef}". Use ` +
+          `read-cached-xml to check what the file actually contains, or re-read the ${kind} with get-xml (kind=${kind}).`,
     });
   }
 
@@ -133,9 +134,8 @@ function resolveCanonicalDashboardName(
       type: 'name-mismatch',
       message:
         `${param} "${dashboardName}" does not match <${kind} name="${xmlName}"> in the file, and apply-${kind} cannot rename a ${kind}. ` +
-        `FIX: check the ${kind}'s name in Desktop with get-sheets. If it is "${xmlName}", pass "${xmlName}" as ${param}. ` +
-        `If it is "${dashboardName}", set the name in the file to "${dashboardName}" and apply; to rename the ${kind}, call rename-sheet afterwards. ` +
-        `If it is neither, re-read the ${kind} with get-xml (kind=${kind}) and redo your edit in that file. No changes were sent to Tableau.`,
+        `FIX: pass ${xmlId ? `the file's ${kind} id "${xmlId}"` : `the ${kind}'s id from get-sheets`} as ${param}; to rename the ${kind}, call rename-sheet afterwards. ` +
+        `If you meant a different ${kind}, re-read it with get-xml (kind=${kind}) and redo your edit in that file. No changes were sent to Tableau.`,
     });
   }
 
@@ -300,27 +300,30 @@ export async function loadDashboardXml({
     });
   }
 
-  // Require the caller's dashboard_name to agree with the XML root name before apply, then
-  // thread the validated canonical name through the load.
+  // Require the caller's ref to identify the XML root before apply, then thread the validated
+  // canonical name through the load.
   const canonicalNameResult = resolveCanonicalDashboardName(dashboardName, xml, kind);
   if (canonicalNameResult.isErr()) {
     log({
       level: 'error',
-      message: 'dashboard_name does not match the XML dashboard name — not sent to Tableau',
+      message: 'Dashboard ref does not match the XML dashboard — not sent to Tableau',
       logger: 'dashboardCommands',
       data: { dashboardName, message: canonicalNameResult.error.message },
     });
     return Err({ type: 'load-dashboard-xml-error', error: canonicalNameResult.error });
   }
   const canonicalName = canonicalNameResult.value;
+  const fragmentId = dashboardFragmentSimpleId(xml);
   const canonicalFocus: ApplyFocus =
-    focus.navigate === 'artifact' ? { ...focus, sheetName: canonicalName } : focus;
+    focus.navigate === 'artifact'
+      ? { ...focus, sheetId: fragmentId ?? focus.sheetId, sheetName: canonicalName }
+      : focus;
 
   // The lock serializes MCP snapshot/check/apply, not Desktop user edits.
   // A snapshot read failure fails closed; no workbook replacement or creation fallback is safe.
   let verifiedWorksheetNames: string[] | undefined;
   const hasDatasourceBlock = hasDashboardDatasources(xml);
-  const targetRef = dashboardFragmentSimpleId(xml) ?? canonicalName;
+  const targetRef = fragmentId ?? canonicalName;
   const perSheetResult = await withApplyLock(
     async (): Promise<Result<PerSheetApplyOutcome, SnapshotOrApplyError>> => {
       let snapshot: WorkbookDocument | null = null;
@@ -584,8 +587,8 @@ function sheetAbsentMessage(kind: LoadDashboardKind, canonicalName: string): str
   if (kind === 'storyboard') {
     return (
       `No storyboard named "${canonicalName}" is open to update. This updates an existing ` +
-      'storyboard in place and does not create one. FIX: verify the storyboard name and that it ' +
-      'exists in the open workbook.'
+      'storyboard in place and does not create one. FIX: get the storyboard id from get-sheets and ' +
+      'retry with it.'
     );
   }
   return (

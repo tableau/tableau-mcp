@@ -8,7 +8,7 @@ sidebar_position: 3
 <span className="toolAvailability">Available September 2026 and later.</span>
 {/* /availability */}
 
-Lists the datasource fields available for authoring from a live or cached workbook open in the local %product_name% instance — useful for field exploration, answering field questions, and non-template authoring. It does not report worksheet placements. It reports dimensions and measures across every datasource in the workbook and, in the default `full` verbosity, includes the fully-qualified field reference (`column_ref`) needed to author calculations and other field-based edits; `slim` returns insight candidates. This tool is available at any time and is not needed before binding a template.
+Lists the datasource fields available for authoring from a live or cached workbook open in the local %product_name% instance — useful for field exploration, answering field questions, and non-template authoring. It does not report worksheet placements. It reports dimensions and measures across every datasource in the workbook and, in the default `full` verbosity, includes the fully-qualified field reference (`columnRef`) needed to author calculations and other field-based edits; `slim` returns insight candidates. This tool is available at any time and is not needed before binding a template.
 
 A `slim` listing can be narrowed further to the workbook's published datasources: `hasLuid` keeps only the datasources %product_name% reports a LUID for, and `luids` picks out specific ones by LUID. Both are `slim`-only and both need a live %product_name% session.
 
@@ -72,8 +72,8 @@ LUID filtering with `workbookFile` requires an explicit live session.
 ### `verbosity`
 How much detail each field carries: `full` (default) or `slim`.
 
-- `full` — returns a human-readable table of dimensions and measures plus a `fields` array carrying full metadata, including the fully-qualified `column_ref` for each field.
-- `slim` — returns compact candidate tuples grouped by datasource, sorted into the three buckets an insight or a simple viz needs, and omitting `column_ref`.
+- `full` — returns a human-readable table of dimensions and measures plus a `fields` array carrying full metadata, including the fully-qualified `columnRef` for each field.
+- `slim` — returns compact candidate tuples grouped by datasource, sorted into the three buckets an insight or a simple viz needs, and omitting `columnRef`.
 
 Defaults to `full`. `hasLuid` and `luids` are accepted only alongside `slim`; supplying either with `full` is refused before anything is read.
 
@@ -85,8 +85,8 @@ Defaults to `full`. `hasLuid` and `luids` are accepted only alongside `slim`; su
 
 The two verbosities return different result shapes:
 
-- `full` produces `{ message, fields }` — `message` is a formatted dimensions/measures table (or a "no fields found" note for an empty workbook), and `fields` is a flat array spanning all datasources, each field carrying its own `datasource`, `column_ref`, and (for a published datasource) `contentUrl`.
-- `slim` produces `{ datasources }` — one group per datasource, in first-seen order, so the datasource identity is carried once per group rather than repeated on every field. A single-datasource workbook is still one group, so callers always parse the same structure. Each group holds three arrays of positional tuples: `measures` (`[caption, localName, aggregation, "base" | "aggregatedCalc"]`) for numeric measures, `timeDimensions` (`[caption, localName, "date" | "datetime"]`), and `breakdownDimensions` (`[caption, localName, "nominal" | "ordinal"]`). A field that fits none of those three buckets is left out of the slim result entirely. Each group also carries `fieldTables`, a map from a field's local name to its logical table id, for the listed fields that belong to a logical table. When `hasLuid` is set, each surviving group also carries `luid` and the datasource's friendly `name`.
+- `full` produces `{ message, fields }` — `message` is a formatted dimensions/measures table (or a "no fields found" note for an empty workbook), and `fields` is a flat array spanning all datasources, each field carrying its own `datasourceId`, `columnRef`, and (for a published datasource) `contentUrl`.
+- `slim` produces `{ datasources }` — one group per datasource, in first-seen order, so the `datasourceId` is carried once per group rather than repeated on every field. A single-datasource workbook is still one group, so callers always parse the same structure. Each group holds three arrays of positional tuples: `measures` (`[caption, localName, aggregation, "base" | "aggregatedCalc"]`) for numeric measures, `timeDimensions` (`[caption, localName, "date" | "datetime"]`), and `breakdownDimensions` (`[caption, localName, "nominal" | "ordinal"]`). A field that fits none of those three buckets is left out of the slim result entirely. Each group also carries `fieldTables`, a map from a field's local name to its logical table id, for the listed fields that belong to a logical table. When `hasLuid` is set, each surviving group also carries `luid` and the datasource's friendly `name`.
 
 :::note
 `hasLuid` and `luids` require `verbosity: slim`. Supplying either with `full` is refused with `hasLuid and luids require verbosity: slim.`
@@ -142,7 +142,7 @@ If any LUID in the array matches no datasource in the open workbook, the whole c
   "message": "Found 2 fields in \"Sample - Superstore\":\n\nDIMENSIONS (1):\nName                           | Local Name                     | Type\n-------------------------------+--------------------------------+----------------\nCategory                       | (same)                         | N (Text)\n\nMEASURES (1):\nName                           | Local Name                     | Type\n-------------------------------+--------------------------------+----------------\nProfit                         | (same)                         | Q (Number (decimal))\n",
   "fields": [
     {
-      "datasource": "Sample - Superstore",
+      "datasourceId": "Sample%20-%20Superstore",
       "contentUrl": "SuperstoreDS",
       "columnName": "[Profit]",
       "columnInstanceName": "[sum:Profit:qk]",
@@ -151,10 +151,10 @@ If any LUID in the array matches no datasource in the open workbook, the whole c
       "role": "measure",
       "datatype": "real",
       "isAggregated": false,
-      "column_ref": "[Sample - Superstore].[sum:Profit:qk]"
+      "columnRef": "[Sample - Superstore].[sum:Profit:qk]"
     },
     {
-      "datasource": "Sample - Superstore",
+      "datasourceId": "Sample%20-%20Superstore",
       "contentUrl": "SuperstoreDS",
       "columnName": "[Category]",
       "columnInstanceName": "[none:Category:nk]",
@@ -163,7 +163,7 @@ If any LUID in the array matches no datasource in the open workbook, the whole c
       "role": "dimension",
       "datatype": "string",
       "isAggregated": false,
-      "column_ref": "[Sample - Superstore].[none:Category:nk]"
+      "columnRef": "[Sample - Superstore].[none:Category:nk]"
     }
   ]
 }
@@ -175,7 +175,7 @@ If any LUID in the array matches no datasource in the open workbook, the whole c
 {
   "datasources": [
     {
-      "datasource": "federated.0abc123",
+      "datasourceId": "federated.0abc123",
       "fieldTables": {
         "Profit": "Orders_ECFCA1FB690A41FE803BC071773BA862",
         "Order Date": "Orders_ECFCA1FB690A41FE803BC071773BA862",
@@ -197,7 +197,7 @@ Each surviving group gains the datasource's `luid` and its friendly `name`; data
 {
   "datasources": [
     {
-      "datasource": "federated.0abc123",
+      "datasourceId": "federated.0abc123",
       "fieldTables": {
         "Profit": "Orders_ECFCA1FB690A41FE803BC071773BA862",
         "Order Date": "Orders_ECFCA1FB690A41FE803BC071773BA862",

@@ -158,15 +158,15 @@ Which end of the ranking the set keeps: `top` or `bottom`. Defaults to `top`. Ap
 
 <hr />
 
-### `datasource`
-Internal datasource name or unique caption of the datasource to author the set into. When omitted, the tool auto-selects the single non-`Parameters` datasource in the workbook; if there is more than one, it returns an error listing the candidate names so you can specify one.
+### `datasourceId`
+Id of the datasource to author the set into. A unique datasource caption also works. When omitted, the tool auto-selects the single non-`Parameters` datasource in the workbook; if there is more than one, it returns an error listing the candidate names so you can specify one.
 
 :::note[Refusals]
 Candidate names in these messages are limited to five.
 
-- `Datasource caption "<caption>" is ambiguous. Use an internal datasource name: <names>`
-- `Datasource "<name>" was not found. Candidates: <names>`
-- `Multiple datasources found; specify datasource. Candidates: <names>`
+- `Datasource caption "<caption>" is ambiguous. Pass one of these datasourceIds: <caption (id)>`
+- `Datasource "<datasourceId>" was not found. Candidates: <caption (id)>`
+- `Multiple datasources found; specify datasourceId. Candidates: <caption (id)>`
 - `No non-Parameters datasource found.`
 :::
 
@@ -196,7 +196,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 {
   "setName": "[Top N Sub-Category Set]",
   "caption": "Top N Sub-Category Set",
-  "datasource": "Sample - Superstore",
+  "datasourceId": "Sample%20-%20Superstore",
   "hint": "reference it by caption in a build-worksheets-from-templates fieldMapping, or as a filter/color field"
 }
 ```
@@ -207,7 +207,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 {
   "setName": "[Bottom 3]",
   "caption": "Bottom 3",
-  "datasource": "Sample - Superstore",
+  "datasourceId": "Sample%20-%20Superstore",
   "hint": "reference it by caption in a build-worksheets-from-templates fieldMapping, or as a filter/color field"
 }
 ```
@@ -218,7 +218,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 {
   "setName": "[Watchlist]",
   "caption": "Watchlist",
-  "datasource": "Sample - Superstore",
+  "datasourceId": "Sample%20-%20Superstore",
   "hint": "reference it by caption in a build-worksheets-from-templates fieldMapping, or as a filter/color field"
 }
 ```
@@ -229,7 +229,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 {
   "setName": "[High Sales Cities]",
   "caption": "High Sales Cities",
-  "datasource": "Sample - Superstore",
+  "datasourceId": "Sample%20-%20Superstore",
   "hint": "reference it by caption in a build-worksheets-from-templates fieldMapping, or as a filter/color field"
 }
 ```

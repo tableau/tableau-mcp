@@ -16,7 +16,7 @@ import { activateSheetValidated } from './activateSheet.js';
  * call names the place. The argument is required so a new call site cannot skip the question.
  */
 export type ApplyFocus =
-  | { navigate: 'artifact'; sheetName: string }
+  | { navigate: 'artifact'; sheetId?: string; sheetName?: string }
   | { navigate: 'restore' }
   | { navigate: 'none'; reason: 'intermediate-leg' | 'no-live-write' };
 
@@ -42,14 +42,22 @@ function activeWindowName(workbookXml: string): string | undefined {
   )?.['@_name'];
 }
 
-function focusTarget(focus: ApplyFocus, postedXml: string): string | undefined {
+function focusTarget(
+  focus: ApplyFocus,
+  postedXml: string,
+): { sheetId?: string; sheetName: string } | undefined {
   switch (focus.navigate) {
     case 'none':
       return undefined;
-    case 'artifact':
-      return focus.sheetName.trim() || undefined;
-    case 'restore':
-      return activeWindowName(postedXml);
+    case 'artifact': {
+      const sheetId = focus.sheetId?.trim() || undefined;
+      const sheetName = focus.sheetName?.trim() ?? '';
+      return sheetId || sheetName ? { sheetId, sheetName } : undefined;
+    }
+    case 'restore': {
+      const sheetName = activeWindowName(postedXml);
+      return sheetName === undefined ? undefined : { sheetName };
+    }
   }
 }
 
@@ -86,8 +94,8 @@ export async function hideStartPage({
 /**
  * Move the view after a completed whole-document write. Best-effort by construction: the
  * apply already landed, so ordinary navigation failures do not fail the result. Session-fatal
- * errors propagate. The name is validated
- * against a fresh read and resolved to a sheet id before dispatch.
+ * errors propagate. The target is validated against a fresh read and resolved to a sheet id
+ * before dispatch.
  */
 export async function dispatchApplyFocus({
   focus,
@@ -112,7 +120,7 @@ export async function dispatchApplyFocus({
   }
 
   try {
-    const activation = await activateSheetValidated({ sheetName: target, executor, signal });
+    const activation = await activateSheetValidated({ ...target, executor, signal });
     switch (activation.status) {
       case 'activated':
         // Verify and reissue once. A second validated pass reads the document back: if the
@@ -120,7 +128,7 @@ export async function dispatchApplyFocus({
         // the same pass reissues. No sleep — 12 of 12 zero-sleep apply/goto/readback trials
         // came back settled, so Desktop serialises this for us.
         {
-          const confirmed = await activateSheetValidated({ sheetName: target, executor, signal });
+          const confirmed = await activateSheetValidated({ ...target, executor, signal });
           if (confirmed.status === 'read-failed' || confirmed.status === 'command-failed') {
             throwIfSessionFatalError(confirmed.error);
           }
@@ -129,30 +137,38 @@ export async function dispatchApplyFocus({
       case 'already-active':
         return;
       case 'not-found':
-        logFocusEvent(target, 'Focus skipped; target is absent from the post-apply workbook read', {
-          availableSheets: activation.availableSheets,
-        });
+        logFocusEvent(
+          target.sheetName,
+          'Focus skipped; target is absent from the post-apply workbook read',
+          {
+            availableSheets: activation.availableSheets,
+          },
+        );
         return;
       case 'parse-failed':
-        logFocusEvent(target, 'Focus skipped; could not parse the post-apply workbook read', {
-          message: activation.message,
-        });
+        logFocusEvent(
+          target.sheetName,
+          'Focus skipped; could not parse the post-apply workbook read',
+          {
+            message: activation.message,
+          },
+        );
         return;
       case 'read-failed':
         throwIfSessionFatalError(activation.error);
-        logFocusEvent(target, 'Focus skipped; could not re-read the applied workbook', {
+        logFocusEvent(target.sheetName, 'Focus skipped; could not re-read the applied workbook', {
           error: activation.error,
         });
         return;
       case 'command-failed':
         throwIfSessionFatalError(activation.error);
-        logFocusEvent(target, 'goToSheet failed; the apply itself remains successful', {
+        logFocusEvent(target.sheetName, 'goToSheet failed; the apply itself remains successful', {
           error: activation.error,
         });
         return;
     }
   } catch (error) {
     throwIfSessionFatalError(error);
-    logFocusEvent(target, 'Focus threw; the apply itself remains successful', { error });
+    logFocusEvent(target.sheetName, 'Focus threw; the apply itself remains successful', { error });
   }
 }
