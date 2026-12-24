@@ -163,9 +163,13 @@ export const DESKTOP_ROUTE_TABLE: readonly DesktopInstructionEntry[] = [
     trigger:
       'an unfamiliar or non-trivial authoring ask (calc-heavy, uncertain which chart fits, formatting/design)',
     action:
-      'FIRST search-expertise; use read-expertise-resource to read the top hit once, then proceed.',
+      'FIRST search-expertise. If topHitBody is present, use it directly. Otherwise, if the top hit has mustReadUri, use read-expertise-resource before authoring. Continue if there is no hit.',
     toolSequence: ['search-expertise', 'read-expertise-resource'],
-    stopConditions: ['read the top hit once, then proceed'],
+    stopConditions: [
+      'use it directly',
+      'use read-expertise-resource before authoring',
+      'Continue if there is no hit',
+    ],
     requiredEvidence: ['one targeted expertise module or no search hit'],
   },
   {
