@@ -3,6 +3,7 @@ import { extname } from 'path';
 
 import { type TenantLuids } from '../../blobStorage/tenantKey.js';
 import { log } from '../../logging/logger.js';
+import { buildAuthConfig } from '../../sdks/tableau/buildAuthConfig.js';
 import { getExceptionMessage } from '../../utils/getExceptionMessage.js';
 import {
   BucketS3Config,
@@ -11,9 +12,23 @@ import {
   deleteObjectFromS3,
   downloadObjectFromS3IfExists,
 } from './s3Client.js';
+import type { TableauWebRequestHandlerExtra } from './toolContext.js';
 
 // Intentionally decimal GB (not GiB) to leave headroom under S3's 5GB single-PUT ceiling.
 export const MAX_STAGED_UPLOAD_BYTES = 5 * 1000 * 1000 * 1000;
+
+// The caller and publisher can differ. Reuse the token's LUIDs only when REST will
+// reuse the caller's credentials at publish time.
+export function canSkipRestSignIn({
+  config,
+  tableauAuthInfo,
+}: Pick<TableauWebRequestHandlerExtra, 'config' | 'tableauAuthInfo'>): boolean {
+  return Boolean(
+    tableauAuthInfo?.siteId &&
+    tableauAuthInfo.userId &&
+    buildAuthConfig({ config, tableauAuthInfo, scopes: new Set() }) === null,
+  );
+}
 
 export type StagedUploadKind<FileType extends string> = {
   // Keys are `<prefix>/<prefixSegment>/<siteLuid>/<userLuid>/<uuid>/<objectStem>.<fileType>`; changing them orphans in-flight uploads.
