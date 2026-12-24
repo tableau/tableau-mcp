@@ -64,7 +64,7 @@ When no worksheet is named and the workbook has more than one, the tool refuses 
 
 ### `maxRows`
 
-Maximum number of rows to return. A positive integer. Defaults to `200`, and values above the cap are clamped to `1000` before the data is read. `Range: 1-1000`. The tool reads one extra row to detect truncation; see `truncated` below.
+Maximum number of rows to return. A positive integer. Defaults to `200`, and values above the cap are clamped to `1000` before the data is read. `Range: 1-1000`. The tool requests twice `maxRows` plus one extra row to check whether all mark layers fit.
 
 #### Example
 
@@ -91,8 +91,17 @@ Each name has to match a column the worksheet returned. A name that matches more
 ## Notes and caveats
 
 - **Only fields on the view are carried.** The summary data contains just the fields present on the worksheet; a field that is not on the view (for example, one not yet added to Detail on the marks card) will not appear in the columns or rows. Add the field to the view first, then re-read.
-- **`shape` is a convenience summary.** The result includes a `shape` string such as `"2 rows x 3 columns"` describing the returned `summaryData`; it reflects the rows actually returned after the `maxRows` cap and any `columns` selection are applied.
-- **`truncated` says whether you saw every row.** It is `true` when more rows exist than were returned and `false` when every row was returned. It is `null` (unknown) when the API returned no rows although columns exist. `false` assumes the API's default 10000-row cap: a server configured with a lower cap can cut rows silently, and the tool cannot detect that.
+- **`shape` describes the returned data.** A value such as `"2 rows x 3 columns"` reflects the `maxRows` cap, removal of repeated rows, and any `columns` selection.
+- **`repeatedRows` reports exact copies.** The tool compares full rows, across every column, before applying `columns`. It keeps the first copy of each row and reports `timesEach` and `copiesDropped` only when all of these hold:
+  - The whole response fits within twice `maxRows`.
+  - Every distinct row occurs the same number of times, at least twice.
+  - Every cell is a string, number, boolean or null.
+  - Every column has a type whose cells carry values: `boolean`, `cstring`, `date`, `datetime`, `integer`, `real`, `spatial` or `tuple`. The API returns `time`, `binary`, `table` and `unknown` cells as null. If any column has one of those four types, no type, or another type, no copies are removed.
+  - At least one column is an aggregation such as `SUM(Sales)` or `AGG(Profit Ratio)`. Date parts such as `YEAR(Order Date)` do not count.
+
+  Otherwise it reports any exact copies within the returned rows as `copiesKept`. A `message` accompanies `repeatedRows` and explains how the tool handled the copies. When the response did not fit and a read with `maxRows` up to 1000 could remove the copies, the message suggests a larger `maxRows`.
+- **Layers that differ in any field can still repeat values.** The tool cannot detect those copies, for example on a donut chart or a bar and line chart with a field on only one layer. Check what each row represents before adding values.
+- **`truncated` says whether more rows exist.** After removing copies, the tool returns every distinct row and sets `truncated` to `false`. When the tool keeps the raw rows, `true` means they exceeded `maxRows` and `false` means they all fit. It is `null` (unknown) when the API returned no rows although columns exist. `false` assumes the API's default 10000-row cap: a server configured with a lower cap can cut rows silently, and the tool cannot detect that.
 
 ## Example result
 
@@ -112,7 +121,7 @@ Each name has to match a column the worksheet returned. A name that matches more
   "readScope": { "target": "worksheet", "ignoreSelection": true },
   "summaryData": {
     "columns": [
-      { "name": "Region", "dataType": "string" },
+      { "name": "Region", "dataType": "cstring" },
       { "name": "Sales", "dataType": "real" }
     ],
     "rows": [
