@@ -50,7 +50,8 @@ export const getRenderInteractiveVizTool = (server: WebMcpServer): WebTool<typeo
         !(await getFeatureGate().isFeatureEnabled('interactive-viz')) ||
         config.auth === 'pat' ||
         config.auth === 'passthrough' ||
-        (config.auth === 'oauth' && config.oauth.embeddedAuthzServer),
+        (config.auth === 'oauth' &&
+          (config.oauth.embeddedAuthzServer || config.oauth.external !== null)),
     ),
     callback: async ({ luid, objectType }, extra): Promise<CallToolResult> => {
       return await renderInteractiveVizTool.logAndExecute<

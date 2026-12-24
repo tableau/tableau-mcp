@@ -26,7 +26,7 @@ export function getSiteLuidFromAccessToken(
     return getSiteLuidFromWgSessionId(authInfo.accessToken ?? '');
   }
 
-  return authInfo.siteId;
+  return authInfo.siteId ?? '';
 }
 
 function getSiteLuidFromWgSessionId(wgSessionId: string): string {
