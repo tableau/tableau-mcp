@@ -344,8 +344,8 @@ function usernameFromClaim(value: unknown): string | undefined {
 /**
  * Validates tokens from an external OAuth/OIDC authorization server: JWT access tokens (RFC 9068)
  * or OpenID Connect ID tokens, verified with the keys at the `jwks_uri` of its OpenID Connect
- * discovery document. The configured claim becomes the Tableau username; outbound Tableau auth
- * is Direct Trust.
+ * discovery document. Both modes map the configured username claim. External JWT mode
+ * retains the original token for Tableau sign-in.
  */
 export class ExternalAccessTokenValidator extends AccessTokenValidator {
   private readonly external: NonNullable<Config['oauth']['external']>;
@@ -484,12 +484,12 @@ export class ExternalAccessTokenValidator extends AccessTokenValidator {
       return this.reject(`missing or invalid '${truncateForLog(usernameClaimName)}' claim`);
     }
 
-    const tableauAuthInfo: TableauAuthInfo = {
-      type: 'X-Tableau-Auth',
-      username,
-      server: this.config.server,
-      siteName: this.config.siteName,
-    };
+    const { auth, server, siteName } = this.config;
+    const identity = { username, server, siteName };
+    const tableauAuthInfo: TableauAuthInfo =
+      auth === 'oauth'
+        ? { type: 'ExternalJwt', raw: token, ...identity }
+        : { type: 'X-Tableau-Auth', ...identity };
 
     return Ok({
       token,
