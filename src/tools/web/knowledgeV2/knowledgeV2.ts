@@ -22,6 +22,7 @@ import { retry } from '../../../utils/retry.js';
 import { REGISTRATION_CONDITION_API_SCOPES } from '../registrationConditions.js';
 import { WebTool } from '../tool.js';
 import { TableauWebRequestHandlerExtra } from '../toolContext.js';
+import type { WebToolName } from '../toolName.js';
 import {
   isOfferedKnowledgeTool,
   KnowledgeToolName,
@@ -35,15 +36,12 @@ export const REPLACED_KNOWLEDGE_V1_TOOLS: ReadonlySet<string> = new Set(
   Object.values(OFFERED_KNOWLEDGE_TOOLS).map(({ group }) => group),
 );
 
-const MAX_INSTRUCTIONS_LENGTH = 8000;
 const MANIFEST_TIMEOUT_MS = 2000;
 const MANIFEST_ATTEMPTS = 3;
 
 const warnedUnsupportedToolNames = new Set<string>();
-
-export function clearUnsupportedToolWarnings(): void {
-  warnedUnsupportedToolNames.clear();
-}
+// shortcut: one entry per user per process, never evicted; bound it (LRU) if a pod serves many users.
+const manifestCache = new Map<string, { manifest: KnowledgeToolManifest; fetchedAt: number }>();
 
 function isWriteTool(name: KnowledgeToolName): boolean {
   return OFFERED_KNOWLEDGE_TOOLS[name].group === WRITE_KNOWLEDGE_GROUP;
@@ -64,6 +62,36 @@ function warnOnUnsupportedTools(tools: KnowledgeTool[]): void {
 /** Only a timeout, network error or 5xx may change on a retry; a 4xx or a schema mismatch will not. */
 function isRetryable(error: unknown): boolean {
   return isAxiosError(error) && (!error.response || error.response.status >= 500);
+}
+
+/** The manifest depends on the user's site role, so without a user id there is no safe key. */
+function getCacheKey(authInfo: TableauAuthInfo | undefined): string | undefined {
+  if (!authInfo?.userId) return undefined;
+  return [getConfig().server || authInfo.server, authInfo.siteId ?? '', authInfo.userId].join('|');
+}
+
+/** A fresh cached manifest skips the request; a failed request falls back to the last one fetched. */
+async function getManifest(
+  server: WebMcpServer,
+  authInfo: TableauAuthInfo | undefined,
+): Promise<KnowledgeToolManifest> {
+  const key = getCacheKey(authInfo);
+  const cached = key === undefined ? undefined : manifestCache.get(key);
+  const ttlMs = getConfig().knowledgeToolsV2ManifestCacheTtlSeconds * 1000;
+  if (cached && Date.now() - cached.fetchedAt < ttlMs) return cached.manifest;
+  try {
+    const manifest = await fetchManifest(server, authInfo);
+    if (key !== undefined) manifestCache.set(key, { manifest, fetchedAt: Date.now() });
+    return manifest;
+  } catch (error) {
+    if (!cached) throw error;
+    log({
+      message: `knowledge v2 manifest failed, using the one from ${new Date(cached.fetchedAt).toISOString()}`,
+      level: 'warning',
+      logger: 'knowledge-v2',
+    });
+    return cached.manifest;
+  }
 }
 
 function fetchManifest(
@@ -132,25 +160,14 @@ function createKnowledgeTool(
   server: WebMcpServer,
   spec: KnowledgeTool & { name: KnowledgeToolName },
 ): KnowledgeWebTool {
-  const offered = OFFERED_KNOWLEDGE_TOOLS[spec.name];
   const isWrite = isWriteTool(spec.name);
   const tool: KnowledgeWebTool = new WebTool({
     server,
-    // WebTool looks up scopes by a known tool name, so it is built as its v1 group (same scopes)
-    // and renamed below.
-    name: offered.group,
+    // WebTool is typed for v1 names; getScopeConfig in scopes.ts resolves a v2 name's scopes.
+    name: spec.name as unknown as WebToolName,
     description: spec.description,
     paramsSchema: fromJsonSchema<Record<string, unknown>>(spec.inputSchema as JsonSchemaType),
-    // TK may refine the other hints, but the safety hints come from MCP's own tool list.
-    annotations: {
-      destructiveHint: false,
-      idempotentHint: false,
-      openWorldHint: false,
-      ...spec.annotations,
-      title: spec.title,
-      readOnlyHint: !isWrite,
-      ...('destructive' in offered && { destructiveHint: true }),
-    },
+    annotations: { ...spec.annotations, title: spec.title },
     minRequiredRole: isWrite ? SiteRole.CREATOR : SiteRole.VIEWER,
     callback: async (args, extra) =>
       tool.logAndExecute({
@@ -164,18 +181,7 @@ function createKnowledgeTool(
         }),
       }),
   });
-  Object.assign(tool, { name: spec.name });
   return tool;
-}
-
-function capInstructions(instructions: string): string {
-  if (instructions.length <= MAX_INSTRUCTIONS_LENGTH) return instructions;
-  log({
-    message: `knowledge v2 instructions truncated from ${instructions.length} to ${MAX_INSTRUCTIONS_LENGTH} characters`,
-    level: 'warning',
-    logger: 'knowledge-v2',
-  });
-  return instructions.slice(0, MAX_INSTRUCTIONS_LENGTH);
 }
 
 /** Build each TK tool that MCP offers in a v1 group that already passed registration (flags, lists, role, scopes, site). */
@@ -184,7 +190,7 @@ export async function getKnowledgeV2Tools(
   authInfo: TableauAuthInfo | undefined,
   allowedGroups: ReadonlySet<string>,
 ): Promise<{ tools: KnowledgeWebTool[]; instructions: string }> {
-  const manifest = await fetchManifest(server, authInfo);
+  const manifest = await getManifest(server, authInfo);
   warnOnUnsupportedTools(manifest.tools);
   // A repeated name would make registerTool throw and fail the whole session.
   const uniqueSpecs = [...new Map(manifest.tools.map((spec) => [spec.name, spec])).values()];
@@ -195,5 +201,5 @@ export async function getKnowledgeV2Tools(
         allowedGroups.has(OFFERED_KNOWLEDGE_TOOLS[spec.name].group),
     )
     .map((spec) => createKnowledgeTool(server, spec));
-  return { tools, instructions: capInstructions(manifest.instructions) };
+  return { tools, instructions: manifest.instructions };
 }

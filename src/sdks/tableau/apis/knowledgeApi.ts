@@ -227,18 +227,16 @@ export const knowledgeToolSchema = z.object({
   title: z.string(),
   description: z.string(),
   inputSchema: z.record(z.string(), z.unknown()),
-  outputSchema: z.record(z.string(), z.unknown()).optional(),
   annotations: z.object({
     readOnlyHint: z.boolean(),
-    destructiveHint: z.boolean().optional(),
-    idempotentHint: z.boolean().optional(),
-    openWorldHint: z.boolean().optional(),
+    destructiveHint: z.boolean(),
+    idempotentHint: z.boolean(),
+    openWorldHint: z.boolean(),
   }),
 });
 export const knowledgeToolManifestSchema = z.object({
   tools: z.array(knowledgeToolSchema),
   instructions: z.string(),
-  version: z.string().optional(),
 });
 export type KnowledgeTool = z.infer<typeof knowledgeToolSchema>;
 export type KnowledgeToolManifest = z.infer<typeof knowledgeToolManifestSchema>;

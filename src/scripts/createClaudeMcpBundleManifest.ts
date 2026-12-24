@@ -727,6 +727,15 @@ const envVars = {
     required: false,
     sensitive: false,
   },
+  KNOWLEDGE_TOOLS_V2_MANIFEST_CACHE_TTL_SECONDS: {
+    includeInUserConfig: false,
+    type: 'number',
+    title: 'Tableau Knowledge tool list cache time in seconds',
+    description:
+      'How long a Tableau Knowledge tool list is reused for the same user before it is fetched again. Default 60, 0 to fetch it on every request, at most 3600. If a fetch fails, the last list fetched is used.',
+    required: false,
+    sensitive: false,
+  },
   KNOWLEDGE_WRITE_TOOLS_ENABLED: {
     includeInUserConfig: false,
     type: 'boolean',

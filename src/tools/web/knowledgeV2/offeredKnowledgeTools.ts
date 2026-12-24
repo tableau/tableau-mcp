@@ -1,9 +1,9 @@
 import type { WebToolName } from '../toolName.js';
 
-// The one list MCP keeps: which TK tools it offers and the v1 tool each replaces. The v1 group sets
-// the scopes, and INCLUDE_TOOLS/EXCLUDE_TOOLS keep working with the names admins already use. TK owns
-// each tool's description, schemas and annotations. Kept free of runtime imports so request-time
-// middleware can map a TK tool name to its group without an import cycle.
+// The one list MCP keeps: which TK tools it offers and the v1 tool each replaces. The v1 tool sets
+// the scopes (see getScopeConfig in scopes.ts), and INCLUDE_TOOLS/EXCLUDE_TOOLS keep working with the
+// names admins already use. TK owns each tool's description, schemas and annotations. Kept free of
+// runtime imports so scopes.ts can import it without an import cycle.
 export const OFFERED_KNOWLEDGE_TOOLS = {
   get_node: { group: 'query-knowledge-context' },
   search_edges: { group: 'query-knowledge-context' },
@@ -15,8 +15,8 @@ export const OFFERED_KNOWLEDGE_TOOLS = {
   search_semantic_statements: { group: 'inspect-knowledge-context' },
   create_semantic_statements: { group: 'manage-knowledge-context' },
   update_semantic_statements: { group: 'manage-knowledge-context' },
-  delete_semantic_statements: { group: 'manage-knowledge-context', destructive: true },
-} as const satisfies Record<string, { group: WebToolName; destructive?: true }>;
+  delete_semantic_statements: { group: 'manage-knowledge-context' },
+} as const satisfies Record<string, { group: WebToolName }>;
 
 export type KnowledgeToolName = keyof typeof OFFERED_KNOWLEDGE_TOOLS;
 

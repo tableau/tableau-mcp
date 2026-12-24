@@ -3,15 +3,11 @@ import { AxiosError, AxiosHeaders, AxiosResponse } from 'axios';
 
 import type { KnowledgeTool } from '../../../sdks/tableau/apis/knowledgeApi.js';
 import { WebMcpServer } from '../../../server.web.js';
+import type { TableauAuthInfo } from '../../../server/oauth/schemas.js';
 import { getRequiredApiScopesForTool } from '../../../server/oauth/scopes.js';
 import { Provider } from '../../../utils/provider.js';
 import { WebTool } from '../tool.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
-import {
-  clearUnsupportedToolWarnings,
-  getKnowledgeV2Tools,
-  REPLACED_KNOWLEDGE_V1_TOOLS,
-} from './knowledgeV2.js';
 import { KnowledgeToolName, OFFERED_KNOWLEDGE_TOOLS } from './offeredKnowledgeTools.js';
 
 const mockTelemetrySend = vi.hoisted(() => vi.fn());
@@ -60,10 +56,27 @@ function createTool(name: string, readOnly = true): KnowledgeTool {
 
 const server = { mcpServer: {} } as unknown as WebMcpServer;
 
-async function getTools(
-  allowedGroups: ReadonlySet<string> = REPLACED_KNOWLEDGE_V1_TOOLS,
-): Promise<WebTool<any>[]> {
-  return (await getKnowledgeV2Tools(server, undefined, allowedGroups)).tools;
+// Loaded fresh for each test, so its warned-name set and manifest cache start empty.
+let knowledgeV2: typeof import('./knowledgeV2.js');
+
+function getKnowledgeV2Tools(
+  authInfo?: TableauAuthInfo,
+): ReturnType<typeof knowledgeV2.getKnowledgeV2Tools> {
+  return knowledgeV2.getKnowledgeV2Tools(server, authInfo, knowledgeV2.REPLACED_KNOWLEDGE_V1_TOOLS);
+}
+
+async function getTools(allowedGroups?: ReadonlySet<string>): Promise<WebTool<any>[]> {
+  return (
+    await knowledgeV2.getKnowledgeV2Tools(
+      server,
+      undefined,
+      allowedGroups ?? knowledgeV2.REPLACED_KNOWLEDGE_V1_TOOLS,
+    )
+  ).tools;
+}
+
+function createAuthInfo(userId: string): TableauAuthInfo {
+  return { server: 'https://tableau.example.com', siteId: 'site-1', userId } as TableauAuthInfo;
 }
 
 function createNetworkError(): AxiosError {
@@ -79,8 +92,9 @@ function createHttpError(status: number, data: unknown = {}): AxiosError {
   } as AxiosResponse);
 }
 
-beforeEach(() => {
-  clearUnsupportedToolWarnings();
+beforeEach(async () => {
+  vi.resetModules();
+  knowledgeV2 = await import('./knowledgeV2.js');
   mocks.log.mockClear();
   mocks.useRestApi.mockImplementation(({ callback }) =>
     callback({ knowledgeMethods: { listTools: mocks.listTools, callTool: mocks.callTool } }),
@@ -135,42 +149,26 @@ describe('getKnowledgeV2Tools', () => {
     expect(tools.map((tool) => tool.name)).toEqual(READ_NAMES);
   });
 
-  it('takes readOnlyHint from the v1 group and marks delete destructive, whatever TK says', async () => {
-    mocks.listTools.mockResolvedValueOnce({
-      tools: [
-        createTool('get_node', false),
-        {
-          ...createTool('delete_semantic_statements'),
-          annotations: {
-            readOnlyHint: true,
-            destructiveHint: false,
-            idempotentHint: true,
-            openWorldHint: false,
-          },
-        },
-      ],
-      instructions: '',
-    });
-
-    const [read, remove] = await getTools();
-
-    expect(read.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
-    expect(remove.minRequiredRole).toBe('Creator');
-    expect(remove.annotations).toEqual({
-      title: 'delete_semantic_statements',
+  it('takes every hint from TK', async () => {
+    const annotations = {
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: true,
       openWorldHint: false,
+    };
+    mocks.listTools.mockResolvedValueOnce({
+      tools: [{ ...createTool('delete_semantic_statements'), annotations }],
+      instructions: '',
     });
+
+    const [remove] = await getTools();
+
+    expect(remove.minRequiredRole).toBe('Creator');
+    expect(remove.annotations).toEqual({ title: 'delete_semantic_statements', ...annotations });
   });
 
   it('builds only the offered tools TK lists, with TK text, annotations and a Viewer role', async () => {
-    const { tools, instructions } = await getKnowledgeV2Tools(
-      server,
-      undefined,
-      REPLACED_KNOWLEDGE_V1_TOOLS,
-    );
+    const { tools, instructions } = await getKnowledgeV2Tools();
 
     expect(tools.map((tool) => tool.name)).toEqual(['get_node', 'create_semantic_statements']);
     expect(instructions).toBe('Call get_workflow first.');
@@ -183,21 +181,6 @@ describe('getKnowledgeV2Tools', () => {
       idempotentHint: false,
       openWorldHint: false,
     });
-  });
-
-  it('caps the TK instructions and logs the cut', async () => {
-    mocks.listTools.mockResolvedValueOnce({ tools: [], instructions: 'x'.repeat(9000) });
-
-    const { instructions } = await getKnowledgeV2Tools(
-      server,
-      undefined,
-      REPLACED_KNOWLEDGE_V1_TOOLS,
-    );
-
-    expect(instructions).toHaveLength(8000);
-    expect(mocks.log).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringContaining('truncated') }),
-    );
   });
 
   it('does not build a tool that is not in the MCP list, even if TK marks it read-only', async () => {
@@ -251,6 +234,60 @@ describe('getKnowledgeV2Tools', () => {
     await expect(getTools()).rejects.toThrow();
 
     expect(mocks.listTools).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the manifest cache', () => {
+  const start = Date.now();
+  const now = vi.spyOn(Date, 'now');
+
+  beforeEach(() => {
+    mocks.listTools.mockClear();
+    now.mockReturnValue(start);
+  });
+
+  afterAll(() => {
+    now.mockRestore();
+  });
+
+  it('reuses the manifest for the same user within the TTL', async () => {
+    await getKnowledgeV2Tools(createAuthInfo('user-1'));
+    now.mockReturnValue(start + 59_000);
+    await getKnowledgeV2Tools(createAuthInfo('user-1'));
+
+    expect(mocks.listTools).toHaveBeenCalledOnce();
+  });
+
+  it('keeps one entry per user', async () => {
+    await getKnowledgeV2Tools(createAuthInfo('user-1'));
+    await getKnowledgeV2Tools(createAuthInfo('user-2'));
+
+    expect(mocks.listTools).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not cache without a user id', async () => {
+    await getKnowledgeV2Tools();
+    await getKnowledgeV2Tools();
+
+    expect(mocks.listTools).toHaveBeenCalledTimes(2);
+  });
+
+  it('gets the manifest again after the TTL', async () => {
+    await getKnowledgeV2Tools(createAuthInfo('user-1'));
+    now.mockReturnValue(start + 60_000);
+    await getKnowledgeV2Tools(createAuthInfo('user-1'));
+
+    expect(mocks.listTools).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the last manifest when getting a new one fails', async () => {
+    await getKnowledgeV2Tools(createAuthInfo('user-1'));
+    now.mockReturnValue(start + 60_000);
+    mocks.listTools.mockRejectedValue(createHttpError(403));
+
+    const { tools } = await getKnowledgeV2Tools(createAuthInfo('user-1'));
+
+    expect(tools.map((tool) => tool.name)).toEqual(['get_node', 'create_semantic_statements']);
   });
 });
 

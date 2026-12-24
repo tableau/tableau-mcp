@@ -18,6 +18,11 @@ import { isMcpWildcardScopeEnabled } from '../../features/mcpWildcardScope.js';
 import { isScopeGroupingsEnabled } from '../../features/scopeGroupings.js';
 import { isTableauAgentToolsEnabled } from '../../features/tableauAgentTools.js';
 import { getTableauServerInfo } from '../../getTableauServerInfo.js';
+import {
+  isOfferedKnowledgeTool,
+  type KnowledgeToolName,
+  OFFERED_KNOWLEDGE_TOOLS,
+} from '../../tools/web/knowledgeV2/offeredKnowledgeTools.js';
 import { REGISTRATION_CONDITION_API_SCOPES } from '../../tools/web/registrationConditions.js';
 import { isDataAppVersionSupported } from '../../tools/web/scaffoldDataApp/dataAppVersion.js';
 import type { WebToolName } from '../../tools/web/toolName.js';
@@ -967,6 +972,15 @@ export function validateScopes(
   return { valid, invalid };
 }
 
+/** A tool that has scopes: a web tool, or a Knowledge v2 tool, which has the scopes of the v1 tool it replaces. */
+export type ScopedToolName = WebToolName | KnowledgeToolName;
+
+function getScopeConfig(toolName: ScopedToolName): (typeof toolScopeMap)[WebToolName] {
+  return toolScopeMap[
+    isOfferedKnowledgeTool(toolName) ? OFFERED_KNOWLEDGE_TOOLS[toolName].group : toolName
+  ];
+}
+
 /**
  * Determines the required scopes for a given MCP endpoint/tool
  *
@@ -976,17 +990,19 @@ export function validateScopes(
  * @param endpoint - The MCP endpoint or tool name
  * @returns Array of required scopes for the endpoint
  */
-export function getRequiredMcpScopesForTool(toolName: WebToolName): ReadonlyArray<McpScope> {
+export function getRequiredMcpScopesForTool(toolName: ScopedToolName): ReadonlyArray<McpScope> {
   const oauthConfig = getConfig().oauth;
   if (!oauthConfig || !oauthConfig.enforceScopes) {
     return [];
   }
 
-  return toolScopeMap[toolName].mcp;
+  return getScopeConfig(toolName).mcp;
 }
 
-export function getRequiredApiScopesForTool(toolName: WebToolName): ReadonlyArray<TableauApiScope> {
-  return Array.from(toolScopeMap[toolName].api);
+export function getRequiredApiScopesForTool(
+  toolName: ScopedToolName,
+): ReadonlyArray<TableauApiScope> {
+  return Array.from(getScopeConfig(toolName).api);
 }
 
 /**
@@ -994,8 +1010,10 @@ export function getRequiredApiScopesForTool(toolName: WebToolName): ReadonlyArra
  * Must match what the tool instance's `registrationConditions` map to; a parity test guards against
  * the two drifting apart.
  */
-export function getConditionApiScopesForTool(toolName: WebToolName): ReadonlySet<TableauApiScope> {
-  return toolScopeMap[toolName].conditionApiScopes ?? new Set();
+export function getConditionApiScopesForTool(
+  toolName: ScopedToolName,
+): ReadonlySet<TableauApiScope> {
+  return getScopeConfig(toolName).conditionApiScopes ?? new Set();
 }
 
 /**

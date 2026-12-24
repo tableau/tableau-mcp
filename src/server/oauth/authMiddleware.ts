@@ -9,7 +9,7 @@ import {
   OAUTH_AUTH_CHALLENGE_GUIDANCE,
   OAUTH_INSUFFICIENT_SCOPE_GUIDANCE,
 } from '../../utils/authErrorMessage.js';
-import { getScopeToolNameFromRequestBody } from '../requestUtils.js';
+import { getToolNameFromRequestBody } from '../requestUtils.js';
 import { AccessTokenValidator } from './accessTokenValidator.js';
 import {
   collapseGroupScopes,
@@ -116,7 +116,7 @@ export function authMiddleware(accessTokenValidator: AccessTokenValidator): Requ
     const { enforceScopes, advertiseApiScopes } = config.oauth;
     if (enforceScopes) {
       // Connections may hold a subset of scopes; enforce the scopes needed by each tool call.
-      const toolName = getScopeToolNameFromRequestBody(req.body);
+      const toolName = getToolNameFromRequestBody(req.body);
       const requiredMcpScopes = toolName === undefined ? [] : getRequiredMcpScopesForTool(toolName);
       const requiredApiScopes =
         advertiseApiScopes && toolName !== undefined ? getRequiredApiScopesForTool(toolName) : [];
@@ -238,7 +238,7 @@ async function formatChallengeScopes(scopes: string[], clientId?: string): Promi
 }
 
 async function getChallengeMcpScopes(body: unknown): Promise<ReadonlyArray<string>> {
-  const toolName = getScopeToolNameFromRequestBody(body);
+  const toolName = getToolNameFromRequestBody(body);
   if (toolName === undefined) {
     return getSupportedMcpScopes();
   }
@@ -258,7 +258,7 @@ async function getChallengeApiScopes(
     return getSupportedApiScopes(undefined, { includeOptionalScopes: false });
   }
 
-  const toolName = getScopeToolNameFromRequestBody(body);
+  const toolName = getToolNameFromRequestBody(body);
   if (toolName === undefined) {
     return [];
   }

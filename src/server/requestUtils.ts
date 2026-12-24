@@ -5,7 +5,6 @@ import { isRequestOverridableVariable } from '../overridableConfig.js';
 import {
   isOfferedKnowledgeTool,
   KnowledgeToolName,
-  OFFERED_KNOWLEDGE_TOOLS,
 } from '../tools/web/knowledgeV2/offeredKnowledgeTools.js';
 import { isWebToolName, WebToolName } from '../tools/web/toolName.js';
 
@@ -65,12 +64,4 @@ export function getToolNameFromRequestBody(
     }
   }
   return undefined;
-}
-
-/** The tool whose scopes a call needs: a Knowledge v2 tool shares the scopes of its v1 group. */
-export function getScopeToolNameFromRequestBody(body: unknown): WebToolName | undefined {
-  const name = getToolNameFromRequestBody(body);
-  return name !== undefined && isOfferedKnowledgeTool(name)
-    ? OFFERED_KNOWLEDGE_TOOLS[name].group
-    : name;
 }

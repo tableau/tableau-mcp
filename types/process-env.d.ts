@@ -88,6 +88,7 @@ export interface ProcessEnvWeb extends ProcessEnvBase {
   FLOW_WRITE_TOOLS_ENABLED: string | undefined;
   KNOWLEDGE_TOOLS_ENABLED: string | undefined;
   KNOWLEDGE_TOOLS_V2_ENABLED: string | undefined;
+  KNOWLEDGE_TOOLS_V2_MANIFEST_CACHE_TTL_SECONDS: string | undefined;
   KNOWLEDGE_WRITE_TOOLS_ENABLED: string | undefined;
   INSIGHTS_TOOLS_ENABLED: string | undefined;
   PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED: string | undefined;
