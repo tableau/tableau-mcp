@@ -1,8 +1,6 @@
-import { z } from 'zod';
-
 import { AxiosRequestConfig } from '../../../utils/axios.js';
 import { createGuardedZodios } from '../../routeSafety/zodios.js';
-import { knowledgeApis, knowledgeToolManifestSchema } from '../apis/knowledgeApi.js';
+import { knowledgeApis, KnowledgeToolManifest } from '../apis/knowledgeApi.js';
 import { RestApiCredentials } from '../restApi.js';
 import type {
   KnowledgeGraph,
@@ -26,7 +24,7 @@ export default class KnowledgeMethods extends AuthenticatedMethods<typeof knowle
     super(createGuardedZodios(baseUrl, knowledgeApis, { axiosConfig }), creds);
   }
 
-  listTools = async (): Promise<z.infer<typeof knowledgeToolManifestSchema>> =>
+  listTools = async (): Promise<KnowledgeToolManifest> =>
     this._apiClient.listTools(this.authHeader);
 
   callTool = async (name: string, args: Record<string, unknown>): Promise<unknown> =>

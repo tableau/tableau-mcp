@@ -1,5 +1,9 @@
 import { isRequestOverridableVariable } from '../overridableConfig.js';
-import { getRequestOverridesFromHeader, getToolNameFromRequestBody } from './requestUtils.js';
+import {
+  getRequestOverridesFromHeader,
+  getScopeToolNameFromRequestBody,
+  getToolNameFromRequestBody,
+} from './requestUtils.js';
 
 vi.mock('../overridableConfig', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../overridableConfig')>();
@@ -102,6 +106,18 @@ describe('getToolNamesFromRequestBody', () => {
   it('should return undefined for undefined body', () => {
     const result = getToolNameFromRequestBody(undefined);
     expect(result).toEqual(undefined);
+  });
+
+  it('keeps a Knowledge v2 tool name, and maps it to its v1 group for scopes', () => {
+    const body = {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'get_node', arguments: {} },
+    };
+
+    expect(getToolNameFromRequestBody(body)).toEqual('get_node');
+    expect(getScopeToolNameFromRequestBody(body)).toEqual('query-knowledge-context');
   });
 
   it('should ignore requests with unrecognized tool names', () => {

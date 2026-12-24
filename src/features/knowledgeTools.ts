@@ -27,11 +27,14 @@ export async function isKnowledgeWriteToolsEnabled(
 }
 
 /**
- * Knowledge v2 (tools built from the TK manifest) follows `KNOWLEDGE_V2_ENABLED` when it is set to
- * `true` or `false`; otherwise it follows the `knowledge-v2` feature flag.
+ * Knowledge v2 (tools built from the TK manifest) follows `KNOWLEDGE_TOOLS_V2_ENABLED` when it is set to
+ * `true` or `false`; otherwise it follows the `knowledge-tools-v2` feature flag.
  */
-export async function isKnowledgeV2Enabled(
-  config: Pick<Config, 'knowledgeV2Enabled'>,
+export async function isKnowledgeToolsV2Enabled(
+  config: Pick<Config, 'knowledgeToolsV2Enabled'>,
 ): Promise<boolean> {
-  return config.knowledgeV2Enabled ?? (await getFeatureGate().isFeatureEnabled('knowledge-v2'));
+  return (
+    config.knowledgeToolsV2Enabled ??
+    (await getFeatureGate().isFeatureEnabled('knowledge-tools-v2'))
+  );
 }

@@ -1,6 +1,6 @@
 import {
   isKnowledgeToolsEnabled,
-  isKnowledgeV2Enabled,
+  isKnowledgeToolsV2Enabled,
   isKnowledgeWriteToolsEnabled,
 } from './knowledgeTools.js';
 
@@ -86,19 +86,21 @@ describe('isKnowledgeWriteToolsEnabled', () => {
   });
 });
 
-describe('isKnowledgeV2Enabled', () => {
+describe('isKnowledgeToolsV2Enabled', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it.each(cases)(
-    'KNOWLEDGE_V2_ENABLED=$env, knowledge-v2 flag=$flag → $expected',
+    'KNOWLEDGE_TOOLS_V2_ENABLED=$env, knowledge-tools-v2 flag=$flag → $expected',
     async ({ env, flag, expected }) => {
       mocks.mockIsFeatureEnabled.mockImplementation(
-        async (name: string) => name === 'knowledge-v2' && flag,
+        async (name: string) => name === 'knowledge-tools-v2' && flag,
       );
 
-      await expect(isKnowledgeV2Enabled({ knowledgeV2Enabled: env })).resolves.toBe(expected);
+      await expect(isKnowledgeToolsV2Enabled({ knowledgeToolsV2Enabled: env })).resolves.toBe(
+        expected,
+      );
     },
   );
 });

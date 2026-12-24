@@ -18,7 +18,7 @@ import { getConfig } from './config.js';
 import { ServiceUnavailableError } from './errors/mcpToolError.js';
 import { isAdminToolsEnabled } from './features/adminTools.js';
 import { getFeatureGate } from './features/init.js';
-import { isKnowledgeV2Enabled } from './features/knowledgeTools.js';
+import { isKnowledgeToolsV2Enabled } from './features/knowledgeTools.js';
 import { getTableauServerInfo } from './getTableauServerInfo.js';
 import { log } from './logging/logger.js';
 import { registerPrompts } from './prompts/index.js';
@@ -208,6 +208,7 @@ export function buildWebInstructions(): string {
 export class WebMcpServer extends Server {
   private readonly _loadedLazyWebToolGroups = new Set<WebToolGroupName>();
   private readonly _registeredLazyWebToolNames = new Set<WebToolName>();
+  private readonly _replacedKnowledgeV1ToolNames = new Set<string>();
 
   constructor({
     mcpServer,
@@ -252,12 +253,19 @@ export class WebMcpServer extends Server {
         this.appendInstructions(buildAdminInstructions({ includeQueryAdminInsights: true }));
       }
       this._registerLoadWebToolsTool();
+      if (await isKnowledgeToolsV2Enabled(config)) {
+        await this._registerKnowledgeV2ToolsEagerly(tableauAuthInfo, grantedScopes);
+      }
     } else {
-      const { tools, warnings, notes } = await this._collectToolsToRegister(
+      const collected = await this._collectToolsToRegister(
         tableauAuthInfo,
         RECONNECT_ADVICE,
         grantedScopes,
       );
+      const { warnings, notes } = collected;
+      const tools = (await isKnowledgeToolsV2Enabled(config))
+        ? await this._replaceKnowledgeV1Tools(collected.tools, tableauAuthInfo)
+        : collected.tools;
 
       // The admin guidance comes before any registration warnings, and only when an admin-role tool
       // is actually in this session, so the instructions never recommend a tool that was omitted.
@@ -280,9 +288,6 @@ export class WebMcpServer extends Server {
       for (const tool of tools) {
         await this._registerWebTool(tool, mcpAppsEnabled);
       }
-    }
-    if (await isKnowledgeV2Enabled(config)) {
-      await this._registerKnowledgeV2Tools(tableauAuthInfo, grantedScopes);
     }
 
     await registerPrompts(this);
@@ -353,7 +358,9 @@ export class WebMcpServer extends Server {
 
     const toolsToRegister = collected.tools.filter(
       (tool) =>
-        requestedToolNames.has(tool.name) && !this._registeredLazyWebToolNames.has(tool.name),
+        requestedToolNames.has(tool.name) &&
+        !this._registeredLazyWebToolNames.has(tool.name) &&
+        !this._replacedKnowledgeV1ToolNames.has(tool.name),
     );
 
     const mcpAppsEnabled = await getFeatureGate().isFeatureEnabled('mcp-apps');
@@ -387,42 +394,59 @@ export class WebMcpServer extends Server {
       webToolGroups[groupName].filter((toolName) => this._registeredLazyWebToolNames.has(toolName)),
     );
 
-  private _registerKnowledgeV2Tools = async (
+  /**
+   * Swaps the v1 Knowledge tools that passed registration for the TK tools of the same groups, so the
+   * TK tools get the same flag, list, role, scope and site checks. Keeps v1 if the manifest fails.
+   */
+  private _replaceKnowledgeV1Tools = async (
+    tools: Array<WebTool<any>>,
     tableauAuthInfo?: TableauAuthInfo,
-    grantedScopes?: ReadonlyArray<string>,
-  ): Promise<void> => {
+  ): Promise<Array<WebTool<any>>> => {
+    const allowedGroups = new Set(
+      tools.map((tool) => tool.name).filter((name) => REPLACED_KNOWLEDGE_V1_TOOLS.has(name)),
+    );
+    if (allowedGroups.size === 0) return tools;
     try {
-      const config = getConfig();
-      const { includeTools, excludeTools } = await getConfigWithOverrides({
-        restApiArgs: {
-          server: this,
-          tableauAuthInfo,
-          config,
-          signal: AbortSignal.timeout(config.maxRequestTimeoutMs),
-          disableLogging: true,
-        },
-        requestOverrides: {},
-      });
-      const { tools, instructions } = await getKnowledgeV2Tools(
+      const { tools: v2Tools, instructions } = await getKnowledgeV2Tools(
         this,
         tableauAuthInfo,
-        grantedScopes,
-        { includeTools, excludeTools },
+        allowedGroups,
       );
-      const mcpAppsEnabled = await getFeatureGate().isFeatureEnabled('mcp-apps');
-      for (const tool of tools) {
-        await this._registerWebTool(tool, mcpAppsEnabled);
-      }
-      if (tools.length > 0) {
+      if (v2Tools.length > 0) {
         this.appendInstructions(instructions);
       }
+      return [...tools.filter((tool) => !allowedGroups.has(tool.name)), ...v2Tools];
     } catch (error) {
       log({
-        message: `[swallowed] knowledge v2 manifest failed: ${getExceptionMessage(error)}`,
+        message: `[swallowed] knowledge v2 manifest failed, keeping the v1 Knowledge tools: ${getExceptionMessage(error)}`,
         level: 'warning',
         logger: 'knowledge-v2',
       });
-      this.appendInstructions('Tableau Knowledge tools are unavailable right now.');
+      return tools;
+    }
+  };
+
+  /** combined-lean registers the TK tools at startup; their v1 groups then stay out of load-web-tools. */
+  private _registerKnowledgeV2ToolsEagerly = async (
+    tableauAuthInfo?: TableauAuthInfo,
+    grantedScopes?: ReadonlyArray<string>,
+  ): Promise<void> => {
+    const { tools } = await this._collectToolsToRegister(
+      tableauAuthInfo,
+      RECONNECT_ADVICE,
+      grantedScopes,
+      REPLACED_KNOWLEDGE_V1_TOOLS,
+    );
+    const mcpAppsEnabled = await getFeatureGate().isFeatureEnabled('mcp-apps');
+    const replaced = await this._replaceKnowledgeV1Tools(tools, tableauAuthInfo);
+    const keptNames = new Set(replaced.map((tool) => tool.name));
+    for (const tool of tools) {
+      if (!keptNames.has(tool.name)) this._replacedKnowledgeV1ToolNames.add(tool.name);
+    }
+    for (const tool of replaced) {
+      if (!REPLACED_KNOWLEDGE_V1_TOOLS.has(tool.name)) {
+        await this._registerWebTool(tool, mcpAppsEnabled);
+      }
     }
   };
 
@@ -537,6 +561,7 @@ export class WebMcpServer extends Server {
     tableauAuthInfo?: TableauAuthInfo,
     retryAdvice: string = RECONNECT_ADVICE,
     grantedScopes?: ReadonlyArray<string>,
+    onlyToolNames?: ReadonlySet<string>,
   ): Promise<CollectedTools> => {
     const config = getConfig();
     const warnings: CollectedMessage[] = [];
@@ -557,7 +582,6 @@ export class WebMcpServer extends Server {
     const tableauServerInfo = await getTableauServerInfo(config.server || tableauAuthInfo?.server);
 
     const { includeTools, excludeTools } = configOverrides;
-    const knowledgeV2Enabled = await isKnowledgeV2Enabled(config);
 
     const allTools = await Promise.all(
       webToolFactories.map((toolFactory) => toolFactory(this, tableauServerInfo.productVersion)),
@@ -601,9 +625,7 @@ export class WebMcpServer extends Server {
     const toolsToRegister: typeof allTools = [];
     for (const tool of allTools) {
       if (await Provider.from(tool.disabled)) continue;
-      if (knowledgeV2Enabled && REPLACED_KNOWLEDGE_V1_TOOLS.has(tool.name)) {
-        continue;
-      }
+      if (onlyToolNames && !onlyToolNames.has(tool.name)) continue;
       // Combined registers Desktop's scaffold-data-app on this same server. Standalone web keeps its own.
       if (!this.ownsMcpServer && tool.name === 'scaffold-data-app') continue;
       if (includeTools.length > 0 && !includeTools.includes(tool.name)) continue;

@@ -718,6 +718,15 @@ const envVars = {
     required: false,
     sensitive: false,
   },
+  KNOWLEDGE_TOOLS_V2_ENABLED: {
+    includeInUserConfig: false,
+    type: 'boolean',
+    title: 'Build the Tableau Knowledge tools from the Tableau Knowledge tool list',
+    description:
+      'Set to "true" to replace query-knowledge-context, inspect-knowledge-context and manage-knowledge-context with the tools that Tableau Knowledge lists, or "false" to keep them. When unset, the knowledge-tools-v2 feature flag decides. The read tools also need KNOWLEDGE_TOOLS_ENABLED; the write tools also need KNOWLEDGE_WRITE_TOOLS_ENABLED and the Creator site role. They use the same Knowledge scopes.',
+    required: false,
+    sensitive: false,
+  },
   KNOWLEDGE_WRITE_TOOLS_ENABLED: {
     includeInUserConfig: false,
     type: 'boolean',

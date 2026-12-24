@@ -238,8 +238,10 @@ export const knowledgeToolSchema = z.object({
 export const knowledgeToolManifestSchema = z.object({
   tools: z.array(knowledgeToolSchema),
   instructions: z.string(),
-  version: z.string(),
+  version: z.string().optional(),
 });
+export type KnowledgeTool = z.infer<typeof knowledgeToolSchema>;
+export type KnowledgeToolManifest = z.infer<typeof knowledgeToolManifestSchema>;
 
 const listToolsEndpoint = makeEndpoint({
   method: 'get',
