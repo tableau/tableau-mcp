@@ -2127,7 +2127,9 @@ describe('server', () => {
     const knowledgeFlag = (readFlag: boolean, writeFlag: boolean) => (name: string) =>
       (name === 'knowledge-tools' && readFlag) || (name === 'knowledge-write-tools' && writeFlag);
 
-    async function registerKnowledgeTools(): Promise<{
+    async function registerKnowledgeTools(
+      getOtherTools: (server: WebMcpServer) => Array<WebTool<any>> = () => [],
+    ): Promise<{
       server: WebMcpServer;
       registered: string[];
     }> {
@@ -2136,6 +2138,7 @@ describe('server', () => {
         getQueryKnowledgeContextTool(server),
         getInspectKnowledgeContextTool(server),
         getManageKnowledgeContextTool(server),
+        ...getOtherTools(server),
       ]);
       await server.registerTools();
       const registered: string[] = vi
@@ -2290,9 +2293,11 @@ describe('server', () => {
       enableKnowledgeV2();
       knowledgeV2Mocks.getKnowledgeV2Tools.mockRejectedValueOnce(new Error('TK is down'));
 
-      const { registered } = await registerKnowledgeTools();
+      const { registered } = await registerKnowledgeTools((server) => [
+        getQueryDatasourceTool(server, testProductVersion),
+      ]);
 
-      expect(registered).toEqual(knowledgeToolNames);
+      expect(registered).toEqual([...knowledgeToolNames, 'query-datasource']);
     });
 
     it('checks Knowledge availability when enabled by the environment with all feature flags disabled', async () => {
