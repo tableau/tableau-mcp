@@ -131,7 +131,18 @@ describe('requestDatasourceUploadTool', () => {
   it('returns a staged upload URL from the OAuth session LUIDs without useRestApi', async () => {
     const result = await getToolResult(
       { fileName: 'Superstore.tds' },
-      { config: { ...getMockExtra().config, auth: 'oauth' } },
+      {
+        config: { ...getMockExtra().config, auth: 'oauth' },
+        tableauAuthInfo: {
+          type: 'Bearer',
+          raw: 'tableau-token',
+          username: 'user@example.com',
+          server: 'https://tableau.example.com',
+          siteName: 'test-site',
+          siteId: MOCK_SITE_LUID,
+          userId: MOCK_USER_LUID,
+        },
+      },
     );
 
     expect(result.isError).toBe(false);
@@ -156,9 +167,15 @@ describe('requestDatasourceUploadTool', () => {
     expect(mocks.mockUseRestApi).not.toHaveBeenCalled();
   });
 
-  it.each(['pat', 'uat', 'direct-trust'] as const)(
+  it.each(['pat', 'uat', 'direct-trust', 'oauth'] as const)(
     'signs in and stages under the signed-in identity even when the session has LUIDs for AUTH=%s',
     async (auth) => {
+      const { config } = getMockExtra();
+      const identity = {
+        username: 'user@example.com',
+        server: config.server,
+        siteName: config.siteName,
+      };
       const signedIn = {
         siteLuid: '11111111-2222-4333-8444-555555555555',
         userLuid: '66666666-7777-4888-9999-000000000000',
@@ -174,7 +191,17 @@ describe('requestDatasourceUploadTool', () => {
       const result = await getToolResult(
         { fileName: 'Superstore.tds' },
         {
-          config: { ...getMockExtra().config, auth },
+          config: { ...config, auth },
+          tableauAuthInfo:
+            auth === 'oauth'
+              ? { type: 'ExternalJwt', raw: 'idp-jwt', ...identity }
+              : {
+                  type: 'Bearer',
+                  raw: 'tableau-token',
+                  siteId: siteLuid,
+                  userId: userLuid,
+                  ...identity,
+                },
           getSiteLuid: () => siteLuid,
           getUserLuid: () => userLuid,
           setSiteLuid: (luid: string) => {

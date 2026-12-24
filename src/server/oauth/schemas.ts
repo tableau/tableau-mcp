@@ -163,6 +163,15 @@ export type McpAccessTokenSubOnly = z.infer<typeof mcpAccessTokenUserOnlySchema>
 
 export const tableauAuthInfoSchema = z.discriminatedUnion('type', [
   z.object({
+    type: z.literal('ExternalJwt'),
+    username: z.string(),
+    server: z.string(),
+    siteName: z.string(),
+    siteId: z.string().optional(),
+    userId: z.string().optional(),
+    raw: requiredString('raw'),
+  }),
+  z.object({
     type: z.literal('X-Tableau-Auth'),
     username: z.string(),
     server: z.string(),
