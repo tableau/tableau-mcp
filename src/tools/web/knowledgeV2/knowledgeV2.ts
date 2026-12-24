@@ -18,6 +18,8 @@ import type { WebMcpServer } from '../../../server.web.js';
 import { TableauAuthInfo } from '../../../server/oauth/schemas.js';
 import type { TableauApiScope } from '../../../server/oauth/scopes.js';
 import { isAxiosError } from '../../../utils/axios.js';
+import { ExpiringMap } from '../../../utils/expiringMap.js';
+import { milliseconds } from '../../../utils/milliseconds.js';
 import { retry } from '../../../utils/retry.js';
 import { REGISTRATION_CONDITION_API_SCOPES } from '../registrationConditions.js';
 import { WebTool } from '../tool.js';
@@ -40,8 +42,14 @@ const MANIFEST_TIMEOUT_MS = 2000;
 const MANIFEST_ATTEMPTS = 3;
 
 const warnedUnsupportedToolNames = new Set<string>();
-// shortcut: one entry per user per process, never evicted; bound it (LRU) if a pod serves many users.
-const manifestCache = new Map<string, { manifest: KnowledgeToolManifest; fetchedAt: number }>();
+// An entry outlives the TTL so a failed fetch can still use it; the TTL is checked with fetchedAt.
+const manifestCache = new ExpiringMap<
+  string,
+  { manifest: KnowledgeToolManifest; fetchedAt: number }
+>({
+  defaultExpirationTimeMs: milliseconds.fromHours(1),
+  maxSize: 1000,
+});
 
 function isWriteTool(name: KnowledgeToolName): boolean {
   return OFFERED_KNOWLEDGE_TOOLS[name].group === WRITE_KNOWLEDGE_GROUP;

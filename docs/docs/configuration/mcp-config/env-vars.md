@@ -746,8 +746,8 @@ fixed Knowledge tools. It is disabled by default.
   `EXCLUDE_TOOLS` still use the three v1 tool names
 - The tool list is cached per user for
   [`KNOWLEDGE_TOOLS_V2_MANIFEST_CACHE_TTL_SECONDS`](#knowledge_tools_v2_manifest_cache_ttl_seconds)
-- If the Tableau Knowledge tool list can't be fetched, the last list fetched for the user is used;
-  if there is none, the v1 Knowledge tools are registered instead
+- If the Tableau Knowledge tool list can't be fetched, the last list fetched for the user in the
+  past hour is used; if there is none, the v1 Knowledge tools are registered instead
 
 <hr />
 

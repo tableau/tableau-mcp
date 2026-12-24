@@ -289,6 +289,19 @@ describe('the manifest cache', () => {
 
     expect(tools.map((tool) => tool.name)).toEqual(['get_node', 'create_semantic_statements']);
   });
+
+  it('drops a manifest an hour after it was fetched', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await getKnowledgeV2Tools(createAuthInfo('user-1'));
+      vi.advanceTimersByTime(60 * 60 * 1000);
+      mocks.listTools.mockRejectedValue(createHttpError(403));
+
+      await expect(getKnowledgeV2Tools(createAuthInfo('user-1'))).rejects.toThrow();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('a built knowledge tool', () => {
