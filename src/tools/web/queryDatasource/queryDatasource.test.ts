@@ -5,6 +5,7 @@ import { Err, Ok } from 'ts-results-es';
 import * as activityLogModule from '../../../activityLog/init.js';
 import { McpToolError, WorkbookDatasourceNotEnabledError } from '../../../errors/mcpToolError.js';
 import * as loggerModule from '../../../logging/logger.js';
+import { useRestApi } from '../../../restApiInstance.js';
 import { Query, queryOutputSchema } from '../../../sdks/tableau/apis/vizqlDataServiceApi.js';
 import { RestApi } from '../../../sdks/tableau/restApi.js';
 import { ProductVersion } from '../../../sdks/tableau/types/serverInfo.js';
@@ -25,6 +26,10 @@ import { exportedForTesting as resourceAccessCheckerExportedForTesting } from '.
 import { WebTool } from '../tool.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import { exportedForTesting as datasourceCredentialsExportedForTesting } from './datasourceCredentials.js';
+import { queryDatasourceToolDescription20253 } from './descriptions/queryDescription.2025.3.js';
+import { queryDatasourceToolDescription20261 } from './descriptions/queryDescription.2026.1.js';
+import { queryDatasourceToolDescription20263 } from './descriptions/queryDescription.2026.3.js';
+import { queryDatasourceToolDescription } from './descriptions/queryDescription.js';
 import { getQueryDatasourceTool } from './queryDatasource.js';
 
 const { resetDatasourceCredentials } = datasourceCredentialsExportedForTesting;
@@ -118,6 +123,117 @@ describe('queryDatasourceTool', () => {
     expect(queryDatasourceTool.name).toBe('query-datasource');
     expect(queryDatasourceTool.description).toBeInstanceOf(Provider);
     expect(queryDatasourceTool.paramsSchema).not.toBeUndefined();
+  });
+
+  describe('on-demand instructions', () => {
+    const queryArgs = {
+      datasourceLuid: '71db762b-6201-466b-93da-57cc0aec8ed9',
+      query: { fields: [{ fieldCaption: 'Category' }] },
+    };
+
+    it.each([
+      ['2025.2.0', queryDatasourceToolDescription],
+      ['2025.3.0', queryDatasourceToolDescription20253],
+      ['2026.1.0', queryDatasourceToolDescription20261],
+      ['2026.3.0', queryDatasourceToolDescription20263],
+    ])(
+      'advertises a short description and returns the original %s guide in full',
+      async (value, guide) => {
+        const version = { value, build: 'release' };
+        const original = getQueryDatasourceTool(new WebMcpServer(), version);
+        expect(await Provider.from(original.description)).toBe(guide);
+        const tool = getQueryDatasourceTool(
+          new WebMcpServer({ queryInstructionsOnDemand: true }),
+          version,
+        );
+        const description = await Provider.from(tool.description);
+        const opening =
+          value === '2026.3.0'
+            ? 'Executes VizQL queries against a Tableau data source (identified by `datasourceLuid`) to answer business questions, retrieving aggregated and filtered data with proper sorting and grouping.'
+            : 'Executes VizQL queries against Tableau data sources to answer business questions from published data.';
+        expect(guide).toContain(opening);
+        expect(description).toBe(
+          opening +
+            ' Before your first query on this connection, you MUST call `query-datasource` once with `{"action":"instructions"}` and read the result. For every later query on this connection, submit your query directly.',
+        );
+        const originalSchema = await Provider.from(original.paramsSchema);
+        expect(originalSchema.safeParse({ action: 'instructions' }).success).toBe(false);
+        const callback = await Provider.from(tool.callback);
+        const result = await callback({ action: 'instructions' }, getMockRequestHandlerExtra());
+        expect(result).toMatchObject({ isError: false, content: [{ type: 'text', text: guide }] });
+        expect(useRestApi).not.toHaveBeenCalled();
+      },
+    );
+
+    it('accepts a direct first query and a later query over MCP, and rejects mixed requests', async () => {
+      const { McpServer } = await vi.importActual<typeof import('@modelcontextprotocol/server')>(
+        '@modelcontextprotocol/server',
+      );
+      const server = new McpServer({ name: 'test', version: '0.0.0' });
+      const tool = getQueryDatasourceTool(
+        new WebMcpServer({ queryInstructionsOnDemand: true }),
+        testProductVersion,
+      );
+      const callback = await Provider.from(tool.callback);
+      server.registerTool(
+        tool.name,
+        { inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)) },
+        (args) => callback(args, getMockRequestHandlerExtra()),
+      );
+      const client = new Client({ name: 'test', version: '0.0.0' });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const call = (args: Record<string, unknown>): ReturnType<Client['callTool']> =>
+        client.callTool({ name: tool.name, arguments: args });
+      mocks.mockReadMetadata.mockResolvedValue(
+        Ok({ data: [{ fieldCaption: 'Category', dataType: 'STRING' }] }),
+      );
+      mocks.mockQueryDatasource.mockResolvedValue(Ok(mockVdsResponses.success));
+      try {
+        await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+        const {
+          tools: [listed],
+        } = await client.listTools();
+        expect(listed.inputSchema.type).toBe('object');
+        expect(listed.inputSchema.properties).toHaveProperty('action');
+        expect(listed.inputSchema.required ?? []).not.toContain('query');
+
+        const first = await call(queryArgs);
+        expect(first).toMatchObject({
+          isError: false,
+          content: [{ type: 'text', text: JSON.stringify(mockVdsResponses.success) }],
+        });
+        vi.mocked(useRestApi).mockClear();
+        for (const invalid of [
+          {},
+          { action: 'other' },
+          { ...queryArgs, action: 'instructions' },
+          { action: 'instructions', section: 'filters' },
+        ]) {
+          expect((await call(invalid)).isError).toBe(true);
+        }
+        const guide = await call({ action: 'instructions' });
+        expect(guide).toMatchObject({
+          isError: false,
+          content: [
+            { type: 'text', text: expect.stringMatching(/^# Query Tableau Data Source Tool/) },
+          ],
+        });
+        expect(
+          await call({ action: 'instructions', datasourceLuid: queryArgs.datasourceLuid }),
+        ).toEqual(guide);
+        expect(useRestApi).not.toHaveBeenCalled();
+        expect(await call(queryArgs)).toEqual(first);
+        const otherLuid = 'b64d721a-3400-4387-a660-ab8586c7baec';
+        expect(await call({ ...queryArgs, datasourceLuid: otherLuid })).toEqual(first);
+        expect(mocks.mockQueryDatasource.mock.lastCall?.[0].datasource.datasourceLuid).toBe(
+          otherLuid,
+        );
+        expect(mocks.mockQueryDatasource).toHaveBeenCalledTimes(3);
+      } finally {
+        await client.close();
+        await server.close();
+      }
+    });
   });
 
   it('should bound limit so that limit + 1 fits in a 32-bit int', async () => {

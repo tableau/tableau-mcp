@@ -35,7 +35,7 @@ async function startServer(): Promise<void> {
     case 'stdio': {
       await serverInfoReady;
 
-      const server = new WebMcpServer();
+      const server = new WebMcpServer({ queryInstructionsOnDemand: true });
       await server.registerTools();
       server.mcpServer.server.setRequestHandler('logging/setLevel', async (request) => {
         setNotificationLevel(server.mcpServer, request.params.level);

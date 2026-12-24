@@ -93,17 +93,21 @@ const paramsSchema = {
     ),
 };
 
-// Passthrough keeps unknown keys so resolveQueryRequestArgs can name them in one error, and so
-// hidden arguments on the caption tier reach the runtime version guard.
-const fieldNameParamsSchema = z.object(paramsSchema).passthrough();
-const captionParamsSchema = fieldNameParamsSchema
-  .omit({ interpretFieldCaptionsAsFieldNames: true })
-  .passthrough();
-type QueryDatasourceArgs = z.output<typeof fieldNameParamsSchema>;
-type QueryDatasourceParamsSchema = z.ZodType<
-  QueryDatasourceArgs,
-  z.input<typeof fieldNameParamsSchema>
->;
+const onDemandParams = {
+  ...paramsSchema,
+  datasourceLuid: paramsSchema.datasourceLuid.describe(
+    'For a query, required unless datasource.datasourceLuid is given. Optional for instructions.',
+  ),
+  action: z
+    .literal('instructions')
+    .optional()
+    .describe('Set to read the query instructions. Omit it when sending a query.'),
+  query: querySchema.optional().describe('Required when action is omitted.'),
+};
+
+type OnDemandSchema = ReturnType<typeof z.looseObject<typeof onDemandParams>>;
+type QueryDatasourceArgs = z.output<OnDemandSchema>;
+type QueryDatasourceParamsSchema = z.ZodType<QueryDatasourceArgs, z.input<OnDemandSchema>>;
 
 type QueryDatasourceResult = QueryOutput & {
   mcp?: {
@@ -121,24 +125,33 @@ export const getQueryDatasourceTool = (
   productVersion: ProductVersion,
 ): WebTool<QueryDatasourceParamsSchema> => {
   const rules = getQueryDatasourceRules(productVersion);
+  const guide = getResultForTableauVersion({
+    productVersion,
+    mappings: {
+      '2026.3.0': queryDatasourceToolDescription20263,
+      '2026.1.0': queryDatasourceToolDescription20261,
+      '2025.3.0': queryDatasourceToolDescription20253,
+      default: queryDatasourceToolDescription,
+    },
+  });
+  // Keep unknown keys for the existing query argument errors and caption-tier version guard.
+  const schema = z.looseObject(server.queryInstructionsOnDemand ? onDemandParams : paramsSchema);
   const queryDatasourceTool = new WebTool<QueryDatasourceParamsSchema>({
     server,
     name: 'query-datasource',
     minRequiredRole: SiteRole.VIEWER,
-    description: new Provider(() =>
-      getResultForTableauVersion({
-        productVersion,
-        mappings: {
-          '2026.3.0': queryDatasourceToolDescription20263,
-          '2026.1.0': queryDatasourceToolDescription20261,
-          '2025.3.0': queryDatasourceToolDescription20253,
-          default: queryDatasourceToolDescription,
-        },
-      }),
-    ),
-    paramsSchema: new Provider(() =>
-      rules.fieldNamesAreUnavailable ? captionParamsSchema : fieldNameParamsSchema,
-    ),
+    description: new Provider(() => {
+      if (!server.queryInstructionsOnDemand) return guide;
+      // Each version's guide starts with a title, then its summary paragraph.
+      const openingSentence = guide.split('\n\n', 2)[1].split(/(?<=\.)\s/, 1)[0];
+      return (
+        openingSentence +
+        ' Before your first query on this connection, you MUST call `query-datasource` once with `{"action":"instructions"}` and read the result. For every later query on this connection, submit your query directly.'
+      );
+    }),
+    paramsSchema: rules.fieldNamesAreUnavailable
+      ? schema.omit({ interpretFieldCaptionsAsFieldNames: true })
+      : schema,
     annotations: {
       title: 'Query Datasource',
       readOnlyHint: true,
@@ -147,12 +160,29 @@ export const getQueryDatasourceTool = (
       openWorldHint: false,
     },
     callback: async (args, extra): Promise<CallToolResult> => {
+      if (server.queryInstructionsOnDemand && args.action === 'instructions') {
+        return queryDatasourceTool.logAndExecute<string>({
+          extra,
+          args: { action: 'instructions' },
+          callback: async () =>
+            Object.keys(args).every((key) => key === 'action' || key === 'datasourceLuid')
+              ? new Ok(guide)
+              : new ArgsValidationError(
+                  'Send {"action":"instructions"} alone or with datasourceLuid, without a query or other fields.',
+                ).toErr(),
+          constrainSuccessResult: (result) => ({ type: 'success', result }),
+          getSuccessResult: (text) => ({ isError: false, content: [{ type: 'text', text }] }),
+        });
+      }
       const { getConfigWithOverrides } = extra;
       const { workbookLuid, query } = args;
       return await queryDatasourceTool.logAndExecute<QueryDatasourceResult>({
         extra,
         args: redactArgsForLogging(args),
         callback: async () => {
+          if (query === undefined) {
+            return new ArgsValidationError('A query is required when action is omitted.').toErr();
+          }
           const resolvedArgs = resolveQueryRequestArgs(args, rules);
           if (resolvedArgs.isErr()) {
             return new ArgsValidationError(resolvedArgs.error).toErr();
