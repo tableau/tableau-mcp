@@ -93,8 +93,10 @@ export type DeleteExtractRefreshTaskConfirmPanel = {
  * - `extract-refresh-task` — SignedTokenEvidence (server-signed, short-lived confirmation token).
  *
  * Two-phase (preview → confirm). The branch is chosen by whether an MCP-Apps card can ACTUALLY
- * render for THIS client (`extra.mcpAppToolsRenderable` — the feature is on AND the client advertised
- * the UI capability AND it is not a known-incompatible renderer), NOT by the `mcp-apps` flag alone:
+ * render for THIS client (`extra.mcpAppToolsRenderable`: the feature is on, the client is not a
+ * known-incompatible renderer, and it is not known to lack MCP-Apps UI support, by request header,
+ * capabilities or client_id; see resolveMcpAppsRenderable in server/mcpUiCapability.ts), NOT by
+ * the `mcp-apps` flag alone:
  * - Not app-renderable (flag off, OR flag on but an app-incapable client): preview tags
  *   (workbook/datasource) or mints a nonce (extract-refresh-task) and returns a readable TEXT
  *   preview; confirm re-verifies that evidence and deletes. This is the path an app-incapable client

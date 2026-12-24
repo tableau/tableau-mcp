@@ -908,7 +908,11 @@ describe('updateCloudExtractRefreshTaskTool', () => {
     });
 
     it('preview returns an AppToolResult panel AND a signed approval token in _meta only', async () => {
-      const result = await getToolResult({ taskId: validTaskId, schedule: validSchedule });
+      const result = await getToolResult({
+        taskId: validTaskId,
+        schedule: validSchedule,
+        mcpAppToolsRenderable: true,
+      });
       expect(result.isError).toBe(false);
       invariant(result.content[0].type === 'text');
       const payload = JSON.parse(result.content[0].text);
@@ -958,7 +962,11 @@ describe('updateCloudExtractRefreshTaskTool', () => {
       mocks.mockListExtractRefreshTasks.mockResolvedValue([
         { id: validTaskId, datasource: { id: 'ds-1' }, schedule: currentSchedule },
       ]);
-      const result = await getToolResult({ taskId: validTaskId, schedule: validSchedule });
+      const result = await getToolResult({
+        taskId: validTaskId,
+        schedule: validSchedule,
+        mcpAppToolsRenderable: true,
+      });
       const approvalToken = readAppApprovalToken(result);
       const { extractRefreshScheduleState } =
         await import('../_lib/resolveExtractRefreshTaskTarget.js');
@@ -994,11 +1002,41 @@ describe('updateCloudExtractRefreshTaskTool', () => {
         taskId: validTaskId,
         schedule: validSchedule,
         confirm: true,
+        mcpAppToolsRenderable: true,
       });
       expect(result.isError).toBe(true);
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain('confirm-update-cloud-extract-refresh-task');
       expect(mocks.mockUpdateCloudExtractRefreshTask).not.toHaveBeenCalled();
+    });
+
+    // Flag ON but the client cannot render the confirm panel (e.g. Claude Code CLI, which sends no
+    // MCP-Apps UI extension, so it is registered as a plain tool). The tool must key on
+    // mcpAppToolsRenderable, NOT the flag. Otherwise the preview returns a panel that never renders
+    // and every confirm:true is rejected, a dead end. It must fall back to the text/token flow.
+    describe('app-incapable client (flag ON, not renderable)', () => {
+      it('preview returns readable text with a confirmation token, not a panel payload', async () => {
+        const result = await getToolResult({
+          taskId: validTaskId,
+          schedule: validSchedule,
+          mcpAppToolsRenderable: false,
+        });
+        expect(result.isError).toBe(false);
+        invariant(result.content[0].type === 'text');
+        expect(result.content[0].text).toContain('Preview');
+        expect(result.content[0].text).not.toContain('update-cloud-extract-refresh-task-confirm');
+        expect(extractConfirmationToken(result.content[0].text)).toBeTruthy();
+        expect(readAppApprovalToken(result)).toBeUndefined();
+        expect(mocks.mockUpdateCloudExtractRefreshTask).not.toHaveBeenCalled();
+      });
+
+      it('confirm:true with the preview token applies the update (confirm path is not closed)', async () => {
+        const result = await previewThenConfirm({ taskId: validTaskId, schedule: validSchedule });
+        expect(result.isError).toBe(false);
+        invariant(result.content[0].type === 'text');
+        expect(result.content[0].text).toContain('successfully updated');
+        expect(mocks.mockUpdateCloudExtractRefreshTask).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });
@@ -1008,6 +1046,9 @@ async function getToolResult(args: {
   schedule: UpdateCloudExtractRefreshSchedule;
   confirm?: boolean;
   confirmationToken?: string;
+  // Simulates a client that can ACTUALLY render the MCP-Apps confirm panel (set by server.web.ts
+  // from the mcp-apps flag + client UI capability). Defaults to false (text/token flow).
+  mcpAppToolsRenderable?: boolean;
 }): Promise<CallToolResult> {
   const tool = await getUpdateCloudExtractRefreshTaskTool(new WebMcpServer());
   const callback = await Provider.from(tool.callback);
@@ -1018,7 +1059,7 @@ async function getToolResult(args: {
       confirm: args.confirm,
       confirmationToken: args.confirmationToken,
     },
-    getMockRequestHandlerExtra(),
+    getMockRequestHandlerExtra({ mcpAppToolsRenderable: args.mcpAppToolsRenderable ?? false }),
   );
 }
 

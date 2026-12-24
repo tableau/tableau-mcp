@@ -113,7 +113,7 @@ Hourly between 08:00 and 18:00 every 2 hours, Mondays:
 Boolean that selects the phase. When omitted or `false`, runs a non-destructive **preview**: reports the new schedule that would be applied and returns a short-lived confirmation token bound to this change, changing nothing. When `true`, **applies** the update — but only if the `confirmationToken` from a prior preview of this same `taskId` and `schedule` is also supplied. Present the previewed change to the user and get explicit approval before calling again with `confirm: true`.
 
 :::note[MCP-Apps confirm panel]
-When the [`mcp-apps`](../../developers/feature-flags.md) feature flag is enabled, the preview phase renders an in-app **confirm panel** describing the schedule change (new frequency and time window, plus a live countdown) instead of returning preview text the model could act on. The change is then applied only when a person clicks **Apply schedule change** in that panel, which invokes the model-invisible `confirm-update-cloud-extract-refresh-task` tool — the model-driven `confirm: true` path is **closed** while the flag is on, so the assistant cannot apply the change on the user's behalf. This is cooperative human-in-the-loop: it relies on the MCP client hiding the confirm tool from the model and rendering the panel, so a non-cooperating client could still drive preview → confirm without a human gesture. When the flag is off, the tool behaves exactly as the two-phase `confirm`/`confirmationToken` flow.
+When the [`mcp-apps`](../../developers/feature-flags.md) feature flag is enabled and the client can render MCP Apps, the preview phase renders an in-app **confirm panel** describing the schedule change (new frequency and time window, plus a live countdown) instead of returning preview text the model could act on. The change is then applied only when a person clicks **Apply schedule change** in that panel, which invokes the model-invisible `confirm-update-cloud-extract-refresh-task` tool — the model-driven `confirm: true` path is **closed** while the flag is on, so the assistant cannot apply the change on the user's behalf. This is cooperative human-in-the-loop: it relies on the MCP client hiding the confirm tool from the model and rendering the panel, so a non-cooperating client could still drive preview → confirm without a human gesture. When the flag is off, or the client cannot render the panel (for example, it sends its capabilities without the MCP Apps UI extension `io.modelcontextprotocol/ui`, or it sends the [`MCP_APPS_RENDERABLE=false`](../../configuration/mcp-config/request-overrides.md#mcp_apps_renderable) request override), the tool uses the two-phase `confirm`/`confirmationToken` flow and `confirm-update-cloud-extract-refresh-task` is not listed.
 :::
 
 #### Example
@@ -173,15 +173,15 @@ change to the user and get explicit approval before confirming.
 
 ### MCP-Apps confirm panel (cooperative human-in-the-loop)
 
-When the `mcp-apps` feature flag is enabled, this tool ships with an MCP App and the
-preview phase renders an in-iframe **confirm panel** describing the schedule change (new frequency and
+When the `mcp-apps` feature flag is enabled and the client can render the panel, this tool ships
+with an MCP App and the preview phase renders an in-iframe **confirm panel** describing the schedule change (new frequency and
 schedule change is then applied only when a person clicks **Apply schedule change** in that panel,
-(`visibility: ['app']`), passing the task id and the full structured schedule. With the flag on, the
-model-driven `confirm: true` path is **closed** — the assistant cannot apply the change on the user's
+(`visibility: ['app']`), passing the task id and the full structured schedule. With the flag on and a
+client that can render the panel, the model-driven `confirm: true` path is **closed** — the assistant cannot apply the change on the user's
 behalf; the only route is the human gesture. The confirm tool verifies a short-lived, signed approval
 token that the preview hands to the panel (never to the model), bound to the previewed schedule and to
 the task's schedule at preview time (within `MUTATION_PREVIEW_TTL_MINUTES`, default 5); a missing or
-expired approval, or a task whose schedule changed since the preview, rejects the update. When the flag is off the tool behaves exactly as the two-phase
+expired approval, or a task whose schedule changed since the preview, rejects the update. When the flag is off, or the client cannot render the panel, the tool uses the two-phase
 `confirm`/`confirmationToken` flow described above.
 
 :::warning[Cooperative, not server-enforced]

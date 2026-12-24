@@ -1,4 +1,10 @@
-import { exportedForTesting, requestOverridableVariables } from './overridableConfig.js';
+import {
+  exportedForTesting,
+  headerOnlyRequestVariables,
+  isRequestHeaderVariable,
+  isRequestOverridableVariable,
+  requestOverridableVariables,
+} from './overridableConfig.js';
 import { stubDefaultEnvVars } from './testShared.js';
 
 describe('OverridableConfig', () => {
@@ -71,6 +77,42 @@ describe('OverridableConfig', () => {
       const config = new OverridableConfig({}, { [key]: 'true' });
       expect(config.publishEmbedPublishedDataSourceCredentialsEnabled).toBe(false);
       expect(requestOverridableVariables).not.toContain(key);
+    });
+  });
+
+  describe('MCP_APPS_RENDERABLE', () => {
+    // Read when the server is built (getMcpAppsRenderableOverride), not by OverridableConfig, so a
+    // tool call that carries it in the header must not fail for lack of an ALLOWED_REQUEST_OVERRIDES
+    // entry.
+    it('is a header-only key that needs no ALLOWED_REQUEST_OVERRIDES entry', () => {
+      expect(headerOnlyRequestVariables).toContain('MCP_APPS_RENDERABLE');
+      expect(isRequestHeaderVariable('MCP_APPS_RENDERABLE')).toBe(true);
+      expect(() => new OverridableConfig({}, { MCP_APPS_RENDERABLE: 'false' })).not.toThrow();
+    });
+
+    // It is always honoured, so an allow-list entry would validate but govern nothing.
+    it('is not governed by ALLOWED_REQUEST_OVERRIDES', () => {
+      expect(requestOverridableVariables).not.toContain('MCP_APPS_RENDERABLE');
+      expect(isRequestOverridableVariable('MCP_APPS_RENDERABLE')).toBe(false);
+
+      vi.stubEnv('ALLOWED_REQUEST_OVERRIDES', 'MCP_APPS_RENDERABLE:restricted');
+      expect(() => new OverridableConfig()).toThrow(
+        'ALLOWED_REQUEST_OVERRIDES contains a request override variable that is not recognized: MCP_APPS_RENDERABLE',
+      );
+
+      vi.stubEnv('ALLOWED_REQUEST_OVERRIDES', '*');
+      expect(
+        new OverridableConfig().allowedRequestOverrides.has('MCP_APPS_RENDERABLE' as never),
+      ).toBe(false);
+    });
+
+    it('invalidates a site ALLOWED_REQUEST_OVERRIDES that lists it', () => {
+      vi.stubEnv('ALLOWED_REQUEST_OVERRIDES', 'INCLUDE_PROJECT_IDS');
+      vi.stubEnv('ALLOW_SITES_TO_CONFIGURE_REQUEST_OVERRIDES', 'true');
+
+      const config = new OverridableConfig({ ALLOWED_REQUEST_OVERRIDES: 'MCP_APPS_RENDERABLE' });
+
+      expect([...config.allowedRequestOverrides.keys()]).toEqual(['INCLUDE_PROJECT_IDS']);
     });
   });
 

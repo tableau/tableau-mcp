@@ -682,6 +682,15 @@ const envVars = {
     required: false,
     sensitive: false,
   },
+  UNKNOWN_UI_CAPABILITY_RENDERS_APPS: {
+    includeInUserConfig: false,
+    type: 'boolean',
+    title: 'Unknown UI Capability Renders Apps',
+    description:
+      'Whether a client whose MCP Apps support is unknown for a request gets MCP Apps tools.',
+    required: false,
+    sensitive: false,
+  },
   ADMIN_TOOLS_ENABLED: {
     includeInUserConfig: false,
     type: 'boolean',

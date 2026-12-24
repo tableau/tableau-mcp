@@ -41,8 +41,20 @@ export const requestOverridableVariables = overridableVariables.filter(
     v !== 'PUBLISH_EMBED_PUBLISHED_DATASOURCE_CREDENTIALS_ENABLED',
 );
 
+/**
+ * Keys the `X-Tableau-MCP-Config` header accepts that are NOT request overrides of
+ * OverridableConfig, so they are outside ALLOWED_REQUEST_OVERRIDES: listing one there (or relying
+ * on `*` to include it) is rejected as unrecognized, and they are always honoured.
+ *
+ * - `MCP_APPS_RENDERABLE`: request-only and downgrade-only. `false` sends this client to the
+ *   text/token HITL flow instead of an MCP-Apps approval panel it can't render. Read when the
+ *   server is built (getMcpAppsRenderableOverride in server/requestUtils.ts), not here.
+ */
+export const headerOnlyRequestVariables = ['MCP_APPS_RENDERABLE'] as const;
+
 type OverridableVariable = (typeof overridableVariables)[number];
 type RequestOverridableVariable = (typeof requestOverridableVariables)[number];
+type HeaderOnlyRequestVariable = (typeof headerOnlyRequestVariables)[number];
 
 export function isOverridableVariable(variable: unknown): variable is OverridableVariable {
   return overridableVariables.some((v) => v === variable);
@@ -52,6 +64,15 @@ export function isRequestOverridableVariable(
   variable: unknown,
 ): variable is RequestOverridableVariable {
   return requestOverridableVariables.some((v) => v === variable);
+}
+
+/** True for any key the `X-Tableau-MCP-Config` header may carry. */
+export function isRequestHeaderVariable(
+  variable: unknown,
+): variable is RequestOverridableVariable | HeaderOnlyRequestVariable {
+  return (
+    isRequestOverridableVariable(variable) || headerOnlyRequestVariables.some((v) => v === variable)
+  );
 }
 
 export type BoundedContext = {

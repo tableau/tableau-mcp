@@ -42,7 +42,11 @@ import {
   passthroughAuthMiddleware,
   X_TABLEAU_AUTH_HEADER,
 } from './passthroughAuthMiddleware.js';
-import { X_TABLEAU_MCP_CONFIG_HEADER } from './requestUtils.js';
+import {
+  getHeader,
+  getMcpAppsRenderableOverride,
+  X_TABLEAU_MCP_CONFIG_HEADER,
+} from './requestUtils.js';
 
 const SESSION_ID_HEADER = 'mcp-session-id';
 
@@ -110,6 +114,16 @@ export async function startExpressServer({
   const modernMcpHandler = createMcpHandler(
     async ({ authInfo }) => {
       const context = modernRequest.getStore();
+      if (!context) {
+        // Without the request we can't read X-Tableau-MCP-Config, so MCP_APPS_RENDERABLE=false
+        // would be silently dropped and this client could get the MCP-Apps path.
+        log({
+          message:
+            '2026-07-28 server factory ran without its request context; the X-Tableau-MCP-Config header is ignored for this request',
+          level: 'warning',
+          logger: 'server',
+        });
+      }
       const meta = getRequestMeta(context?.req.body);
       // The SDK calls the factory only after validating the envelope against its 2026-07-28 schema
       // (a malformed one gets a 400), so the casts below only narrow.
@@ -118,6 +132,9 @@ export async function startExpressServer({
         capabilities: meta?.[CLIENT_CAPABILITIES_META_KEY] as
           ClientCapabilitiesWithUiExtension | undefined,
         clientId: authInfo?.clientId,
+        mcpAppsRenderable: context
+          ? getMcpAppsRenderableOverride(getHeader(context.req, X_TABLEAU_MCP_CONFIG_HEADER))
+          : undefined,
       });
       try {
         await server.registerTools(getTableauAuthInfo(authInfo), authInfo?.scopes);
@@ -229,7 +246,10 @@ export async function startExpressServer({
           ? req.body.params.capabilities
           : undefined;
         const clientId = req.auth?.clientId;
-        const server = new WebMcpServer({ capabilities, clientId });
+        const mcpAppsRenderable = getMcpAppsRenderableOverride(
+          getHeader(req, X_TABLEAU_MCP_CONFIG_HEADER),
+        );
+        const server = new WebMcpServer({ capabilities, clientId, mcpAppsRenderable });
         transport = new NodeStreamableHTTPServerTransport({
           sessionIdGenerator: undefined,
         });
@@ -262,7 +282,16 @@ export async function startExpressServer({
             authBinding: getSessionBinding(getTableauAuthInfo(req.auth)),
           });
 
-          const server = new WebMcpServer({ clientInfo, capabilities, clientId });
+          // A session is built once, on initialize, so the header on that request decides.
+          const mcpAppsRenderable = getMcpAppsRenderableOverride(
+            getHeader(req, X_TABLEAU_MCP_CONFIG_HEADER),
+          );
+          const server = new WebMcpServer({
+            clientInfo,
+            capabilities,
+            clientId,
+            mcpAppsRenderable,
+          });
           await connect(
             server,
             transport,

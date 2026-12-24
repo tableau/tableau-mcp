@@ -80,6 +80,7 @@ export interface ProcessEnvWeb extends ProcessEnvBase {
   TELEMETRY_PROVIDER: string | undefined;
   TELEMETRY_PROVIDER_CONFIG: string | undefined;
   BREAK_GLASS_DISABLE_GLOBALLY: string | undefined;
+  UNKNOWN_UI_CAPABILITY_RENDERS_APPS: string | undefined;
   ADMIN_TOOLS_ENABLED: string | undefined;
   PENDING_DELETION_MAX_AGE_DAYS: string | undefined;
   MUTATION_TOKEN_SECRET: string | undefined;

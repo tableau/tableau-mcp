@@ -375,6 +375,33 @@ information about the client's identity, capabilities, and protocol version comp
 
 <hr />
 
+## `UNKNOWN_UI_CAPABILITY_RENDERS_APPS`
+
+What the server assumes when it can't tell whether a client renders
+[MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) panels. Applies only when the
+[`mcp-apps`](../../developers/feature-flags.md) feature flag is on. The server can't tell when
+[`DISABLE_SESSION_MANAGEMENT`](#disable_session_management) is `true` and the client uses the
+2025 protocol: only the `initialize` request carries client capabilities.
+
+- Default: `true`
+- When `true`, such a client gets MCP Apps tools and approval panels.
+- When `false`, such a client gets plain tools, and tools that ask for approval use a text preview
+  with a confirmation token.
+- Only affects requests whose client capabilities the server can't see. With
+  `DISABLE_SESSION_MANAGEMENT` set to `true` and the 2025 protocol, that is every `tools/list` and
+  `tools/call` request, because only `initialize` carries capabilities. There, `false` gives
+  **every** client the text flow, including clients that can render panels.
+- The [`MCP_APPS_RENDERABLE=false`](request-overrides.md#mcp_apps_renderable) request override
+  always gives plain tools, whatever this variable says.
+- With session management, or the 2026-07-28 protocol, the server sees each client's capabilities,
+  so this variable has no effect: a client that advertises the MCP Apps UI extension gets panels,
+  and a client that sends its capabilities without it gets plain tools.
+- On the stdio transport this variable has no effect. Tools are registered before the client
+  connects and are adjusted once the `initialize` request brings its capabilities: a client
+  without the MCP Apps UI extension gets plain tools, the text flow, and no app-only tools.
+
+<hr />
+
 ## `TABLEAU_SERVER_VERSION_CHECK_INTERVAL_IN_HOURS`
 
 Some tools may have behavior or arguments that depend on the Tableau Server or Cloud version the MCP

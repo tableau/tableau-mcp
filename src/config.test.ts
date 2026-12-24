@@ -325,6 +325,22 @@ describe('Config', () => {
   });
 
   it.each([
+    { value: undefined, expected: true },
+    { value: '', expected: true },
+    { value: 'true', expected: true },
+    { value: 'no', expected: true },
+    { value: 'false', expected: false },
+  ])(
+    'sets unknownUiCapabilityRendersApps to $expected when UNKNOWN_UI_CAPABILITY_RENDERS_APPS is $value',
+    ({ value, expected }) => {
+      vi.stubEnv('UNKNOWN_UI_CAPABILITY_RENDERS_APPS', value);
+
+      const config = new Config();
+      expect(config.unknownUiCapabilityRendersApps).toBe(expected);
+    },
+  );
+
+  it.each([
     { value: undefined, expected: undefined },
     { value: '', expected: undefined },
     { value: 'yes', expected: undefined },

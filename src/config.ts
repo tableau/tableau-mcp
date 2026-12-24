@@ -99,6 +99,10 @@ export class Config extends BaseConfig {
   sessionStore: SessionStoreConfig;
   activityLog: ActivityLogConfig;
   breakGlassDisableGlobally: boolean;
+  // Whether a client whose MCP-Apps UI support can't be determined for a request (stateless HTTP,
+  // where only `initialize` carries capabilities) gets the MCP-Apps path. Not used on stdio, where
+  // `initialize` always brings them. See server.web.ts `_registerWebTool`.
+  unknownUiCapabilityRendersApps: boolean;
   adminToolsEnabled: boolean;
   pendingDeletionMaxAgeDays: number;
   // HITL confirmation-token signing secrets (SignedTokenEvidence). Raw values; length is validated at
@@ -188,6 +192,7 @@ export class Config extends BaseConfig {
       ACTIVITY_LOG_PROVIDER_CONFIG: activityLogProviderConfig,
       LATENCY_METRIC_NAME: latencyMetricName,
       BREAK_GLASS_DISABLE_GLOBALLY: breakGlassDisableGlobally,
+      UNKNOWN_UI_CAPABILITY_RENDERS_APPS: unknownUiCapabilityRendersApps,
       ADMIN_TOOLS_ENABLED: adminToolsEnabled,
       PENDING_DELETION_MAX_AGE_DAYS: pendingDeletionMaxAgeDays,
       MUTATION_TOKEN_SECRET: mutationTokenSecret,
@@ -412,6 +417,9 @@ export class Config extends BaseConfig {
     }
 
     this.breakGlassDisableGlobally = breakGlassDisableGlobally === 'true';
+    // Defaults to true so stateless deployments keep offering app tools (W-24332896, #946). Only the
+    // literal 'false' turns it off.
+    this.unknownUiCapabilityRendersApps = unknownUiCapabilityRendersApps !== 'false';
     this.adminToolsEnabled = adminToolsEnabled === 'true';
     // Oldest cleanup batch (days) a delete confirm still accepts. Server-level only — deliberately not
     // a site/request override, so a caller cannot widen the window an orphaned marker stays usable.

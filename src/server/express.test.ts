@@ -360,3 +360,162 @@ describe.each([false, true])(
     });
   },
 );
+
+// W-25289119: the X-Tableau-MCP-Config `MCP_APPS_RENDERABLE=false` key reaches WebMcpServer on every
+// path that builds a server, so a client that can't render MCP-Apps panels gets the text/token HITL
+// flow. Which route a given input picks is covered in server.web.test.ts; these check the wiring.
+describe('startExpressServer MCP_APPS_RENDERABLE header', () => {
+  const servers: Array<http.Server> = [];
+
+  beforeEach(() => {
+    mocks.registerTools.mockResolvedValue(undefined);
+    vi.mocked(WebMcpServer).mockImplementation(function () {
+      const mcpServer = new McpServer({ name: 'test', version: '0.0.0' });
+      mcpServer.registerTool('echo', { description: 'Echo' }, async () => ({ content: [] }));
+      return { registerTools: mocks.registerTools, mcpServer } as never;
+    });
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.mocked(WebMcpServer).mockClear();
+    mocks.enabledFeatures.clear();
+    await Promise.all(
+      servers.splice(0).map((server) => {
+        server.closeAllConnections();
+        return new Promise((resolve) => server.close(resolve));
+      }),
+    );
+  });
+
+  const post = async ({
+    stateless,
+    body,
+    headers = {},
+  }: {
+    stateless: boolean;
+    body: unknown;
+    headers?: Record<string, string>;
+  }): Promise<void> => {
+    const { server } = await startExpressServer({
+      basePath: 'tableau-mcp',
+      config: makeConfig({ disableSessionManagement: stateless }),
+      logLevel: 'debug',
+      host: '127.0.0.1',
+    });
+    servers.push(server);
+    const { port } = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${port}/tableau-mcp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    });
+    await response.text();
+  };
+
+  const toolsCall2025 = {
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/call',
+    params: { name: 'echo', arguments: {} },
+  };
+
+  const initialize2025 = {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test-client', version: '1.0.0' },
+    },
+  };
+
+  const uiCaps = {
+    extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
+  };
+
+  const toolsList2026 = {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/list',
+    params: {
+      _meta: {
+        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+        'io.modelcontextprotocol/clientInfo': { name: 'ui-client', version: '1.0.0' },
+        'io.modelcontextprotocol/clientCapabilities': uiCaps,
+      },
+    },
+  };
+  const headers2026 = { 'Mcp-Method': 'tools/list', 'MCP-Protocol-Version': '2026-07-28' };
+
+  const constructorOptions = (): Array<Record<string, unknown> | undefined> =>
+    vi.mocked(WebMcpServer).mock.calls.map(([options]) => options as Record<string, unknown>);
+
+  it('stateless 2025 tools/call with the header builds a server that is not renderable', async () => {
+    await post({
+      stateless: true,
+      body: toolsCall2025,
+      headers: { 'x-tableau-mcp-config': 'MCP_APPS_RENDERABLE=false' },
+    });
+
+    expect(constructorOptions()).toEqual([
+      expect.objectContaining({ capabilities: undefined, mcpAppsRenderable: false }),
+    ]);
+  });
+
+  it.each(['', 'MCP_APPS_RENDERABLE=true', 'MCP_APPS_RENDERABLE=junk', 'NOT_A_KEY'])(
+    'stateless 2025 tools/call ignores header %j (downgrade-only, never throws)',
+    async (header) => {
+      await post({
+        stateless: true,
+        body: toolsCall2025,
+        headers: header ? { 'x-tableau-mcp-config': header } : {},
+      });
+
+      expect(constructorOptions()).toEqual([
+        expect.objectContaining({ mcpAppsRenderable: undefined }),
+      ]);
+    },
+  );
+
+  it('a session initialize with the header builds a server that is not renderable', async () => {
+    await post({
+      stateless: false,
+      body: initialize2025,
+      headers: { 'x-tableau-mcp-config': 'MCP_APPS_RENDERABLE=false' },
+    });
+
+    expect(constructorOptions()).toEqual([
+      expect.objectContaining({ capabilities: {}, mcpAppsRenderable: false }),
+    ]);
+  });
+
+  it('2026-07-28 request with UI caps in _meta builds a server with those caps and no downgrade', async () => {
+    mocks.enabledFeatures.add('mcp-protocol-2026');
+
+    await post({ stateless: true, body: toolsList2026, headers: headers2026 });
+
+    expect(constructorOptions()).toEqual([
+      expect.objectContaining({ capabilities: uiCaps, mcpAppsRenderable: undefined }),
+    ]);
+  });
+
+  it('2026-07-28 request with UI caps and the header is downgraded', async () => {
+    mocks.enabledFeatures.add('mcp-protocol-2026');
+
+    await post({
+      stateless: true,
+      body: toolsList2026,
+      headers: { ...headers2026, 'x-tableau-mcp-config': 'MCP_APPS_RENDERABLE=false' },
+    });
+
+    expect(constructorOptions()).toEqual([
+      expect.objectContaining({ capabilities: uiCaps, mcpAppsRenderable: false }),
+    ]);
+  });
+});
