@@ -4,6 +4,25 @@ import { getMockRequestHandlerExtra } from '../../tools/web/toolContext.mock.js'
 import { buildAuthConfig } from './buildAuthConfig.js';
 
 describe('buildAuthConfig', () => {
+  it('forwards the external JWT unchanged regardless of tool scopes', () => {
+    const { config } = getMockRequestHandlerExtra();
+    config.auth = 'oauth';
+
+    const result = buildAuthConfig({
+      config,
+      scopes: new Set(['tableau:content:read']),
+      tableauAuthInfo: {
+        type: 'ExternalJwt',
+        raw: 'original-idp-jwt',
+        username: 'user@example.com',
+        server: config.server,
+        siteName: config.siteName,
+      },
+    });
+
+    expect(result).toEqual({ type: 'jwt', jwt: 'original-idp-jwt', siteName: config.siteName });
+  });
+
   it('builds AuthConfig for pat mode', () => {
     const extra = getMockRequestHandlerExtra();
     extra.config.auth = 'pat';

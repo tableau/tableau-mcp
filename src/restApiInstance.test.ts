@@ -77,6 +77,37 @@ describe('restApiInstance', () => {
       expect(restApi.signOut).toHaveBeenCalled();
     });
 
+    it('signs in with the original external OAuth JWT and signs out when done', async () => {
+      vi.stubEnv('AUTH', 'oauth');
+      vi.stubEnv('OAUTH_ISSUER', 'https://idp.example.com');
+      vi.stubEnv('OAUTH_EMBEDDED_AUTHZ_SERVER', 'false');
+      vi.stubEnv('OAUTH_EXTERNAL_DISCOVERY', 'true');
+
+      const restApi = await useRestApi({
+        config: getConfig(),
+        server: new WebMcpServer(),
+        disableLogging: true,
+        tableauAuthInfo: {
+          type: 'ExternalJwt',
+          raw: 'idp-jwt',
+          username: 'user@example.com',
+          server: mockHost,
+          siteName: 'tc25',
+        },
+        jwtScopes: [],
+        signal: new AbortController().signal,
+        callback: (restApi) => Promise.resolve(restApi),
+      });
+
+      expect(restApi.signIn).toHaveBeenCalledExactlyOnceWith({
+        type: 'jwt',
+        jwt: 'idp-jwt',
+        siteName: 'tc25',
+      });
+      expect(restApi.setBearerToken).not.toHaveBeenCalled();
+      expect(restApi.signOut).toHaveBeenCalledOnce();
+    });
+
     it('should sign in with Direct Trust when auth is Direct Trust', async () => {
       vi.stubEnv('AUTH', 'direct-trust');
       vi.stubEnv('JWT_SUB_CLAIM', 'test-jwt-sub-claim');

@@ -44,6 +44,16 @@ describe('revokeAccessTokenTool', () => {
       expect(await Provider.from(tool.disabled)).toBe(true);
     });
 
+    it('is disabled for an external IdP whose revocation endpoint is not managed here', async () => {
+      vi.stubEnv('AUTH', 'oauth');
+      vi.stubEnv('OAUTH_ISSUER', 'https://idp.example.com');
+      vi.stubEnv('OAUTH_EMBEDDED_AUTHZ_SERVER', 'false');
+      vi.stubEnv('OAUTH_EXTERNAL_DISCOVERY', 'true');
+      const tool = getRevokeAccessTokenTool(new WebMcpServer());
+
+      expect(await Provider.from(tool.disabled)).toBe(true);
+    });
+
     it('should be enabled when AUTH=oauth', async () => {
       // Use OAUTH_EMBEDDED_AUTHZ_SERVER=false to avoid the JWE private key requirement
       vi.stubEnv('AUTH', 'oauth');
