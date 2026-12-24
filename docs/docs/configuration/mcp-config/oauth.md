@@ -44,10 +44,10 @@ For more information, please see the
 ## Use your own identity provider (self-hosted only)
 
 A self-hosted MCP server can accept access tokens from your own OAuth or OpenID Connect identity
-provider (IdP) instead of Tableau. The MCP server checks each token, reads the Tableau username from
-one claim, and signs in to Tableau as that user with [Direct Trust](authentication/direct-trust.md).
-This mode is not available for hosted Tableau MCP. It is an interim option for self-hosted
-deployments and may change or be removed in a later release.
+provider (IdP) instead of Tableau. The MCP server checks each token and reads the Tableau username
+from the [configured claim](#oauth_external_username_claim_name). This mode is not available for
+hosted Tableau MCP. It is an interim option for self-hosted deployments and may change or be removed
+in a later release.
 
 To set it up:
 
@@ -56,20 +56,52 @@ To set it up:
   `iss` are rejected.
 - Set [`OAUTH_EXTERNAL_DISCOVERY`](#oauth_external_discovery) to `true` (JWTs: access tokens or
   OpenID Connect ID tokens, with the keys read from your IdP's OpenID Connect discovery document).
-- Set [`AUTH`](#auth) to `direct-trust` with `{OAUTH_USERNAME}` in `JWT_SUB_CLAIM`.
-- Have your IdP set the token's `aud` to this server's resource identifier: the
-  [`OAUTH_RESOURCE_URI`](#oauth_resource_uri) origin with the `/tableau-mcp` path, or a value in
+- Set [`AUTH`](#auth) to `oauth` if Tableau trusts the same external authorization server and
+  accepts the original JWT. Configure the same username claim on both servers. For
+  [Direct Trust](authentication/direct-trust.md), set `AUTH=direct-trust` with `{OAUTH_USERNAME}` in
+  `JWT_SUB_CLAIM`.
+- Have your IdP include this MCP server's resource identifier in the token's `aud` claim. Use the
+  [`OAUTH_RESOURCE_URI`](#oauth_resource_uri) origin with the `/tableau-mcp` path or a value in
   [`OAUTH_GLOBAL_RESOURCE_URIS`](#oauth_global_resource_uris). Clients request it with the
   `resource` parameter ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)). The MCP server accepts
   any token with a matching `aud`, so use a value unique to this server. A client ID is fine only if
   it is this MCP server's own client ID and no other app receives tokens for it. Never use a client
   ID shared with another app, or a shared default audience such as Okta's `api://default`.
+
+  With `AUTH=direct-trust`, the MCP server signs a separate JWT for Tableau, so the IdP-issued
+  token doesn't need a Tableau audience.
+
+  With `AUTH=oauth`, the MCP server forwards the original JWT unchanged to Tableau. Ask your IdP
+  to include both the MCP resource identifier and the audience your Tableau deployment expects
+  in the `aud` array.
+
+  **Configuration option — Tableau Server with server-wide EAS (`AUTH=oauth`)**
+
+  [Register your external authorization server (EAS) with Tableau Server](https://help.tableau.com/current/server/en-us/connected_apps_eas.htm#step2)
+  using the server-wide settings in Tableau Services Manager (TSM). For this configuration,
+  include `tableau` alongside the MCP resource identifier in `aud`.
+
+  ```json
+  {
+    "aud": ["https://mcp.example.com/tableau-mcp", "tableau"]
+  }
+  ```
+
+  By default, Tableau Server rejects JWTs with a lifetime longer than 10 minutes. You can change
+  this limit in Tableau Server or configure your IdP to issue shorter-lived tokens. See
+  [Tableau Server's EAS documentation](https://help.tableau.com/current/server/en-us/connected_apps_eas.htm#jwt)
+  for details.
+
 - Grant MCP scopes in the `scope` or `scp` claim: either `tableau:mcp:*`, which grants every MCP
   scope, or the `tableau:mcp:…` scopes your tools need. The server advertises `tableau:mcp:*`, so
   clients request it; make sure your IdP accepts and issues that exact scope. Tokens without MCP scopes are kept out, including ID tokens and tokens meant for other apps. Accepting ID
   tokens requires [`OAUTH_DISABLE_SCOPES`](#oauth_disable_scopes) set to `true`.
   The audience is then the only check that ties a token to this server, so do this only when every
   accepted audience is unique to this server.
+
+With `AUTH=oauth`, the MCP server cannot narrow the JWT's scopes for individual tool calls.
+Configure your IdP to grant only the MCP scopes and Tableau API scopes your tools need. The
+`tableau:mcp:*` wildcard covers MCP scopes only.
 
 :::info[Upgrading]
 
@@ -83,16 +115,18 @@ scopes keep working.
 
 :::warning
 
-Pick a [username claim](#oauth_external_username_claim_name) that never changes and that users can't
-edit, such as `sub` (the default). Avoid `email` or `preferred_username` unless your IdP guarantees
-them: whoever controls the claim value signs in to Tableau as that user.
+Pick a [username claim](#oauth_external_username_claim_name) that uniquely identifies each user,
+never changes, and cannot be edited by users. The default is `sub`. Use `email` or
+`preferred_username` only if your IdP guarantees these properties. Whoever controls the claim value
+signs in to Tableau as that user.
 
 :::
 
 Also note:
 
-- Passthrough auth (`ENABLE_PASSTHROUGH_AUTH`) runs first. A request with a valid Tableau session is
-  accepted without checking a bearer token.
+- With `AUTH=direct-trust` and `ENABLE_PASSTHROUGH_AUTH=true`, passthrough authentication runs
+  first. The MCP server accepts requests with a valid Tableau session without checking a bearer token.
+- You can't enable passthrough authentication when using `AUTH=oauth` with external discovery.
 - The token's `client_id` (or `azp`) claim is used as the client ID, which is sent to telemetry.
 - Each rejected token writes one `external-token-rejected` record to the `audit` logger, whatever
   [`LOG_LEVEL`](env-vars#log_level) is set to.
@@ -243,10 +277,10 @@ server. This should be the base URL of your MCP server deployment.
 This value is the deployment domain only (no path). The MCP server is reached at
 `<OAUTH_RESOURCE_URI>/tableau-mcp`, which is the canonical resource identifier advertised as
 `resource` in the protected resource metadata document. Incoming bearer tokens are
-audience-validated against it: the token's `aud` claim must equal
-`<OAUTH_RESOURCE_URI>/tableau-mcp`, per [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068) and
-[RFC 8707](https://www.rfc-editor.org/rfc/rfc8707). A token whose `aud` matches neither that value
-nor [`OAUTH_GLOBAL_RESOURCE_URIS`](#oauth_global_resource_uris) is rejected with a `401`.
+audience-validated against this identifier per [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068)
+and [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707). The `aud` claim can be a string or an array
+of strings. The MCP server returns `401` if no audience matches the resource identifier or a value
+in [`OAUTH_GLOBAL_RESOURCE_URIS`](#oauth_global_resource_uris).
 
 - Default: `http://127.0.0.1:3927`
 - Example: `http://127.0.0.1:3927` (for local testing) or `https://tableau-mcp.example.com` (for
@@ -270,6 +304,9 @@ may reach the deployment through an environment-wide global URL in addition to t
   [your own identity provider](#use-your-own-identity-provider-self-hosted-only)
   ([`OAUTH_EMBEDDED_AUTHZ_SERVER`](#oauth_embedded_authz_server) is `false`).
 - Each value must be unique to this MCP server: any token whose `aud` matches is accepted.
+- With `AUTH=oauth` and `OAUTH_EXTERNAL_DISCOVERY=true`, the server rejects `tableau` and values
+  starting with `tableau:` in this list at startup. Keep the Tableau audience in the token's `aud`
+  claim alongside the MCP audience.
 
 <hr />
 
@@ -451,6 +488,9 @@ The name of the token claim to use as the Tableau username. The claim's value mu
 string, or a whole number from 0 to 9007199254740991, which is used as its decimal string. `sub`
 itself must be a non-empty string, so a number works only in a custom username claim. Surrounding
 spaces in the name are trimmed, and an empty name falls back to `sub`.
+
+With `AUTH=oauth`, use the same claim Tableau uses for sign-in. The MCP server forwards the original
+JWT unchanged. If Tableau requires a string, configure your IdP to issue the claim as a string.
 
 - Default: `sub`
 

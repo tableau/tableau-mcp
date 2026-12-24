@@ -10,7 +10,7 @@ import { useRestApi } from '../../../restApiInstance.js';
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
 import { WebMcpServer } from '../../../server.web.js';
 import { Provider } from '../../../utils/provider.js';
-import { MAX_STAGED_UPLOAD_BYTES } from '../stagedUpload.js';
+import { canSkipRestSignIn, MAX_STAGED_UPLOAD_BYTES } from '../stagedUpload.js';
 import { WebTool } from '../tool.js';
 import {
   RequestDatasourceUploadResult,
@@ -74,10 +74,7 @@ export const getRequestDatasourceUploadTool = (
 
           const config = extra.config.bucketS3;
 
-          // Non-OAuth modes (PAT/UAT/direct-trust) have no LUIDs until REST sign-in, which populates
-          // them for getTenantLuids. Publish signs in as the same configured user, so the staged key
-          // matches. Costs one sign-in/sign-out per request; OAuth reads LUIDs from the token.
-          if (extra.config.auth === 'oauth') {
+          if (canSkipRestSignIn(extra)) {
             const tenant = getTenantLuids(extra);
             if (tenant.isErr()) {
               return tenant;
