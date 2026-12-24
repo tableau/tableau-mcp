@@ -38,7 +38,7 @@ const dataTypeSchema = z.enum([
   'UNKNOWN',
 ]);
 
-const periodTypeSchema = z.enum([
+export const periodTypeSchema = z.enum([
   'MINUTES',
   'HOURS',
   'DAYS',
@@ -124,11 +124,11 @@ const calculatedFieldSchema = fieldBaseSchema.extend({ calculation: z.string() }
 const binFieldSchema = fieldBaseSchema.extend({ binSize: z.number().gt(0) }).strict();
 
 // Table calculation schemas
-const tableCalcFieldReferenceSchema = z
+export const tableCalcFieldReferenceSchema = z
   .object({ fieldCaption: z.string(), function: functionSchema.optional() })
   .strict();
 
-const tableCalcCustomSortSchema = z
+export const tableCalcCustomSortSchema = z
   .object({ fieldCaption: z.string(), function: functionSchema, direction: sortDirectionSchema })
   .strict();
 
@@ -149,7 +149,7 @@ const differenceTableCalcProperties = {
 
 // Upstream allows any spec as a secondary, recursively. VDS only accepts these six, and only
 // one level deep. Capping it also keeps $ref cycles out of the tool's JSON schema.
-const secondaryTableCalcSpecificationSchema = z.discriminatedUnion('tableCalcType', [
+export const secondaryTableCalcSpecificationSchema = z.discriminatedUnion('tableCalcType', [
   tableCalcSpecificationBaseSchema
     .extend({ tableCalcType: z.literal('DIFFERENCE_FROM'), ...differenceTableCalcProperties })
     .strict(),

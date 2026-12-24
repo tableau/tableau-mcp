@@ -1,6 +1,23 @@
 export const queryDatasourceToolDescription20263 = `# Query Tableau Data Source Tool
 
-Executes VizQL queries against a Tableau data source (identified by \`datasourceLuid\`) to answer business questions, retrieving aggregated and filtered data with proper sorting and grouping. The \`datasourceLuid\` may be a published or an embedded (workbook) data source — including embedded LUIDs from \`get-workbook\`'s \`upstreamDatasources\` (\`datasourceType: 'embedded'\`); prefer the embedded copy when both exist, as it carries the workbook's local field semantics and calculations. Embedded querying must be enabled on the site — when a LUID comes from \`get-workbook\`, its \`queryability.isQueryable\` flag tells you up front whether you can query it (\`false\` → skip, and \`queryability.reason\` explains why); otherwise, querying a data source that isn't enabled returns a clear "not enabled" error. When querying an embedded data source, also pass \`workbookLuid\`: the LUID of the workbook it belongs to (the workbook LUID you passed to \`get-workbook\`). The server configuration may restrict access to embedded data sources based on their workbook.
+Executes VizQL queries against a Tableau data source (identified by \`datasourceLuid\`) to answer business questions, retrieving aggregated and filtered data with proper sorting and grouping.
+
+## Query rules
+- Pass "query" as a JSON object, never as a string.
+- Every "fields" entry with "calculation" needs "fieldCaption" set to a NEW name, not an existing field. "fieldAlias" is only a display label.
+- Null checks: ISNULL([X]) or NOT ISNULL([X]). SQL "IS NULL" / "IS NOT NULL" is a syntax error.
+- Aggregate plus {FIXED ...}: wrap the LOD in an aggregate, e.g. SUM([Sales]) / MIN({FIXED [Region] : SUM([Sales])}).
+- Table calculation functions (RANK, RUNNING_SUM, WINDOW_*) in "calculation" need "tableCalculation" with "tableCalcType": "CUSTOM".
+- One filter per field. Drop nulls with a SET filter, "values": [null], "exclude": true, except on a field with a CONDITION or TOP filter (below). Merge two CONDITIONs into one calculation.
+- YEAR and MONTH of one date are one field; use one QUANTITATIVE_DATE range (YYYY-MM-DD). On a datetime field filter {"calculation": "DATE([X])"}; a raw maxDate is midnight and drops that day.
+- Aggregate thresholds (e.g. customers with 10+ orders): don't put the aggregate on the filter's field. Use a CONDITION filter with comparison and value INSIDE "condition":
+  {"field": {"fieldCaption": "Customer ID"}, "filterType": "CONDITION", "condition": {"fieldCaption": "Order ID", "function": "COUNTD", "comparison": ">=", "value": 10}}
+  CONDITION and TOP keep a passing null member; drop it with {"field": {"calculation": "NOT ISNULL([Customer ID])"}, "filterType": "SET", "values": [true], "context": true}.
+- SET filters need at least one value; omit an empty one.
+- sortDirection and sortPriority go on a field, not on "query". Parameters go inside "query"; "limit" stays outside it.
+- binSize works only on measure fields. Otherwise bin with a calculation such as FLOOR([X] / 5) * 5.
+
+The \`datasourceLuid\` may be a published or an embedded (workbook) data source — including embedded LUIDs from \`get-workbook\`'s \`upstreamDatasources\` (\`datasourceType: 'embedded'\`); prefer the embedded copy when both exist, as it carries the workbook's local field semantics and calculations. Embedded querying must be enabled on the site — when a LUID comes from \`get-workbook\`, its \`queryability.isQueryable\` flag tells you up front whether you can query it (\`false\` → skip, and \`queryability.reason\` explains why); otherwise, querying a data source that isn't enabled returns a clear "not enabled" error. When querying an embedded data source, also pass \`workbookLuid\`: the LUID of the workbook it belongs to (the workbook LUID you passed to \`get-workbook\`). The server configuration may restrict access to embedded data sources based on their workbook.
 
 ## Error Prevention
 - **Profile first** (COUNT) for "all records" asks, high-cardinality fields without filters, or likely row-level results on large tables
@@ -43,21 +60,10 @@ Custom fields defined using Tableau calculation syntax:
 \`\`\`
 
 #### Bin Fields
-Group continuous data into discrete ranges:
-\`\`\`json
-{ "fieldCaption": "Sales", "binSize": 1000, "fieldAlias": "Sales Range" }
-\`\`\`
+Group continuous data into discrete ranges. See Bins below.
 
 #### Table Calculation Fields
 Compute over the query result, such as rank, running total, or percent of total. Add a \`tableCalculation\` to a measure field. See Table Calculations below.
-\`\`\`json
-{
-  "fieldCaption": "Sales",
-  "function": "SUM",
-  "fieldAlias": "Sales Rank",
-  "tableCalculation": { "tableCalcType": "RANK", "dimensions": [{ "fieldCaption": "Category" }] }
-}
-\`\`\`
 
 ## Filter Types and Usage
 ### Filter Context Property
@@ -113,15 +119,7 @@ Get top/bottom N records by a measure:
 \`\`\`
 
 ### CONDITION Filters
-Keep dimension values whose aggregate meets a condition, e.g. customers with more than $1,000 in sales. Provide exactly one of \`condition\` or \`calculation\`:
-\`\`\`json
-{
-  "field": { "fieldCaption": "Customer Name" },
-  "filterType": "CONDITION",
-  "condition": { "fieldCaption": "Sales", "function": "SUM", "comparison": ">", "value": 1000 }
-}
-\`\`\`
-\`comparison\` is one of =, <>, <, <=, >, >=. For logic a single comparison can't express, use a boolean \`calculation\`:
+See Query rules for an example. Provide exactly one of \`condition\` or \`calculation\`. \`comparison\` is one of =, <>, <, <=, >, >=. For logic a single comparison can't express, use a boolean \`calculation\`:
 \`\`\`json
 { "field": { "fieldCaption": "Customer Name" }, "filterType": "CONDITION", "calculation": "SUM([Sales]) > 1000 AND SUM([Profit]) < 0" }
 \`\`\`
@@ -188,7 +186,7 @@ A table calculation field is a measure field (\`fieldCaption\` and \`function\`)
 - **MOVING_CALCULATION** - Aggregate over a sliding window. Optional \`aggregation\`, \`previous\`, \`next\`, \`includeCurrent\`, and \`fillInNull\`
 - **PERCENT_OF_TOTAL** - Share of the total, as a fraction (0.25 means 25%)
 - **DIFFERENCE_FROM**, **PERCENT_DIFFERENCE_FROM**, **PERCENT_FROM** - Compare each value with another. \`relativeTo\` is PREVIOUS, NEXT, FIRST, or LAST. Percent results are fractions, and values with nothing to compare against (e.g. the first year for PREVIOUS) are null. Use PERCENT_DIFFERENCE_FROM with PREVIOUS for year-over-year growth
-- **CUSTOM** - Use with a \`calculation\` written with table calculation functions such as RANK, RUNNING_SUM, WINDOW_AVG, or LOOKUP, or to query a table calculation field defined in the data source (\`columnClass\` TABLE_CALCULATION in the metadata) by its \`fieldCaption\` alone
+- **CUSTOM** - Use with a \`calculation\`, or to query a table calculation field defined in the data source (\`columnClass\` TABLE_CALCULATION in the metadata) by its \`fieldCaption\` alone
 
 **Example: 3-year moving average**
 \`\`\`json
@@ -209,7 +207,7 @@ A table calculation field is a measure field (\`fieldCaption\` and \`function\`)
 \`previous\` and \`next\` are non-negative counts of values before and after the current one.
 
 ### Custom Table Calculations
-With a \`calculation\`, set \`tableCalcType\` to CUSTOM, give the field a new \`fieldCaption\`, and omit \`function\`:
+With a \`calculation\`, omit \`function\`:
 \`\`\`json
 {
   "fieldCaption": "Sales Rank",
@@ -223,7 +221,6 @@ With a \`calculation\`, set \`tableCalcType\` to CUSTOM, give the field a new \`
 RUNNING_TOTAL and MOVING_CALCULATION accept a \`secondaryTableCalculation\` that applies to their result, e.g. the percent of total of a running sum. The secondary must be DIFFERENCE_FROM, PERCENT_DIFFERENCE_FROM, PERCENT_FROM, PERCENT_OF_TOTAL, RANK, or PERCENTILE, and can't have its own secondary.
 
 ### Table Calculation Restrictions
-- **A \`calculation\` requires CUSTOM** - Other types use \`fieldCaption\` and \`function\`
 - **NESTED and \`nestedTableCalculations\` are for data source table calculations** - Use them only when a data source table calculation references another table calculation. Prefer the other types otherwise
 
 ## Parameters
@@ -271,14 +268,14 @@ To create a bin field in a query, you **must** include:
 \`\`\`
 
 ### Bin Restrictions
-- **Cannot override existing bin fields** - If a bin field already exists in the datasource, query it without binSize
+- **Cannot override existing bin fields** - Query them without binSize
 - **binSize must be positive** - Only values > 0 are allowed
-- **Measure fields only** - Can only bin numeric/quantitative fields
+- **Measure fields only**
 - **Choose appropriate bin sizes** - Consider your data range (e.g., bin size 100 for values 0-10,000)
 
 ### Querying Existing Bin Fields
 
-If a bin field already exists in the datasource (e.g., "Profit (bin)"), query it as a regular dimension field:
+Query an existing bin field (e.g., "Profit (bin)") as a regular dimension field:
 
 \`\`\`json
 { "fields": [{ "fieldCaption": "Profit (bin)" }, { "fieldCaption": "Profit", "function": "SUM" }] }
