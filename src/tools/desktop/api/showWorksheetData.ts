@@ -1,0 +1,118 @@
+import { CallToolResult } from '@modelcontextprotocol/server';
+import { Err, Ok } from 'ts-results-es';
+import { z } from 'zod';
+
+import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
+import { McpToolError, UnknownError } from '../../../errors/mcpToolError.js';
+import { DesktopMcpServer } from '../../../server.desktop.js';
+import type { ToolName } from '../../toolName.js';
+import { DesktopTool } from '../tool.js';
+import { columnName, fetchWorksheetSummaryData } from './summaryDataCore.js';
+
+const summaryTool: ToolName = 'get-summary-data';
+
+const paramsSchema = {
+  worksheet: z.string().trim().min(1).describe('Worksheet name or ID.'),
+  session: z.string().optional().describe('Desktop session ID. Omit if pinned or unique.'),
+  maxRows: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .optional()
+    .describe('Rows to preview. Default 20, maximum 50.'),
+};
+
+function rowLabel(count: number): string {
+  return `${count} ${count === 1 ? 'row' : 'rows'}`;
+}
+
+function readError(): Err<UnknownError> {
+  return new UnknownError(
+    'Unable to preview worksheet data. Check the worksheet and Desktop session. If Desktop is busy, wait before retrying.',
+  ).toErr();
+}
+
+export const getShowWorksheetDataTool = (
+  server: DesktopMcpServer,
+): DesktopTool<typeof paramsSchema> => {
+  const tool = new DesktopTool({
+    server,
+    name: 'show-worksheet-data',
+    title: 'Show Worksheet Data',
+    description:
+      'Preview worksheet rows in chat on clients that support MCP Apps. Ignores selection and returns only metadata.',
+    paramsSchema,
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    callback: async (args, extra): Promise<CallToolResult> => {
+      const { session, worksheet, maxRows = 20 } = args;
+      return await tool.logAndExecute({
+        extra,
+        args,
+        callback: async () => {
+          // Keep raw endpoint errors and row payloads outside the logging and episode boundary.
+          try {
+            return await runExternalApiReadTool({
+              session,
+              extra,
+              callback: async (_executor, _signal, read, resolvedSession) => {
+                const summary = await fetchWorksheetSummaryData({
+                  read,
+                  worksheet,
+                  maxRows: maxRows + 1,
+                  materializeEmpty: true,
+                });
+                if (summary.isErr()) {
+                  return summary.error.type === 'request'
+                    ? readError()
+                    : summary.error.error.toErr();
+                }
+                const { id, name } = summary.value.worksheet;
+                const columns = summary.value.columns.map(columnName);
+                const rowCount = summary.value.rows.slice(0, maxRows).length;
+                return Ok({
+                  worksheet: { id, name },
+                  session: resolvedSession,
+                  maxRows,
+                  columns,
+                  rowCount,
+                  truncated: summary.value.rows.length > maxRows,
+                  note:
+                    rowCount === 0
+                      ? 'No rows returned for this worksheet.'
+                      : `Call ${summaryTool} for values.`,
+                  shape: `${rowLabel(rowCount)} x ${columns.length} ${columns.length === 1 ? 'column' : 'columns'}`,
+                });
+              },
+            });
+          } catch (error) {
+            return error instanceof McpToolError ? error.toErr() : readError();
+          }
+        },
+        getSuccessResult: (metadata) => {
+          const preview = metadata.truncated
+            ? `first ${rowLabel(metadata.rowCount)} (preview limit; the sheet may have more)`
+            : metadata.shape;
+          const summary = [metadata.worksheet.name, preview, metadata.columns.join(', ')]
+            .filter(Boolean)
+            .join(' · ');
+          return {
+            structuredContent: metadata,
+            content: [
+              {
+                type: 'text',
+                text: `${summary}. ${metadata.note}`,
+              },
+            ],
+          };
+        },
+      });
+    },
+  });
+  return tool;
+};

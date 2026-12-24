@@ -60,10 +60,11 @@ describe('every embedded desktop SEA asset is readable under SEA', () => {
     }
   });
 
-  it('embeds both configured asset roots', () => {
+  it('embeds Desktop resources, data and apps', () => {
     const keys = Object.keys(assets).filter((key) => key !== MANIFEST_KEY);
     expect(keys.some((key) => key.startsWith('resources/desktop/'))).toBe(true);
     expect(keys.some((key) => key.startsWith('desktop/data/'))).toBe(true);
+    expect(keys.some((key) => key.startsWith('desktop/apps/'))).toBe(true);
   });
 
   it('reads every embedded asset back through the verified seam', async () => {
@@ -86,7 +87,7 @@ describe('every embedded desktop SEA asset is readable under SEA', () => {
         const rel = key.slice('resources/desktop/'.length);
         expect(() => readResourceAsset(rel), key).not.toThrow();
         expect(readResourceAsset(rel), key).toBe(expected);
-      } else if (ALWAYS_EMBEDDED_FILES.includes(key)) {
+      } else if (key.startsWith('desktop/apps/') || ALWAYS_EMBEDDED_FILES.includes(key)) {
         expect(readSeaAssetText(key), key).toBe(expected);
       } else {
         throw new Error(`embedded asset key under no known root: ${key}`);

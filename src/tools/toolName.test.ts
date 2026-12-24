@@ -1,6 +1,10 @@
 import { DesktopMcpServer } from '../server.desktop.js';
 import { desktopToolNames, isDesktopToolName } from './desktop/toolName.js';
-import { desktopToolFactories, episodeToolFactories } from './desktop/tools.js';
+import {
+  desktopAppToolFactories,
+  desktopToolFactories,
+  episodeToolFactories,
+} from './desktop/tools.js';
 import { isWebToolName, webToolNames } from './web/toolName.js';
 
 /** Names both variants register, each with its own implementation. */
@@ -13,9 +17,11 @@ describe('ToolName', () => {
 
   it('builds exactly the tool names listed in desktopToolNames, with no duplicates', () => {
     const server = new DesktopMcpServer();
-    const factoryNames = [...desktopToolFactories, ...episodeToolFactories].map(
-      (factory) => factory(server).name as string,
-    );
+    const factoryNames = [
+      ...desktopToolFactories,
+      ...episodeToolFactories,
+      ...desktopAppToolFactories,
+    ].map((factory) => factory(server).name as string);
     const listedNames: string[] = [...desktopToolNames];
 
     const duplicateOf = (names: string[]): string[] =>

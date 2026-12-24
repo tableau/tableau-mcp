@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tableau worksheet</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <div class="source">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="1" y="1" width="14" height="14" rx="2" />
+              <path d="M1 6h14M6 6v9M1 10.5h14" />
+            </svg>
+            Tableau Desktop
+          </div>
+          <h1 id="sheet">Worksheet preview</h1>
+        </div>
+        <button type="button" disabled>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M14 6a6 6 0 1 0 0 4M14 1.5V6H9.5" />
+          </svg>
+          Refresh from Desktop
+        </button>
+      </header>
+      <p role="status">Waiting for the worksheet…</p>
+      <div id="data" role="region" aria-labelledby="sheet" tabindex="0"></div>
+      <footer>Worksheet summary · Ignores selections and dashboard context</footer>
+    </main>
+    <script type="module" src="./worksheet.ts"></script>
+  </body>
+</html>

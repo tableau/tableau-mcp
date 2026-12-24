@@ -1,16 +1,5 @@
-import {
-  registerAppResource,
-  registerAppTool,
-  RESOURCE_MIME_TYPE,
-} from '@modelcontextprotocol/ext-apps/server';
-import {
-  CallToolResult,
-  McpServer,
-  ReadResourceResult,
-  ServerContext,
-} from '@modelcontextprotocol/server';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { registerAppTool } from '@modelcontextprotocol/ext-apps/server';
+import { CallToolResult, McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
 import pkg from '../package.json';
@@ -58,7 +47,7 @@ import { getExceptionMessage } from './utils/getExceptionMessage.js';
 import invariant from './utils/invariant.js';
 import { getConfigWithOverrides } from './utils/mcpSiteSettings.js';
 import { Provider } from './utils/provider.js';
-import { readSeaAssetText, runningAsSea } from './utils/sea.js';
+import { registerAppHtmlResource } from './web/apps/appResource.js';
 
 export const serverName = 'tableau-mcp';
 
@@ -726,48 +715,12 @@ export class WebMcpServer extends Server {
       toolCallback,
     );
 
-    // Register the resource, which returns the bundled HTML/JavaScript for the UI.
-    const config = getConfig();
-
-    // Allow configured CSP domains
-    const cspDomains = config.cspAllowedDomains;
-
-    registerAppResource(
-      // @ts-expect-error -- ext-apps is ESM, so it types McpServer from the SDK's .d.mts while this
-      // CommonJS project gets the .d.cts; the two ResourceTemplate classes don't match.
+    registerAppHtmlResource(
       this.mcpServer,
       tool.name,
       resourceUri,
-      {
-        mimeType: RESOURCE_MIME_TYPE,
-      },
-      async (): Promise<ReadResourceResult> => {
-        const htmlContent = runningAsSea()
-          ? readSeaAssetText(htmlPath)
-          : await readFile(join(__dirname, htmlPath), 'utf-8');
-        if (htmlContent === null) {
-          throw new Error(`SEA app resource '${htmlPath}' is missing or unreadable`);
-        }
-
-        return {
-          contents: [
-            {
-              uri: resourceUri,
-              mimeType: RESOURCE_MIME_TYPE,
-              text: htmlContent,
-              _meta: {
-                ui: {
-                  csp: {
-                    connectDomains: cspDomains,
-                    resourceDomains: cspDomains,
-                    frameDomains: cspDomains,
-                  },
-                },
-              },
-            },
-          ],
-        };
-      },
+      htmlPath,
+      getConfig().cspAllowedDomains,
     );
   };
 }
