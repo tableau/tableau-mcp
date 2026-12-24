@@ -9,6 +9,7 @@ export function getAuthTypeForTelemetry(
   tableauAuthInfo: TableauAuthInfo | undefined,
 ): string {
   // Per-request types populated by HTTP auth middleware — check first when present.
+  if (tableauAuthInfo?.type === 'ExternalJwt') return 'external-idp-jwt';
   if (tableauAuthInfo?.type === 'Passthrough') return 'passthrough';
   if (tableauAuthInfo?.type === 'Bearer') return 'tableau-oauth';
 
