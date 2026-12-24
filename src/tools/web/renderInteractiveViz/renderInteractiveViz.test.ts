@@ -99,6 +99,15 @@ describe('renderInteractiveVizTool', () => {
       expect(await Provider.from(tool.disabled)).toBe(true);
     });
 
+    it('should be disabled for external JWT OAuth even when interactive viz is enabled', async () => {
+      vi.stubEnv('AUTH', 'oauth');
+      vi.stubEnv('OAUTH_ISSUER', 'https://idp.example.com');
+      vi.stubEnv('OAUTH_EMBEDDED_AUTHZ_SERVER', 'false');
+      vi.stubEnv('OAUTH_EXTERNAL_DISCOVERY', 'true');
+      const tool = getRenderInteractiveVizTool(new WebMcpServer());
+      expect(await Provider.from(tool.disabled)).toBe(true);
+    });
+
     it('should be enabled when AUTH=oauth delegated to the Tableau authz server, with mcp-apps enabled', async () => {
       vi.stubEnv('AUTH', 'oauth');
       vi.stubEnv('OAUTH_ISSUER', 'https://sso.online.tableau.com');
