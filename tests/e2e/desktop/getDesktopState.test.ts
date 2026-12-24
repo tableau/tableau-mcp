@@ -159,6 +159,7 @@ describe('get-desktop-state real stdio MCP boundary', () => {
   let tempHome: string | undefined;
   let discoveryDir: string;
   let targetBaseUrl: string;
+  let targetStartedAt: number;
   let decoyBaseUrl: string;
   let currentDiscoveryToken = INITIAL_TOKEN;
   let acceptedToken = INITIAL_TOKEN;
@@ -190,19 +191,20 @@ describe('get-desktop-state real stdio MCP boundary', () => {
     targetBaseUrl = serverBaseUrl(targetServer);
     decoyBaseUrl = serverBaseUrl(decoyServer);
 
+    targetStartedAt = Date.now();
     await writeDiscovery({
       pid: process.pid,
       baseUrl: targetBaseUrl,
       token: currentDiscoveryToken,
       instanceId: 'headless-state-target',
-      startedAt: '2026-09-11T10:00:00Z',
+      startedAt: new Date(targetStartedAt).toISOString(),
     });
     await writeDiscovery({
       pid: DECOY_PID,
       baseUrl: decoyBaseUrl,
       token: DECOY_TOKEN,
       instanceId: 'headless-state-newer-decoy',
-      startedAt: '2026-09-11T11:00:00Z',
+      startedAt: new Date(targetStartedAt + 1_000).toISOString(),
     });
 
     client = new McpClient({
@@ -769,7 +771,7 @@ describe('get-desktop-state real stdio MCP boundary', () => {
           baseUrl: targetBaseUrl,
           token: currentDiscoveryToken,
           instanceId: 'headless-state-target',
-          startedAt: '2026-09-11T10:00:00Z',
+          startedAt: new Date(targetStartedAt).toISOString(),
         });
       }
       sendText(response, 401, currentDiscoveryToken);
