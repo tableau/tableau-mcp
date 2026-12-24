@@ -15,6 +15,7 @@ import { worksheetDocumentState } from '../metadata/worksheetRenderState.js';
 import { introducedBlockingValidationIssues, runValidation } from '../validation/registry.js';
 import { type ValidationContext, type ValidationIssue } from '../validation/types.js';
 import { parsedXmlNamesEqual, parseOuterElement } from '../xmlElement.js';
+import { addInSettingsDroppedIssue, droppedAddInSettings } from './addInSettings.js';
 import { type ApplyFocus, dispatchApplyFocus } from './applyFocus.js';
 import { sourceSha256 } from './cacheFingerprint.js';
 
@@ -102,7 +103,11 @@ export async function preparePerSheetApply({
   }
 
   let liveDocumentXml: string | undefined;
-  if (expectedSourceHash !== undefined || validationContext !== undefined) {
+  if (
+    expectedSourceHash !== undefined ||
+    validationContext !== undefined ||
+    fragmentXml.includes('<add-in')
+  ) {
     const documentResult = await getDocumentForKind(kind, resolved.value.id, client, signal);
     if (documentResult.isErr()) return Err(documentResult.error);
     liveDocumentXml = documentResult.value.xml;
@@ -115,6 +120,13 @@ export async function preparePerSheetApply({
         runValidation(fragmentXml, validationContext).issues,
       );
       if (introduced.length > 0) return Ok({ type: 'validation-failed', issues: introduced });
+    }
+    const dropped = droppedAddInSettings(liveDocumentXml, fragmentXml);
+    if (dropped.length > 0) {
+      return Ok({
+        type: 'validation-failed',
+        issues: [addInSettingsDroppedIssue(dropped, { kind, sheetName: resolved.value.name })],
+      });
     }
   }
 
