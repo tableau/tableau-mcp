@@ -8,7 +8,16 @@ import invariant from '../../../utils/invariant.js';
 import { Provider } from '../../../utils/provider.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import { getInspectKnowledgeContextTool, validateInspectArgs } from './inspectKnowledgeContext.js';
-import { advertisedInputSchema } from './knowledgeSchemaTestUtils.js';
+import {
+  GRAPH_STATUS_NOTE,
+  MISSING_GRAPH_ID_MESSAGE,
+  PICK_GRAPH_RULE,
+  SILENT_GRAPH_RULE,
+} from './knowledgeGraphIdRequired.js';
+import {
+  advertisedInputSchema,
+  advertisedSchemaApartFromGraphId,
+} from './knowledgeSchemaTestUtils.js';
 
 const mocks = vi.hoisted(() => ({
   isFeatureEnabled: vi.fn(),
@@ -46,7 +55,9 @@ const context = (statements = ['AOV = revenue / orders']): Record<string, unknow
 describe('inspectKnowledgeContextTool', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.isFeatureEnabled.mockResolvedValue(true);
+    mocks.isFeatureEnabled.mockImplementation(
+      async (name: string) => name !== 'knowledge-graph-id-required',
+    );
     mocks.listGraphs.mockResolvedValue([]);
     mocks.listSemanticStatements.mockResolvedValue([]);
     mocks.getKnowledgeSuggestions.mockResolvedValue({
@@ -126,6 +137,101 @@ describe('inspectKnowledgeContextTool', () => {
     );
   });
 
+  describe('when the knowledge-graph-id-required flag is on', () => {
+    beforeEach(() => {
+      mocks.isFeatureEnabled.mockResolvedValue(true);
+    });
+
+    it('needs graphId for every action except status', () => {
+      const options = { graphIdRequired: true };
+
+      expect(validateInspectArgs({ action: 'status' }, options)).toBeNull();
+      expect(validateInspectArgs({ action: 'list' }, options)).toMatch(/graphId is required/);
+      expect(validateInspectArgs({ action: 'suggestions' }, options)).toMatch(
+        /graphId is required/,
+      );
+      expect(validateInspectArgs({ action: 'list', graphId: 'g1' }, options)).toBeNull();
+      expect(validateInspectArgs({ action: 'suggestions', graphId: 'g1' }, options)).toBeNull();
+    });
+
+    it('does not call Knowledge when graphId is missing, and names the status call', async () => {
+      const result = await getResult({ action: 'list', isGlobal: true });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      const text = result.content[0].text;
+      expect(text).toBe(MISSING_GRAPH_ID_MESSAGE);
+      expect(text).toContain('graphId is required');
+      expect(text).toContain('action "status"');
+      expect(text).toContain('primaryGraph');
+      expect(text).toContain('Never ask the user which graph to use');
+      expect(mocks.listSemanticStatements).not.toHaveBeenCalled();
+    });
+
+    it('still answers status without graphId, and passes a given graphId through', async () => {
+      expect((await getResult({ action: 'status' })).isError).toBeFalsy();
+      expect(mocks.listGraphs).toHaveBeenCalledTimes(1);
+
+      await getResult({ action: 'list', graphId: 'g1' });
+      expect(mocks.listSemanticStatements).toHaveBeenCalledWith(
+        expect.objectContaining({ graphId: 'g1' }),
+      );
+    });
+
+    it('tells the agent in the status result not to talk about graphs', async () => {
+      const { note } = payload(await getResult({ action: 'status' }));
+      expect(note).toBe(GRAPH_STATUS_NOTE);
+      expect(note).toContain('primaryGraph');
+      expect(note).toContain('Never ask the user which graph to use');
+    });
+
+    it('tells the agent to call status first and to use primaryGraph', async () => {
+      const tool = getTool();
+      const paramsSchema = await Provider.from(tool.paramsSchema);
+      const properties = advertisedInputSchema(paramsSchema).properties as Record<
+        string,
+        { description?: string }
+      >;
+
+      const description = await Provider.from(tool.description);
+      expect(description).toContain('Call "status" first');
+      // The query and manage descriptions only point here, so the rules must be in this one.
+      expect(description).toContain(PICK_GRAPH_RULE);
+      expect(description).toContain(SILENT_GRAPH_RULE);
+      expect(properties.graphId.description).toContain('Required');
+      expect(properties.graphId.description).toContain('Omit for "status"');
+      expect(advertisedInputSchema(paramsSchema).required ?? []).not.toContain('graphId');
+    });
+  });
+
+  it('keeps graphId optional and the tool text unchanged when the knowledge-graph-id-required flag is off', async () => {
+    const tool = getTool();
+    const offSchema = advertisedInputSchema(await Provider.from(tool.paramsSchema));
+    const offDescription = await Provider.from(tool.description);
+    mocks.isFeatureEnabled.mockResolvedValue(true);
+    const onSchema = advertisedInputSchema(await Provider.from(tool.paramsSchema));
+    const onDescription = await Provider.from(tool.description);
+    mocks.isFeatureEnabled.mockImplementation(
+      async (name: string) => name !== 'knowledge-graph-id-required',
+    );
+
+    const offProperties = offSchema.properties as Record<string, { description?: string }>;
+    expect(offProperties.graphId.description).toBe(
+      "Knowledge graph ID. Omit to use the site's primary graph.",
+    );
+    expect(offSchema.required ?? []).not.toContain('graphId');
+    expect(advertisedSchemaApartFromGraphId(offSchema)).toEqual(
+      advertisedSchemaApartFromGraphId(onSchema),
+    );
+    expect(onDescription).toContain(offDescription);
+    expect(offDescription).not.toContain('Call "status" first');
+    expect(offDescription).not.toContain(PICK_GRAPH_RULE);
+    expect(offDescription).not.toContain(SILENT_GRAPH_RULE);
+    expect(payload(await getResult({ action: 'status' })).note).toBeUndefined();
+    expect(validateInspectArgs({ action: 'list' })).toBeNull();
+    expect((await getResult({ action: 'list', isGlobal: true })).isError).toBeFalsy();
+  });
+
   it('is read-only for every authenticated site role', async () => {
     const tool = getTool();
 
@@ -165,6 +271,7 @@ describe('inspectKnowledgeContextTool', () => {
     expect(out.action).toBe('status');
     expect(out.graphs).toHaveLength(1);
     expect(out.primaryGraph.id).toBe('g1');
+    expect(out.note).toBeUndefined();
   });
 
   it('lists semantic contexts while capping flattened statements', async () => {

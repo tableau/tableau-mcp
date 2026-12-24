@@ -13,3 +13,18 @@ import { toInputJsonSchema, ToolParamsSchema, toStandardSchema } from '../../too
 export function advertisedInputSchema(paramsShape: ToolParamsSchema): Record<string, unknown> {
   return toInputJsonSchema(toStandardSchema(paramsShape));
 }
+
+/**
+ * What the knowledge-graph-id-required flag must leave alone: every advertised property except
+ * `graphId`, the property order, and the required list minus `graphId`.
+ */
+export function advertisedSchemaApartFromGraphId(
+  schema: Record<string, unknown>,
+): Record<string, unknown> {
+  const properties = (schema.properties ?? {}) as Record<string, unknown>;
+  return {
+    propertyOrder: Object.keys(properties),
+    properties: Object.fromEntries(Object.entries(properties).filter(([key]) => key !== 'graphId')),
+    required: ((schema.required ?? []) as string[]).filter((key) => key !== 'graphId'),
+  };
+}
