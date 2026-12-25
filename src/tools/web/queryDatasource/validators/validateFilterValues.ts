@@ -143,11 +143,13 @@ async function validateSetFilter(
   }
 
   const data = result.value.data || [];
-  const existingValues = new Set(
-    (data as Record<string, unknown>[]).map((row) =>
-      String(row.DistinctValues || row[fieldCaption] || ''),
-    ),
-  );
+  const existingValues = new Set<string>();
+  for (const row of data as Record<string, unknown>[]) {
+    const key = Object.hasOwn(row, 'DistinctValues') ? 'DistinctValues' : fieldCaption;
+    if (Object.hasOwn(row, key) && row[key] != null) {
+      existingValues.add(String(row[key]));
+    }
+  }
 
   // Check which filter values don't exist in the field
   const invalidValues = filterValues.filter((value) => !existingValues.has(value));
