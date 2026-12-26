@@ -52,18 +52,19 @@ afterEach(async () => {
 });
 
 async function connect(user: string): Promise<{
-  jwt: string;
+  initialJwt: string;
+  refreshJwt: () => Promise<string>;
   sessionId: string;
   read: () => ReturnType<Client['callTool']>;
 }> {
-  const jwt = await sign(user);
+  let jwt = await sign(user);
   tableau.users.set(jwt, user);
   const client = new Client(
     { name: 'test', version: '1' },
     { versionNegotiation: { mode: 'legacy' } },
   );
   const transport = new StreamableHTTPClientTransport(url, {
-    requestInit: { headers: { Authorization: 'Bearer ' + jwt } },
+    authProvider: { token: async () => jwt },
   });
   clients.push({ client, transport });
   await client.connect(transport);
@@ -71,26 +72,37 @@ async function connect(user: string): Promise<{
   // Initialization looks up the site role in its own Tableau session.
   tableau.clearRequests();
   return {
-    jwt,
+    initialJwt: jwt,
+    refreshJwt: async () => {
+      jwt = await sign(user);
+      tableau.users.set(jwt, user);
+      return jwt;
+    },
     sessionId: transport.sessionId,
     read: () => client.callTool({ name: 'list-projects', arguments: {} }),
   };
 }
 
 describe('external IdP OAuth over HTTP', () => {
-  it('forwards the original JWT and uses the returned Tableau session for the read and sign-out', async () => {
+  it('forwards the current JWT and uses the new Tableau session for the read and sign-out', async () => {
     const alice = await connect('alice');
+    const initialSession = tableau.lastSessionFor('alice');
+    const refreshedJwt = await alice.refreshJwt();
+    expect(refreshedJwt).not.toBe(alice.initialJwt);
+
     const result = await alice.read();
     expect(result.isError).toBe(false);
     expect(result.content).toMatchObject([{ text: expect.stringContaining('project-alice') }]);
     expect(tableau.signInCredentials()).toEqual({
-      jwt: alice.jwt,
+      jwt: refreshedJwt,
       site: { contentUrl: 'tc25' },
     });
+    const session = tableau.lastSessionFor('alice');
+    expect(session).not.toBe(initialSession);
     expect(tableau.requests()).toEqual([
       ['/auth/signin', undefined],
-      ['/sites/site/projects', 'session-alice'],
-      ['/auth/signout', 'session-alice'],
+      ['/sites/site/projects', session],
+      ['/auth/signout', session],
     ]);
   });
 
@@ -134,13 +146,16 @@ describe('external IdP OAuth over HTTP', () => {
     expect((await pending).content).toMatchObject([
       { text: expect.stringContaining('project-alice') },
     ]);
+    const aliceSession = tableau.lastSessionFor('alice');
+    const bobSession = tableau.lastSessionFor('bob');
+    expect(aliceSession).not.toBe(bobSession);
     expect(tableau.requests()).toEqual([
       ['/auth/signin', undefined],
-      ['/sites/site/projects', 'session-alice'],
+      ['/sites/site/projects', aliceSession],
       ['/auth/signin', undefined],
-      ['/sites/site/projects', 'session-bob'],
-      ['/auth/signout', 'session-bob'],
-      ['/auth/signout', 'session-alice'],
+      ['/sites/site/projects', bobSession],
+      ['/auth/signout', bobSession],
+      ['/auth/signout', aliceSession],
     ]);
   });
 
@@ -149,17 +164,18 @@ describe('external IdP OAuth over HTTP', () => {
     tableau.rejectSignIn = true;
     expect((await alice.read()).isError).toBe(true);
     expect(tableau.requests()).toEqual([['/auth/signin', undefined]]);
-    expect(tableau.signInCredentials().jwt).toBe(alice.jwt);
+    expect(tableau.signInCredentials().jwt).toBe(alice.initialJwt);
   });
 
   it('signs out even when the Tableau read fails', async () => {
     const alice = await connect('alice');
     tableau.projects.mockRejectedValueOnce(new Error('Read failed'));
     expect((await alice.read()).isError).toBe(true);
+    const session = tableau.lastSessionFor('alice');
     expect(tableau.requests()).toEqual([
       ['/auth/signin', undefined],
-      ['/sites/site/projects', 'session-alice'],
-      ['/auth/signout', 'session-alice'],
+      ['/sites/site/projects', session],
+      ['/auth/signout', session],
     ]);
   });
 });
