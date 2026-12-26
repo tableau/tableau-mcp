@@ -4,22 +4,21 @@ import { AddressInfo } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 
 import { getConfig } from '../../../src/config.js';
-import { RestApi } from '../../../src/sdks/tableau/restApi.js';
+import { TableauRestError } from '../../../src/sdks/tableau/tableauRestError.js';
 import { startExpressServer } from '../../../src/server/express.js';
+import { mockProject, mockProject2 } from '../../../src/tools/web/projects/mockProject.js';
 import { WebTool } from '../../../src/tools/web/tool.js';
 import { Deferred } from '../embedded-authz/deferred.js';
+import { MockRestApi, restApiConstructor } from '../mockRestApi.js';
 import { setMcpEndpoint, sign } from './mockIdp.js';
-import { MockTableau, mockTableau } from './mockTableau.js';
 
-let tableau: MockTableau;
 const clients: Array<{ client: Client; transport: StreamableHTTPClientTransport }> = [];
 let server: Server;
 let url: URL;
 
 beforeEach(async () => {
-  tableau = mockTableau();
+  restApiConstructor.mockReset();
   const config = getConfig();
-  RestApi.host = config.server;
   config.httpPort = 0;
   ({ server } = await startExpressServer({
     config,
@@ -45,7 +44,6 @@ afterEach(async () => {
   } finally {
     setMcpEndpoint(undefined);
     vi.restoreAllMocks();
-    tableau.restore();
     server?.closeAllConnections();
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
   }
@@ -58,7 +56,6 @@ async function connect(user: string): Promise<{
   read: () => ReturnType<Client['callTool']>;
 }> {
   let jwt = await sign(user);
-  tableau.users.set(jwt, user);
   const client = new Client(
     { name: 'test', version: '1' },
     { versionNegotiation: { mode: 'legacy' } },
@@ -70,12 +67,11 @@ async function connect(user: string): Promise<{
   await client.connect(transport);
   if (!transport.sessionId) throw new Error('Expected a stateful MCP session');
   // Initialization looks up the site role in its own Tableau session.
-  tableau.clearRequests();
+  restApiConstructor.mockClear();
   return {
     initialJwt: jwt,
     refreshJwt: async () => {
       jwt = await sign(user);
-      tableau.users.set(jwt, user);
       return jwt;
     },
     sessionId: transport.sessionId,
@@ -83,27 +79,35 @@ async function connect(user: string): Promise<{
   };
 }
 
+function nextRestApi(): MockRestApi {
+  const restApi = new MockRestApi();
+  restApiConstructor.mockImplementationOnce(function () {
+    return restApi;
+  });
+  return restApi;
+}
+
+function expectProjectRead(restApi: MockRestApi, jwt: string): void {
+  expect(restApi.signIn).toHaveBeenCalledExactlyOnceWith({ type: 'jwt', jwt, siteName: 'tc25' });
+  const { queryProjects } = restApi.projectsMethods;
+  expect(queryProjects).toHaveBeenCalledOnce();
+  expect(restApi.signOut).toHaveBeenCalledOnce();
+  expect(restApi.signIn).toHaveBeenCalledBefore(queryProjects);
+  expect(queryProjects).toHaveBeenCalledBefore(restApi.signOut);
+}
+
 describe('external IdP OAuth over HTTP', () => {
-  it('forwards the current JWT and uses the new Tableau session for the read and sign-out', async () => {
+  it('signs in with the current request JWT and signs out after the read', async () => {
     const alice = await connect('alice');
-    const initialSession = tableau.lastSessionFor('alice');
     const refreshedJwt = await alice.refreshJwt();
     expect(refreshedJwt).not.toBe(alice.initialJwt);
+    const restApi = nextRestApi();
 
     const result = await alice.read();
+
     expect(result.isError).toBe(false);
-    expect(result.content).toMatchObject([{ text: expect.stringContaining('project-alice') }]);
-    expect(tableau.signInCredentials()).toEqual({
-      jwt: refreshedJwt,
-      site: { contentUrl: 'tc25' },
-    });
-    const session = tableau.lastSessionFor('alice');
-    expect(session).not.toBe(initialSession);
-    expect(tableau.requests()).toEqual([
-      ['/auth/signin', undefined],
-      ['/sites/site/projects', session],
-      ['/auth/signout', session],
-    ]);
+    expect(result.content).toMatchObject([{ text: expect.stringContaining(mockProject.name) }]);
+    expectProjectRead(restApi, refreshedJwt);
   });
 
   it('rejects a Tableau-only JWT before tool execution even in an established session', async () => {
@@ -126,56 +130,64 @@ describe('external IdP OAuth over HTTP', () => {
     });
     expect(response.status).toBe(401);
     expect(execute).not.toHaveBeenCalled();
-    expect(tableau.requests()).toEqual([]);
+    expect(restApiConstructor).not.toHaveBeenCalled();
   });
 
-  it('keeps overlapping users’ sessions isolated when the second read finishes first', async () => {
+  it('keeps overlapping users’ credentials separate when the second read finishes first', async () => {
     const alice = await connect('alice');
     const bob = await connect('bob');
+    const aliceApi = nextRestApi();
     const hold = new Deferred<void>();
-    tableau.projects.mockImplementationOnce(() => hold.promise);
+    aliceApi.projectsMethods.queryProjects.mockImplementationOnce(async () => {
+      await hold.promise;
+      return {
+        pagination: { pageNumber: 1, pageSize: 1, totalAvailable: 1 },
+        projects: [mockProject2],
+      };
+    });
+
     const pending = alice.read();
     try {
-      await vi.waitFor(() => expect(tableau.projects).toHaveBeenCalledOnce());
-      expect((await bob.read()).content).toMatchObject([
-        { text: expect.stringContaining('project-bob') },
-      ]);
+      await vi.waitFor(() => expect(aliceApi.projectsMethods.queryProjects).toHaveBeenCalledOnce());
+      const bobApi = nextRestApi();
+      const result = await bob.read();
+      expect(result.content).toMatchObject([{ text: expect.stringContaining(mockProject.name) }]);
+      expectProjectRead(bobApi, bob.initialJwt);
+      expect(aliceApi.signOut).not.toHaveBeenCalled();
     } finally {
       hold.resolve(undefined);
     }
+
     expect((await pending).content).toMatchObject([
-      { text: expect.stringContaining('project-alice') },
+      { text: expect.stringContaining(mockProject2.name) },
     ]);
-    const aliceSession = tableau.lastSessionFor('alice');
-    const bobSession = tableau.lastSessionFor('bob');
-    expect(aliceSession).not.toBe(bobSession);
-    expect(tableau.requests()).toEqual([
-      ['/auth/signin', undefined],
-      ['/sites/site/projects', aliceSession],
-      ['/auth/signin', undefined],
-      ['/sites/site/projects', bobSession],
-      ['/auth/signout', bobSession],
-      ['/auth/signout', aliceSession],
-    ]);
+    expectProjectRead(aliceApi, alice.initialJwt);
   });
 
   it('stops after a rejected sign-in without trying another credential', async () => {
     const alice = await connect('alice');
-    tableau.rejectSignIn = true;
+    const restApi = nextRestApi();
+    restApi.signIn.mockRejectedValueOnce(
+      new TableauRestError({ code: '401', summary: 'Sign-in rejected' }),
+    );
+
     expect((await alice.read()).isError).toBe(true);
-    expect(tableau.requests()).toEqual([['/auth/signin', undefined]]);
-    expect(tableau.signInCredentials().jwt).toBe(alice.initialJwt);
+    expect(restApiConstructor).toHaveBeenCalledOnce();
+    expect(restApi.signIn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ jwt: alice.initialJwt }),
+    );
+    expect(restApi.setCredentials).not.toHaveBeenCalled();
+    expect(restApi.setBearerToken).not.toHaveBeenCalled();
+    expect(restApi.projectsMethods.queryProjects).not.toHaveBeenCalled();
+    expect(restApi.signOut).not.toHaveBeenCalled();
   });
 
   it('signs out even when the Tableau read fails', async () => {
     const alice = await connect('alice');
-    tableau.projects.mockRejectedValueOnce(new Error('Read failed'));
+    const restApi = nextRestApi();
+    restApi.projectsMethods.queryProjects.mockRejectedValueOnce(new Error('Read failed'));
+
     expect((await alice.read()).isError).toBe(true);
-    const session = tableau.lastSessionFor('alice');
-    expect(tableau.requests()).toEqual([
-      ['/auth/signin', undefined],
-      ['/sites/site/projects', session],
-      ['/auth/signout', session],
-    ]);
+    expectProjectRead(restApi, alice.initialJwt);
   });
 });
