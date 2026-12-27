@@ -192,11 +192,11 @@ function createKnowledgeTool(
   return tool;
 }
 
-/** Build each TK tool that MCP offers in a v1 group that already passed registration (flags, lists, role, scopes, site). */
+/** Build each TK tool that MCP offers and `isAllowed` accepts. */
 export async function getKnowledgeV2Tools(
   server: WebMcpServer,
   authInfo: TableauAuthInfo | undefined,
-  allowedGroups: ReadonlySet<string>,
+  isAllowed: (name: KnowledgeToolName) => boolean,
 ): Promise<{ tools: KnowledgeWebTool[]; instructions: string }> {
   const manifest = await getManifest(server, authInfo);
   warnOnUnsupportedTools(manifest.tools);
@@ -205,8 +205,7 @@ export async function getKnowledgeV2Tools(
   const tools = uniqueSpecs
     .filter(
       (spec): spec is KnowledgeTool & { name: KnowledgeToolName } =>
-        isOfferedKnowledgeTool(spec.name) &&
-        allowedGroups.has(OFFERED_KNOWLEDGE_TOOLS[spec.name].group),
+        isOfferedKnowledgeTool(spec.name) && isAllowed(spec.name),
     )
     .map((spec) => createKnowledgeTool(server, spec));
   return { tools, instructions: manifest.instructions };

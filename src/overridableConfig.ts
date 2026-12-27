@@ -1,11 +1,25 @@
 import { ProcessEnvWeb } from '../types/process-env.js';
 import { removeClaudeMcpBundleUserConfigTemplates } from './config.shared.js';
 import {
+  isOfferedKnowledgeTool,
+  KnowledgeToolName,
+} from './tools/web/knowledgeV2/offeredKnowledgeTools.js';
+import {
   isWebToolGroupName,
   isWebToolName,
   webToolGroups,
   WebToolName,
 } from './tools/web/toolName.js';
+
+type ListedToolName = WebToolName | KnowledgeToolName;
+
+function parseToolList(value: string | undefined): Array<ListedToolName> {
+  return (value ?? '').split(',').flatMap((part) => {
+    const name = part.trim();
+    if (isWebToolName(name) || isOfferedKnowledgeTool(name)) return name;
+    return isWebToolGroupName(name) ? webToolGroups[name] : [];
+  });
+}
 
 export const overridableVariables = [
   'ALLOWED_REQUEST_OVERRIDES',
@@ -69,8 +83,8 @@ export class OverridableConfig {
   private maxResultLimits: Map<WebToolName, number | null>;
 
   allowedRequestOverrides: Map<RequestOverridableVariable, RequestOverrideRestrictionType>;
-  includeTools: Array<WebToolName>;
-  excludeTools: Array<WebToolName>;
+  includeTools: Array<ListedToolName>;
+  excludeTools: Array<ListedToolName>;
 
   boundedContext: BoundedContext;
 
@@ -250,9 +264,9 @@ export class OverridableConfig {
   getToolsWithOverrides(
     envVariables: Record<string, string | undefined>,
     siteOverrides: Record<string, string> = {},
-  ): { includeTools: Array<WebToolName>; excludeTools: Array<WebToolName> } {
-    let includeTools: Array<WebToolName> = [];
-    let excludeTools: Array<WebToolName> = [];
+  ): { includeTools: Array<ListedToolName>; excludeTools: Array<ListedToolName> } {
+    let includeTools: Array<ListedToolName> = [];
+    let excludeTools: Array<ListedToolName> = [];
 
     if (
       (!Object.hasOwn(siteOverrides, 'INCLUDE_TOOLS') &&
@@ -260,34 +274,18 @@ export class OverridableConfig {
       (siteOverrides.INCLUDE_TOOLS && siteOverrides.EXCLUDE_TOOLS)
     ) {
       // if site overrides are set for both INCLUDE_TOOLS and EXCLUDE_TOOLS simultaneously or not set at all, fall back to environment variables
-      includeTools = envVariables.INCLUDE_TOOLS
-        ? envVariables.INCLUDE_TOOLS.split(',').flatMap((s) => {
-            const v = s.trim();
-            return isWebToolName(v) ? v : isWebToolGroupName(v) ? webToolGroups[v] : [];
-          })
-        : [];
-      excludeTools = envVariables.EXCLUDE_TOOLS
-        ? envVariables.EXCLUDE_TOOLS.split(',').flatMap((s) => {
-            const v = s.trim();
-            return isWebToolName(v) ? v : isWebToolGroupName(v) ? webToolGroups[v] : [];
-          })
-        : [];
+      includeTools = parseToolList(envVariables.INCLUDE_TOOLS);
+      excludeTools = parseToolList(envVariables.EXCLUDE_TOOLS);
 
       if (includeTools.length > 0 && excludeTools.length > 0) {
         throw new Error('Cannot include and exclude tools simultaneously');
       }
     } else if (siteOverrides.EXCLUDE_TOOLS) {
       // site override set for EXCLUDE_TOOLS
-      excludeTools = siteOverrides.EXCLUDE_TOOLS.split(',').flatMap((s) => {
-        const v = s.trim();
-        return isWebToolName(v) ? v : isWebToolGroupName(v) ? webToolGroups[v] : [];
-      });
+      excludeTools = parseToolList(siteOverrides.EXCLUDE_TOOLS);
     } else if (siteOverrides.INCLUDE_TOOLS) {
       // site override set for INCLUDE_TOOLS
-      includeTools = siteOverrides.INCLUDE_TOOLS.split(',').flatMap((s) => {
-        const v = s.trim();
-        return isWebToolName(v) ? v : isWebToolGroupName(v) ? webToolGroups[v] : [];
-      });
+      includeTools = parseToolList(siteOverrides.INCLUDE_TOOLS);
     }
 
     return { includeTools, excludeTools };

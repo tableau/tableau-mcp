@@ -43,6 +43,11 @@ import {
   REPLACED_KNOWLEDGE_V1_TOOLS,
 } from './tools/web/knowledgeV2/knowledgeV2.js';
 import {
+  includesKnowledgeToolOf,
+  isKnowledgeToolListed,
+  OFFERED_KNOWLEDGE_TOOLS,
+} from './tools/web/knowledgeV2/offeredKnowledgeTools.js';
+import {
   checkRegistrationConditions,
   getIndeterminateConditionWarning,
   getUnmetConditionInstructions,
@@ -106,6 +111,8 @@ type CollectedTools = {
   notes: CollectedMessage[];
   // Tools hidden by a failure that a retry could fix, not by role, config or conditions.
   transientlyOmittedToolNames: string[];
+  includeTools: ReadonlyArray<string>;
+  excludeTools: ReadonlyArray<string>;
 };
 
 export function buildLoadWebToolsDescription(): string {
@@ -264,7 +271,7 @@ export class WebMcpServer extends Server {
       );
       const { warnings, notes } = collected;
       const tools = (await isKnowledgeToolsV2Enabled(config))
-        ? await this._replaceKnowledgeV1Tools(collected.tools, tableauAuthInfo)
+        ? await this._replaceKnowledgeV1Tools(collected, tableauAuthInfo)
         : collected.tools;
 
       // The admin guidance comes before any registration warnings, and only when an admin-role tool
@@ -399,7 +406,7 @@ export class WebMcpServer extends Server {
    * TK tools get the same flag, list, role, scope and site checks. Keeps v1 if the manifest fails.
    */
   private _replaceKnowledgeV1Tools = async (
-    tools: Array<WebTool<any>>,
+    { tools, includeTools, excludeTools }: CollectedTools,
     tableauAuthInfo?: TableauAuthInfo,
   ): Promise<Array<WebTool<any>>> => {
     const allowedGroups = new Set(
@@ -410,7 +417,9 @@ export class WebMcpServer extends Server {
       const { tools: v2Tools, instructions } = await getKnowledgeV2Tools(
         this,
         tableauAuthInfo,
-        allowedGroups,
+        (name) =>
+          allowedGroups.has(OFFERED_KNOWLEDGE_TOOLS[name].group) &&
+          isKnowledgeToolListed(name, { includeTools, excludeTools }),
       );
       if (v2Tools.length > 0) {
         this.appendInstructions(instructions);
@@ -431,14 +440,15 @@ export class WebMcpServer extends Server {
     tableauAuthInfo?: TableauAuthInfo,
     grantedScopes?: ReadonlyArray<string>,
   ): Promise<void> => {
-    const { tools } = await this._collectToolsToRegister(
+    const collected = await this._collectToolsToRegister(
       tableauAuthInfo,
       RECONNECT_ADVICE,
       grantedScopes,
       REPLACED_KNOWLEDGE_V1_TOOLS,
     );
+    const { tools } = collected;
     const mcpAppsEnabled = await getFeatureGate().isFeatureEnabled('mcp-apps');
-    const replaced = await this._replaceKnowledgeV1Tools(tools, tableauAuthInfo);
+    const replaced = await this._replaceKnowledgeV1Tools(collected, tableauAuthInfo);
     const keptNames = new Set(replaced.map((tool) => tool.name));
     for (const tool of tools) {
       if (!keptNames.has(tool.name)) this._replacedKnowledgeV1ToolNames.add(tool.name);
@@ -628,7 +638,13 @@ export class WebMcpServer extends Server {
       if (onlyToolNames && !onlyToolNames.has(tool.name)) continue;
       // Combined registers Desktop's scaffold-data-app on this same server. Standalone web keeps its own.
       if (!this.ownsMcpServer && tool.name === 'scaffold-data-app') continue;
-      if (includeTools.length > 0 && !includeTools.includes(tool.name)) continue;
+      if (
+        includeTools.length > 0 &&
+        !includeTools.includes(tool.name) &&
+        !includesKnowledgeToolOf(tool.name, includeTools)
+      ) {
+        continue;
+      }
       if (excludeTools.length > 0 && excludeTools.includes(tool.name)) continue;
       if (roleRequiresEnforcement(tool.minRequiredRole)) {
         const siteRole = registrationContext.siteRole;
@@ -751,6 +767,8 @@ export class WebMcpServer extends Server {
         ...toolsOmittedForRoleFetchFailure,
         ...[...toolsOmittedForIndeterminateConditions.values()].flat(),
       ],
+      includeTools,
+      excludeTools,
     };
   };
 

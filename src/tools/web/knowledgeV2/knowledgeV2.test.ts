@@ -62,7 +62,7 @@ let knowledgeV2: typeof import('./knowledgeV2.js');
 function getKnowledgeV2Tools(
   authInfo?: TableauAuthInfo,
 ): ReturnType<typeof knowledgeV2.getKnowledgeV2Tools> {
-  return knowledgeV2.getKnowledgeV2Tools(server, authInfo, knowledgeV2.REPLACED_KNOWLEDGE_V1_TOOLS);
+  return knowledgeV2.getKnowledgeV2Tools(server, authInfo, () => true);
 }
 
 async function getTools(allowedGroups?: ReadonlySet<string>): Promise<WebTool<any>[]> {
@@ -70,7 +70,7 @@ async function getTools(allowedGroups?: ReadonlySet<string>): Promise<WebTool<an
     await knowledgeV2.getKnowledgeV2Tools(
       server,
       undefined,
-      allowedGroups ?? knowledgeV2.REPLACED_KNOWLEDGE_V1_TOOLS,
+      (name) => !allowedGroups || allowedGroups.has(OFFERED_KNOWLEDGE_TOOLS[name].group),
     )
   ).tools;
 }

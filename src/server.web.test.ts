@@ -37,7 +37,10 @@ import { toStandardSchema } from './tools/toolContext.js';
 import { getInspectKnowledgeContextTool } from './tools/web/knowledge/inspectKnowledgeContext.js';
 import { getManageKnowledgeContextTool } from './tools/web/knowledge/manageKnowledgeContext.js';
 import { getQueryKnowledgeContextTool } from './tools/web/knowledge/queryKnowledgeContext.js';
-import { OFFERED_KNOWLEDGE_TOOLS } from './tools/web/knowledgeV2/offeredKnowledgeTools.js';
+import {
+  KnowledgeToolName,
+  OFFERED_KNOWLEDGE_TOOLS,
+} from './tools/web/knowledgeV2/offeredKnowledgeTools.js';
 import { getQueryDatasourceTool } from './tools/web/queryDatasource/queryDatasource.js';
 import { REGISTRATION_CONDITION_API_SCOPES } from './tools/web/registrationConditions.js';
 import { WebTool } from './tools/web/tool.js';
@@ -1460,9 +1463,9 @@ describe('server', () => {
     await server.registerTools();
 
     expect(knowledgeV2Mocks.getKnowledgeV2Tools).toHaveBeenCalledTimes(1);
-    expect(knowledgeV2Mocks.getKnowledgeV2Tools.mock.calls[0][2]).toEqual(
-      new Set(['query-knowledge-context']),
-    );
+    const isAllowed = knowledgeV2Mocks.getKnowledgeV2Tools.mock.calls[0][2];
+    expect(isAllowed('get_node')).toBe(true);
+    expect(isAllowed('list_graphs')).toBe(false);
 
     await server.loadWebTools('knowledge');
     const registered = vi.mocked(server.mcpServer.registerTool).mock.calls.map((call) => call[0]);
@@ -2197,10 +2200,10 @@ describe('server', () => {
     // Stands in for the TK manifest: one tool per offered name in each allowed v1 group.
     function mockKnowledgeV2Tools(): void {
       knowledgeV2Mocks.getKnowledgeV2Tools.mockImplementationOnce(
-        async (_server, _authInfo, allowedGroups: ReadonlySet<string>) => ({
-          tools: Object.entries(OFFERED_KNOWLEDGE_TOOLS)
-            .filter(([, { group }]) => allowedGroups.has(group))
-            .map(([name]) => ({
+        async (_server, _authInfo, isAllowed: (name: KnowledgeToolName) => boolean) => ({
+          tools: (Object.keys(OFFERED_KNOWLEDGE_TOOLS) as KnowledgeToolName[])
+            .filter((name) => isAllowed(name))
+            .map((name) => ({
               name,
               title: name,
               description: name,
@@ -2228,6 +2231,51 @@ describe('server', () => {
 
       expect(registered).toEqual(Object.keys(OFFERED_KNOWLEDGE_TOOLS));
       expect(getInstructions(server)).toContain('Use the Knowledge tools.');
+    });
+
+    it.each([
+      {
+        list: 'INCLUDE_TOOLS',
+        value: 'get_node,list_graphs',
+        expected: ['get_node', 'list_graphs'],
+      },
+      {
+        list: 'INCLUDE_TOOLS',
+        value: 'get_node,manage-knowledge-context',
+        expected: [
+          'get_node',
+          'create_semantic_statements',
+          'update_semantic_statements',
+          'delete_semantic_statements',
+        ],
+      },
+      {
+        list: 'EXCLUDE_TOOLS',
+        value: 'get_node,manage-knowledge-context',
+        expected: [
+          'search_edges',
+          'query_graph',
+          'get_lineage',
+          'get_node_impact',
+          'calculated_field_duplications',
+          'list_graphs',
+          'search_semantic_statements',
+        ],
+      },
+      {
+        list: 'EXCLUDE_TOOLS',
+        value:
+          'list_graphs,search_semantic_statements,query-knowledge-context,manage-knowledge-context',
+        expected: [],
+      },
+    ])('filters the v2 Knowledge tools by $list=$value', async ({ list, value, expected }) => {
+      enableKnowledgeV2();
+      mockKnowledgeV2Tools();
+      vi.stubEnv(list, value);
+
+      const { registered } = await registerKnowledgeTools();
+
+      expect(registered).toEqual(expected);
     });
 
     it('registers no v1 Knowledge tool when the knowledge-tools-v2 flag is on and KNOWLEDGE_TOOLS_V2_ENABLED is unset', async () => {

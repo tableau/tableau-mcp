@@ -25,3 +25,25 @@ export const WRITE_KNOWLEDGE_GROUP = 'manage-knowledge-context' satisfies WebToo
 export function isOfferedKnowledgeTool(name: string): name is KnowledgeToolName {
   return Object.hasOwn(OFFERED_KNOWLEDGE_TOOLS, name);
 }
+
+type ToolLists = { includeTools: ReadonlyArray<string>; excludeTools: ReadonlyArray<string> };
+
+/** A TK tool can be listed by its own name or by the name of the v1 tool it replaces. */
+export function isKnowledgeToolListed(
+  name: KnowledgeToolName,
+  { includeTools, excludeTools }: ToolLists,
+): boolean {
+  const { group } = OFFERED_KNOWLEDGE_TOOLS[name];
+  if (excludeTools.includes(name) || excludeTools.includes(group)) return false;
+  return includeTools.length === 0 || includeTools.includes(name) || includeTools.includes(group);
+}
+
+/** Lets a v1 tool pass INCLUDE_TOOLS when only some of its TK tools are listed. */
+export function includesKnowledgeToolOf(
+  v1ToolName: string,
+  includeTools: ReadonlyArray<string>,
+): boolean {
+  return includeTools.some(
+    (name) => isOfferedKnowledgeTool(name) && OFFERED_KNOWLEDGE_TOOLS[name].group === v1ToolName,
+  );
+}
