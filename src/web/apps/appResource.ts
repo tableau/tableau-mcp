@@ -11,6 +11,7 @@ export function registerAppHtmlResource(
   resourceUri: string,
   htmlPath: string,
   cspDomains?: string[],
+  onRead?: (uri: string) => void,
 ): void {
   registerAppResource(
     // @ts-expect-error -- ext-apps and CommonJS use incompatible SDK ResourceTemplate declarations.
@@ -26,6 +27,7 @@ export function registerAppHtmlResource(
         throw new Error(`SEA app resource '${htmlPath}' is missing or unreadable`);
       }
 
+      onRead?.(resourceUri);
       const csp = cspDomains && {
         connectDomains: cspDomains,
         resourceDomains: cspDomains,
