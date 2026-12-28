@@ -1,4 +1,4 @@
-import './networkGuard.js';
+import '../networkGuard.js';
 import '../../../src/testTelemetryGuard.js';
 import '../mockRestApi.js';
 

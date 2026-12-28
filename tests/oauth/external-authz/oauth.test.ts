@@ -10,7 +10,7 @@ import { mockProject, mockProject2 } from '../../../src/tools/web/projects/mockP
 import { WebTool } from '../../../src/tools/web/tool.js';
 import { Deferred } from '../embedded-authz/deferred.js';
 import { MockRestApi, restApiConstructor } from '../mockRestApi.js';
-import { setMcpEndpoint, sign } from './mockIdp.js';
+import { sign } from './mockIdp.js';
 
 const clients: Array<{ client: Client; transport: StreamableHTTPClientTransport }> = [];
 let server: Server;
@@ -27,7 +27,6 @@ beforeEach(async () => {
     logLevel: 'error',
   }));
   url = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port + '/tableau-mcp');
-  setMcpEndpoint(url);
 });
 
 afterEach(async () => {
@@ -42,7 +41,6 @@ afterEach(async () => {
       }),
     );
   } finally {
-    setMcpEndpoint(undefined);
     vi.restoreAllMocks();
     server?.closeAllConnections();
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -1,4 +1,5 @@
-// Install the IdP stub first so the telemetry guard can still detect unexpected calls.
+// The IdP stub delegates other requests to the guard. Telemetry sees every request.
+import '../networkGuard.js';
 import './mockIdp.js';
 import '../../../src/testTelemetryGuard.js';
 import '../mockRestApi.js';

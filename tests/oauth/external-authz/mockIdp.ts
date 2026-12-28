@@ -25,23 +25,16 @@ export function sign(
     .sign(privateKey);
 }
 
-// Only the MCP client needs a real network connection.
-const http = globalThis.fetch;
-let mcpEndpoint: string | undefined;
-
-export function setMcpEndpoint(url: URL | undefined): void {
-  mcpEndpoint = url?.href;
-}
+const guardedFetch = globalThis.fetch;
 
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
-  if (url.href === mcpEndpoint) return http(input, { ...init, redirect: 'error' });
   switch (url.href) {
     case issuer + '/.well-known/openid-configuration':
       return Response.json({ issuer, jwks_uri: issuer + '/keys' });
     case issuer + '/keys':
       return Response.json(jwks);
     default:
-      throw new Error('Unexpected fetch to ' + url.host);
+      return guardedFetch(input, init);
   }
 };
