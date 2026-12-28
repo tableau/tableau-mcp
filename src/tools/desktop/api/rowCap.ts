@@ -3,8 +3,10 @@ import type { DataTable } from '../../../desktop/externalApi/types.js';
 // Desktop can silently enforce a lower cap, so false assumes the default.
 const API_DEFAULT_ROW_CAP = 10000;
 
+export const MAX_TOOL_ROWS = 1000;
+
 export function toolRowLimit(maxRows: number | undefined): number {
-  return Math.min(maxRows ?? 200, 1000);
+  return Math.min(maxRows ?? 200, MAX_TOOL_ROWS);
 }
 
 export function rowsToRequest(maxRows: number): number {

@@ -7,9 +7,10 @@ import { DesktopMcpServer } from '../../../server.desktop.js';
 import { deprecatedArtifactAliasParam, resolveArtifactNameArg } from '../params.js';
 import { jsonToolResult } from '../structuredContent.js';
 import { DesktopTool } from '../tool.js';
-import { toolRowLimit } from './rowCap.js';
+import { MAX_TOOL_ROWS, toolRowLimit } from './rowCap.js';
 import {
   fetchWorksheetSummaryData,
+  type RepeatedRows,
   type SummaryDataReadScope,
   type SummaryRowOrder,
 } from './summaryDataCore.js';
@@ -29,11 +30,27 @@ type SummaryDataResult = {
   worksheet: { id: string; name: string };
   maxRows: number;
   shape: string;
+  repeatedRows?: RepeatedRows;
+  message?: string;
   truncated: boolean | null;
   rowOrder: SummaryRowOrder;
   readScope: SummaryDataReadScope;
   summaryData: { columns: unknown[]; rows: unknown[] };
 };
+
+function repeatMessage(repeats: RepeatedRows, canReadMore: boolean): string {
+  if ('copiesDropped' in repeats) {
+    const { timesEach, copiesDropped } = repeats;
+    return `Tableau returned every row exactly ${timesEach} times, usually one copy per mark layer (as on a dual-axis chart); the tool removed ${copiesDropped} ${copiesDropped === 1 ? 'copy' : 'copies'}.`;
+  }
+
+  const { copiesKept } = repeats;
+  const message = `${copiesKept} of the returned rows ${copiesKept === 1 ? 'repeats' : 'repeat'} an earlier row exactly (compared across every column the sheet returned). Check why before adding a column up.`;
+  return canReadMore
+    ? message +
+        ` Re-read with a larger maxRows (up to ${MAX_TOOL_ROWS}); copies from extra mark layers are removed when the whole response fits.`
+    : message;
+}
 
 const title = 'Get Summary Data';
 export const getSummaryDataTool = (server: DesktopMcpServer): DesktopTool<typeof paramsSchema> => {
@@ -77,21 +94,33 @@ export const getSummaryDataTool = (server: DesktopMcpServer): DesktopTool<typeof
                 maxRows: resolvedMaxRows,
                 columns,
                 materializeEmpty: true,
+                dropRepeatedRows: true,
               });
               if (summaryResult.isErr()) {
                 return summaryResult.error.error.toErr();
               }
-              const resolvedWorksheet = summaryResult.value.worksheet;
-              const dataColumns = summaryResult.value.columns;
-              const dataRows = summaryResult.value.rows;
+              const {
+                worksheet: resolvedWorksheet,
+                columns: dataColumns,
+                rows,
+                truncated,
+                repeatedRows,
+                rereadCanRemove,
+                rowOrder,
+                readScope,
+              } = summaryResult.value;
               return new Ok({
                 worksheet: { id: resolvedWorksheet.id, name: resolvedWorksheet.name },
                 maxRows: resolvedMaxRows,
-                truncated: summaryResult.value.truncated,
-                shape: `${dataRows.length} rows x ${dataColumns.length} columns`,
-                rowOrder: summaryResult.value.rowOrder,
-                readScope: summaryResult.value.readScope,
-                summaryData: { columns: dataColumns, rows: dataRows },
+                truncated,
+                shape: `${rows.length} rows x ${dataColumns.length} columns`,
+                rowOrder,
+                readScope,
+                ...(repeatedRows && {
+                  repeatedRows,
+                  message: repeatMessage(repeatedRows, rereadCanRemove === true),
+                }),
+                summaryData: { columns: dataColumns, rows },
               });
             },
           });
