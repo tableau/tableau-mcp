@@ -9,7 +9,6 @@ export const createMockRestApi = () =>
     signIn: vi.fn().mockResolvedValue(undefined),
     signOut: vi.fn().mockResolvedValue(undefined),
     setCredentials: vi.fn().mockResolvedValue(undefined),
-    setBearerToken: vi.fn(),
     authenticatedServerMethods: {
       getCurrentServerSession: vi.fn().mockResolvedValue(
         Ok({

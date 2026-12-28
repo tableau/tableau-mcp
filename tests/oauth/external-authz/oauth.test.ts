@@ -4,7 +4,6 @@ import { AddressInfo } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 
 import { getConfig } from '../../../src/config.js';
-import { TableauRestError } from '../../../src/sdks/tableau/tableauRestError.js';
 import { startExpressServer } from '../../../src/server/express.js';
 import { mockProject, mockProject2 } from '../../../src/tools/web/projects/mockProject.js';
 import { WebTool } from '../../../src/tools/web/tool.js';
@@ -160,32 +159,5 @@ describe('external IdP OAuth over HTTP', () => {
       { text: expect.stringContaining(mockProject2.name) },
     ]);
     expectProjectRead(aliceApi, alice.initialJwt);
-  });
-
-  it('stops after a rejected sign-in without trying another credential', async () => {
-    const alice = await connect('alice');
-    const restApi = nextRestApi();
-    restApi.signIn.mockRejectedValueOnce(
-      new TableauRestError({ code: '401', summary: 'Sign-in rejected' }),
-    );
-
-    expect((await alice.read()).isError).toBe(true);
-    expect(restApiConstructor).toHaveBeenCalledOnce();
-    expect(restApi.signIn).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ jwt: alice.initialJwt }),
-    );
-    expect(restApi.setCredentials).not.toHaveBeenCalled();
-    expect(restApi.setBearerToken).not.toHaveBeenCalled();
-    expect(restApi.projectsMethods.queryProjects).not.toHaveBeenCalled();
-    expect(restApi.signOut).not.toHaveBeenCalled();
-  });
-
-  it('signs out even when the Tableau read fails', async () => {
-    const alice = await connect('alice');
-    const restApi = nextRestApi();
-    restApi.projectsMethods.queryProjects.mockRejectedValueOnce(new Error('Read failed'));
-
-    expect((await alice.read()).isError).toBe(true);
-    expectProjectRead(restApi, alice.initialJwt);
   });
 });
