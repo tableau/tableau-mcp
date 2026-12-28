@@ -57,7 +57,7 @@ Tableau Agent is an agent that answers analytical questions about a published da
 
 **The server keeps no state.** This tool returns an opaque \`conversationToken\`, the only link between turns: the MCP server stores nothing between calls. Pass it, unmodified, to the first \`tableau-agent-ask\` call. Each \`tableau-agent-ask\` call returns a new token; pass the one from the most recent call.
 
-**Follow-ups.** Once a conversation is open, send every follow-up question about that data source to \`tableau-agent-ask\`, even when the user doesn't name Tableau Agent again. Call this tool again only if the user asks to start over, or asks Tableau Agent about a different data source.
+**Follow-ups.** Once a conversation is open, send every follow-up question about that data source to \`tableau-agent-ask\`, even when the user doesn't name Tableau Agent again. Call this tool again only if the user asks to start over, asks Tableau Agent about a different data source, or changes or adds a business preference: a conversation keeps the preferences it started with, so start a new one with the updated \`businessPreferences\` list.
 
 Use \`search-content\` or \`list-datasources\` first to find the data source's LUID.
 
