@@ -24,6 +24,7 @@ import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
 import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 import { buildCabuAnswer, CabuAnswer } from './cabuAnswer.js';
+import { formatBusinessPreferences } from './cabuBusinessPreferences.js';
 import {
   ConversationTokenFields,
   decodeConversationToken,
@@ -132,7 +133,7 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
                 datasources: decoded.datasources,
                 parentLuid: decoded.parentLuid,
                 embedded: decoded.embedded,
-                businessPreferences: decoded.businessPreferences,
+                businessPreferences: formatBusinessPreferences(decoded.businessPreferences),
               },
               deadline,
             );

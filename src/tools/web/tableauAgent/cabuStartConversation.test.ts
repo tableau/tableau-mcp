@@ -265,7 +265,7 @@ describe('cabuStartConversationTool', () => {
       });
     });
 
-    it('puts the trimmed preferences in the token, one per line, for tableau-agent-ask to send', async () => {
+    it('puts the trimmed preferences in the token for tableau-agent-ask to send', async () => {
       const result = await getToolResult({
         datasourceLuid,
         businessPreferences: [
@@ -280,10 +280,11 @@ describe('cabuStartConversationTool', () => {
         dashboardDatasources: [{ datasourceLuid }],
         embedded: false,
       });
-      // CES parses them as a workbook's BusinessPreferences.md, where each preference is an H1 block.
-      expect(decodeToken(result).businessPreferences).toBe(
-        '# The fiscal year starts on February 1.\n\n# Pipe means open pipeline.',
-      );
+      // Unformatted: tableau-agent-ask adds the H1 headings just before each POST.
+      expect(decodeToken(result).businessPreferences).toEqual([
+        'The fiscal year starts on February 1.',
+        'Pipe means open pipeline.',
+      ]);
     });
 
     it('leaves an empty list out of the token', async () => {

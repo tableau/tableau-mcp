@@ -1,5 +1,5 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
-import { Err, Ok, Result } from 'ts-results-es';
+import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import { getConfig } from '../../../config.js';
@@ -19,6 +19,11 @@ import { WebMcpServer } from '../../../server.web.js';
 import { Provider } from '../../../utils/provider.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
+import {
+  MAX_BUSINESS_PREFERENCES,
+  MAX_BUSINESS_PREFERENCES_LENGTH,
+  validateBusinessPreferences,
+} from './cabuBusinessPreferences.js';
 import { DEFAULT_LOCALIZATION, encodeConversationToken } from './cabuConversationToken.js';
 import { asTableauAgentError } from './cabuErrors.js';
 import { findWorkbookConnections } from './cabuWorkbookConnection.js';
@@ -26,11 +31,6 @@ import { findWorkbookConnections } from './cabuWorkbookConnection.js';
 // CES samples field values in the background using this request's session, which `useRestApi`
 // signs out when the callback returns. Sampling a data source takes about 2 s.
 const SAMPLING_WAIT_MS = 15_000;
-
-// Supra's limits on caller-supplied preferences (`check_business_preferences`). Total length is
-// in UTF-16 code units, which is what JavaScript's `length` counts.
-export const MAX_BUSINESS_PREFERENCES = 50;
-export const MAX_BUSINESS_PREFERENCES_LENGTH = 8000;
 
 const paramsSchema = {
   datasourceLuid: luidSchema,
@@ -88,9 +88,9 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
           ...(businessPreferences && { businessPreferenceCount: businessPreferences.length }),
         },
         callback: async () => {
-          const joinedPreferences = joinBusinessPreferences(businessPreferences);
-          if (joinedPreferences.isErr()) {
-            return joinedPreferences;
+          const checkedPreferences = validateBusinessPreferences(businessPreferences);
+          if (checkedPreferences.isErr()) {
+            return checkedPreferences;
           }
 
           const isDatasourceAllowedResult = await resourceAccessChecker.isDatasourceAllowed({
@@ -181,7 +181,7 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
                 embedded: false,
                 // tableau-agent-ask re-checks the workbook and its connection on every turn.
                 ...(workbookLuid && { workbookLuid }),
-                ...(joinedPreferences.value && { businessPreferences: joinedPreferences.value }),
+                ...(checkedPreferences.value && { businessPreferences: checkedPreferences.value }),
               });
 
               return new Ok({ conversationToken });
@@ -195,46 +195,6 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
 
   return cabuStartConversationTool;
 };
-
-/**
- * Formats the preferences as a workbook's BusinessPreferences.md, which CES parses: each preference
- * is a block that starts with an H1 heading, and text before the first heading is dropped. Each
- * entry becomes a heading, so a line break could start a stray block: reject it instead.
- */
-export function joinBusinessPreferences(
-  preferences: string[] | undefined,
-): Result<string | undefined, ArgsValidationError> {
-  if (!preferences?.length) {
-    return new Ok(undefined);
-  }
-  if (preferences.length > MAX_BUSINESS_PREFERENCES) {
-    return new Err(
-      new ArgsValidationError(
-        `businessPreferences has ${preferences.length} entries; pass at most ${MAX_BUSINESS_PREFERENCES}.`,
-      ),
-    );
-  }
-  const trimmed = preferences.map((preference) => preference.trim());
-  if (trimmed.some((preference) => !preference)) {
-    return new Err(new ArgsValidationError('businessPreferences entries must not be empty.'));
-  }
-  if (trimmed.some((preference) => /[\r\n]/.test(preference))) {
-    return new Err(
-      new ArgsValidationError(
-        'Each businessPreferences entry must be a single line. Split a multi-line preference into separate entries, or join its lines with spaces.',
-      ),
-    );
-  }
-  const length = trimmed.reduce((total, preference) => total + preference.length, 0);
-  if (length > MAX_BUSINESS_PREFERENCES_LENGTH) {
-    return new Err(
-      new ArgsValidationError(
-        `businessPreferences totals ${length} characters; pass at most ${MAX_BUSINESS_PREFERENCES_LENGTH}.`,
-      ),
-    );
-  }
-  return new Ok(trimmed.map((preference) => `# ${preference}`).join('\n\n'));
-}
 
 /** Best effort: without samples, answers are just less precise, so never fail the start. */
 async function waitForSampling(
