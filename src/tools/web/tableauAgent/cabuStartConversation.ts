@@ -20,6 +20,7 @@ import { CabuConversationRequest } from '../../../sdks/tableau/types/cabu.js';
 import { isEmbeddedDatasource } from '../../../sdks/tableau/types/dataSource.js';
 import { SiteRole } from '../../../sdks/tableau/types/user.js';
 import { WebMcpServer } from '../../../server.web.js';
+import { getHttpStatusCode } from '../../../utils/getHttpStatus.js';
 import { Provider } from '../../../utils/provider.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
@@ -216,18 +217,23 @@ async function buildPublishedRequest({
     workbookLuid ? queryConnectionsOrUndefined(restApi, workbookLuid) : undefined,
   ]);
   // CES would take an embedded data source sent as `datasourceLuid` for a published one and skip
-  // its row-level-security scan.
-  if ('datasource' in datasourceLookup && isEmbeddedDatasource(datasourceLookup.datasource)) {
+  // its row-level-security scan. So send the LUID only once the lookup confirms the data source
+  // is published: a failed lookup leaves its type unknown, and fails the start.
+  if ('error' in datasourceLookup) {
+    if (getHttpStatusCode(datasourceLookup.error) === 404) {
+      return new ArgsValidationError(
+        `No published data source has the LUID ${datasourceLuid}. If it is a data source embedded in a workbook, pass its name as embeddedDatasourceName, with the workbook's LUID as workbookLuid.`,
+      ).toErr();
+    }
+    throw datasourceLookup.error;
+  }
+  if (isEmbeddedDatasource(datasourceLookup.datasource)) {
     return new ArgsValidationError(
       `${datasourceLuid} is a data source embedded in a workbook, not a published data source. Pass its name as embeddedDatasourceName, with the workbook's LUID as workbookLuid.`,
     ).toErr();
   }
   if (!workbookLuid) {
-    // A failed lookup is left to CES, which checks permissions itself.
     return new Ok({ dashboardDatasources: [{ datasourceLuid }], embedded: false });
-  }
-  if ('error' in datasourceLookup) {
-    throw datasourceLookup.error;
   }
   // CES finds the workbook's connection by its exact name and silently ignores the workbook when
   // the name doesn't match, so pass the connection's own name -- and fail here when there is none.
@@ -282,7 +288,8 @@ async function buildEmbeddedRequest({
       ).toErr();
   }
 
-  // The connection's LUID is checked here but never sent to CES.
+  // The connection's LUID is checked here but never sent to CES. The caller passed only a name,
+  // so don't echo the checker's message, which names the LUID.
   const isDatasourceAllowedResult = await resourceAccessChecker.isDatasourceAllowed({
     datasourceLuid: lookup.datasourceLuid,
     workbookLuid,
@@ -290,7 +297,9 @@ async function buildEmbeddedRequest({
     extra,
   });
   if (!isDatasourceAllowedResult.allowed) {
-    return new DatasourceNotAllowedError(isDatasourceAllowedResult.message).toErr();
+    return new DatasourceNotAllowedError(
+      `The server's configuration doesn't allow Tableau Agent to use the data source "${name}" in workbook ${workbookLuid}.`,
+    ).toErr();
   }
 
   return new Ok({ workbookLuid, dashboardDatasources: [{ name }], embedded: false });

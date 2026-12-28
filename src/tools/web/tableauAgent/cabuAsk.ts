@@ -355,14 +355,23 @@ async function recheckWorkbookConnections(
 
 /**
  * An embedded data source's `datasourceLuid` (and `vdsDatasourceLuid`, which CES sets to the same
- * ID) must be one of the token's workbook's connections, so a token can't point an allowed
- * workbook at some other workbook's data source.
+ * ID and so must match it) must be one of the token's workbook's connections, so a token can't
+ * point an allowed workbook at some other workbook's data source.
  */
 async function recheckEmbeddedConnections(
   decoded: ConversationTokenFields,
   workbookLuid: string,
   restApi: RestApi,
 ): Promise<McpToolError | undefined> {
+  // Only `datasourceLuid` goes through `isDatasourceAllowed`, so a different `vdsDatasourceLuid`
+  // could point CES at another of the workbook's data sources, one the server excludes.
+  for (const { datasourceLuid, vdsDatasourceLuid } of decoded.datasources) {
+    if (vdsDatasourceLuid && vdsDatasourceLuid !== datasourceLuid) {
+      return new DatasourceNotAllowedError(
+        `conversationToken's vdsDatasourceLuid and datasourceLuid name different data sources, but Tableau Agent sets both to the same embedded data source. ${RESTART_HINT}`,
+      );
+    }
+  }
   const connectionIds = await getWorkbookConnectionDatasourceIds(restApi, workbookLuid);
   for (const { datasourceLuid, vdsDatasourceLuid } of decoded.datasources) {
     const ids = [datasourceLuid, vdsDatasourceLuid].filter((id): id is string => !!id);

@@ -357,6 +357,38 @@ describe('cabuStartConversationTool', () => {
       expect(mocks.mockStartConversation).not.toHaveBeenCalled();
     });
 
+    it('reports a name tool-scoping excludes as unknown, without its LUID', async () => {
+      vi.stubEnv('INCLUDE_DATASOURCE_IDS', 'other-luid');
+
+      const result = await getToolResult({ embeddedDatasourceName: name, workbookLuid });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      // The same answer as for a name the workbook doesn't use.
+      expect(result.content[0].text).toContain(`has no data source named "${name}"`);
+      expect(result.content[0].text).toContain('Its data sources are: "Other".');
+      expect(result.content[0].text).not.toContain(embeddedLuid);
+      expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+    });
+
+    it('denies an in-scope name by name, without echoing its LUID', async () => {
+      const spy = vi.spyOn(resourceAccessChecker, 'isDatasourceAllowed').mockResolvedValue({
+        allowed: false,
+        message: `Querying the datasource with LUID ${embeddedLuid} is not allowed.`,
+      });
+      try {
+        const result = await getToolResult({ embeddedDatasourceName: name, workbookLuid });
+
+        expect(result.isError).toBe(true);
+        invariant(result.content[0].type === 'text');
+        expect(result.content[0].text).not.toContain(embeddedLuid);
+        expect(result.content[0].text).toContain(name);
+        expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it('refuses a name shared by two different data sources', async () => {
       mocks.mockQueryWorkbookConnections.mockResolvedValue([
         { id: 'connection-1', datasource: { id: embeddedLuid, name } },
@@ -431,6 +463,40 @@ describe('cabuStartConversationTool', () => {
       expect(result.isError).toBe(true);
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain('embeddedDatasourceName');
+      expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a datasourceLuid whose lookup fails', () => {
+    const datasourceLuid = '11111111-1111-1111-1111-111111111111';
+    const httpError = (status: number): AxiosError =>
+      new AxiosError(`HTTP ${status}`, `${status}`, undefined, undefined, {
+        status,
+      } as AxiosError['response']);
+
+    // An unconfirmed data source could be embedded, and CES skips the row-level security scan for
+    // a datasourceLuid, so it is never sent unconfirmed, with or without a workbook.
+    it.each([
+      ['without a workbookLuid', {}],
+      ['with a workbookLuid', { workbookLuid: '22222222-2222-2222-2222-222222222222' }],
+    ])('points a not-found LUID at embeddedDatasourceName %s', async (_, extraParams) => {
+      mocks.mockQueryWorkbookConnections.mockResolvedValue([]);
+      mocks.mockQueryDatasource.mockRejectedValue(httpError(404));
+
+      const result = await getToolResult({ datasourceLuid, ...extraParams });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('embeddedDatasourceName');
+      expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+    });
+
+    it.each([403, 503])('fails on a %i without a workbookLuid', async (status) => {
+      mocks.mockQueryDatasource.mockRejectedValue(httpError(status));
+
+      const result = await getToolResult({ datasourceLuid });
+
+      expect(result.isError).toBe(true);
       expect(mocks.mockStartConversation).not.toHaveBeenCalled();
     });
   });

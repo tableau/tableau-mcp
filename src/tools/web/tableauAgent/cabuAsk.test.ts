@@ -637,6 +637,29 @@ describe('cabuAskTool', () => {
         expect(result.isError).toBe(true);
         expect(mocks.mockAskUtterance).not.toHaveBeenCalled();
       });
+
+      it("rejects a vdsDatasourceLuid naming another of the workbook's data sources", async () => {
+        // Only datasourceLuid is access-checked, so an allowed Sales can't carry an excluded
+        // Inventory from the same workbook in vdsDatasourceLuid.
+        const inventoryLuid = '44444444-4444-4444-4444-444444444444';
+        vi.stubEnv('INCLUDE_DATASOURCE_IDS', embeddedLuid);
+        mocks.mockQueryWorkbookConnections.mockResolvedValue([
+          { id: 'connection-1', datasource: { id: embeddedLuid, name: 'Sales' } },
+          { id: 'connection-2', datasource: { id: inventoryLuid, name: 'Inventory' } },
+        ]);
+
+        const result = await getToolResult({
+          conversationToken: embeddedToken({
+            datasources: [{ datasourceLuid: embeddedLuid, vdsDatasourceLuid: inventoryLuid }],
+          }),
+          question: 'q',
+        });
+
+        expect(result.isError).toBe(true);
+        invariant(result.content[0].type === 'text');
+        expect(result.content[0].text).toContain('vdsDatasourceLuid');
+        expect(mocks.mockAskUtterance).not.toHaveBeenCalled();
+      });
     });
 
     it('rejects a token whose workbook is outside tool-scoping', async () => {

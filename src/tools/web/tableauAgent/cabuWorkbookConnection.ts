@@ -88,7 +88,10 @@ export async function findEmbeddedConnection({
   restApi: RestApi;
   workbookLuid: string;
   name: string;
-  /** INCLUDE_DATASOURCE_IDS. A no-match lists only names it allows, as `get-workbook` does. */
+  /**
+   * INCLUDE_DATASOURCE_IDS. A no-match lists only names it allows, as `get-workbook` does, and a
+   * name it excludes entirely is a no-match.
+   */
   allowedDatasourceIds?: Set<string> | null;
 }): Promise<EmbeddedConnectionLookup> {
   const connections = await queryConnectionsOrUndefined(restApi, workbookLuid);
@@ -106,13 +109,14 @@ export async function findEmbeddedConnection({
     }
   }
 
+  const isAllowed = (luid: string): boolean =>
+    !allowedDatasourceIds || allowedDatasourceIds.has(luid);
   const luids = [...(luidsByName.get(name) ?? [])];
-  if (luids.length === 0) {
+  // A name whose data sources are all outside INCLUDE_DATASOURCE_IDS is reported like an unknown
+  // name, so an error never confirms an excluded data source exists or reveals its LUID.
+  if (!luids.some(isAllowed)) {
     const availableNames = [...luidsByName]
-      .filter(
-        ([, nameLuids]) =>
-          !allowedDatasourceIds || [...nameLuids].some((luid) => allowedDatasourceIds.has(luid)),
-      )
+      .filter(([, nameLuids]) => [...nameLuids].some(isAllowed))
       .map(([availableName]) => availableName);
     return { status: 'no-match', availableNames };
   }
