@@ -26,7 +26,11 @@ import { WebTool } from '../tool.js';
 import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 import { DEFAULT_LOCALIZATION, encodeConversationToken } from './cabuConversationToken.js';
 import { asTableauAgentError } from './cabuErrors.js';
-import { findEmbeddedConnection, findWorkbookConnections } from './cabuWorkbookConnection.js';
+import {
+  findEmbeddedConnection,
+  matchWorkbookConnections,
+  queryConnectionsOrUndefined,
+} from './cabuWorkbookConnection.js';
 
 // CES samples field values in the background using this request's session, which `useRestApi`
 // signs out when the callback returns. Sampling a data source takes about 2 s.
@@ -200,17 +204,34 @@ async function buildPublishedRequest({
   datasourceLuid: string;
   workbookLuid?: string;
 }): Promise<Result<CabuConversationRequest, McpToolError>> {
-  if (await isEmbeddedLuid(restApi, datasourceLuid)) {
+  // One data source lookup serves both the embedded check and the connection match below, and
+  // runs alongside the workbook's connections.
+  const [datasourceLookup, connections] = await Promise.all([
+    restApi.datasourcesMethods
+      .queryDatasource({ siteId: restApi.siteId, datasourceId: datasourceLuid })
+      .then(
+        (datasource) => ({ datasource }),
+        (error: unknown) => ({ error }),
+      ),
+    workbookLuid ? queryConnectionsOrUndefined(restApi, workbookLuid) : undefined,
+  ]);
+  // CES would take an embedded data source sent as `datasourceLuid` for a published one and skip
+  // its row-level-security scan.
+  if ('datasource' in datasourceLookup && isEmbeddedDatasource(datasourceLookup.datasource)) {
     return new ArgsValidationError(
       `${datasourceLuid} is a data source embedded in a workbook, not a published data source. Pass its name as embeddedDatasourceName, with the workbook's LUID as workbookLuid.`,
     ).toErr();
   }
   if (!workbookLuid) {
+    // A failed lookup is left to CES, which checks permissions itself.
     return new Ok({ dashboardDatasources: [{ datasourceLuid }], embedded: false });
+  }
+  if ('error' in datasourceLookup) {
+    throw datasourceLookup.error;
   }
   // CES finds the workbook's connection by its exact name and silently ignores the workbook when
   // the name doesn't match, so pass the connection's own name -- and fail here when there is none.
-  const lookup = await findWorkbookConnections({ restApi, datasourceLuid, workbookLuid });
+  const lookup = matchWorkbookConnections(datasourceLookup.datasource, connections);
   if (lookup.status === 'workbook-not-found') {
     return workbookNotFoundError(workbookLuid).toErr();
   }
@@ -242,7 +263,12 @@ async function buildEmbeddedRequest({
   workbookLuid: string;
   name: string;
 }): Promise<Result<CabuConversationRequest, McpToolError>> {
-  const lookup = await findEmbeddedConnection({ restApi, workbookLuid, name });
+  const lookup = await findEmbeddedConnection({
+    restApi,
+    workbookLuid,
+    name,
+    allowedDatasourceIds: (await extra.getConfigWithOverrides()).boundedContext.datasourceIds,
+  });
   switch (lookup.status) {
     case 'workbook-not-found':
       return workbookNotFoundError(workbookLuid).toErr();
@@ -268,23 +294,6 @@ async function buildEmbeddedRequest({
   }
 
   return new Ok({ workbookLuid, dashboardDatasources: [{ name }], embedded: false });
-}
-
-/**
- * Whether the LUID is a workbook's embedded data source. CES would take one sent as
- * `datasourceLuid` for a published data source and skip its row-level-security scan. A failed
- * lookup is left to CES, which checks permissions itself.
- */
-async function isEmbeddedLuid(restApi: RestApi, datasourceLuid: string): Promise<boolean> {
-  try {
-    const datasource = await restApi.datasourcesMethods.queryDatasource({
-      siteId: restApi.siteId,
-      datasourceId: datasourceLuid,
-    });
-    return isEmbeddedDatasource(datasource);
-  } catch {
-    return false;
-  }
 }
 
 function workbookNotFoundError(workbookLuid: string): ArgsValidationError {

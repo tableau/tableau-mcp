@@ -1,4 +1,5 @@
 import { RestApi } from '../../../sdks/tableau/restApi.js';
+import { DataSource } from '../../../sdks/tableau/types/dataSource.js';
 import { WorkbookConnection } from '../../../sdks/tableau/types/workbook.js';
 import { getHttpStatus } from '../../../utils/getHttpStatus.js';
 
@@ -34,6 +35,14 @@ export async function findWorkbookConnections({
     }),
     queryConnectionsOrUndefined(restApi, workbookLuid),
   ]);
+  return matchWorkbookConnections(datasource, connections);
+}
+
+/** `findWorkbookConnections` for a data source and connections the caller already fetched. */
+export function matchWorkbookConnections(
+  datasource: Pick<DataSource, 'name' | 'project'>,
+  connections: Array<WorkbookConnection> | undefined,
+): WorkbookConnectionLookup {
   if (!connections) {
     return { status: 'workbook-not-found' };
   }
@@ -74,10 +83,13 @@ export async function findEmbeddedConnection({
   restApi,
   workbookLuid,
   name,
+  allowedDatasourceIds,
 }: {
   restApi: RestApi;
   workbookLuid: string;
   name: string;
+  /** INCLUDE_DATASOURCE_IDS. A no-match lists only names it allows, as `get-workbook` does. */
+  allowedDatasourceIds?: Set<string> | null;
 }): Promise<EmbeddedConnectionLookup> {
   const connections = await queryConnectionsOrUndefined(restApi, workbookLuid);
   if (!connections) {
@@ -96,7 +108,13 @@ export async function findEmbeddedConnection({
 
   const luids = [...(luidsByName.get(name) ?? [])];
   if (luids.length === 0) {
-    return { status: 'no-match', availableNames: [...luidsByName.keys()] };
+    const availableNames = [...luidsByName]
+      .filter(
+        ([, nameLuids]) =>
+          !allowedDatasourceIds || [...nameLuids].some((luid) => allowedDatasourceIds.has(luid)),
+      )
+      .map(([availableName]) => availableName);
+    return { status: 'no-match', availableNames };
   }
   if (luids.length > 1) {
     return { status: 'ambiguous', datasourceLuids: luids };
@@ -113,7 +131,7 @@ export async function getWorkbookConnectionDatasourceIds(
   return connections && new Set(connections.flatMap(({ datasource }) => datasource?.id ?? []));
 }
 
-async function queryConnectionsOrUndefined(
+export async function queryConnectionsOrUndefined(
   restApi: RestApi,
   workbookLuid: string,
 ): Promise<Array<WorkbookConnection> | undefined> {

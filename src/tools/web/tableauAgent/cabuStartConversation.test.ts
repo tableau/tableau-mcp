@@ -47,6 +47,11 @@ beforeEach(() => {
 describe('cabuStartConversationTool', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.mockQueryDatasource.mockResolvedValue({
+      id: '11111111-1111-1111-1111-111111111111',
+      name: 'Superstore',
+      project: { id: 'project-1', name: 'Samples' },
+    });
   });
 
   afterEach(() => {
@@ -128,6 +133,12 @@ describe('cabuStartConversationTool', () => {
         dashboardDatasources: [{ datasourceLuid, name: 'Superstore' }],
         embedded: false,
       });
+    });
+
+    it('looks the data source up once, for both the embedded check and the connection match', async () => {
+      await getToolResult({ datasourceLuid, workbookLuid });
+
+      expect(mocks.mockQueryDatasource).toHaveBeenCalledTimes(1);
     });
 
     it('matches a connection named with its project, and sends CES that name', async () => {
@@ -331,6 +342,18 @@ describe('cabuStartConversationTool', () => {
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain('GDP by County');
       expect(result.content[0].text).toContain('Other');
+      expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+    });
+
+    it('lists only the names tool-scoping allows when none matches', async () => {
+      vi.stubEnv('INCLUDE_DATASOURCE_IDS', embeddedLuid);
+
+      const result = await getToolResult({ embeddedDatasourceName: 'GDP', workbookLuid });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain('GDP by County');
+      expect(result.content[0].text).not.toContain('Other');
       expect(mocks.mockStartConversation).not.toHaveBeenCalled();
     });
 
