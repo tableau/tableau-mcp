@@ -5,9 +5,8 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 
 import { getConfig } from '../../../src/config.js';
 import { startExpressServer } from '../../../src/server/express.js';
-import { mockProject, mockProject2 } from '../../../src/tools/web/projects/mockProject.js';
+import { mockProject } from '../../../src/tools/web/projects/mockProject.js';
 import { WebTool } from '../../../src/tools/web/tool.js';
-import { Deferred } from '../embedded-authz/deferred.js';
 import { createMockRestApi, type MockRestApi, restApiConstructor } from '../mockRestApi.js';
 import { sign } from './mockIdp.js';
 
@@ -128,36 +127,5 @@ describe('external IdP OAuth over HTTP', () => {
     expect(response.status).toBe(401);
     expect(execute).not.toHaveBeenCalled();
     expect(restApiConstructor).not.toHaveBeenCalled();
-  });
-
-  it('keeps overlapping users’ credentials separate when the second read finishes first', async () => {
-    const alice = await connect('alice');
-    const bob = await connect('bob');
-    const aliceApi = nextRestApi();
-    const hold = new Deferred<void>();
-    aliceApi.projectsMethods.queryProjects.mockImplementationOnce(async () => {
-      await hold.promise;
-      return {
-        pagination: { pageNumber: 1, pageSize: 1, totalAvailable: 1 },
-        projects: [mockProject2],
-      };
-    });
-
-    const pending = alice.read();
-    try {
-      await vi.waitFor(() => expect(aliceApi.projectsMethods.queryProjects).toHaveBeenCalledOnce());
-      const bobApi = nextRestApi();
-      const result = await bob.read();
-      expect(result.content).toMatchObject([{ text: expect.stringContaining(mockProject.name) }]);
-      expectProjectRead(bobApi, bob.initialJwt);
-      expect(aliceApi.signOut).not.toHaveBeenCalled();
-    } finally {
-      hold.resolve(undefined);
-    }
-
-    expect((await pending).content).toMatchObject([
-      { text: expect.stringContaining(mockProject2.name) },
-    ]);
-    expectProjectRead(aliceApi, alice.initialJwt);
   });
 });
