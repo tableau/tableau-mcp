@@ -30,10 +30,10 @@ const LOGGER = 'skills';
 /** Maximum number of whole skill entries returned by one `skills/list` page. */
 export const MAX_SKILLS_PAGE_SIZE = 30;
 
-// Use mime-types to find the file type for a file path; `lookup` returns `false`
-// for unknown/extensionless files, so fall back to a binary type.
+// mime-types has no Python mapping. Expose source as text so clients can read helper scripts.
+// Unknown/extensionless files still use the binary fallback; reads also validate UTF-8.
 function mimeTypeFor(filePath: string): string {
-  return lookup(filePath) || 'application/octet-stream';
+  return /\.py$/i.test(filePath) ? 'text/x-python' : lookup(filePath) || 'application/octet-stream';
 }
 
 function byUriAsc(a: { uri: string }, b: { uri: string }): number {
