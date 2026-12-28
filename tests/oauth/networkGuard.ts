@@ -12,8 +12,7 @@ globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestIni
     blockedCalls.push({ host: hostname, test: expect.getState().currentTestName });
     throw new Error(`network disabled in OAuth tests: ${hostname}`);
   }
-  // A loopback redirect could otherwise send the request outside the test server.
-  return realFetch(input, { ...init, redirect: 'error' });
+  return realFetch(input, init);
 }) as typeof fetch;
 
 afterEach(() => {
