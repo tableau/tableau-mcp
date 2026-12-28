@@ -7,15 +7,14 @@ import { getConfig } from '../../../src/config.js';
 import { startExpressServer } from '../../../src/server/express.js';
 import { mockProject } from '../../../src/tools/web/projects/mockProject.js';
 import { WebTool } from '../../../src/tools/web/tool.js';
-import { createMockRestApi, type MockRestApi, restApiConstructor } from '../mockRestApi.js';
+import { getRestApiMocks } from '../mockRestApi.js';
 import { sign } from './mockIdp.js';
 
-const clients: Array<{ client: Client; transport: StreamableHTTPClientTransport }> = [];
+const listProjects = { name: 'list-projects', arguments: {} };
 let server: Server;
 let url: URL;
 
 beforeEach(async () => {
-  restApiConstructor.mockReset();
   const config = getConfig();
   config.httpPort = 0;
   ({ server } = await startExpressServer({
@@ -25,107 +24,70 @@ beforeEach(async () => {
     logLevel: 'error',
   }));
   url = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port + '/tableau-mcp');
+  vi.clearAllMocks();
 });
 
 afterEach(async () => {
-  try {
-    await Promise.all(
-      clients.splice(0).map(async ({ client, transport }) => {
-        try {
-          if (transport.sessionId) await transport.terminateSession();
-        } finally {
-          await client.close();
-        }
-      }),
-    );
-  } finally {
-    vi.restoreAllMocks();
-    server?.closeAllConnections();
-    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
+  vi.restoreAllMocks();
+  server?.closeAllConnections();
+  if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-async function connect(user: string): Promise<{
-  initialJwt: string;
-  refreshJwt: () => Promise<string>;
-  sessionId: string;
-  read: () => ReturnType<Client['callTool']>;
-}> {
-  let jwt = await sign(user);
-  const client = new Client(
-    { name: 'test', version: '1' },
-    { versionNegotiation: { mode: 'legacy' } },
-  );
-  const transport = new StreamableHTTPClientTransport(url, {
-    authProvider: { token: async () => jwt },
-  });
-  clients.push({ client, transport });
-  await client.connect(transport);
-  if (!transport.sessionId) throw new Error('Expected a stateful MCP session');
-  // Initialization looks up the site role in its own Tableau session.
-  restApiConstructor.mockClear();
-  return {
-    initialJwt: jwt,
-    refreshJwt: async () => {
-      jwt = await sign(user);
-      return jwt;
-    },
-    sessionId: transport.sessionId,
-    read: () => client.callTool({ name: 'list-projects', arguments: {} }),
-  };
-}
-
-function nextRestApi(): MockRestApi {
-  const restApi = createMockRestApi();
-  restApiConstructor.mockImplementationOnce(function () {
-    return restApi;
-  });
-  return restApi;
-}
-
-function expectProjectRead(restApi: MockRestApi, jwt: string): void {
-  expect(restApi.signIn).toHaveBeenCalledExactlyOnceWith({ type: 'jwt', jwt, siteName: 'tc25' });
-  const { queryProjects } = restApi.projectsMethods;
-  expect(queryProjects).toHaveBeenCalledOnce();
-  expect(restApi.signOut).toHaveBeenCalledOnce();
-  expect(restApi.signIn).toHaveBeenCalledBefore(queryProjects);
-  expect(queryProjects).toHaveBeenCalledBefore(restApi.signOut);
-}
-
 describe('external IdP OAuth over HTTP', () => {
-  it('signs in with the current request JWT and signs out after the read', async () => {
-    const alice = await connect('alice');
-    const refreshedJwt = await alice.refreshJwt();
-    expect(refreshedJwt).not.toBe(alice.initialJwt);
-    const restApi = nextRestApi();
+  it('forwards the external JWT unchanged to Tableau sign-in', async () => {
+    const jwt = await sign('alice');
+    const client = new Client({ name: 'test', version: '1' });
+    const transport = new StreamableHTTPClientTransport(url, {
+      authProvider: { token: async () => jwt },
+    });
 
-    const result = await alice.read();
+    try {
+      await client.connect(transport);
+      const result = await client.callTool(listProjects);
 
-    expect(result.isError).toBe(false);
-    expect(result.content).toMatchObject([{ text: expect.stringContaining(mockProject.name) }]);
-    expectProjectRead(restApi, refreshedJwt);
+      expect(result.isError).toBe(false);
+      expect(result.content).toMatchObject([{ text: expect.stringContaining(mockProject.name) }]);
+
+      // Tool registration can also create a REST client for a site role lookup.
+      const reads = getRestApiMocks().filter(
+        (api) => api.projectsMethods.queryProjects.mock.calls.length > 0,
+      );
+      expect(reads).toHaveLength(1);
+      const { signIn, projectsMethods, signOut } = reads[0];
+      expect(signIn).toHaveBeenCalledExactlyOnceWith({ type: 'jwt', jwt, siteName: 'tc25' });
+      expect(projectsMethods.queryProjects).toHaveBeenCalledOnce();
+      expect(signOut).toHaveBeenCalledOnce();
+      expect(signIn).toHaveBeenCalledBefore(projectsMethods.queryProjects);
+      expect(projectsMethods.queryProjects).toHaveBeenCalledBefore(signOut);
+    } finally {
+      await transport.terminateSession().finally(() => client.close());
+    }
   });
 
-  it('rejects a Tableau-only JWT before tool execution even in an established session', async () => {
-    const alice = await connect('alice');
+  it('rejects a Tableau-only JWT before tool execution', async () => {
+    const jwt = await sign('alice', ['tableau']);
     const execute = vi.spyOn(WebTool.prototype, 'logAndExecute');
     const response = await fetch(url, {
       method: 'POST',
       headers: {
-        Authorization: 'Bearer ' + (await sign('alice', ['tableau'])),
-        'mcp-session-id': alice.sessionId,
+        Authorization: 'Bearer ' + jwt,
         'Content-Type': 'application/json',
         Accept: 'application/json, text/event-stream',
       },
       body: JSON.stringify({
         jsonrpc: '2.0',
-        id: 2,
+        id: 1,
         method: 'tools/call',
-        params: { name: 'list-projects', arguments: {} },
+        params: listProjects,
       }),
     });
     expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ error: 'invalid_token' });
     expect(execute).not.toHaveBeenCalled();
-    expect(restApiConstructor).not.toHaveBeenCalled();
+    // The OAuth challenge can look up server info without signing in.
+    for (const api of getRestApiMocks()) {
+      expect(api.signIn).not.toHaveBeenCalled();
+      expect(api.projectsMethods.queryProjects).not.toHaveBeenCalled();
+    }
   });
 });

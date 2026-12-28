@@ -4,7 +4,7 @@ import { testProductVersion } from '../../src/testShared.js';
 import { mockDatasources } from '../../src/tools/web/datasources/mockDatasources.js';
 import { mockProject } from '../../src/tools/web/projects/mockProject.js';
 
-export const createMockRestApi = () =>
+const createMockRestApi = () =>
   ({
     signIn: vi.fn().mockResolvedValue(undefined),
     signOut: vi.fn().mockResolvedValue(undefined),
@@ -44,14 +44,19 @@ export const createMockRestApi = () =>
     },
   }) as const;
 
-export type MockRestApi = ReturnType<typeof createMockRestApi>;
-
-export const restApiConstructor = Object.assign(
+const restApiConstructor = Object.assign(
   vi.fn(function () {
     return createMockRestApi();
   }),
   { versionIsAtLeast: vi.fn().mockReturnValue(true) },
 );
+
+export function getRestApiMocks(): Array<ReturnType<typeof createMockRestApi>> {
+  return restApiConstructor.mock.results.map((call) => {
+    assert(call.type === 'return');
+    return call.value;
+  });
+}
 
 vi.mock('../../src/sdks/tableau/restApi.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../src/sdks/tableau/restApi.js')>();
