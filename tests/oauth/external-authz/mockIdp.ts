@@ -13,7 +13,7 @@ export function sign(
 ): Promise<string> {
   return new SignJWT({
     client_id: 'test-client',
-    scp: ['tableau:mcp:content:read', 'tableau:content:read', 'tableau:mcp_site_settings:read'],
+    scp: ['tableau:mcp:datasource:read', 'tableau:content:read', 'tableau:mcp_site_settings:read'],
   })
     .setProtectedHeader({ alg: 'RS256', kid: 'test', typ: 'at+jwt' })
     .setIssuer(issuer)

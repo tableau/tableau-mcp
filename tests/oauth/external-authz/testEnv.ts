@@ -13,5 +13,5 @@ export const testEnv = {
 
   // Limit registration to the tool under test and skip site settings lookups.
   ENABLE_MCP_SITE_SETTINGS: 'false',
-  INCLUDE_TOOLS: 'list-projects',
+  INCLUDE_TOOLS: 'list-datasources',
 };

@@ -5,12 +5,12 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 
 import { getConfig } from '../../../src/config.js';
 import { startExpressServer } from '../../../src/server/express.js';
-import { mockProject } from '../../../src/tools/web/projects/mockProject.js';
+import { mockDatasources } from '../../../src/tools/web/datasources/mockDatasources.js';
 import { WebTool } from '../../../src/tools/web/tool.js';
 import { getRestApiMocks } from '../mockRestApi.js';
 import { sign } from './mockIdp.js';
 
-const listProjects = { name: 'list-projects', arguments: {} };
+const listDatasources = { name: 'list-datasources', arguments: {} };
 let server: Server;
 let url: URL;
 
@@ -43,22 +43,24 @@ describe('external IdP OAuth over HTTP', () => {
 
     try {
       await client.connect(transport);
-      const result = await client.callTool(listProjects);
+      const result = await client.callTool(listDatasources);
 
       expect(result.isError).toBe(false);
-      expect(result.content).toMatchObject([{ text: expect.stringContaining(mockProject.name) }]);
+      expect(result.content).toMatchObject([
+        { text: expect.stringContaining(mockDatasources.datasources[0].name) },
+      ]);
 
       // Tool registration can also create a REST client for a site role lookup.
       const reads = getRestApiMocks().filter(
-        (api) => api.projectsMethods.queryProjects.mock.calls.length > 0,
+        (api) => api.datasourcesMethods.listDatasources.mock.calls.length > 0,
       );
       expect(reads).toHaveLength(1);
-      const { signIn, projectsMethods, signOut } = reads[0];
+      const { signIn, datasourcesMethods, signOut } = reads[0];
       expect(signIn).toHaveBeenCalledExactlyOnceWith({ type: 'jwt', jwt, siteName: 'tc25' });
-      expect(projectsMethods.queryProjects).toHaveBeenCalledOnce();
+      expect(datasourcesMethods.listDatasources).toHaveBeenCalledOnce();
       expect(signOut).toHaveBeenCalledOnce();
-      expect(signIn).toHaveBeenCalledBefore(projectsMethods.queryProjects);
-      expect(projectsMethods.queryProjects).toHaveBeenCalledBefore(signOut);
+      expect(signIn).toHaveBeenCalledBefore(datasourcesMethods.listDatasources);
+      expect(datasourcesMethods.listDatasources).toHaveBeenCalledBefore(signOut);
     } finally {
       await transport.terminateSession().finally(() => client.close());
     }
@@ -78,7 +80,7 @@ describe('external IdP OAuth over HTTP', () => {
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: listProjects,
+        params: listDatasources,
       }),
     });
     expect(response.status).toBe(401);
@@ -87,7 +89,7 @@ describe('external IdP OAuth over HTTP', () => {
     // The OAuth challenge can look up server info without signing in.
     for (const api of getRestApiMocks()) {
       expect(api.signIn).not.toHaveBeenCalled();
-      expect(api.projectsMethods.queryProjects).not.toHaveBeenCalled();
+      expect(api.datasourcesMethods.listDatasources).not.toHaveBeenCalled();
     }
   });
 });

@@ -2,7 +2,6 @@ import { Ok } from 'ts-results-es';
 
 import { testProductVersion } from '../../src/testShared.js';
 import { mockDatasources } from '../../src/tools/web/datasources/mockDatasources.js';
-import { mockProject } from '../../src/tools/web/projects/mockProject.js';
 
 const createMockRestApi = () =>
   ({
@@ -23,12 +22,6 @@ const createMockRestApi = () =>
           },
         }),
       ),
-    },
-    projectsMethods: {
-      queryProjects: vi.fn().mockResolvedValue({
-        pagination: { pageNumber: 1, pageSize: 1, totalAvailable: 1 },
-        projects: [mockProject],
-      }),
     },
     datasourcesMethods: {
       listDatasources: vi.fn().mockResolvedValue(mockDatasources),
