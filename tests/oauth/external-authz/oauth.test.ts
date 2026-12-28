@@ -9,7 +9,7 @@ import { startExpressServer } from '../../../src/server/express.js';
 import { mockProject, mockProject2 } from '../../../src/tools/web/projects/mockProject.js';
 import { WebTool } from '../../../src/tools/web/tool.js';
 import { Deferred } from '../embedded-authz/deferred.js';
-import { MockRestApi, restApiConstructor } from '../mockRestApi.js';
+import { createMockRestApi, type MockRestApi, restApiConstructor } from '../mockRestApi.js';
 import { sign } from './mockIdp.js';
 
 const clients: Array<{ client: Client; transport: StreamableHTTPClientTransport }> = [];
@@ -78,7 +78,7 @@ async function connect(user: string): Promise<{
 }
 
 function nextRestApi(): MockRestApi {
-  const restApi = new MockRestApi();
+  const restApi = createMockRestApi();
   restApiConstructor.mockImplementationOnce(function () {
     return restApi;
   });
