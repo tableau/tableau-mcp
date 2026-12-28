@@ -9,6 +9,7 @@ export const testEnv = {
   OAUTH_ISSUER: issuer,
   OAUTH_RESOURCE_URI: resource,
   OAUTH_EXTERNAL_DISCOVERY: 'true',
+  OAUTH_EXTERNAL_USERNAME_CLAIM_NAME: 'sub',
   OAUTH_EMBEDDED_AUTHZ_SERVER: 'false',
 
   // Limit registration to the tool under test and skip site settings lookups.
