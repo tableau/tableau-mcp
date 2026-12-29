@@ -732,7 +732,7 @@ const envVars = {
     type: 'number',
     title: 'Tableau Knowledge tool list cache time in seconds',
     description:
-      'How long a Tableau Knowledge tool list is reused for the same user before it is fetched again. Default 60, 0 to fetch it on every request, at most 3600. If a fetch fails, the last list fetched is used.',
+      'How long a Tableau Knowledge tool list is reused for the same user before it is fetched again. Default 60, 0 to fetch it on every request, at most 3600.',
     required: false,
     sensitive: false,
   },

@@ -648,8 +648,8 @@ Controls the read-only Tableau Prep flow tools. They are enabled by default.
 
 Controls the content-**mutating** Tableau Prep flow tools. They are enabled by default. A confirmed
 run consumes Tableau Prep Conductor capacity and can overwrite flow outputs. Each tool previews the
-change first and returns a short-lived token bound to this change. The tool makes the change only
-when it's called again with that token, after the user approves the preview.
+change first and returns a short-lived token bound to this change. The tool makes the change only when it's
+called again with that token, after the user approves the preview.
 
 - Default: unset, which enables the mutating flow tools
 - Set to `true` to enable them explicitly. Any other value is treated as unset
@@ -782,15 +782,15 @@ including unset, leaves them unregistered.
 
 Allows the `embedPublishedDataSourceCredentials` parameter of
 [`publish-workbook`](../../web-tools/workbooks/publish-workbook.md#embedpublisheddatasourcecredentials).
-With that parameter set to `true`, viewers of the published workbook query its published data
-sources with the publishing user's permissions.
+With that parameter set to `true`, viewers of the published workbook query its published data sources with the
+publishing user's permissions.
 
 - Default: `false`
 - Two settings must both be exactly `true` for a site to use the parameter:
   - this environment variable, set by the MCP server operator;
   - the same key in the site's MCP settings, set by a site administrator.
-- Unlike other variables that a site can override, the site setting cannot enable the parameter when
-  this variable is not `true`, and a request override can never set it.
+- Unlike other variables that a site can override, the site setting cannot enable the parameter
+  when this variable is not `true`, and a request override can never set it.
 - If MCP site settings are disabled (`ENABLE_MCP_SITE_SETTINGS=false`), no site can opt in.
 - Site settings are cached, so turning the site setting off takes effect after
   [`MCP_SITE_SETTINGS_CHECK_INTERVAL_IN_MINUTES`](site-settings.md#mcp_site_settings_check_interval_in_minutes).
@@ -840,9 +840,10 @@ memory pressure to reduce REST traffic.
 
 ## `MUTATION_PREVIEW_TTL_MINUTES`
 
-TTL (in minutes) for the confirmation tokens minted by the preview phase of two-phase mutation tools
-(e.g. [`delete-content`](../../web-tools/content/delete-content.md)). A token must be supplied on
-the confirmed call before it expires, otherwise the caller must re-run the preview.
+TTL (in minutes) for the confirmation tokens minted by the preview phase of two-phase mutation
+tools (e.g. [`delete-content`](../../web-tools/content/delete-content.md)).
+A token must be supplied on the confirmed call before it expires, otherwise the caller must re-run
+the preview.
 
 - Default: `5`
 - Minimum: `1`
@@ -874,8 +875,8 @@ Shared secret used to sign the short-lived HITL confirmation tokens issued by `u
 `run-flow`, `run-flow-task` and `cancel-flow-run`. It also signs the approval tokens that the MCP
 Apps confirm panels (`delete-content`, `update-cloud-extract-refresh-task` with the `mcp-apps` flag
 on) pass to their app-only confirm tools. Approval tokens use a separately derived key, so a
-confirmation token cannot be used as an approval token or the other way round. The signing key is
-derived from the secret with HKDF-SHA256; the secret itself is never logged.
+confirmation token cannot be used as an approval token or the other way round. The signing key is derived from the secret with HKDF-SHA256; the secret itself is
+never logged.
 
 A signed token is bound to the site, the user, the tool, the target, the requested change and the
 target's state at preview time. Any replica configured with the same secret can verify it, so a
@@ -898,8 +899,8 @@ rejected.
 Tokens are short-lived and bound to the change, not strictly single-use across replicas. Each
 replica rejects a replay of a token it has already accepted. A replay on a different replica within
 the TTL is accepted only while the target is still in its previewed state. For `update-user` and
-`update-cloud-extract-refresh-task`, the first confirmation moves the target out of that state, so a
-replay is rejected. Where the change was identical, the replay re-applies it. For an
+`update-cloud-extract-refresh-task`, the first confirmation moves the target out of that state, so
+a replay is rejected. Where the change was identical, the replay re-applies it. For an
 extract-refresh-task delete or a flow-run cancel, a replay reaches a target that has already been
 deleted or cancelled.
 

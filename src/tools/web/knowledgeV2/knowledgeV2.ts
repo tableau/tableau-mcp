@@ -6,7 +6,11 @@ import {
 import { Ok, Result } from 'ts-results-es';
 
 import { getConfig } from '../../../config.js';
-import { McpToolError } from '../../../errors/mcpToolError.js';
+import { FeatureDisabledError, McpToolError } from '../../../errors/mcpToolError.js';
+import {
+  isKnowledgeToolsEnabled,
+  isKnowledgeWriteToolsEnabled,
+} from '../../../features/knowledgeTools.js';
 import { log } from '../../../logging/logger.js';
 import { useRestApi } from '../../../restApiInstance.js';
 import type {
@@ -38,7 +42,8 @@ export const REPLACED_KNOWLEDGE_V1_TOOLS: ReadonlySet<string> = new Set(
   Object.values(OFFERED_KNOWLEDGE_TOOLS).map(({ group }) => group),
 );
 
-const MANIFEST_TIMEOUT_MS = 2000;
+// Covers a PAT sign-in as well as the manifest request.
+const MANIFEST_ATTEMPT_TIMEOUT_MS = 1500;
 const MANIFEST_ATTEMPTS = 3;
 
 const warnedUnsupportedToolNames = new Set<string>();
@@ -92,14 +97,12 @@ function fetchManifest(
   server: WebMcpServer,
   authInfo: TableauAuthInfo | undefined,
 ): Promise<KnowledgeToolManifest> {
-  // One budget for all attempts: registration runs on every HTTP request, so a slow TK must not stack timeouts.
-  const signal = AbortSignal.timeout(MANIFEST_TIMEOUT_MS);
   return retry(
     () =>
       useRestApi({
         config: getConfig(),
         server,
-        signal,
+        signal: AbortSignal.timeout(MANIFEST_ATTEMPT_TIMEOUT_MS),
         tableauAuthInfo: authInfo,
         setSiteLuid: () => {},
         setUserLuid: () => {},
@@ -109,7 +112,7 @@ function fetchManifest(
       }),
     {
       maxRetries: MANIFEST_ATTEMPTS - 1,
-      retryIf: (error) => !signal.aborted && isRetryable(error),
+      retryIf: isRetryable,
     },
   );
 }
@@ -150,6 +153,11 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+async function areKnowledgeWriteToolsEnabled(): Promise<boolean> {
+  const config = getConfig();
+  return (await isKnowledgeToolsEnabled(config)) && (await isKnowledgeWriteToolsEnabled(config));
+}
+
 function createKnowledgeTool(
   server: WebMcpServer,
   spec: KnowledgeTool & { name: KnowledgeToolName },
@@ -167,7 +175,12 @@ function createKnowledgeTool(
       tool.logAndExecute({
         extra,
         args,
-        callback: () => callKnowledgeTool(extra, spec.name, args, tool.requiredApiScopes),
+        callback: async () => {
+          if (isWrite && !(await areKnowledgeWriteToolsEnabled())) {
+            return new FeatureDisabledError('Knowledge write tools are disabled.').toErr();
+          }
+          return callKnowledgeTool(extra, spec.name, args, tool.requiredApiScopes);
+        },
         constrainSuccessResult: (result) => ({ type: 'success', result }),
         getSuccessResult: (result) => ({
           content: [{ type: 'text', text: JSON.stringify(result) }],

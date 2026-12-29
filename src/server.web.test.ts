@@ -1473,6 +1473,46 @@ describe('server', () => {
     expect(registered).not.toContain('query-knowledge-context');
   });
 
+  it('on combined-lean with a failed manifest, loads only the v1 Knowledge tools the lists allow in full', async () => {
+    vi.stubEnv('TOOL_PROFILE', 'combined-lean');
+    vi.stubEnv('KNOWLEDGE_TOOLS_V2_ENABLED', 'true');
+    vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+    vi.stubEnv('EXCLUDE_TOOLS', 'get_node');
+    knowledgeV2Mocks.getKnowledgeV2Tools.mockRejectedValueOnce(new Error('TK is down'));
+    const server = getServer({ shared: true });
+    const knowledgeTools = (): Array<WebTool<any>> => [
+      getQueryKnowledgeContextTool(server),
+      getInspectKnowledgeContextTool(server),
+    ];
+    vi.spyOn(webToolFactories, 'map')
+      .mockReturnValueOnce(knowledgeTools())
+      .mockReturnValueOnce(knowledgeTools());
+
+    await server.registerTools();
+    await server.loadWebTools('knowledge');
+
+    const registered = vi.mocked(server.mcpServer.registerTool).mock.calls.map((call) => call[0]);
+    expect(registered).toContain('inspect-knowledge-context');
+    expect(registered).not.toContain('query-knowledge-context');
+  });
+
+  it('on combined-lean, survives a failed v2 startup registration and keeps the v1 Knowledge tools loadable', async () => {
+    vi.stubEnv('TOOL_PROFILE', 'combined-lean');
+    vi.stubEnv('KNOWLEDGE_TOOLS_V2_ENABLED', 'true');
+    vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+    const server = getServer({ shared: true });
+    vi.spyOn(server as any, '_collectToolsToRegister').mockRejectedValueOnce(
+      new Error('Tableau is unreachable'),
+    );
+    vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([getQueryKnowledgeContextTool(server)]);
+
+    await server.registerTools();
+    await server.loadWebTools('knowledge');
+
+    const registered = vi.mocked(server.mcpServer.registerTool).mock.calls.map((call) => call[0]);
+    expect(registered).toEqual(['load-web-tools', 'query-knowledge-context']);
+  });
+
   describe('combined-lean group loading', () => {
     const contentTool = (): WebTool<any> =>
       ({ ...createMockAdminTool(), name: 'delete-content' }) as WebTool<any>;

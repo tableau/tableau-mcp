@@ -262,7 +262,15 @@ export class WebMcpServer extends Server {
       }
       this._registerLoadWebToolsTool();
       if (await isKnowledgeToolsV2Enabled(config)) {
-        await this._registerKnowledgeV2ToolsEagerly(tableauAuthInfo, grantedScopes);
+        try {
+          await this._registerKnowledgeV2ToolsEagerly(tableauAuthInfo, grantedScopes);
+        } catch (error) {
+          log({
+            message: `[swallowed] knowledge v2 startup registration failed, the v1 Knowledge tools stay loadable: ${getExceptionMessage(error)}`,
+            level: 'warning',
+            logger: 'knowledge-v2',
+          });
+        }
       }
     } else {
       const collected = await this._collectToolsToRegister(

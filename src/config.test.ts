@@ -421,6 +421,22 @@ describe('Config', () => {
   );
 
   it.each([
+    { value: undefined, expected: 60 },
+    { value: '0', expected: 0 },
+    { value: '3600', expected: 3600 },
+    { value: '3601', expected: 60 },
+    { value: '-1', expected: 60 },
+    { value: 'abc', expected: 60 },
+  ])(
+    'reads KNOWLEDGE_TOOLS_V2_MANIFEST_CACHE_TTL_SECONDS=$value as $expected',
+    ({ value, expected }) => {
+      vi.stubEnv('KNOWLEDGE_TOOLS_V2_MANIFEST_CACHE_TTL_SECONDS', value);
+
+      expect(new Config().knowledgeToolsV2ManifestCacheTtlSeconds).toBe(expected);
+    },
+  );
+
+  it.each([
     { value: undefined, expected: undefined },
     { value: '', expected: undefined },
     { value: 'yes', expected: undefined },

@@ -1,5 +1,5 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
-import { AxiosError, AxiosHeaders, AxiosResponse } from 'axios';
+import { AxiosError, AxiosHeaders, AxiosResponse, CanceledError } from 'axios';
 
 import type { KnowledgeTool } from '../../../sdks/tableau/apis/knowledgeApi.js';
 import { WebMcpServer } from '../../../server.web.js';
@@ -91,6 +91,10 @@ function createHttpError(status: number, data: unknown = {}): AxiosError {
     config: { headers: new AxiosHeaders() },
   } as AxiosResponse);
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 beforeEach(async () => {
   vi.resetModules();
@@ -203,7 +207,20 @@ describe('getKnowledgeV2Tools', () => {
     expect(warned).toEqual([expect.stringContaining('not_offered')]);
   });
 
-  it('tries the manifest 3 times on timeouts or 5xx, then fails', async () => {
+  it('retries an attempt that times out', async () => {
+    mocks.useRestApi.mockImplementationOnce(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(new CanceledError())),
+        ),
+    );
+
+    const tools = await getTools();
+
+    expect(tools.map((tool) => tool.name)).toEqual(['get_node', 'create_semantic_statements']);
+  });
+
+  it('tries the manifest 3 times on a network error, then fails', async () => {
     mocks.listTools.mockRejectedValue(createNetworkError());
 
     await expect(getTools()).rejects.toThrow('timeout');
@@ -245,7 +262,6 @@ describe('the manifest cache', () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    vi.unstubAllEnvs();
   });
 
   it('reuses the manifest for the same user within the TTL', async () => {
@@ -319,7 +335,23 @@ describe('a built knowledge tool', () => {
     expect(result.structuredContent).toEqual({ name: 'Revenue' });
   });
 
+  it('refuses a write call when the Knowledge write tools were turned off after registration', async () => {
+    mocks.listTools.mockResolvedValueOnce({
+      tools: [createTool('create_semantic_statements', false)],
+      instructions: '',
+    });
+    const [tool] = await getTools();
+    vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'false');
+
+    const result = await callTool(tool, { node_id: 'n1' });
+
+    expect(result.isError).toBe(true);
+    expect(mocks.callTool).not.toHaveBeenCalled();
+  });
+
   it('forwards a write call to TK with the manage group API scopes', async () => {
+    vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
+    vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
     mocks.listTools.mockResolvedValueOnce({
       tools: [createTool('create_semantic_statements', false)],
       instructions: '',
