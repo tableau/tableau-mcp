@@ -880,9 +880,22 @@ describe('deleteContentTool', () => {
     // The task branch has no single-get endpoint, so it list-and-finds. A taskId absent from the
     // list must 404 WITHOUT the guard minting a confirmationToken — symmetric with the
     // workbook/datasource branches whose resolveTarget reads 404 before any evidence is established.
-    // Pre-fix, the branch went straight to guardMutation and returned a preview WITH a token for a
-    // nonexistent task; these tests pin the no-token behavior.
+    // Since W-25330959 the list-and-find runs inside the guard's resolveTarget (after assertAdmin),
+    // so the rejection is ALSO audited: exactly one DENIED 'target-not-found' row.
     describe('DEFECT-1: nonexistent task', () => {
+      function expectSingleNotFoundAudit(phase: 'preview' | 'confirm'): void {
+        const records = getAuditRecords();
+        expect(records).toHaveLength(1);
+        expect(records[0]).toMatchObject({
+          tool: 'delete-content',
+          action: 'delete',
+          phase,
+          result: 'denied',
+          denyReason: 'target-not-found',
+          target: { id: validTaskId, kind: 'extract-refresh-task' },
+        });
+      }
+
       it('preview returns not-found and mints NO confirmation token', async () => {
         // Task is genuinely absent from this site (list does not contain validTaskId).
         mocks.mockListExtractRefreshTasks.mockResolvedValue([{ id: 'some-other-task-id' }]);
@@ -903,10 +916,9 @@ describe('deleteContentTool', () => {
         expect(text).not.toContain('Preview —');
         expect(text).not.toMatch(/confirmationToken/i);
 
-        // (c) No delete call, and — because the branch returns before guardMutation — NO audit
-        // record at all was emitted (in particular no 'allowed' for a minted token).
+        // (c) No delete call, and a single DENIED record (never an 'allowed' for a minted token).
         expect(mocks.mockDeleteExtractRefreshTask).not.toHaveBeenCalled();
-        expect(getAuditRecords()).toHaveLength(0);
+        expectSingleNotFoundAudit('preview');
       });
 
       it('preview on an EMPTY task list returns not-found and no token', async () => {
@@ -920,24 +932,102 @@ describe('deleteContentTool', () => {
         expect(result.content[0].text).toContain('not found');
         expect(result.content[0].text).not.toMatch(/confirmationToken/i);
         expect(mocks.mockDeleteExtractRefreshTask).not.toHaveBeenCalled();
-        expect(getAuditRecords()).toHaveLength(0);
+        expectSingleNotFoundAudit('preview');
       });
 
-      it('confirm:true on a task absent from the list returns not-found and never deletes', async () => {
-        // A caller who forged/replayed a token against a task that no longer exists is 404'd before
-        // the guard runs, so nothing is deleted.
+      it('confirm:true on a task deleted since its preview returns not-found and never deletes', async () => {
+        // A genuine token from a real preview, then the task disappears before the confirm: the
+        // existence check rejects it before verify, so nothing is deleted.
+        const token = extractToken(
+          await previewAndGetText({
+            resourceType: 'extract-refresh-task',
+            resourceId: validTaskId,
+          }),
+        );
+        vi.mocked(logger.log).mockClear();
         mocks.mockListExtractRefreshTasks.mockResolvedValue([]);
         const result = await getToolResult({
           resourceType: 'extract-refresh-task',
           resourceId: validTaskId,
           confirm: true,
-          confirmationToken: 'a1b2c3d4-e5f6-4789-9abc-ef1234567890',
+          confirmationToken: token,
         });
         expect(result.isError).toBe(true);
         invariant(result.content[0].type === 'text');
         expect(result.content[0].text).toContain('not found');
         expect(mocks.mockDeleteExtractRefreshTask).not.toHaveBeenCalled();
-        expect(getAuditRecords()).toHaveLength(0);
+        expectSingleNotFoundAudit('confirm');
+      });
+
+      it('a non-admin is denied as not-admin (audited) before the existence check can leak', async () => {
+        mocks.mockAssertAdmin.mockResolvedValue(new Err('User is not a site administrator'));
+        mocks.mockListExtractRefreshTasks.mockResolvedValue([]);
+        const result = await getToolResult({
+          resourceType: 'extract-refresh-task',
+          resourceId: validTaskId,
+        });
+        expect(result.isError).toBe(true);
+        invariant(result.content[0].type === 'text');
+        expect(result.content[0].text).toContain('site administrator');
+        expect(result.content[0].text).not.toContain('not found');
+        const records = getAuditRecords();
+        expect(records).toHaveLength(1);
+        expect(records[0]).toMatchObject({
+          result: 'denied',
+          denyReason: 'not-admin',
+          target: { id: validTaskId, kind: 'extract-refresh-task' },
+        });
+      });
+    });
+
+    // --- W-25330959: pre-guard rejections are audited ---
+    describe('task-delete rejections are audited (W-25330959)', () => {
+      it('a non-admin delete of an EXISTING task writes one not-admin DENIED row', async () => {
+        mocks.mockAssertAdmin.mockResolvedValue(new Err('User is not a site administrator'));
+        const result = await getToolResult({
+          resourceType: 'extract-refresh-task',
+          resourceId: validTaskId,
+          confirm: true,
+          confirmationToken: 'irrelevant',
+        });
+        expect(result.isError).toBe(true);
+        expect(mocks.mockDeleteExtractRefreshTask).not.toHaveBeenCalled();
+        const records = getAuditRecords();
+        expect(records).toHaveLength(1);
+        expect(records[0]).toMatchObject({
+          phase: 'confirm',
+          result: 'denied',
+          denyReason: 'not-admin',
+          target: { id: validTaskId, kind: 'extract-refresh-task' },
+        });
+      });
+
+      it('a non-admin whose task list read is refused still gets one not-admin DENIED row', async () => {
+        mocks.mockAssertAdmin.mockResolvedValue(new Err('User is not a site administrator'));
+        mocks.mockListExtractRefreshTasks.mockRejectedValue(new Error('403 Forbidden'));
+        const result = await getToolResult({
+          resourceType: 'extract-refresh-task',
+          resourceId: validTaskId,
+        });
+        expect(result.isError).toBe(true);
+        invariant(result.content[0].type === 'text');
+        expect(result.content[0].text).toContain('site administrator');
+        const records = getAuditRecords();
+        expect(records).toHaveLength(1);
+        expect(records[0]).toMatchObject({ result: 'denied', denyReason: 'not-admin' });
+      });
+
+      it('an admin whose task list read fails gets an error and one target-unresolved row', async () => {
+        mocks.mockListExtractRefreshTasks.mockRejectedValue(new Error('503 Service Unavailable'));
+        const result = await getToolResult({
+          resourceType: 'extract-refresh-task',
+          resourceId: validTaskId,
+        });
+        expect(result.isError).toBe(true);
+        expect(mocks.mockDeleteExtractRefreshTask).not.toHaveBeenCalled();
+        const records = getAuditRecords();
+        expect(records).toHaveLength(1);
+        expect(records[0]).toMatchObject({ result: 'denied', denyReason: 'target-unresolved' });
       });
     });
 
@@ -1284,6 +1374,149 @@ describe('deleteContentTool', () => {
         expect(result.content[0].text).toContain('Deleted workbook');
         expect(mocks.mockDeleteWorkbook).toHaveBeenCalled();
       });
+    });
+  });
+
+  // --- W-25330959: every exit before guardMutation still writes exactly ONE denied audit row ---
+  describe('pre-guard denials are audited (W-25330959)', () => {
+    const WB_LUID = '3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b';
+    const DS_LUID = '2d935df8-fe7e-4fd8-bb14-35eb4ba31d45';
+
+    function expectSingleDenied(expected: Record<string, unknown>): void {
+      const records = getAuditRecords();
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({
+        tool: 'delete-content',
+        action: 'delete',
+        result: 'denied',
+        ...expected,
+      });
+    }
+
+    it.each([
+      ['workbook', WB_LUID],
+      ['datasource', DS_LUID],
+      ['extract-refresh-task', validTaskId],
+    ] as const)(
+      'model-confirm block (%s, app-renderable) writes one model-confirm-closed row and no REST read',
+      async (resourceType, resourceId) => {
+        const result = await getToolResult({
+          resourceType,
+          resourceId,
+          confirm: true,
+          confirmationToken: resourceType === 'extract-refresh-task' ? 'v1.secret' : undefined,
+          mcpAppToolsRenderable: true,
+        });
+        expect(result.isError).toBe(true);
+        invariant(result.content[0].type === 'text');
+        expect(result.content[0].text).toContain('Mutation blocked');
+        expectSingleDenied({
+          phase: 'confirm',
+          denyReason: 'model-confirm-closed',
+          target: { id: resourceId, kind: resourceType },
+          confirmationEvidence: { kind: 'none' },
+        });
+        // Id-only target: the block costs no REST call and never reaches the admin gate.
+        expect(mocks.mockGetWorkbook).not.toHaveBeenCalled();
+        expect(mocks.mockQueryDatasource).not.toHaveBeenCalled();
+        expect(mocks.mockListExtractRefreshTasks).not.toHaveBeenCalled();
+        expect(mocks.mockAssertAdmin).not.toHaveBeenCalled();
+        // SECURITY: a caller-supplied token never enters the record.
+        expect(JSON.stringify(getAuditRecords())).not.toContain('v1.secret');
+      },
+    );
+
+    it('workbook access-checker denial writes one workbook-not-allowed row (preview)', async () => {
+      mocks.mockIsWorkbookAllowed.mockResolvedValue({ allowed: false, message: 'not allowed' });
+      const result = await getToolResult({ resourceType: 'workbook', resourceId: WB_LUID });
+      expect(result.isError).toBe(true);
+      expectSingleDenied({
+        phase: 'preview',
+        denyReason: 'workbook-not-allowed',
+        target: { id: WB_LUID, kind: 'workbook' },
+        confirmationEvidence: { kind: 'tag' },
+      });
+      expect(mocks.mockAssertAdmin).not.toHaveBeenCalled();
+    });
+
+    it('datasource access-checker denial writes one datasource-not-allowed row (confirm)', async () => {
+      mocks.mockIsDatasourceAllowed.mockResolvedValue({ allowed: false, message: 'not allowed' });
+      const result = await getToolResult({
+        resourceType: 'datasource',
+        resourceId: DS_LUID,
+        confirm: true,
+      });
+      expect(result.isError).toBe(true);
+      expect(mocks.mockDeleteDatasource).not.toHaveBeenCalled();
+      expectSingleDenied({
+        phase: 'confirm',
+        denyReason: 'datasource-not-allowed',
+        target: { id: DS_LUID, kind: 'datasource' },
+      });
+    });
+
+    it('an expired batch confirm writes one cleanup-batch-expired row', async () => {
+      const result = await getToolResult({
+        resourceType: 'workbook',
+        resourceId: WB_LUID,
+        confirm: true,
+        cleanupDate: '2026-08-25',
+      });
+      expect(result.isError).toBe(true);
+      expectSingleDenied({
+        phase: 'confirm',
+        denyReason: 'cleanup-batch-expired',
+        target: { id: WB_LUID, kind: 'workbook' },
+        confirmationEvidence: {
+          kind: 'tag',
+          detail: "pending-deletion tag 'pending-deletion-2026-08-25'",
+        },
+      });
+    });
+
+    it('a back-dated preview writes one cleanup-date-not-today row', async () => {
+      const result = await getToolResult({
+        resourceType: 'datasource',
+        resourceId: DS_LUID,
+        cleanupDate: '2026-09-20',
+      });
+      expect(result.isError).toBe(true);
+      expectSingleDenied({
+        phase: 'preview',
+        denyReason: 'cleanup-date-not-today',
+        target: { id: DS_LUID, kind: 'datasource' },
+      });
+    });
+
+    it('a non-LUID resourceId is audited with the unresolved placeholder, never the raw value', async () => {
+      mocks.mockIsWorkbookAllowed.mockResolvedValue({ allowed: false, message: 'not allowed' });
+      await getToolResult({ resourceType: 'workbook', resourceId: 'not-a-luid' });
+      expectSingleDenied({ target: { id: 'unresolved', kind: 'workbook' } });
+    });
+
+    it('happy paths still write exactly one row each (no duplication)', async () => {
+      await getToolResult({ resourceType: 'workbook', resourceId: WB_LUID });
+      expect(getAuditRecords().map((r) => r.result)).toEqual(['allowed']);
+
+      vi.mocked(logger.log).mockClear();
+      mocks.mockGetWorkbook.mockResolvedValue(mockTaggedWorkbook);
+      await getToolResult({ resourceType: 'workbook', resourceId: WB_LUID, confirm: true });
+      expect(getAuditRecords().map((r) => r.result)).toEqual(['completed']);
+
+      vi.mocked(logger.log).mockClear();
+      const token = extractToken(
+        await previewAndGetText({ resourceType: 'extract-refresh-task', resourceId: validTaskId }),
+      );
+      expect(getAuditRecords().map((r) => r.result)).toEqual(['allowed']);
+      vi.mocked(logger.log).mockClear();
+      await getToolResult({
+        resourceType: 'extract-refresh-task',
+        resourceId: validTaskId,
+        confirm: true,
+        confirmationToken: token,
+      });
+      expect(getAuditRecords().map((r) => r.result)).toEqual(['completed']);
+      expect(mocks.mockDeleteExtractRefreshTask).toHaveBeenCalledTimes(1);
     });
   });
 });

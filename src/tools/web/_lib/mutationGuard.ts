@@ -12,6 +12,10 @@
  *      forged confirmations exactly as #414's tag gate does.
  *   4. Emits a single authoritative AuditRecord (allowed OR denied) to the durable log sink.
  *
+ * A tool that rejects an attempt BEFORE calling the guard (MCP-Apps model-confirm block, bounded-
+ * context denial, argument rule) records it with `auditDeniedAttempt`, which writes the same single
+ * `denied` record through the same sink (W-25330959).
+ *
  * DURABILITY CONTRACT (AC-5, honest note): the authoritative audit records emitted below are
  * structured JSON written to the dedicated `audit` logger, which bypasses the LOG_LEVEL severity
  * filter (see AUDIT_LOGGER) so an operator cannot suppress them by raising LOG_LEVEL. DURABILITY
@@ -113,6 +117,21 @@ export function isDefiniteNotAppliedStatus(httpStatus: number | undefined): bool
 }
 
 /**
+ * Thrown by a `resolveTarget()` that has PROVED the target does not exist on the site (e.g. the
+ * delete-content task branch's list-and-find, which has no single-get endpoint). Opt-in: the guard
+ * audits it as DENIED with `denyReason: 'target-not-found'` and returns the wrapped `toolError` as a
+ * clean Err, so the caller-facing error (type, message, status) is exactly what the tool chose. On
+ * the not-admin path it is swallowed like any other resolve failure (placeholder target, 'not-admin').
+ * Every other resolveTarget() throw keeps its existing semantics.
+ */
+export class MutationTargetNotFoundError extends Error {
+  constructor(readonly toolError: McpToolError) {
+    super(toolError.message);
+    this.name = 'MutationTargetNotFoundError';
+  }
+}
+
+/**
  * Routes a mutation through the common safety layer. Emits exactly one audit record (allowed or
  * denied) and returns Ok(GuardOutcome) only when the mutation is permitted to proceed.
  *
@@ -173,21 +192,11 @@ export async function guardMutation<TTarget>({
   precondition?: (target: MutationTarget) => Promise<Result<void, McpToolError>>;
 }): Promise<Result<GuardOutcome, McpToolError>> {
   // (2) Build the actor identity up front so a denied attempt is still attributable in the audit.
-  const actor: MutationActor = {
-    username: extra.tableauAuthInfo?.username,
-    userLuid: extra.getUserLuid(),
-    siteLuid: extra.getSiteLuid(),
-    siteName: extra.getSiteName(),
-  };
+  const actor = buildActor(extra);
   const evidenceDescriptor = evidence.describeEvidence();
 
-  // Placeholder target for DENIED records written before (or instead of) a resolved target. Its id is
-  // the caller's LUID hint when it is one (only a validated id ever enters the record, never a token
-  // or other caller value), else the fixed 'unresolved' placeholder.
-  const unresolvedTarget: MutationTarget = {
-    id: targetIdHint !== undefined && LUID_PATTERN.test(targetIdHint) ? targetIdHint : 'unresolved',
-    kind: fallbackTargetKind ?? targetKindHint(tool),
-  };
+  // Placeholder target for DENIED records written before (or instead of) a resolved target.
+  const unresolvedTarget = buildUnresolvedTarget({ tool, targetIdHint, fallbackTargetKind });
 
   // (1) Uniform admin gate. On failure emit a DENIED audit before returning so even rejected
   // privilege escalations are recorded — but resolve the target first so the record names it.
@@ -256,6 +265,7 @@ export async function guardMutation<TTarget>({
     target = await resolveTarget();
   } catch (e) {
     const preStateForbidden = e instanceof ConfirmationPreStateForbiddenError;
+    const targetNotFound = e instanceof MutationTargetNotFoundError;
     emitAuditRecord({
       actor,
       tool,
@@ -265,10 +275,19 @@ export async function guardMutation<TTarget>({
       confirmationEvidence: evidenceDescriptor,
       result: 'denied',
       // A fixed reason (the error type for typed errors), never the error message, token or params.
-      denyReason: e instanceof McpToolError ? e.type : 'target-unresolved',
+      denyReason: targetNotFound
+        ? 'target-not-found'
+        : e instanceof McpToolError
+          ? e.type
+          : 'target-unresolved',
     });
     if (preStateForbidden) {
       return e.toErr();
+    }
+    // Opt-in: a resolveTarget() that proved the target absent hands back the tool's own error, which
+    // is returned unchanged as a clean tool error (no other throw is converted).
+    if (targetNotFound) {
+      return e.toolError.toErr();
     }
     throw e;
   }
@@ -409,6 +428,86 @@ export async function guardMutation<TTarget>({
   };
 
   return new Ok({ actor, target, recordOutcome });
+}
+
+/**
+ * Audits a mutation attempt a tool rejects BEFORE it reaches `guardMutation` (W-25330959) — e.g. the
+ * MCP-Apps model-confirm block, a bounded-context access-checker denial, or an argument rule that
+ * refuses the request before any target read. Without this, such an exit writes no audit row at all.
+ *
+ * Emits exactly ONE `denied` record through the same validated sink as the guard, with the same actor
+ * identity and placeholder-target rules: pass a resolved `target` when the caller already has one, or
+ * a `targetIdHint` (only a LUID-shaped value enters the record, else 'unresolved'). `denyReason` is a
+ * fixed kebab-case reason (typically the returned error's `type`) — NEVER an error message, token or
+ * other caller-supplied value. The caller still returns its own error; this only records the attempt.
+ *
+ * Under PAT auth the site/user LUIDs are set when `useRestApi` signs in, so a rejection that happens
+ * before `useRestApi` (cleanupDate / batch-expiry checks) may carry an empty `siteLuid`/`userLuid`;
+ * under OAuth they come from the token and are always present.
+ */
+export function auditDeniedAttempt({
+  extra,
+  tool,
+  action,
+  phase,
+  denyReason,
+  target,
+  targetIdHint,
+  fallbackTargetKind,
+  evidence,
+}: {
+  extra: TableauWebRequestHandlerExtra;
+  tool: WebToolName;
+  action: 'delete' | 'update';
+  phase: 'preview' | 'confirm';
+  denyReason: string;
+  target?: MutationTarget;
+  targetIdHint?: string;
+  fallbackTargetKind?: MutationTarget['kind'];
+  // The evidence the attempt would have been gated on, for the record's descriptor. Omitted ⇒ 'none'.
+  evidence?: Pick<EvidenceStrategy<unknown>, 'describeEvidence'>;
+}): void {
+  emitAuditRecord({
+    actor: buildActor(extra),
+    tool,
+    action,
+    phase,
+    // `target.state` (if any) is stripped by the schema parse in emitAuditRecord, as for the guard.
+    target: target ?? buildUnresolvedTarget({ tool, targetIdHint, fallbackTargetKind }),
+    confirmationEvidence: evidence?.describeEvidence() ?? { kind: 'none' },
+    result: 'denied',
+    denyReason,
+  });
+}
+
+/** Identity of the requesting principal, as recorded on every audit record. */
+function buildActor(extra: TableauWebRequestHandlerExtra): MutationActor {
+  return {
+    username: extra.tableauAuthInfo?.username,
+    userLuid: extra.getUserLuid(),
+    siteLuid: extra.getSiteLuid(),
+    siteName: extra.getSiteName(),
+  };
+}
+
+/**
+ * Placeholder target for DENIED records written before (or instead of) a resolved target. Its id is
+ * the caller's LUID hint when it is one (only a validated id ever enters the record, never a token
+ * or other caller value), else the fixed 'unresolved' placeholder.
+ */
+function buildUnresolvedTarget({
+  tool,
+  targetIdHint,
+  fallbackTargetKind,
+}: {
+  tool: WebToolName;
+  targetIdHint?: string;
+  fallbackTargetKind?: MutationTarget['kind'];
+}): MutationTarget {
+  return {
+    id: targetIdHint !== undefined && LUID_PATTERN.test(targetIdHint) ? targetIdHint : 'unresolved',
+    kind: fallbackTargetKind ?? targetKindHint(tool),
+  };
 }
 
 /**

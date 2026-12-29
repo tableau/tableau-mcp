@@ -32,7 +32,7 @@ This tool talks to the **Tableau REST API** (Tableau Cloud or Server) for the re
   - `GET /api/{version}/sites/{siteId}/datasources/{datasourceId}` — read a data source. Issued against the Tableau REST API; requires the `tableau:content:read` OAuth scope. [Query Data Source](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_data_sources.htm#query_data_source)
 - **Warn about downstream dependents** (`datasource` preview only). Best-effort lineage lookup for workbooks and flows that depend on the data source; degrades to a neutral note and never fails the preview when the Metadata API is disabled or errors.
   - `POST /api/metadata/graphql` — query the data source's downstream lineage. Issued against the Metadata API (GraphQL); requires the `tableau:content:read` OAuth scope. Skipped when [`DISABLE_METADATA_API_REQUESTS`](../../configuration/mcp-config/env-vars.md#disable_metadata_api_requests) is set. [Metadata API](https://help.tableau.com/current/api/metadata_api/en-us/index.html)
-- **Verify the task exists** (`extract-refresh-task`, both phases). Lists the site's extract refresh tasks to confirm the id (there is no single-get endpoint) and to enrich the audit record with the underlying content's name, project, and owner; an unknown id returns a not-found error and no confirmation token is minted.
+- **Verify the task exists** (`extract-refresh-task`, both phases). After the admin check, lists the site's extract refresh tasks to confirm the id (there is no single-get endpoint) and to enrich the audit record with the underlying content's name, project, and owner; an unknown id returns a not-found error, is audited as denied (`target-not-found`), and no confirmation token is minted.
   - `GET /api/{version}/sites/{siteId}/tasks/extractRefreshes` — list extract refresh tasks. Issued against the Tableau REST API; requires the `tableau:tasks:read` OAuth scope. [List Extract Refresh Tasks](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_jobs_tasks_and_schedules.htm#list_extract_refresh_tasks)
 - **Delete the resource** (confirm only). Issues the delete for the selected resource type after the mutation guard has verified the prior-preview evidence.
   - `DELETE /api/{version}/sites/{siteId}/workbooks/{workbookId}` — delete a workbook. Issued against the Tableau REST API; requires the `tableau:workbooks:delete` OAuth scope. [Delete Workbook](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_workbooks_and_views.htm#delete_workbook)
@@ -269,11 +269,33 @@ in-app confirm panel's **Cancel** does this automatically.
 ## Audit records and durability
 
 Every mutation attempt — allowed, denied, completed, or failed — emits a single authoritative,
-a dedicated `audit` logger. That logger bypasses the `LOG_LEVEL` severity filter, so an operator
-cannot suppress security-audit records by raising `LOG_LEVEL`. For an extract-refresh-task target,
-the record's `name`/`project`/`owner` derive best-effort from the task's underlying data source or
-workbook (the task itself has no such fields); if that lookup fails the record still carries the task
-id.
+structured-JSON `mutation-audit` record on a dedicated `audit` logger. That logger bypasses the
+`LOG_LEVEL` severity filter, so an operator cannot suppress security-audit records by raising
+`LOG_LEVEL`. For an extract-refresh-task target, the record's `name`/`project`/`owner` derive
+best-effort from the task's underlying data source or workbook (the task itself has no such fields);
+if that lookup fails the record still carries the task id.
+
+This includes attempts rejected before any target is read: each writes exactly one record with
+`result: "denied"` and a fixed `denyReason` (never an error message or token). A denied record
+written before the target is resolved carries an id-only target (the requested LUID, or
+`unresolved`). Deny reasons for this tool:
+
+| `denyReason` | When |
+| --- | --- |
+| `not-admin` | The caller is not a site administrator. |
+| `model-confirm-closed` | `confirm: true` from a client that can render the approval panel (model-driven confirm is closed; the delete needs the human gesture). |
+| `workbook-not-allowed` / `datasource-not-allowed` | The target is outside the server's bounded context ([tool scoping](../../configuration/mcp-config/tool-scoping.md)). |
+| `cleanup-date-not-today` | A preview named a `cleanupDate` other than today (UTC). |
+| `cleanup-batch-expired` | A confirm named a batch older than `PENDING_DELETION_MAX_AGE_DAYS`. |
+| `target-not-found` | The extract refresh task is not in the site's task list. |
+| `target-unresolved` | The target could not be read (for example a 5xx); the error is returned unchanged. |
+| `preview-not-run` | A confirm without valid prior-preview evidence (missing or invalid token, absent batch tag). |
+| `content-not-stale` / `staleness-unverified` | The workbook or data source is no longer stale, or staleness could not be verified. |
+
+`result` stays one of `allowed`, `denied`, `completed`, `failed` and `schemaVersion` stays `2`;
+`denyReason` is a free string, so consumers should accept values not listed here. Under PAT
+authentication the `cleanup-date-not-today` and `cleanup-batch-expired` records are written before
+sign-in, so their `actor.siteLuid`/`actor.userLuid` can be empty; under OAuth they are always set.
 
 **Durability is the deployment's responsibility.** The server only emits these records to its log
 stream (stderr/stdout/file). To retain them, operators must ship that audit-logger stream to a

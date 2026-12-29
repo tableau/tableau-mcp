@@ -33,6 +33,28 @@ describe('auditRecordSchema', () => {
     expect(auditRecordSchema.safeParse(denied).success).toBe(true);
   });
 
+  // W-25330959: pre-guard denials reuse result 'denied' with new free-string reasons — no enum
+  // widening and no schemaVersion bump.
+  it.each([
+    'model-confirm-closed',
+    'target-not-found',
+    'workbook-not-allowed',
+    'datasource-not-allowed',
+    'cleanup-batch-expired',
+    'cleanup-date-not-today',
+  ])('accepts the pre-guard denyReason %s at schemaVersion 2', (denyReason) => {
+    const denied = {
+      ...validRecord,
+      result: 'denied' as const,
+      denyReason,
+      // A pre-useRestApi rejection under PAT auth may not know the site LUID yet.
+      actor: { siteLuid: '', siteName: 'tc25' },
+      target: { id: 'unresolved', kind: 'workbook' as const },
+      confirmationEvidence: { kind: 'none' as const },
+    };
+    expect(auditRecordSchema.safeParse(denied).success).toBe(true);
+  });
+
   it('accepts a minimal actor/target (only required fields)', () => {
     const minimal = {
       ...validRecord,

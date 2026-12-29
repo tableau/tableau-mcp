@@ -1000,6 +1000,36 @@ describe('updateCloudExtractRefreshTaskTool', () => {
       expect(result.content[0].text).toContain('confirm-update-cloud-extract-refresh-task');
       expect(mocks.mockUpdateCloudExtractRefreshTask).not.toHaveBeenCalled();
     });
+
+    // W-25330959: the block exits before guardMutation, so it writes its own single DENIED row.
+    it('audits the blocked model confirm as one model-confirm-closed DENIED row (no REST read)', async () => {
+      const result = await getToolResult({
+        taskId: validTaskId,
+        schedule: validSchedule,
+        confirm: true,
+        confirmationToken: 'v1.caller-supplied-token',
+      });
+      expect(result.isError).toBe(true);
+      expect(getAuditRecord()).toMatchObject({
+        tool: 'update-cloud-extract-refresh-task',
+        action: 'update',
+        phase: 'confirm',
+        result: 'denied',
+        denyReason: 'model-confirm-closed',
+        target: { id: validTaskId, kind: 'extract-refresh-task' },
+        confirmationEvidence: { kind: 'none' },
+      });
+      // Id-only target: no task list / content lookup, and the admin gate is never reached.
+      expect(mocks.mockListExtractRefreshTasks).not.toHaveBeenCalled();
+      expect(mocks.mockAssertAdmin).not.toHaveBeenCalled();
+      // SECURITY: the caller-supplied token never enters the record.
+      expect(JSON.stringify(getAuditRecords())).not.toContain('caller-supplied-token');
+    });
+
+    it('a flag-ON preview still writes exactly one allowed row (no duplication)', async () => {
+      await getToolResult({ taskId: validTaskId, schedule: validSchedule });
+      expect(getAuditRecord()).toMatchObject({ phase: 'preview', result: 'allowed' });
+    });
   });
 });
 

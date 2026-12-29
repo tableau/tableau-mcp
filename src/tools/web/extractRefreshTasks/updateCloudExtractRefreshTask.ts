@@ -21,7 +21,7 @@ import { getAppConfig } from '../../../web/apps/appConfig.js';
 import { appApprovalSuccessResult, attachAppApproval } from '../_lib/appApproval.js';
 import { getMutationPreviewTtlMs } from '../_lib/evidence.js';
 import { renderConfirmClosedMessage } from '../_lib/hitlText.js';
-import { guardMutation, MutationTarget } from '../_lib/mutationGuard.js';
+import { auditDeniedAttempt, guardMutation, MutationTarget } from '../_lib/mutationGuard.js';
 import { resolveExtractRefreshTaskTarget } from '../_lib/resolveExtractRefreshTaskTarget.js';
 import { SignedConfirmation } from '../_lib/signedConfirmation.js';
 import { AppToolResult, WebTool } from '../tool.js';
@@ -190,8 +190,19 @@ export const getUpdateCloudExtractRefreshTaskTool = async (
               // cannot self-confirm a schedule change by re-calling this tool — the only route to
               // applying the change is a human gesture in the confirm panel
               // (confirm-update-cloud-extract-refresh-task). Reject before any side effect. Flag OFF
-              // keeps the original nonce-gated confirm:true path intact.
+              // keeps the original nonce-gated confirm:true path intact. The block exits before
+              // guardMutation, so it writes its own DENIED audit row (id-only target, no REST call —
+              // W-25330959).
               if (args.confirm && mcpAppsEnabled) {
+                auditDeniedAttempt({
+                  extra,
+                  tool: 'update-cloud-extract-refresh-task',
+                  action: 'update',
+                  phase: 'confirm',
+                  denyReason: 'model-confirm-closed',
+                  targetIdHint: args.taskId,
+                  fallbackTargetKind: 'extract-refresh-task',
+                });
                 return new PreviewNotRunError(
                   renderConfirmClosedMessage({
                     actionPhrase: 'changing an extract refresh schedule',
