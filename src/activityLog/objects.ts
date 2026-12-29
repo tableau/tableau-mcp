@@ -112,6 +112,7 @@ export const activityLogObjectSources: Record<WebToolName, ObjectSource | null> 
   'tableau-agent-start-conversation': idIn('datasource', 'datasourceLuid'),
   // `conversationToken` is CABU's own opaque token, not a Tableau content LUID.
   'tableau-agent-ask': null,
+  'list-servers': null,
 };
 
 /**
