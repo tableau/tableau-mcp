@@ -25,6 +25,11 @@ import { Provider } from '../../../utils/provider.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
 import { TableauWebRequestHandlerExtra } from '../toolContext.js';
+import {
+  MAX_BUSINESS_PREFERENCES,
+  MAX_BUSINESS_PREFERENCES_LENGTH,
+  validateBusinessPreferences,
+} from './cabuBusinessPreferences.js';
 import { DEFAULT_LOCALIZATION, encodeConversationToken } from './cabuConversationToken.js';
 import { asTableauAgentError } from './cabuErrors.js';
 import {
@@ -41,6 +46,7 @@ const paramsSchema = {
   datasourceLuid: luidSchema.optional(),
   embeddedDatasourceName: z.string().trim().nonempty().optional(),
   workbookLuid: luidSchema.optional(),
+  businessPreferences: z.array(z.string()).optional(),
 };
 
 export const getCabuStartConversationTool = (
@@ -62,7 +68,7 @@ Tableau Agent is an agent that answers analytical questions about a data source,
 
 **The server keeps no state.** This tool returns an opaque \`conversationToken\`, the only link between turns: the MCP server stores nothing between calls. Pass it, unmodified, to the first \`tableau-agent-ask\` call. Each \`tableau-agent-ask\` call returns a new token; pass the one from the most recent call.
 
-**Follow-ups.** Once a conversation is open, send every follow-up question about that data source to \`tableau-agent-ask\`, even when the user doesn't name Tableau Agent again. Call this tool again only if the user asks to start over, or asks Tableau Agent about a different data source.
+**Follow-ups.** Once a conversation is open, send every follow-up question about that data source to \`tableau-agent-ask\`, even when the user doesn't name Tableau Agent again. Call this tool again only if the user asks to start over, asks Tableau Agent about a different data source, or changes or adds a business preference: a conversation keeps the preferences it started with, so start a new one with the updated \`businessPreferences\` list.
 
 **Finding the data source.** For a published data source, use \`search-content\` or \`list-datasources\` to find its LUID and pass it as \`datasourceLuid\`. For a workbook's data, call \`get-workbook\` and look at its \`upstreamDatasources\`: an entry with a \`publishedParent\` is built on that published data source, so pass the parent's LUID as \`datasourceLuid\` (and the workbook as \`workbookLuid\`); an entry with \`datasourceType: "embedded"\` and no \`publishedParent\` is embedded in the workbook, so pass its \`name\` as \`embeddedDatasourceName\` with the workbook's \`workbookLuid\`.
 
@@ -73,6 +79,7 @@ Tableau Agent is an agent that answers analytical questions about a data source,
 - \`datasourceLuid\`: The LUID of the published data source to ask Tableau Agent about.
 - \`embeddedDatasourceName\`: The exact name of a data source embedded in the workbook \`workbookLuid\`, as \`get-workbook\` lists it. Requires \`workbookLuid\`. Never pass an embedded data source's LUID as \`datasourceLuid\`.
 - \`workbookLuid\`: Required with \`embeddedDatasourceName\`: the workbook the data source is embedded in. Optional with \`datasourceLuid\`: the LUID of a published workbook that connects to this data source. With it, Tableau Agent sees sample values of the data source's fields, which helps it match names and other values in a question. Pass it when the user names a workbook, view, or dashboard built on this data source, or when you already know one. A view's LUID is not a workbook LUID: when the user names a view, pass the \`workbook.id\` that \`list-views\` or \`get-view\` returns for it. \`get-workbook\` lists a workbook's data sources: the one to use has this data source as its \`publishedParent\`. Without a workbook, Tableau Agent sees only the data source's fields.
+- \`businessPreferences\` (optional): Rules for how Tableau Agent should interpret questions about this data, one rule per entry, for example \`["When someone asks about \\"year\\", use the fiscal year, which starts on February 1.", "\\"Pipe\\" means open pipeline."]\`. Pass them when the user states such rules, or gives you a workbook's business preferences: Tableau Agent can't read the preferences saved in a workbook in this conversation. Don't pass the site's business preferences from Tableau Knowledge: Tableau Agent already applies them. They apply to every question in the conversation; to change them, start a new conversation. Each entry must be a single line. At most ${MAX_BUSINESS_PREFERENCES} entries and ${MAX_BUSINESS_PREFERENCES_LENGTH} characters in total.
 `,
     paramsSchema,
     annotations: {
@@ -83,12 +90,18 @@ Tableau Agent is an agent that answers analytical questions about a data source,
       openWorldHint: false,
     },
     callback: async (
-      { datasourceLuid, embeddedDatasourceName, workbookLuid },
+      { datasourceLuid, embeddedDatasourceName, workbookLuid, businessPreferences },
       extra,
     ): Promise<CallToolResult> => {
       return await cabuStartConversationTool.logAndExecute<{ conversationToken: string }>({
         extra,
-        args: { datasourceLuid, embeddedDatasourceName, workbookLuid },
+        // Log how many preferences, not their text.
+        args: {
+          datasourceLuid,
+          embeddedDatasourceName,
+          workbookLuid,
+          ...(businessPreferences && { businessPreferenceCount: businessPreferences.length }),
+        },
         callback: async () => {
           if (!datasourceLuid === !embeddedDatasourceName) {
             return new ArgsValidationError(
@@ -99,6 +112,10 @@ Tableau Agent is an agent that answers analytical questions about a data source,
             return new ArgsValidationError(
               'embeddedDatasourceName needs the workbookLuid of the workbook the data source is embedded in.',
             ).toErr();
+          }
+          const checkedPreferences = validateBusinessPreferences(businessPreferences);
+          if (checkedPreferences.isErr()) {
+            return checkedPreferences;
           }
 
           if (datasourceLuid) {
@@ -181,6 +198,7 @@ Tableau Agent is an agent that answers analytical questions about a data source,
                 // tableau-agent-ask re-checks the workbook and its connection on every turn.
                 ...(workbookLuid && { workbookLuid }),
                 ...(embeddedDatasourceName && { embeddedDatasource: true }),
+                ...(checkedPreferences.value && { businessPreferences: checkedPreferences.value }),
               });
 
               return new Ok({ conversationToken });

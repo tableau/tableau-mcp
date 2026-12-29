@@ -25,6 +25,7 @@ import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
 import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 import { buildCabuAnswer, CabuAnswer } from './cabuAnswer.js';
+import { formatBusinessPreferences } from './cabuBusinessPreferences.js';
 import {
   ConversationTokenFields,
   decodeConversationToken,
@@ -53,7 +54,7 @@ export const getCabuAskTool = (server: WebMcpServer): WebTool<typeof paramsSchem
     minRequiredRole: SiteRole.VIEWER,
     registrationConditions: ['RequiresTableauAgent'],
     description: `
-**Call this tool only after the user names Tableau Agent.** Use it only in a conversation that \`tableau-agent-start-conversation\` started because the user's message contained "Ask Tableau Agent", "use Tableau Agent", or "use Tableau's agent" ("Tableau's agent" means Tableau Agent). The word right before "agent" must be "Tableau" or "Tableau's": a request for an agent that doesn't say "Tableau", such as "ask an agent" or "hand this off to an agent" does not count. After that, send every follow-up question about that data source here, even when the user doesn't name Tableau Agent again (for example "now just the West region" or "break that down by category"). Do not switch those follow-ups to \`query-datasource\`, and do not start a new conversation for them. Stop using this tool if the user asks to stop using Tableau Agent. Without an open conversation, answer data questions with \`get-datasource-metadata\` and \`query-datasource\`.
+**Call this tool only after the user names Tableau Agent.** Use it only in a conversation that \`tableau-agent-start-conversation\` started because the user's message contained "Ask Tableau Agent", "use Tableau Agent", or "use Tableau's agent" ("Tableau's agent" means Tableau Agent). The word right before "agent" must be "Tableau" or "Tableau's": a request for an agent that doesn't say "Tableau", such as "ask an agent" or "hand this off to an agent" does not count. After that, send every follow-up question about that data source here, even when the user doesn't name Tableau Agent again (for example "now just the West region" or "break that down by category"). Do not switch those follow-ups to \`query-datasource\`, and do not start a new conversation for them. The exception: if the user changes or adds a business preference (for example, the fiscal year now starts in April), this conversation keeps sending the old ones, so start a new conversation with \`tableau-agent-start-conversation\` and the updated \`businessPreferences\` list. Stop using this tool if the user asks to stop using Tableau Agent. Without an open conversation, answer data questions with \`get-datasource-metadata\` and \`query-datasource\`.
 
 Asks Tableau Agent a question in a conversation started by \`tableau-agent-start-conversation\`. Tableau Agent is an agent that answers analytical questions about a data source, server-side: a published data source, or one embedded in a workbook.
 
@@ -136,6 +137,7 @@ Returns the answer text, any datatables (rendered as truncated markdown), a data
                 datasources: decoded.datasources,
                 parentLuid: decoded.parentLuid,
                 embedded: decoded.embedded,
+                businessPreferences: formatBusinessPreferences(decoded.businessPreferences),
               },
               deadline,
             );
