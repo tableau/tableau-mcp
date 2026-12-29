@@ -27,56 +27,61 @@ export class AuthenticationMethods extends Methods<typeof authenticationApis> {
    * @link https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_authentication.htm#sign_in
    */
   signIn = async (authConfig: AuthConfig): Promise<Credentials> => {
+    // A 307/308 would re-send the credentials in this body to whatever host the Location names.
+    const requestConfig = { maxRedirects: 0 };
     return (
-      await this._apiClient.signIn({
-        credentials: {
-          site: {
-            contentUrl: authConfig.siteName,
+      await this._apiClient.signIn(
+        {
+          credentials: {
+            site: {
+              contentUrl: authConfig.siteName,
+            },
+            ...(await (async () => {
+              switch (authConfig.type) {
+                case 'jwt':
+                  return { jwt: authConfig.jwt };
+                case 'pat':
+                  return {
+                    personalAccessTokenName: authConfig.patName,
+                    personalAccessTokenSecret: authConfig.patValue,
+                  };
+                case 'direct-trust':
+                  return {
+                    jwt: await getJwt({
+                      username: authConfig.username,
+                      config: {
+                        type: 'connected-app',
+                        clientId: authConfig.clientId,
+                        secretId: authConfig.secretId,
+                        secretValue: authConfig.secretValue,
+                      },
+                      scopes: authConfig.scopes,
+                      additionalPayload: authConfig.additionalPayload,
+                    }),
+                  };
+                case 'uat':
+                  return {
+                    isUat: true,
+                    jwt: await getJwt({
+                      username: authConfig.username,
+                      config: {
+                        type: 'uat',
+                        tenantId: authConfig.tenantId,
+                        issuer: authConfig.issuer,
+                        usernameClaimName: authConfig.usernameClaimName,
+                        privateKey: authConfig.privateKey,
+                        keyId: authConfig.keyId,
+                      },
+                      scopes: authConfig.scopes,
+                      additionalPayload: authConfig.additionalPayload,
+                    }),
+                  };
+              }
+            })()),
           },
-          ...(await (async () => {
-            switch (authConfig.type) {
-              case 'jwt':
-                return { jwt: authConfig.jwt };
-              case 'pat':
-                return {
-                  personalAccessTokenName: authConfig.patName,
-                  personalAccessTokenSecret: authConfig.patValue,
-                };
-              case 'direct-trust':
-                return {
-                  jwt: await getJwt({
-                    username: authConfig.username,
-                    config: {
-                      type: 'connected-app',
-                      clientId: authConfig.clientId,
-                      secretId: authConfig.secretId,
-                      secretValue: authConfig.secretValue,
-                    },
-                    scopes: authConfig.scopes,
-                    additionalPayload: authConfig.additionalPayload,
-                  }),
-                };
-              case 'uat':
-                return {
-                  isUat: true,
-                  jwt: await getJwt({
-                    username: authConfig.username,
-                    config: {
-                      type: 'uat',
-                      tenantId: authConfig.tenantId,
-                      issuer: authConfig.issuer,
-                      usernameClaimName: authConfig.usernameClaimName,
-                      privateKey: authConfig.privateKey,
-                      keyId: authConfig.keyId,
-                    },
-                    scopes: authConfig.scopes,
-                    additionalPayload: authConfig.additionalPayload,
-                  }),
-                };
-            }
-          })()),
         },
-      })
+        requestConfig,
+      )
     ).credentials;
   };
 }

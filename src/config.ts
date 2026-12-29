@@ -14,6 +14,7 @@ import {
 } from './features/types.js';
 import { log } from './logging/logger.js';
 import { isHttpsOrLoopbackUrl } from './server/oauth/loopbackHosts.js';
+import { loadServerList, normalizeServerUrl, ServerList } from './serverList.js';
 import {
   isSessionStoreProvider,
   providerConfigSchema as sessionStoreProviderConfigSchema,
@@ -44,6 +45,8 @@ export const PENDING_DELETION_MAX_AGE_DAYS_MAX = 90;
 export class Config extends BaseConfig {
   auth: AuthType;
   server: string;
+  // Allowlist of servers that may receive the user's external JWT. Null when SERVER_LIST_PATH is unset.
+  serverList: ServerList | null;
   sslKey: string;
   sslCert: string;
   httpHost: string;
@@ -128,6 +131,7 @@ export class Config extends BaseConfig {
     const {
       AUTH: auth,
       SERVER: server,
+      SERVER_LIST_PATH: serverListPath,
       SITE_NAME: siteName,
       TRANSPORT: transport,
       SSL_KEY: sslKey,
@@ -586,6 +590,7 @@ export class Config extends BaseConfig {
     }
 
     this.server = server;
+    this.serverList = getServerList({ config: this, serverListPath: serverListPath?.trim() });
 
     // Configure CSP domains with serverOrigin in defaults
     const serverOrigin = new URL(this.server).origin;
@@ -609,6 +614,42 @@ export class Config extends BaseConfig {
     this.uatKeyId = uatKeyId ?? '';
     this.jwtAdditionalPayload = jwtAdditionalPayload || '{}';
   }
+}
+
+/**
+ * External JWT OAuth (M1): TMCP forwards the user's IdP JWT to Tableau. validateOAuthExternal
+ * guarantees OAUTH_ISSUER is set and the embedded authz server is off whenever `oauth.external` is.
+ * `oauth.external` is an object or null, not a flag. AUTH tells the two external modes apart:
+ * "oauth" forwards the JWT, "direct-trust" is the legacy username-claim mapping.
+ */
+export function isExternalJwtAuth(config: Pick<Config, 'auth' | 'oauth'>): boolean {
+  return config.auth === 'oauth' && config.oauth.external !== null;
+}
+
+function getServerList({
+  config,
+  serverListPath,
+}: {
+  config: Pick<Config, 'auth' | 'oauth' | 'server'>;
+  serverListPath: string | undefined;
+}): ServerList | null {
+  if (!serverListPath) {
+    return null;
+  }
+
+  if (!isExternalJwtAuth(config)) {
+    throw new Error('SERVER_LIST_PATH requires AUTH="oauth" with OAUTH_EXTERNAL_DISCOVERY="true"');
+  }
+
+  const serverList = loadServerList(serverListPath);
+  const server = normalizeServerUrl(config.server);
+  if (!serverList.servers.some((entry) => entry.url === server)) {
+    throw new Error(
+      `SERVER (${server}) is not listed in SERVER_LIST_PATH (${serverListPath}). Add it to the file.`,
+    );
+  }
+
+  return serverList;
 }
 
 function parseOptionalBoolean(value: string | undefined): boolean | undefined {
