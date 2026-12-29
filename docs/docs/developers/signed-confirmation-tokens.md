@@ -249,6 +249,11 @@ When the client can render an MCP Apps confirm panel (`delete-content`,
 is applied only by an app-only confirm tool (`confirm-delete-content`,
 `confirm-update-cloud-extract-refresh-task`) that the panel invokes on a human click.
 
+On an MCP 2026-07-28 request, whether the client can render the panel comes from that request's own
+client capabilities. A client without the MCP Apps UI extension gets the text `confirmationToken`
+flow instead
+([per-request MCP Apps detection](./feature-flags.md#mcp-protocol-2026-per-request-mcp-apps-detection)).
+
 - The preview mints a token with the `app-approval` purpose. Because the preview and confirm tools
   have different names, both bind the **preview** tool's name as a fixed namespace.
 - The token is attached to the preview result under a `Symbol` key, which `JSON.stringify` drops, so

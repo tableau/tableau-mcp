@@ -29,7 +29,7 @@ import { WebMcpServer } from '../server.web.js';
 import { createSession, getSession, Session } from '../sessions.js';
 import { OAUTH_AUTH_CHALLENGE_GUIDANCE } from '../utils/authErrorMessage.js';
 import { latencyMiddleware } from './latencyMiddleware.js';
-import { ClientCapabilitiesWithUiExtension } from './mcpUiCapability.js';
+import { ClientCapabilitiesWithUiExtension, getRequestMcpAppsSupport } from './mcpUiCapability.js';
 import { handlePingRequest } from './middleware.js';
 import { getOAuthChallenge } from './oauth/authMiddleware.js';
 import { getTableauAuthInfo } from './oauth/getTableauAuthInfo.js';
@@ -118,6 +118,8 @@ export async function startExpressServer({
         capabilities: meta?.[CLIENT_CAPABILITIES_META_KEY] as
           ClientCapabilitiesWithUiExtension | undefined,
         clientId: authInfo?.clientId,
+        // MCP Apps support comes from this request's own envelope only (SEP-2575).
+        requestMcpAppsSupport: getRequestMcpAppsSupport(meta),
       });
       try {
         await server.registerTools(getTableauAuthInfo(authInfo), authInfo?.scopes);

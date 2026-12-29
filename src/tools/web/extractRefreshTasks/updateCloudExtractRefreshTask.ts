@@ -186,12 +186,18 @@ export const getUpdateCloudExtractRefreshTaskTool = async (
             ...extra,
             jwtScopes: updateCloudExtractRefreshTaskTool.requiredApiScopes,
             callback: async (restApi) => {
+              // Whether the confirm panel can render for this call. 2025 path: the global flag, as
+              // before. 2026-07-28 path: whether THIS request's client capabilities declare MCP Apps,
+              // so a client without UI gets the token flow instead of a closed confirm.
+              const appRenderable = extra.perRequestClientCapabilities
+                ? (extra.mcpAppToolsRenderable ?? false)
+                : mcpAppsEnabled;
               // Flag ON (MCP-Apps HITL): the model-driven confirm:true path is CLOSED so an agent
               // cannot self-confirm a schedule change by re-calling this tool — the only route to
               // applying the change is a human gesture in the confirm panel
               // (confirm-update-cloud-extract-refresh-task). Reject before any side effect. Flag OFF
               // keeps the original nonce-gated confirm:true path intact.
-              if (args.confirm && mcpAppsEnabled) {
+              if (args.confirm && appRenderable) {
                 return new PreviewNotRunError(
                   renderConfirmClosedMessage({
                     actionPhrase: 'changing an extract refresh schedule',
@@ -273,7 +279,7 @@ export const getUpdateCloudExtractRefreshTaskTool = async (
                 // guard above; the confirm tool re-resolves it the same way), so a schedule change
                 // between preview and the click rejects the approval. It reaches the iframe in
                 // `_meta` only — never the model-visible text (see appApproval.ts).
-                if (mcpAppsEnabled) {
+                if (appRenderable) {
                   const expiresAtMs = Date.now() + getMutationPreviewTtlMs();
                   return new Ok<AppToolResult<UpdateCloudExtractRefreshTaskConfirmPanel>>(
                     await attachAppApproval(

@@ -31,6 +31,13 @@ export type TableauWebToolContext = TableauToolContext<WebMcpServer> & {
    * degrades to a raw JSON blob (W-24212898). Absent/false ⇒ fall back to a readable text result.
    */
   mcpAppToolsRenderable?: boolean;
+  /**
+   * True when this call arrived on the 2026-07-28 per-request path, where `mcpAppToolsRenderable`
+   * also reflects whether THIS request's client capabilities declare the MCP Apps UI extension.
+   * Absent/false on the 2025 path. Lets a tool that still keys its 2025 behaviour on the global
+   * `mcp-apps` flag switch to the per-request signal on 2026 only.
+   */
+  perRequestClientCapabilities?: boolean;
 };
 
 // An extension of the request fields that includes the TableauWebToolContext

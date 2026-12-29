@@ -22,7 +22,10 @@ import {
   WebMcpServer,
   type WebToolRegistrationCallback,
 } from './server.web.js';
-import { ClientCapabilitiesWithUiExtension } from './server/mcpUiCapability.js';
+import {
+  ClientCapabilitiesWithUiExtension,
+  RequestMcpAppsSupport,
+} from './server/mcpUiCapability.js';
 import { TableauAuthInfo } from './server/oauth/schemas.js';
 import {
   getConditionApiScopesForTool,
@@ -162,6 +165,7 @@ describe('server', () => {
     capabilities?: ClientCapabilitiesWithUiExtension;
     clientId?: string;
     shared?: boolean;
+    requestMcpAppsSupport?: RequestMcpAppsSupport;
   }): WebMcpServer {
     const mcpServer = opts?.shared
       ? new McpServer(
@@ -177,6 +181,7 @@ describe('server', () => {
       mcpServer,
       capabilities: opts?.capabilities,
       clientId: opts?.clientId,
+      requestMcpAppsSupport: opts?.requestMcpAppsSupport,
     });
     server.mcpServer.registerTool = vi.fn();
     server.mcpServer.registerPrompt = vi.fn();
@@ -187,6 +192,7 @@ describe('server', () => {
     hideWhenUnsupported?: boolean;
     htmlPath?: string;
     name?: WebToolName;
+    appOnly?: boolean;
   }): WebTool<any> {
     return {
       name: opts?.name ?? ('mock-app-tool' as WebToolName),
@@ -210,6 +216,7 @@ describe('server', () => {
       registrationConditions: [],
       logAndExecute: vi.fn(),
       notifyInvocation: vi.fn(),
+      ...(opts?.appOnly ? { meta: { ui: { visibility: ['app'] } } } : {}),
       app: {
         name: 'test-app',
         resourceUri: 'tableau://app/test',
@@ -1364,6 +1371,191 @@ describe('server', () => {
       );
     },
   );
+
+  describe('per-request MCP Apps support (2026-07-28)', () => {
+    const legacy: RequestMcpAppsSupport = { era: 'legacy' };
+    const modernWithUi: RequestMcpAppsSupport = {
+      era: 'modern',
+      protocolVersion: '2026-07-28',
+      clientSupportsMcpApps: true,
+    };
+    const modernWithoutUi: RequestMcpAppsSupport = {
+      era: 'modern',
+      protocolVersion: '2026-07-28',
+      clientSupportsMcpApps: false,
+    };
+
+    function enableFeatures(...names: string[]): void {
+      mocks.mockFeatureGate.isFeatureEnabled.mockImplementation((featureName: string) =>
+        names.includes(featureName),
+      );
+    }
+
+    async function register(opts: {
+      requestMcpAppsSupport?: RequestMcpAppsSupport;
+      clientId?: string;
+      capabilities?: ClientCapabilitiesWithUiExtension;
+    }): Promise<{ server: WebMcpServer; hitlTool: WebTool<any>; appOnlyTool: WebTool<any> }> {
+      const server = getServer(opts);
+      const hitlTool = createMockAppTool({ name: 'delete-content' });
+      const appOnlyTool = createMockAppTool({ name: 'confirm-delete-content', appOnly: true });
+      vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([hitlTool, appOnlyTool]);
+      await server.registerTools();
+      return { server, hitlTool, appOnlyTool };
+    }
+
+    const appRegistered = (): string[] =>
+      mocks.mockRegisterAppTool.mock.calls.map((call) => call[1] as string);
+    const plainRegistered = (server: WebMcpServer): string[] =>
+      vi
+        .mocked(server.mcpServer.registerTool)
+        .mock.calls.map((call) => call[0] as string)
+        .filter((name) => name === 'delete-content' || name === 'confirm-delete-content');
+
+    it.each([
+      // mcp-apps off, 2025 request: plain tools, app-only tools still plain-registered (as on main).
+      {
+        mcpApps: false,
+        support: legacy,
+        clientId: undefined,
+        app: [],
+        plain: ['delete-content', 'confirm-delete-content'],
+      },
+      // A 2026 request never gets an app-only tool it cannot render.
+      {
+        mcpApps: false,
+        support: modernWithUi,
+        clientId: undefined,
+        app: [],
+        plain: ['delete-content'],
+      },
+      // mcp-apps on, 2025 request: unchanged from main, client capabilities not consulted.
+      {
+        mcpApps: true,
+        support: legacy,
+        clientId: undefined,
+        app: ['delete-content', 'confirm-delete-content'],
+        plain: [],
+      },
+      {
+        mcpApps: true,
+        support: undefined,
+        clientId: undefined,
+        app: ['delete-content', 'confirm-delete-content'],
+        plain: [],
+      },
+      {
+        mcpApps: true,
+        support: legacy,
+        clientId: 'https://claude.ai/some/cimd',
+        app: [],
+        plain: ['delete-content', 'confirm-delete-content'],
+      },
+      // mcp-apps on, 2026 request that declares MCP Apps: app tools.
+      {
+        mcpApps: true,
+        support: modernWithUi,
+        clientId: undefined,
+        app: ['delete-content', 'confirm-delete-content'],
+        plain: [],
+      },
+      // Claude stays known-incompatible without mcp-apps-for-claude, even when it declares UI.
+      {
+        mcpApps: true,
+        support: modernWithUi,
+        clientId: 'https://claude.ai/some/cimd',
+        app: [],
+        plain: ['delete-content'],
+      },
+      // mcp-apps on, 2026 request without MCP Apps: plain HITL tool, no app-only tool.
+      {
+        mcpApps: true,
+        support: modernWithoutUi,
+        clientId: undefined,
+        app: [],
+        plain: ['delete-content'],
+      },
+    ])(
+      'mcp-apps=$mcpApps, support=$support.era/$support.clientSupportsMcpApps, clientId=$clientId',
+      async ({ mcpApps, support, clientId, app, plain }) => {
+        enableFeatures(...(mcpApps ? ['mcp-apps'] : []));
+
+        const { server } = await register({ requestMcpAppsSupport: support, clientId });
+
+        expect(appRegistered()).toEqual(app);
+        expect(plainRegistered(server)).toEqual(plain);
+        expect(mocks.mockRegisterAppResource).toHaveBeenCalledTimes(app.length);
+      },
+    );
+
+    it('ignores handshake-style capabilities on a 2025 request, as main does', async () => {
+      enableFeatures('mcp-apps');
+
+      const { server } = await register({ requestMcpAppsSupport: legacy, capabilities: {} });
+
+      expect(appRegistered()).toEqual(['delete-content', 'confirm-delete-content']);
+      expect(plainRegistered(server)).toEqual([]);
+    });
+
+    it('decides a 2026 request on its own envelope, not on the capabilities option', async () => {
+      enableFeatures('mcp-apps');
+
+      const { server } = await register({
+        requestMcpAppsSupport: modernWithoutUi,
+        capabilities: uiCapableClientCapabilities,
+      });
+
+      expect(appRegistered()).toEqual([]);
+      expect(plainRegistered(server)).toEqual(['delete-content']);
+    });
+
+    it.each([
+      { support: undefined, registration: 'app', renderable: true, perRequest: false },
+      { support: legacy, registration: 'app', renderable: true, perRequest: false },
+      { support: modernWithUi, registration: 'app', renderable: true, perRequest: true },
+      { support: modernWithoutUi, registration: 'plain', renderable: false, perRequest: true },
+    ])(
+      'passes mcpAppToolsRenderable=$renderable and perRequestClientCapabilities=$perRequest to a $registration tool (era=$support.era)',
+      async ({ support, registration, renderable, perRequest }) => {
+        enableFeatures('mcp-apps');
+
+        const { server, hitlTool } = await register({ requestMcpAppsSupport: support });
+
+        const registeredCallback =
+          registration === 'app'
+            ? mocks.mockRegisterAppTool.mock.calls.find((call) => call[1] === 'delete-content')?.[3]
+            : vi
+                .mocked(server.mcpServer.registerTool)
+                .mock.calls.find((call) => call[0] === 'delete-content')?.[2];
+        invariant(registeredCallback);
+        await registeredCallback({}, getMockServerContext());
+
+        expect(hitlTool.callback).toHaveBeenCalledWith(
+          {},
+          expect.objectContaining({
+            mcpAppToolsRenderable: renderable,
+            perRequestClientCapabilities: perRequest,
+          }),
+        );
+      },
+    );
+
+    it('hides app-only tools from a lazily loaded group on a 2026 request without MCP Apps', async () => {
+      vi.stubEnv('TOOL_PROFILE', 'combined-lean');
+      enableFeatures('mcp-apps');
+
+      const server = getServer({ shared: true, requestMcpAppsSupport: modernWithoutUi });
+      await server.registerTools();
+      vi.spyOn(webToolFactories, 'map').mockReturnValueOnce([
+        createMockAppTool({ name: 'delete-content' }),
+        createMockAppTool({ name: 'confirm-delete-content', appOnly: true }),
+      ]);
+      const result = await server.loadWebTools('content');
+
+      expect(result.toolNames).toEqual(['delete-content']);
+      expect(mocks.mockRegisterAppTool).not.toHaveBeenCalled();
+    });
+  });
 
   describe('mcp-apps flag read', () => {
     const mcpAppsReads = (): number =>

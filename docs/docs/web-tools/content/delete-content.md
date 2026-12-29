@@ -223,6 +223,11 @@ panel**, the model-driven `confirm: true` path is **closed** entirely — deleti
 gesture in that panel. A flag-on client that cannot render the panel (registered as a plain tool)
 falls back to the readable text preview flow described above, so it never receives an unrenderable
 app-card payload.
+
+On an MCP 2026-07-28 request (`mcp-protocol-2026` on), "can render" means the request's own client
+capabilities declare the MCP Apps UI extension. A client that does not declare it gets the text
+preview and `confirm: true` flow, and is not offered `confirm-delete-content`. See
+[per-request MCP Apps detection](../../developers/feature-flags.md#mcp-protocol-2026-per-request-mcp-apps-detection).
 :::
 
 ## Batch expiry

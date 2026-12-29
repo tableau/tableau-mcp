@@ -16,6 +16,7 @@ import { createAppApprovalEvidence } from '../_lib/appApproval.js';
 import { auditRecordSchema } from '../_lib/auditRecord.js';
 import { exportedForTesting as signedTokenTesting } from '../_lib/signedTokenEvidence.js';
 import { mutationTokenConfigFromEnv } from '../_lib/signedTokenEvidence.mock.js';
+import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import {
   getUpdateCloudExtractRefreshTaskTool,
@@ -1000,6 +1001,70 @@ describe('updateCloudExtractRefreshTaskTool', () => {
       expect(result.content[0].text).toContain('confirm-update-cloud-extract-refresh-task');
       expect(mocks.mockUpdateCloudExtractRefreshTask).not.toHaveBeenCalled();
     });
+
+    // --- 2026-07-28 per-request client capabilities decide the flow, not the flag alone ---
+
+    describe('on a 2026-07-28 request', () => {
+      it('uses the confirm panel when the request declares MCP Apps', async () => {
+        const extra = { perRequestClientCapabilities: true, mcpAppToolsRenderable: true };
+        const preview = await getToolResult({
+          taskId: validTaskId,
+          schedule: validSchedule,
+          extra,
+        });
+        invariant(preview.content[0].type === 'text');
+        expect(JSON.parse(preview.content[0].text).data.kind).toBe(
+          'update-cloud-extract-refresh-task-confirm',
+        );
+        expect(readAppApprovalToken(preview)).toMatch(/^v1\./);
+
+        const confirm = await getToolResult({
+          taskId: validTaskId,
+          schedule: validSchedule,
+          confirm: true,
+          extra,
+        });
+        expect(confirm.isError).toBe(true);
+        expect(mocks.mockUpdateCloudExtractRefreshTask).not.toHaveBeenCalled();
+      });
+
+      it('falls back to the text confirmation token when the request does not declare MCP Apps', async () => {
+        const extra = { perRequestClientCapabilities: true, mcpAppToolsRenderable: false };
+        const preview = await getToolResult({
+          taskId: validTaskId,
+          schedule: validSchedule,
+          extra,
+        });
+        expect(preview.isError).toBe(false);
+        expect(readAppApprovalToken(preview)).toBeUndefined();
+        invariant(preview.content[0].type === 'text');
+        const confirmationToken = extractConfirmationToken(preview.content[0].text);
+
+        // No dead end: the model-visible token confirms the update through this same tool.
+        const confirm = await getToolResult({
+          taskId: validTaskId,
+          schedule: validSchedule,
+          confirm: true,
+          confirmationToken,
+          extra,
+        });
+        expect(confirm.isError).toBe(false);
+        expect(mocks.mockUpdateCloudExtractRefreshTask).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('keys a 2025 request on the flag alone, as main does, whatever mcpAppToolsRenderable says', async () => {
+      const preview = await getToolResult({
+        taskId: validTaskId,
+        schedule: validSchedule,
+        extra: { mcpAppToolsRenderable: false },
+      });
+      invariant(preview.content[0].type === 'text');
+      expect(JSON.parse(preview.content[0].text).data.kind).toBe(
+        'update-cloud-extract-refresh-task-confirm',
+      );
+      expect(readAppApprovalToken(preview)).toMatch(/^v1\./);
+    });
   });
 });
 
@@ -1008,6 +1073,7 @@ async function getToolResult(args: {
   schedule: UpdateCloudExtractRefreshSchedule;
   confirm?: boolean;
   confirmationToken?: string;
+  extra?: Partial<TableauWebRequestHandlerExtra>;
 }): Promise<CallToolResult> {
   const tool = await getUpdateCloudExtractRefreshTaskTool(new WebMcpServer());
   const callback = await Provider.from(tool.callback);
@@ -1018,7 +1084,7 @@ async function getToolResult(args: {
       confirm: args.confirm,
       confirmationToken: args.confirmationToken,
     },
-    getMockRequestHandlerExtra(),
+    getMockRequestHandlerExtra(args.extra),
   );
 }
 

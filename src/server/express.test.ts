@@ -269,6 +269,56 @@ describe.each([false, true])(
       expect(builtFromEnvelope('envelope')).toBe(true);
     });
 
+    it.each([
+      [
+        'declares the MCP Apps UI extension',
+        {
+          extensions: {
+            'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] },
+          },
+        },
+        true,
+      ],
+      ['declares no UI extension', {}, false],
+    ])(
+      'passes MCP Apps support from a 2026-07-28 request that %s',
+      async (_label, clientCapabilities, clientSupportsMcpApps) => {
+        mocks.enabledFeatures.add('mcp-protocol-2026');
+        mocks.registerTools.mockResolvedValue(undefined);
+        serveRealMcpServer();
+
+        const clientName = `apps-${clientSupportsMcpApps}`;
+        const response = await post2026ToolsList(clientName, clientCapabilities);
+        await response.text();
+
+        const options = vi
+          .mocked(WebMcpServer)
+          .mock.calls.find(
+            ([opts]) => opts?.clientInfo?.name === `${clientName}-${stateless}`,
+          )?.[0];
+        expect(options?.requestMcpAppsSupport).toEqual({
+          era: 'modern',
+          protocolVersion: '2026-07-28',
+          clientSupportsMcpApps,
+        });
+      },
+    );
+
+    it('passes no per-request MCP Apps support on the 2025 initialize path', async () => {
+      mocks.enabledFeatures.add('mcp-protocol-2026');
+      mocks.registerTools.mockResolvedValue(undefined);
+      serveRealMcpServer();
+
+      const response = await postInitialize();
+      await response.text();
+
+      const calls = vi.mocked(WebMcpServer).mock.calls;
+      expect(calls.length).toBeGreaterThan(0);
+      for (const [options] of calls) {
+        expect(options?.requestMcpAppsSupport).toBeUndefined();
+      }
+    });
+
     it('rejects a malformed 2026-07-28 envelope before building a server', async () => {
       mocks.enabledFeatures.add('mcp-protocol-2026');
       serveRealMcpServer();

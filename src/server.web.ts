@@ -28,7 +28,10 @@ import {
   siteRoleMeetsMinimum,
 } from './sdks/tableau/types/user.js';
 import { ClientInfo, Server } from './server.js';
-import { ClientCapabilitiesWithUiExtension } from './server/mcpUiCapability.js';
+import {
+  ClientCapabilitiesWithUiExtension,
+  RequestMcpAppsSupport,
+} from './server/mcpUiCapability.js';
 import { getTableauAuthInfo } from './server/oauth/getTableauAuthInfo.js';
 import { TableauAuthInfo } from './server/oauth/schemas.js';
 import { getScopeGrantChecker } from './server/oauth/scopes.js';
@@ -44,7 +47,7 @@ import {
   RegistrationCondition,
   RegistrationContext,
 } from './tools/web/registrationConditions.js';
-import { WebTool } from './tools/web/tool.js';
+import { ToolMeta, WebTool } from './tools/web/tool.js';
 import { TableauWebRequestHandlerExtra } from './tools/web/toolContext.js';
 import {
   WebToolGroupName,
@@ -203,17 +206,24 @@ export function buildWebInstructions(): string {
 export class WebMcpServer extends Server {
   private readonly _loadedLazyWebToolGroups = new Set<WebToolGroupName>();
   private readonly _registeredLazyWebToolNames = new Set<WebToolName>();
+  // MCP Apps support declared by the one 2026-07-28 request this server was built for. Only the
+  // per-request (stateless) HTTP path sets it; every other path leaves it `legacy`, which keeps the
+  // 2025 registration and callback behaviour unchanged.
+  private readonly _requestMcpAppsSupport: RequestMcpAppsSupport;
 
   constructor({
     mcpServer,
     clientInfo,
     capabilities,
     clientId,
+    requestMcpAppsSupport,
   }: {
     mcpServer?: McpServer;
     clientInfo?: ClientInfo;
     capabilities?: ClientCapabilitiesWithUiExtension;
     clientId?: string;
+    /** Set only for a 2026-07-28 request, from that request's own `_meta` (see mcpUiCapability.ts). */
+    requestMcpAppsSupport?: RequestMcpAppsSupport;
   } = {}) {
     super({
       mcpServer,
@@ -224,6 +234,7 @@ export class WebMcpServer extends Server {
       serverVersion,
       instructions: buildWebInstructions(),
     });
+    this._requestMcpAppsSupport = requestMcpAppsSupport ?? { era: 'legacy' };
   }
 
   registerResources = async (): Promise<void> => {
@@ -422,6 +433,14 @@ export class WebMcpServer extends Server {
     const isKnownIncompatibleClient =
       getClientDisplayName(this.clientId) === 'Claude' &&
       !(await getFeatureGate().isFeatureEnabled('mcp-apps-for-claude'));
+    // 2026-07-28 only: this request's own client capabilities must declare the MCP Apps UI extension
+    // (SEP-2575 per-request capabilities). The 2025 path ignores capabilities, as on main.
+    const requestSupport = this._requestMcpAppsSupport;
+    const perRequestEra = requestSupport.era === 'modern';
+    const appRenderable =
+      mcpAppsEnabled &&
+      !isKnownIncompatibleClient &&
+      (requestSupport.era !== 'modern' || requestSupport.clientSupportsMcpApps);
 
     const toolCallback = async (args: unknown, extra: ServerContext): Promise<CallToolResult> => {
       if (config.breakGlassDisableGlobally) {
@@ -470,15 +489,21 @@ export class WebMcpServer extends Server {
           getConfigWithOverrides({ restApiArgs: tableauRequestHandlerExtra, requestOverrides }),
         // Keep tool callback behavior aligned with the registration path: clients forced onto the
         // plain-tool fallback must receive text results even when the global MCP Apps flag is on.
-        mcpAppToolsRenderable: mcpAppsEnabled && !isKnownIncompatibleClient,
+        mcpAppToolsRenderable: appRenderable,
+        perRequestClientCapabilities: perRequestEra,
       };
 
       return tableauToolCallback(args, tableauRequestHandlerExtra);
     };
 
-    if (mcpAppsEnabled && tool.app && !isKnownIncompatibleClient) {
+    if (appRenderable && tool.app) {
       await this._registerAppTool(tool, toolCallback);
     } else if (tool.app?.hideWhenUnsupported) {
+      return false;
+    } else if (perRequestEra && !appRenderable && isAppOnlyTool(await Provider.from(tool.meta))) {
+      // A 2026-07-28 client that can't render apps gets no app-only tools (`visibility: ['app']`,
+      // e.g. confirm-delete-content): nothing can call them for it, and a client that ignores
+      // `visibility` would otherwise show them to the model.
       return false;
     } else {
       await this._registerTool(tool, toolCallback);
@@ -770,4 +795,10 @@ export class WebMcpServer extends Server {
       },
     );
   };
+}
+
+/** Whether a tool is visible only to an MCP App (`_meta.ui.visibility` is exactly `['app']`). */
+function isAppOnlyTool(meta: ToolMeta | undefined): boolean {
+  const visibility = meta?.ui?.visibility;
+  return visibility?.length === 1 && visibility[0] === 'app';
 }
