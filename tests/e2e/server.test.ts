@@ -157,6 +157,9 @@ describe('server', () => {
         expectedToolNames = expectedToolNames.filter((name) => !tableauAgentTools.includes(name));
       }
 
+      // list-servers needs external JWT auth and a server list, which e2e never configures.
+      expectedToolNames = expectedToolNames.filter((name) => name !== 'list-servers');
+
       expect(names).toEqual(expect.arrayContaining(expectedToolNames));
       expect(names).toHaveLength(expectedToolNames.length);
     });
@@ -409,6 +412,9 @@ describe('server', () => {
           (name) => !tableauAgentTools.includes(name),
         );
       }
+
+      // list-servers needs external JWT auth and a server list, which e2e never configures.
+      expectedWebToolNames = expectedWebToolNames.filter((name) => name !== 'list-servers');
 
       const expectedDesktopToolNames = desktopToolNames.filter(
         (name) => DYNAMIC_AUTHORING_TOOL_PROFILE.has(name) && !EXPERTISE_TOOL_NAMES.has(name),
