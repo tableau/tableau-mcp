@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getConfig } from './config.js';
+import { ServerNotAllowedError } from './errors/mcpToolError.js';
 import { log } from './logging/logger.js';
 import { notifier } from './logging/notification.js';
 import {
@@ -15,14 +19,22 @@ import { RouteSafetyError } from './sdks/routeSafety/core.js';
 import { RestApi } from './sdks/tableau/restApi.js';
 import { WebMcpServer } from './server.web.js';
 import { TableauAuthInfo } from './server/oauth/schemas.js';
+import { resetServerListCacheForTests } from './serverList.js';
+import { getListProjectsTool } from './tools/web/projects/listProjects.js';
+import { getMockRequestHandlerExtra } from './tools/web/toolContext.mock.js';
+import { Provider } from './utils/provider.js';
+import { TOOL_ERROR_TYPE_META_KEY } from './utils/toolErrorMeta.js';
 
 vi.mock('./logging/logger.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./logging/logger.js')>();
   return { ...actual, log: vi.fn() };
 });
 
-vi.mock('./logging/notification.js', () => ({
+vi.mock('./logging/notification.js', async (importOriginal) => ({
+  // Partial: the tool-level test runs logAndExecute, which needs the real message builders.
+  ...(await importOriginal<typeof import('./logging/notification.js')>()),
   notifier: {
+    debug: vi.fn(),
     info: vi.fn(),
     error: vi.fn(),
   },
@@ -101,6 +113,158 @@ describe('restApiInstance', () => {
       });
       expect(restApi.setBearerToken).not.toHaveBeenCalled();
       expect(restApi.signOut).toHaveBeenCalledOnce();
+    });
+
+    describe('server list allowlist', () => {
+      const idpJwt = 'eyJhbGciOiJSUzI1NiJ9.idp-payload.idp-signature';
+      let dir: string;
+
+      function stubServerList(urls: ReadonlyArray<string>): void {
+        const path = join(dir, 'servers.json');
+        const servers = urls.map((url, i) => ({ id: `s${i}`, url }));
+        writeFileSync(path, JSON.stringify({ servers }));
+        vi.stubEnv('SERVER_LIST_PATH', path);
+      }
+
+      function stubExternalJwtAuth(): void {
+        vi.stubEnv('AUTH', 'oauth');
+        vi.stubEnv('OAUTH_ISSUER', 'https://idp.example.com');
+        vi.stubEnv('OAUTH_EMBEDDED_AUTHZ_SERVER', 'false');
+        vi.stubEnv('OAUTH_EXTERNAL_DISCOVERY', 'true');
+      }
+
+      async function signInWithExternalJwt(config: ReturnType<typeof getConfig>): Promise<RestApi> {
+        return await useRestApi({
+          config,
+          server: new WebMcpServer(),
+          disableLogging: true,
+          tableauAuthInfo: {
+            type: 'ExternalJwt',
+            raw: idpJwt,
+            username: 'user@example.com',
+            server: mockHost,
+            siteName: 'tc25',
+          },
+          jwtScopes: [],
+          signal: new AbortController().signal,
+          callback: (restApi) => Promise.resolve(restApi),
+        });
+      }
+
+      beforeEach(() => {
+        resetServerListCacheForTests();
+        dir = mkdtempSync(join(tmpdir(), 'rest-api-server-list-'));
+      });
+
+      afterEach(() => {
+        rmSync(dir, { recursive: true, force: true });
+      });
+
+      it('signs in to a listed server', async () => {
+        stubExternalJwtAuth();
+        stubServerList([mockHost, 'https://other.example.com']);
+
+        const restApi = await signInWithExternalJwt(getConfig());
+
+        expect(restApi.signIn).toHaveBeenCalledExactlyOnceWith({
+          type: 'jwt',
+          jwt: idpJwt,
+          siteName: 'tc25',
+        });
+      });
+
+      it('refuses to send the JWT to a server that is not in the list', async () => {
+        stubExternalJwtAuth();
+        stubServerList([mockHost]);
+        // SERVER can't be outside the list at startup, so swap the destination afterwards.
+        const config = getConfig();
+        config.server = 'https://evil.example.com';
+
+        const error = await signInWithExternalJwt(config).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(ServerNotAllowedError);
+        expect((error as ServerNotAllowedError).message).toBe(
+          "The Tableau server https://evil.example.com is not in this MCP server's configured server list.",
+        );
+        expect((error as ServerNotAllowedError).message).not.toContain(idpJwt);
+        expect(vi.mocked(RestApi).mock.results.at(-1)?.value.signIn).not.toHaveBeenCalled();
+      });
+
+      it('returns a server-not-allowed tool error, without the JWT, to the MCP client', async () => {
+        stubExternalJwtAuth();
+        stubServerList([mockHost]);
+        const config = getConfig();
+        config.server = 'https://evil.example.com';
+
+        const tool = getListProjectsTool(new WebMcpServer());
+        const callback = await Provider.from(tool.callback);
+        const result = await callback(
+          {},
+          getMockRequestHandlerExtra({
+            config,
+            tableauAuthInfo: {
+              type: 'ExternalJwt',
+              raw: idpJwt,
+              username: 'user@example.com',
+              server: mockHost,
+              siteName: 'tc25',
+            },
+          }),
+        );
+
+        expect(result.isError).toBe(true);
+        expect(result._meta?.[TOOL_ERROR_TYPE_META_KEY]).toBe('server-not-allowed');
+        expect(JSON.stringify(result.content)).toContain(
+          "The Tableau server https://evil.example.com is not in this MCP server's configured server list.",
+        );
+        expect(JSON.stringify(result)).not.toContain(idpJwt);
+        expect(vi.mocked(RestApi).mock.results.at(-1)?.value.signIn).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [
+          'pat',
+          { AUTH: 'pat' },
+          { type: 'pat', siteName: 'tc25', patName: 'sponge', patValue: 'bob' },
+        ],
+        [
+          'direct-trust',
+          {
+            AUTH: 'direct-trust',
+            JWT_SUB_CLAIM: 'test-jwt-sub-claim',
+            CONNECTED_APP_CLIENT_ID: 'test-client-id',
+            CONNECTED_APP_SECRET_ID: 'test-secret-id',
+            CONNECTED_APP_SECRET_VALUE: 'test-secret-value',
+          },
+          { type: 'direct-trust', username: 'test-jwt-sub-claim' },
+        ],
+      ])(
+        'does not apply to %s sign-in',
+        async (_name, env: Record<string, string>, expectedSignIn) => {
+          for (const [key, value] of Object.entries(env)) {
+            vi.stubEnv(key, value);
+          }
+          const config = getConfig();
+          // Even a destination no list would allow keeps working for non-JWT auth.
+          config.server = 'https://elsewhere.example.com';
+          config.serverList = { servers: [{ id: 'prod', url: mockHost }] };
+
+          const restApi = await useRestApi({
+            config,
+            requestId: mockRequestId,
+            server: new WebMcpServer(),
+            tableauAuthInfo: undefined,
+            jwtScopes: [],
+            signal: new AbortController().signal,
+            ...defaultLuidGetters,
+            callback: (restApi) => Promise.resolve(restApi),
+          });
+
+          expect(restApi.signIn).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining(expectedSignIn),
+          );
+        },
+      );
     });
 
     it('should sign in with Direct Trust when auth is Direct Trust', async () => {
