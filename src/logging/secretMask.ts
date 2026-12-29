@@ -22,6 +22,11 @@ export const maskRequest = (config: RequestInterceptorConfig): MaskedRequest => 
       maskedData.data.credentials = '<redacted>';
     }
 
+    // Tableau Agent utterances carry the caller's business preferences, which can be sensitive.
+    if (maskedData.data?.businessPreferences) {
+      maskedData.data.businessPreferences = '<redacted>';
+    }
+
     if (Array.isArray(maskedData?.data?.datasource?.connections)) {
       const connections = maskedData.data.datasource.connections as Array<{
         connectionLuid: string;
