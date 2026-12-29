@@ -76,6 +76,105 @@
     root.appendChild(ul);
   }
 
+  // Tableau never refreshes a data app on its own: it re-queries only when this code tells it to.
+  // Registered below on filter, data and parameter changes (including workbook data source filters,
+  // which the host applies inside queryAsync, so the app code never sees them).
+  var REQUERY_DEBOUNCE_MS = 250;
+
+  var ds = null;
+  var fields = [];
+  var querySeq = 0;
+  var debounceTimer = null;
+  var unregisterFns = [];
+
+  // The author's query + render. Runs once at boot and again on every change event. Check
+  // ctx.isCurrent() after each await and before rendering: a slower, older query must not
+  // overwrite a newer one.
+  function loadAndRender(ctx) {
+    // ---------------------------------------------------------------------------------------
+    // AUTHOR YOUR APP HERE.
+    // Put the query AND the render in this function: it re-runs on filter, data and parameter
+    // changes. Keep it free of one-time setup; ds and fields are already loaded.
+    //   1. Build a VDS query (fields + optional filters), e.g.:
+    //        var query = { fields: [ { fieldCaption: 'Category' },
+    //                                 { fieldCaption: 'Sales', function: 'SUM' } ] };
+    //        return ds.queryAsync(query).then(function (result) {
+    //          if (!ctx.isCurrent()) { return; }
+    //          var rows = extractData(result);
+    //          // ...chart rows...
+    //        });
+    //   2. Default charting library: Vega-Lite (vega.github.io). Vendor vega/vega-lite/vega-embed
+    //      locally (no CDN), build a spec from the rows, and render with vegaEmbed(el, spec).
+    //      Vega-Lite draws to SVG/Canvas, so it renders inside the sandbox. If dataapp.json records
+    //      a different chartingLibrary (a user override), use that library instead.
+    //   3. For plain text/DOM use safe APIs (textContent / createElement): never raw HTML with
+    //      live data.
+    // Until then, the starter view below confirms the live wiring works.
+    // ---------------------------------------------------------------------------------------
+    renderStarter(ds, fields);
+    return Promise.resolve();
+  }
+
+  function runLoadAndRender() {
+    var seq = ++querySeq;
+    var ctx = { isCurrent: function () { return seq === querySeq; } };
+    return Promise.resolve().then(function () {
+      return loadAndRender(ctx);
+    }).catch(function (err) {
+      if (ctx.isCurrent()) {
+        renderError((err && (err.message || err.errorCode)) || String(err));
+      }
+    });
+  }
+
+  // One user action can fire several events (e.g. a filter edit raises both FilterChanged and
+  // SummaryDataChanged); the debounce collapses them into one query.
+  function scheduleRequery() {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+    }
+    debounceTimer = setTimeout(function () {
+      debounceTimer = null;
+      runLoadAndRender();
+    }, REQUERY_DEBOUNCE_MS);
+  }
+
+  function listen(target, eventType) {
+    unregisterFns.push(target.addEventListener(eventType, scheduleRequery));
+  }
+
+  // Host worksheet only: a viz extension has no confirmed way to reach the extra "wire worksheets"
+  // that carry additional datasources.
+  function registerRequeryListeners() {
+    var wc = tableau.extensions.worksheetContent;
+    var worksheet = wc && wc.worksheet;
+    if (!worksheet) {
+      return Promise.resolve();
+    }
+    listen(worksheet, tableau.TableauEventType.SummaryDataChanged);
+    listen(worksheet, tableau.TableauEventType.FilterChanged);
+    if (typeof worksheet.getParametersAsync !== 'function') {
+      return Promise.resolve();
+    }
+    return worksheet.getParametersAsync().then(function (params) {
+      (params || []).forEach(function (p) {
+        listen(p, tableau.TableauEventType.ParameterChanged);
+      });
+    });
+  }
+
+  function teardown() {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    querySeq++;
+    unregisterFns.forEach(function (fn) {
+      if (typeof fn === 'function') { fn(); }
+    });
+    unregisterFns = [];
+  }
+
   function boot() {
     if (!window.tableau || !tableau.extensions) {
       renderError('Extensions API not loaded');
@@ -84,7 +183,7 @@
     if (!root) {
       return;
     }
-    var ds;
+    window.addEventListener('pagehide', teardown);
     tableau.extensions.initializeAsync().then(function () {
       return getDataSources();
     }).then(function (list) {
@@ -96,25 +195,11 @@
         ? ds.readMetadataAsync().then(function (m) { return extractData(m); })
         : Promise.resolve([]);
 
-      return metaP.then(function (fields) {
-        // ---------------------------------------------------------------------------------------
-        // AUTHOR YOUR APP HERE.
-        //   1. Build a VDS query (fields + optional filters), e.g.:
-        //        var query = { fields: [ { fieldCaption: 'Category' },
-        //                                 { fieldCaption: 'Sales', function: 'SUM' } ] };
-        //        return ds.queryAsync(query).then(function (result) {
-        //          var rows = extractData(result);
-        //          // ...chart rows...
-        //        });
-        //   2. Default charting library: Vega-Lite (vega.github.io). Vendor vega/vega-lite/vega-embed
-        //      locally (no CDN), build a spec from the rows, and render with vegaEmbed(el, spec).
-        //      Vega-Lite draws to SVG/Canvas, so it renders inside the sandbox. If dataapp.json records
-        //      a different chartingLibrary (a user override), use that library instead.
-        //   3. For plain text/DOM use safe APIs (textContent / createElement): never raw HTML with
-        //      live data.
-        // Until then, the starter view below confirms the live wiring works.
-        // ---------------------------------------------------------------------------------------
-        renderStarter(ds, fields);
+      return metaP.then(function (f) {
+        fields = f;
+        return registerRequeryListeners();
+      }).then(function () {
+        return runLoadAndRender();
       });
     }).catch(function (err) {
       renderError((err && (err.message || err.errorCode)) || String(err));
