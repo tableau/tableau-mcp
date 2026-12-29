@@ -23,6 +23,7 @@ import { getListJobsTool } from './jobs/listJobs.js';
 import { getInspectKnowledgeContextTool } from './knowledge/inspectKnowledgeContext.js';
 import { getManageKnowledgeContextTool } from './knowledge/manageKnowledgeContext.js';
 import { getQueryKnowledgeContextTool } from './knowledge/queryKnowledgeContext.js';
+import { getListServersTool } from './listServers/listServers.js';
 import { getListProjectsTool } from './projects/listProjects.js';
 import { getGeneratePulseInsightBriefTool } from './pulse/generateInsightBrief/generatePulseInsightBriefTool.js';
 import { getGeneratePulseMetricValueInsightBundleTool } from './pulse/generateMetricValueInsightBundle/generatePulseMetricValueInsightBundleTool.js';
@@ -114,4 +115,5 @@ export const webToolFactories = [
   getScaffoldDataAppTool,
   getCabuStartConversationTool,
   getCabuAskTool,
+  getListServersTool,
 ];
