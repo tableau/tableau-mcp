@@ -199,12 +199,13 @@ follow-up work (W-23125362).
 Every attempt — both the preview and the confirmed update, and both allowed and denied attempts (for
 example a non-admin caller) — emits a structured authoritative audit record to the server's durable
 the actor identity, the tool, action (`update`), phase, the target id, the confirmation evidence kind
-(`signed-token` for this tool), and the result. A confirmed update emits a single terminal
+(`signed-token` for this tool, except the `model-confirm-closed` row below), and the result. A confirmed update emits a single terminal
 `completed` (or `failed`, with `failureDetail`) record reflecting the REST outcome — so the trail
 records what actually happened, not just intent. A denied attempt emits a single `denied` record
 with a fixed `denyReason` (for example `not-admin` or `preview-not-run`). With the `mcp-apps` flag on,
 a model-driven `confirm: true` is rejected before any REST call and audited as `denied` with
-`denyReason: "model-confirm-closed"` and an id-only target. This routing is centralized in the
+`denyReason: "model-confirm-closed"`, an id-only target, and evidence kind `none` (no token was
+checked) — so filter on `signed-token` alone and you miss these blocked self-confirm attempts. This routing is centralized in the
 shared mutation guard so every TMCP mutation tool audits identically.
 :::
 

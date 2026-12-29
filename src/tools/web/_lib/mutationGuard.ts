@@ -441,9 +441,10 @@ export async function guardMutation<TTarget>({
  * fixed kebab-case reason (typically the returned error's `type`) — NEVER an error message, token or
  * other caller-supplied value. The caller still returns its own error; this only records the attempt.
  *
- * Under PAT auth the site/user LUIDs are set when `useRestApi` signs in, so a rejection that happens
- * before `useRestApi` (cleanupDate / batch-expiry checks) may carry an empty `siteLuid`/`userLuid`;
- * under OAuth they come from the token and are always present.
+ * The site/user LUIDs come from the token when it carries them, else from `useRestApi`'s sign-in, so a
+ * rejection that happens before `useRestApi` (argument / cleanupDate / batch-expiry checks) can carry
+ * an empty `siteLuid`/`userLuid` — under PAT auth and under external-IdP OAuth, whose token has no
+ * LUIDs.
  */
 export function auditDeniedAttempt({
   extra,

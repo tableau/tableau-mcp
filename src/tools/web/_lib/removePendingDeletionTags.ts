@@ -7,7 +7,7 @@ import { assertAdmin } from '../adminGate.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 import { NoEvidence } from './evidence.js';
-import { guardMutation } from './mutationGuard.js';
+import { auditDeniedAttempt, guardMutation } from './mutationGuard.js';
 import { getPendingDeletionMarkers } from './pendingDeletionTag.js';
 
 export const MAX_REMOVE_RESOURCE_IDS = 100;
@@ -31,7 +31,10 @@ export type RemovePendingDeletionTagsResult = {
  * other tag — so it cannot become a general tag editor over owners' content. Removing a marker can
  * only make a deletion HARDER (the confirm gate needs it), so no preview/confirm round-trip is
  * required; each item still passes the admin gate and bounded context and is audited
- * (`action: update`).
+ * (`action: update`). Every distinct target gets exactly one audit record: the guard writes it once
+ * the item reaches `guardMutation`, and `auditDeniedAttempt` writes the DENIED record for the exits
+ * before it (`not-admin`, `workbook-not-allowed` / `datasource-not-allowed`, `target-unresolved`)
+ * (W-25330959).
  */
 export async function removePendingDeletionTags({
   restApi,
@@ -46,13 +49,18 @@ export async function removePendingDeletionTags({
   resourceIds: string[];
   cleanupDate: string | undefined;
 }): Promise<Result<RemovePendingDeletionTagsResult, McpToolError>> {
-  // Fail fast, before any per-item read, so a non-admin learns nothing about the items.
+  const distinctIds = [...new Set(resourceIds)];
+  // Fail fast, before any per-item read, so a non-admin learns nothing about the items. Each requested
+  // target still gets its id-only DENIED record, as guardMutation would write.
   const adminResult = await assertAdmin(restApi, extra);
   if (adminResult.isErr()) {
+    for (const resourceId of distinctIds) {
+      auditDenied({ extra, resourceType, resourceId, denyReason: 'not-admin' });
+    }
     return new AdminOnlyError(adminResult.error).toErr();
   }
   const items: RemovePendingDeletionTagsItem[] = [];
-  for (const resourceId of [...new Set(resourceIds)]) {
+  for (const resourceId of distinctIds) {
     const itemResult = await removeMarkersFromItem({
       restApi,
       extra,
@@ -98,6 +106,12 @@ async function removeMarkersFromItem({
         ? await resourceAccessChecker.isWorkbookAllowed({ workbookId: resourceId, extra })
         : await resourceAccessChecker.isDatasourceAllowed({ datasourceLuid: resourceId, extra });
     if (!allowed.allowed) {
+      auditDenied({
+        extra,
+        resourceType,
+        resourceId,
+        denyReason: resourceType === 'workbook' ? 'workbook-not-allowed' : 'datasource-not-allowed',
+      });
       return new Ok({
         resourceId,
         status: 'not-allowed',
@@ -111,6 +125,8 @@ async function removeMarkersFromItem({
         ? await restApi.workbooksMethods.getWorkbook({ workbookId: resourceId, siteId })
         : await restApi.datasourcesMethods.queryDatasource({ datasourceId: resourceId, siteId });
   } catch (e) {
+    // Same reason the guard records when its own target read fails.
+    auditDenied({ extra, resourceType, resourceId, denyReason: 'target-unresolved' });
     return new Ok({
       resourceId,
       status: 'error',
@@ -180,5 +196,28 @@ async function removeMarkersFromItem({
     resourceId,
     status: removedTags.length > 0 ? 'removed' : 'no-markers',
     removedTags,
+  });
+}
+
+/** DENIED record for an item rejected before it reaches guardMutation (id-only target, no evidence). */
+function auditDenied({
+  extra,
+  resourceType,
+  resourceId,
+  denyReason,
+}: {
+  extra: TableauWebRequestHandlerExtra;
+  resourceType: 'workbook' | 'datasource';
+  resourceId: string;
+  denyReason: string;
+}): void {
+  auditDeniedAttempt({
+    extra,
+    tool: 'delete-content',
+    action: 'update',
+    phase: 'confirm',
+    denyReason,
+    targetIdHint: resourceId,
+    fallbackTargetKind: resourceType,
   });
 }

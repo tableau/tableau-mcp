@@ -175,6 +175,91 @@ describe('removePendingDeletionTags helper', () => {
     expect(mocks.mockGetWorkbook).not.toHaveBeenCalled();
     expect(mocks.mockDeleteTagFromWorkbook).not.toHaveBeenCalled();
   });
+
+  describe('exits before the mutation guard are audited (W-25330959)', () => {
+    const WB_A = '3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b';
+    const WB_B = '2d935df8-fe7e-4fd8-bb14-35eb4ba31d45';
+    const WB_C = 'a1b2c3d4-e5f6-4789-9abc-ef1234567890';
+
+    it('a non-admin attempt writes one not-admin row per distinct target', async () => {
+      mocks.mockAssertAdmin.mockResolvedValue(new Err('User is not a site administrator'));
+      const raw = await run({ resourceType: 'workbook', resourceIds: [WB_A, WB_B, WB_A] });
+      expect(raw.isErr()).toBe(true);
+      const records = getAuditRecords();
+      expect(records.map((r) => r.target.id)).toEqual([WB_A, WB_B]);
+      for (const record of records) {
+        expect(record).toMatchObject({
+          tool: 'delete-content',
+          action: 'update',
+          phase: 'confirm',
+          result: 'denied',
+          denyReason: 'not-admin',
+          target: { kind: 'workbook' },
+          confirmationEvidence: { kind: 'none' },
+        });
+      }
+      expect(mocks.mockGetWorkbook).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['workbook', 'workbook-not-allowed'],
+      ['datasource', 'datasource-not-allowed'],
+    ] as const)(
+      'a %s outside the bounded context writes one %s row',
+      async (resourceType, denyReason) => {
+        const denied = { allowed: false, message: 'not allowed' };
+        mocks.mockIsWorkbookAllowed.mockResolvedValue(denied);
+        mocks.mockIsDatasourceAllowed.mockResolvedValue(denied);
+        await callTool({ resourceType, resourceIds: [WB_A] });
+        expect(getAuditRecords()).toEqual([
+          expect.objectContaining({
+            action: 'update',
+            phase: 'confirm',
+            result: 'denied',
+            denyReason,
+            target: { id: WB_A, kind: resourceType },
+          }),
+        ]);
+      },
+    );
+
+    it('a failed target read writes one target-unresolved row and never the error message', async () => {
+      mocks.mockGetWorkbook.mockRejectedValue(new Error('503 secret-detail'));
+      const result = await callTool({ resourceType: 'workbook', resourceIds: [WB_A] });
+      expect(result.items[0].status).toBe('error');
+      expect(getAuditRecords()).toEqual([
+        expect.objectContaining({
+          result: 'denied',
+          denyReason: 'target-unresolved',
+          target: { id: WB_A, kind: 'workbook' },
+        }),
+      ]);
+      expect(JSON.stringify(getAuditRecords())).not.toContain('secret-detail');
+    });
+
+    it('a mixed batch records each distinct target exactly once', async () => {
+      mocks.mockIsWorkbookAllowed.mockImplementation(async ({ workbookId }) =>
+        workbookId === WB_B ? { allowed: false, message: 'not allowed' } : { allowed: true },
+      );
+      mocks.mockGetWorkbook.mockImplementation(async ({ workbookId }) => {
+        if (workbookId === WB_C) {
+          throw new Error('404 not found');
+        }
+        return workbookWithTags('pending-deletion');
+      });
+      const result = await callTool({
+        resourceType: 'workbook',
+        resourceIds: [WB_A, WB_B, WB_C, WB_A, WB_B, WB_C],
+      });
+      expect(result.items.map((i) => i.status)).toEqual(['removed', 'not-allowed', 'error']);
+      const records = getAuditRecords();
+      expect(records.map((r) => [r.target.id, r.result, r.denyReason])).toEqual([
+        [WB_A, 'completed', undefined],
+        [WB_B, 'denied', 'workbook-not-allowed'],
+        [WB_C, 'denied', 'target-unresolved'],
+      ]);
+    });
+  });
 });
 
 type Args = {

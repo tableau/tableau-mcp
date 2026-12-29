@@ -260,7 +260,11 @@ in-app confirm panel's **Cancel** does this automatically.
 - With `cleanupDate`, removes only that batch's marker; otherwise every marker on each item.
 - Results are per item: `status` is `removed`, `no-markers` (idempotent, no write), `not-allowed`
   (outside [tool scoping](../../configuration/mcp-config/tool-scoping.md); not read or written) or
-  `error` (with `message`; the rest of the batch continues). Each item emits an `update` audit record.
+  `error` (with `message`; the rest of the batch continues). Each distinct item emits exactly one
+  `update` audit record, including items rejected before any tag is touched (see
+  [Audit records](#audit-records-and-durability)): a non-admin call records every requested item as
+  `not-admin`, an item outside the bounded context as `workbook-not-allowed` /
+  `datasource-not-allowed`, and an item whose read fails as `target-unresolved`.
 - Also clears markers from expired batches: a batch older than [`PENDING_DELETION_MAX_AGE_DAYS`](#batch-expiry)
   stops authorizing deletes, but its marker stays until removed here.
 - To **find** markers, use the read-only `list-workbooks` / `list-datasources` with
@@ -278,24 +282,30 @@ if that lookup fails the record still carries the task id.
 This includes attempts rejected before any target is read: each writes exactly one record with
 `result: "denied"` and a fixed `denyReason` (never an error message or token). A denied record
 written before the target is resolved carries an id-only target (the requested LUID, or
-`unresolved`). Deny reasons for this tool:
+`unresolved`). A record written before the mutation guard checks any evidence — `model-confirm-closed`,
+`args-validation`, and the `remove-pending-tags` rejections — carries evidence kind `none`. Deny
+reasons for this tool:
 
 | `denyReason` | When |
 | --- | --- |
-| `not-admin` | The caller is not a site administrator. |
+| `not-admin` | The caller is not a site administrator. For `remove-pending-tags`, one record per requested item. |
+| `args-validation` | `action: "delete"` without `resourceId`, or with both `resourceId` and `resourceIds` (target `unresolved` when `resourceId` is missing). |
 | `model-confirm-closed` | `confirm: true` from a client that can render the approval panel (model-driven confirm is closed; the delete needs the human gesture). |
-| `workbook-not-allowed` / `datasource-not-allowed` | The target is outside the server's bounded context ([tool scoping](../../configuration/mcp-config/tool-scoping.md)). |
+| `workbook-not-allowed` / `datasource-not-allowed` | The target is outside the server's bounded context ([tool scoping](../../configuration/mcp-config/tool-scoping.md)), for a delete or a `remove-pending-tags` item. |
 | `cleanup-date-not-today` | A preview named a `cleanupDate` other than today (UTC). |
 | `cleanup-batch-expired` | A confirm named a batch older than `PENDING_DELETION_MAX_AGE_DAYS`. |
 | `target-not-found` | The extract refresh task is not in the site's task list. |
-| `target-unresolved` | The target could not be read (for example a 5xx); the error is returned unchanged. |
+| `target-unresolved` | The target could not be read (for example a 5xx); the error is returned unchanged. For `remove-pending-tags`, the item reports `status: "error"` and the batch continues. |
 | `preview-not-run` | A confirm without valid prior-preview evidence (missing or invalid token, absent batch tag). |
 | `content-not-stale` / `staleness-unverified` | The workbook or data source is no longer stale, or staleness could not be verified. |
 
 `result` stays one of `allowed`, `denied`, `completed`, `failed` and `schemaVersion` stays `2`;
-`denyReason` is a free string, so consumers should accept values not listed here. Under PAT
-authentication the `cleanup-date-not-today` and `cleanup-batch-expired` records are written before
-sign-in, so their `actor.siteLuid`/`actor.userLuid` can be empty; under OAuth they are always set.
+`denyReason` is a free string, so consumers should accept values not listed here. The
+`args-validation`, `cleanup-date-not-today` and `cleanup-batch-expired` records are written before
+Tableau sign-in, so their `actor.siteLuid`/`actor.userLuid` are empty strings unless the caller's
+credentials already carry the LUIDs. That includes PAT authentication and OAuth with an external
+identity provider, whose token supplies the username, server and site name but neither LUID. Audit
+consumers should not assume these LUIDs are populated for any auth mode.
 
 **Durability is the deployment's responsibility.** The server only emits these records to its log
 stream (stderr/stdout/file). To retain them, operators must ship that audit-logger stream to a

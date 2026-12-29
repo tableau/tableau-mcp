@@ -307,15 +307,9 @@ permanent.
                 }),
             });
           }
-          if (resourceId === undefined || resourceIds !== undefined) {
-            return new ArgsValidationError(
-              'action "delete" requires resourceId and does not accept resourceIds; use action ' +
-                '"remove-pending-tags" to clear markers from several items.',
-            ).toErr();
-          }
-          const targetId: string = resourceId;
           // Shared shape of the DENIED audit row for an attempt rejected before guardMutation
-          // (W-25330959): id-only target from the zod-validated LUID, no extra REST call.
+          // (W-25330959): id-only target from the zod-validated LUID ('unresolved' when absent), no
+          // extra REST call.
           const auditDenied = (
             denyReason: string,
             evidence?: Parameters<typeof auditDeniedAttempt>[0]['evidence'],
@@ -326,10 +320,19 @@ permanent.
               action: 'delete',
               phase: confirm ? 'confirm' : 'preview',
               denyReason,
-              targetIdHint: targetId,
+              targetIdHint: resourceId,
               fallbackTargetKind: resourceType,
               evidence,
             });
+          if (resourceId === undefined || resourceIds !== undefined) {
+            const error = new ArgsValidationError(
+              'action "delete" requires resourceId and does not accept resourceIds; use action ' +
+                '"remove-pending-tags" to clear markers from several items.',
+            );
+            auditDenied(error.type);
+            return error.toErr();
+          }
+          const targetId: string = resourceId;
           // A preview always opens TODAY's batch: back-dating it would let a new preview mint the
           // tag an older batch's confirm accepts. (Future dates are rejected by the schema.)
           if (!confirm && resourceType !== 'extract-refresh-task' && batchDate !== today) {

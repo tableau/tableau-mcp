@@ -1488,6 +1488,58 @@ describe('deleteContentTool', () => {
       });
     });
 
+    it.each([
+      { label: 'no resourceId', resourceId: undefined, resourceIds: undefined, id: 'unresolved' },
+      {
+        label: 'both resourceId and resourceIds',
+        resourceId: WB_LUID,
+        resourceIds: [DS_LUID],
+        id: WB_LUID,
+      },
+    ])(
+      'a delete confirm with $label writes one args-validation row and no REST call',
+      async ({ resourceId, resourceIds, id }) => {
+        const result = await getToolResult({
+          resourceType: 'workbook',
+          resourceId,
+          resourceIds,
+          confirm: true,
+        });
+        expect(result.isError).toBe(true);
+        invariant(result.content[0].type === 'text');
+        expect(result.content[0].text).toContain('action "delete" requires resourceId');
+        expectSingleDenied({
+          phase: 'confirm',
+          denyReason: 'args-validation',
+          target: { id, kind: 'workbook' },
+          confirmationEvidence: { kind: 'none' },
+        });
+        expect(mocks.mockAssertAdmin).not.toHaveBeenCalled();
+        expect(mocks.mockGetWorkbook).not.toHaveBeenCalled();
+        expect(mocks.mockDeleteWorkbook).not.toHaveBeenCalled();
+      },
+    );
+
+    it('a delete preview with no resourceId writes one args-validation row', async () => {
+      const result = await getToolResult({ resourceType: 'datasource' });
+      expect(result.isError).toBe(true);
+      expectSingleDenied({
+        phase: 'preview',
+        denyReason: 'args-validation',
+        target: { id: 'unresolved', kind: 'datasource' },
+      });
+    });
+
+    it('an app-renderable confirm with no resourceId writes only the args-validation row', async () => {
+      const result = await getToolResult({
+        resourceType: 'workbook',
+        confirm: true,
+        mcpAppToolsRenderable: true,
+      });
+      expect(result.isError).toBe(true);
+      expectSingleDenied({ phase: 'confirm', denyReason: 'args-validation' });
+    });
+
     it('a non-LUID resourceId is audited with the unresolved placeholder, never the raw value', async () => {
       mocks.mockIsWorkbookAllowed.mockResolvedValue({ allowed: false, message: 'not allowed' });
       await getToolResult({ resourceType: 'workbook', resourceId: 'not-a-luid' });
