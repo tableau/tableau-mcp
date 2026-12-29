@@ -33,6 +33,7 @@ import {
 } from '../getVizqlDataServiceDisabledError.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { ToolRules, WebTool } from '../tool.js';
+import { compactQueryDatasourceSchema } from './compactQueryDatasourceSchema.js';
 import { getDatasourceCredentials } from './datasourceCredentials.js';
 import { queryDatasourceToolDescription20253 } from './descriptions/queryDescription.2025.3.js';
 import { queryDatasourceToolDescription20261 } from './descriptions/queryDescription.2026.1.js';
@@ -139,6 +140,7 @@ export const getQueryDatasourceTool = (
     paramsSchema: new Provider(() =>
       rules.fieldNamesAreUnavailable ? captionParamsSchema : fieldNameParamsSchema,
     ),
+    compactInputSchema: compactQueryDatasourceSchema,
     annotations: {
       title: 'Query Datasource',
       readOnlyHint: true,

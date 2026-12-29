@@ -219,6 +219,26 @@ describe('server', () => {
     };
   }
 
+  async function expectedRegistrationInputSchema(tool: WebTool<any>): Promise<unknown> {
+    const schema = toStandardSchema(await Provider.from(tool.paramsSchema));
+    if (!tool.compactInputSchema) {
+      return schema;
+    }
+
+    invariant(schema, `${tool.name} must have an input schema`);
+    const standard = schema['~standard'];
+    // The SDK tests check the advertised input. Registration must preserve the parser.
+    return expect.objectContaining({
+      '~standard': expect.objectContaining({
+        validate: standard.validate,
+        jsonSchema: expect.objectContaining({
+          input: expect.any(Function),
+          output: standard.jsonSchema.output,
+        }),
+      }),
+    });
+  }
+
   it('should register tools', async () => {
     const server = getServer();
     await server.registerTools();
@@ -234,7 +254,7 @@ describe('server', () => {
         {
           title: await Provider.from(tool.title),
           description: await Provider.from(tool.description),
-          inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
+          inputSchema: await expectedRegistrationInputSchema(tool),
           annotations: await Provider.from(tool.annotations),
         },
         expect.any(Function),
@@ -1113,7 +1133,7 @@ describe('server', () => {
       {
         title: await Provider.from(tool.title),
         description: await Provider.from(tool.description),
-        inputSchema: toStandardSchema(await Provider.from(tool.paramsSchema)),
+        inputSchema: await expectedRegistrationInputSchema(tool),
         annotations: await Provider.from(tool.annotations),
       },
       expect.any(Function),
