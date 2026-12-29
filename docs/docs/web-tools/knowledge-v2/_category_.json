@@ -1,0 +1,8 @@
+{
+  "label": "Tableau Knowledge (v2 preview)",
+  "position": 9.5,
+  "link": {
+    "type": "generated-index",
+    "description": "The v2 Tableau Knowledge tools, behind KNOWLEDGE_V2_ENABLED. They replace the three v1 Knowledge tools."
+  }
+}
