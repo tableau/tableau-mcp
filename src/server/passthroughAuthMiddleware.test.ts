@@ -38,6 +38,9 @@ const TOOLS_WITHOUT_API_SCOPES_WITH_PASSTHROUGH_GUARD: ReadonlyArray<WebToolName
   // Staged data source upload URL creation: no Tableau REST API call. The tool callback explicitly
   // returns an error for Passthrough auth before issuing a signed upload URL.
   'request-datasource-upload',
+  // Server list: no Tableau REST API call. Registered only with external JWT auth, which Config
+  // refuses to combine with passthrough. Never reads tableauAuthInfo; returns TMCP config only.
+  'list-servers',
 ];
 
 describe('passthroughAuthMiddleware', () => {
