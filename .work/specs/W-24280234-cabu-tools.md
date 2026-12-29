@@ -74,6 +74,10 @@ Changed since this spec was written: the tools now accept an optional `workbookL
 data source a workbook connects to (not a workbook-embedded data source), and
 `tableau-agent-start-conversation` waits on `GET sampling/stream` for that case.
 
+W-25299597 lifts the embedded non-goal above: once CES 56.31.0 shipped the headless workbook path,
+`tableau-agent-start-conversation` gained `embeddedDatasourceName` (with a required `workbookLuid`),
+sent to CES by name only, never by LUID.
+
 ## Constraints
 
 - Compatibility: must follow the existing `WebTool` / Zodios SDK layering exactly (see
