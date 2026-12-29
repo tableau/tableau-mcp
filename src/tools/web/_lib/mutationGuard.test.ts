@@ -996,5 +996,117 @@ describe('guardMutation', () => {
       audit();
       expect(mocks.mockAssertAdmin).not.toHaveBeenCalled();
     });
+
+    // Full matrix of the W-25330959 pre-guard reasons x actor identity x target shape. Each emitted
+    // record must be schemaVersion 2 (these are admin-tool records; v3 is flow-only) and must carry
+    // no key outside the v2 schema: parse() strips unknown keys, so parsed === raw proves that.
+    describe('v2 schema matrix for every pre-guard denyReason', () => {
+      const cases = [
+        ['delete-content', 'delete', 'confirm', 'model-confirm-closed', 'workbook'],
+        ['delete-content', 'delete', 'confirm', 'model-confirm-closed', 'datasource'],
+        ['delete-content', 'delete', 'confirm', 'model-confirm-closed', 'extract-refresh-task'],
+        [
+          'update-cloud-extract-refresh-task',
+          'update',
+          'confirm',
+          'model-confirm-closed',
+          'extract-refresh-task',
+        ],
+        ['delete-content', 'delete', 'preview', 'workbook-not-allowed', 'workbook'],
+        ['delete-content', 'delete', 'confirm', 'datasource-not-allowed', 'datasource'],
+        ['delete-content', 'delete', 'preview', 'cleanup-date-not-today', 'datasource'],
+        ['delete-content', 'delete', 'confirm', 'cleanup-batch-expired', 'workbook'],
+      ] as const;
+      const actors = {
+        oauth: () =>
+          getMockRequestHandlerExtra({
+            tableauAuthInfo: { username: 'admin@example.com' } as never,
+          }),
+        // PAT before useRestApi has signed in: no site/user LUID yet.
+        'pat-pre-signin': () => {
+          const extra = getMockRequestHandlerExtra();
+          (extra as unknown as Record<string, unknown>)._siteLuid = undefined;
+          (extra as unknown as Record<string, unknown>)._userLuid = undefined;
+          return extra;
+        },
+      } as const;
+
+      describe.each(Object.keys(actors) as Array<keyof typeof actors>)('actor=%s', (actorKind) => {
+        it.each(cases.flatMap((c) => [[...c, 'luid-hint'] as const, [...c, 'non-luid'] as const]))(
+          '%s %s/%s %s (%s, %s)',
+          (tool, action, phase, denyReason, kind, hintKind) => {
+            const token = 'v1.1767225600000.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBB.' + 'Z'.repeat(43);
+            auditDeniedAttempt({
+              extra: actors[actorKind](),
+              tool,
+              action,
+              phase,
+              denyReason,
+              targetIdHint: hintKind === 'luid-hint' ? HINT_LUID : token,
+              fallbackTargetKind: kind,
+            });
+            const raw = getAuditRecords();
+            expect(raw).toHaveLength(1);
+            const parsed = auditRecordSchema.parse(raw[0]);
+            expect(parsed).toEqual(raw[0]);
+            expect(parsed).toMatchObject({
+              schemaVersion: 2,
+              tool,
+              action,
+              phase,
+              result: 'denied',
+              denyReason,
+              target: { id: hintKind === 'luid-hint' ? HINT_LUID : 'unresolved', kind },
+              confirmationEvidence: { kind: 'none' },
+              actor:
+                actorKind === 'oauth'
+                  ? {
+                      username: 'admin@example.com',
+                      siteLuid: MOCK_SITE_LUID,
+                      userLuid: getMockRequestHandlerExtra().getUserLuid(),
+                      siteName: 'tc25',
+                    }
+                  : { siteLuid: '', userLuid: '', siteName: 'tc25' },
+            });
+            expect(parsed.failureDetail).toBeUndefined();
+            expect(JSON.stringify(raw)).not.toContain('Z'.repeat(43));
+          },
+        );
+      });
+
+      it.each([
+        ['delete-content', 'delete'],
+        ['update-cloud-extract-refresh-task', 'update'],
+      ] as const)(
+        'target-not-found from resolveTarget (%s) is a schema-exact v2 denied row',
+        async (tool, action) => {
+          await run({
+            tool,
+            action,
+            phase: 'confirm',
+            mode: 'confirm-only',
+            targetIdHint: HINT_LUID,
+            fallbackTargetKind: 'extract-refresh-task',
+            resolveTarget: async () => {
+              throw new MutationTargetNotFoundError(new UnknownError('not found', 404));
+            },
+          });
+          const raw = getAuditRecords();
+          expect(raw).toHaveLength(1);
+          const parsed = auditRecordSchema.parse(raw[0]);
+          expect(parsed).toEqual(raw[0]);
+          expect(parsed).toMatchObject({
+            schemaVersion: 2,
+            tool,
+            action,
+            result: 'denied',
+            denyReason: 'target-not-found',
+            target: { id: HINT_LUID, kind: 'extract-refresh-task' },
+          });
+          // The wrapped error's message is never copied into the record.
+          expect(JSON.stringify(raw)).not.toContain('not found');
+        },
+      );
+    });
   });
 });
