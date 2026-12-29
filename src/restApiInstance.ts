@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { RequestId } from '@modelcontextprotocol/server';
 
 import { getConfig } from './config.js';
+import { ServerNotAllowedError } from './errors/mcpToolError.js';
 import { log } from './logging/logger.js';
 import { notifier, shouldNotifyWhenLevelIsAtLeast } from './logging/notification.js';
 import { maskRequest, maskResponse } from './logging/secretMask.js';
@@ -21,6 +22,7 @@ import { buildAuthConfig } from './sdks/tableau/buildAuthConfig.js';
 import { RestApi } from './sdks/tableau/restApi.js';
 import { Server } from './server.js';
 import { assertSignedInSiteMatchesToken } from './server/oauth/siteBinding.js';
+import { isAllowedServer } from './serverList.js';
 import { TableauWebRequestHandlerExtra } from './tools/web/toolContext.js';
 import { isAxiosError } from './utils/axios.js';
 import { getExceptionMessage } from './utils/getExceptionMessage.js';
@@ -153,6 +155,12 @@ const getNewRestApiInstanceAsync = async (
     restApi.setCredentials(tableauAuthInfo.raw, tableauAuthInfo.userId);
   } else {
     const authConfig = buildAuthConfig({ config, tableauAuthInfo, scopes: jwtScopes });
+    // Every external-JWT sign-in passes this check, so the user's IdP JWT only reaches allowlisted
+    // servers. Other auth modes are unchanged.
+    if (authConfig?.type === 'jwt' && !isAllowedServer(config, tableauServer)) {
+      throw new ServerNotAllowedError(tableauServer);
+    }
+
     if (authConfig) {
       await restApi.signIn(authConfig);
       try {
