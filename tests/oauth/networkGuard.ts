@@ -10,7 +10,7 @@ globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestIni
   const { hostname } = new URL(rawUrl);
   if (!LOOPBACK_HOSTNAMES.has(hostname)) {
     blockedCalls.push({ host: hostname, test: expect.getState().currentTestName });
-    throw new Error(`network disabled in embedded OAuth tests: ${hostname}`);
+    throw new Error(`network disabled in OAuth tests: ${hostname}`);
   }
   return realFetch(input, init);
 }) as typeof fetch;
