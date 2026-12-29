@@ -25,6 +25,7 @@ describe('redactSecretArgs', () => {
       'password',
       'accessToken',
       'refreshToken',
+      'conversationToken',
       'ACCESSTOKEN',
     ];
     const out = redactSecretArgs(Object.fromEntries(keys.map((k) => [k, 'value']))) as Record<
