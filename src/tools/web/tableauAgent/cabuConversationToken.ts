@@ -26,6 +26,10 @@ const conversationTokenFieldsSchema = z.object({
   embedded: z.boolean().optional(),
   // Not sent to CES: lets tableau-agent-ask re-check the workbook behind `vdsDatasourceLuid`.
   workbookLuid: z.string().optional(),
+  // Not sent to CES: the conversation is about a data source embedded in `workbookLuid`, so each
+  // `datasourceLuid` is that workbook's connection, not a published data source. Unrelated to
+  // CES's `embedded`, which is about the client UI.
+  embeddedDatasource: z.boolean().optional(),
   parentLuid: z.string().optional(),
   // The caller's rules, trimmed and unformatted. tableau-agent-ask formats them and sends them on
   // every utterance: CES remembers them only in a cookie, which no MCP call keeps.
@@ -42,12 +46,13 @@ export type DecodedConversationToken = ConversationTokenFields & {
  * keep it short. Not encrypted: not a secret.
  */
 export function encodeConversationToken(fields: ConversationTokenFields): string {
-  const { localization, embedded, businessPreferences, ...rest } = fields;
+  const { localization, embedded, embeddedDatasource, businessPreferences, ...rest } = fields;
   const json = JSON.stringify(
     {
       ...rest,
       ...(localization && !isDefaultLocalization(localization) && { localization }),
       ...(embedded && { embedded }),
+      ...(embeddedDatasource && { embeddedDatasource }),
       ...(businessPreferences?.length && { businessPreferences }),
     },
     (_key, value) => (value === null ? undefined : value),
