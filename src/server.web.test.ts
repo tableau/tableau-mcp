@@ -2348,6 +2348,33 @@ describe('server', () => {
       expect(registered).toEqual([...knowledgeToolNames, 'query-datasource']);
     });
 
+    it.each([
+      { v2: 'off', list: 'EXCLUDE_TOOLS', value: 'delete_semantic_statements' },
+      { v2: 'on, manifest failing', list: 'EXCLUDE_TOOLS', value: 'delete_semantic_statements' },
+      { v2: 'off', list: 'INCLUDE_TOOLS', value: 'get_node,inspect-knowledge-context' },
+      {
+        v2: 'on, manifest failing',
+        list: 'INCLUDE_TOOLS',
+        value: 'get_node,inspect-knowledge-context',
+      },
+    ])(
+      'with v2 $v2, hides a v1 tool that $list=$value names only some of',
+      async ({ v2, list, value }) => {
+        enableKnowledgeV2();
+        if (v2 === 'off') vi.stubEnv('KNOWLEDGE_TOOLS_V2_ENABLED', 'false');
+        else knowledgeV2Mocks.getKnowledgeV2Tools.mockRejectedValueOnce(new Error('TK is down'));
+        vi.stubEnv(list, value);
+
+        const { registered } = await registerKnowledgeTools();
+
+        expect(registered).toEqual(
+          list === 'EXCLUDE_TOOLS'
+            ? ['query-knowledge-context', 'inspect-knowledge-context']
+            : ['inspect-knowledge-context'],
+        );
+      },
+    );
+
     it('checks Knowledge availability when enabled by the environment with all feature flags disabled', async () => {
       vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
       vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');

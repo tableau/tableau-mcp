@@ -47,3 +47,11 @@ export function includesKnowledgeToolOf(
     (name) => isOfferedKnowledgeTool(name) && OFFERED_KNOWLEDGE_TOOLS[name].group === v1ToolName,
   );
 }
+
+/** A v1 tool bundles all its TK tools, so as v1 it is kept only when the lists allow each of them. */
+export function isV1ToolFullyListed(v1ToolName: string, lists: ToolLists): boolean {
+  return (Object.keys(OFFERED_KNOWLEDGE_TOOLS) as KnowledgeToolName[]).every(
+    (name) =>
+      OFFERED_KNOWLEDGE_TOOLS[name].group !== v1ToolName || isKnowledgeToolListed(name, lists),
+  );
+}

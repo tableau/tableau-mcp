@@ -45,6 +45,7 @@ import {
 import {
   includesKnowledgeToolOf,
   isKnowledgeToolListed,
+  isV1ToolFullyListed,
   OFFERED_KNOWLEDGE_TOOLS,
 } from './tools/web/knowledgeV2/offeredKnowledgeTools.js';
 import {
@@ -272,7 +273,7 @@ export class WebMcpServer extends Server {
       const { warnings, notes } = collected;
       const tools = (await isKnowledgeToolsV2Enabled(config))
         ? await this._replaceKnowledgeV1Tools(collected, tableauAuthInfo)
-        : collected.tools;
+        : collected.tools.filter((tool) => isV1ToolFullyListed(tool.name, collected));
 
       // The admin guidance comes before any registration warnings, and only when an admin-role tool
       // is actually in this session, so the instructions never recommend a tool that was omitted.
@@ -367,7 +368,8 @@ export class WebMcpServer extends Server {
       (tool) =>
         requestedToolNames.has(tool.name) &&
         !this._registeredLazyWebToolNames.has(tool.name) &&
-        !this._replacedKnowledgeV1ToolNames.has(tool.name),
+        !this._replacedKnowledgeV1ToolNames.has(tool.name) &&
+        isV1ToolFullyListed(tool.name, collected),
     );
 
     const mcpAppsEnabled = await getFeatureGate().isFeatureEnabled('mcp-apps');
@@ -403,7 +405,7 @@ export class WebMcpServer extends Server {
 
   /**
    * Swaps the v1 Knowledge tools that passed registration for the TK tools of the same groups, so the
-   * TK tools get the same flag, list, role, scope and site checks. Keeps v1 if the manifest fails.
+   * TK tools get the same flag, list, role, scope and site checks. If the manifest fails, keeps each v1 tool the lists allow in full.
    */
   private _replaceKnowledgeV1Tools = async (
     { tools, includeTools, excludeTools }: CollectedTools,
@@ -431,7 +433,7 @@ export class WebMcpServer extends Server {
         level: 'warning',
         logger: 'knowledge-v2',
       });
-      return tools;
+      return tools.filter((tool) => isV1ToolFullyListed(tool.name, { includeTools, excludeTools }));
     }
   };
 

@@ -42,12 +42,13 @@ const MANIFEST_TIMEOUT_MS = 2000;
 const MANIFEST_ATTEMPTS = 3;
 
 const warnedUnsupportedToolNames = new Set<string>();
-// An entry outlives the TTL so a failed fetch can still use it; the TTL is checked with fetchedAt.
+// An entry is kept an hour past its TTL so a failed fetch can still use it; the TTL is checked with fetchedAt.
+const STALE_MANIFEST_WINDOW_MS = milliseconds.fromHours(1);
 const manifestCache = new ExpiringMap<
   string,
   { manifest: KnowledgeToolManifest; fetchedAt: number }
 >({
-  defaultExpirationTimeMs: milliseconds.fromHours(1),
+  defaultExpirationTimeMs: STALE_MANIFEST_WINDOW_MS,
   maxSize: 1000,
 });
 
@@ -89,7 +90,9 @@ async function getManifest(
   if (cached && Date.now() - cached.fetchedAt < ttlMs) return cached.manifest;
   try {
     const manifest = await fetchManifest(server, authInfo);
-    if (key !== undefined) manifestCache.set(key, { manifest, fetchedAt: Date.now() });
+    if (key !== undefined) {
+      manifestCache.set(key, { manifest, fetchedAt: Date.now() }, ttlMs + STALE_MANIFEST_WINDOW_MS);
+    }
     return manifest;
   } catch (error) {
     if (!cached) throw error;
