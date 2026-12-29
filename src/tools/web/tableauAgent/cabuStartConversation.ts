@@ -302,7 +302,9 @@ async function buildEmbeddedRequest({
       ).toErr();
     case 'ambiguous':
       return new ArgsValidationError(
-        `Workbook ${workbookLuid} has more than one data source named "${name}", so Tableau Agent can't tell them apart. Tell the user Tableau Agent can't use this data source.`,
+        lookup.someExcluded
+          ? `Tableau Agent can't use the data source "${name}" in workbook ${workbookLuid}. Tell the user Tableau Agent can't use this data source.`
+          : `Workbook ${workbookLuid} has more than one data source named "${name}", so Tableau Agent can't tell them apart. Tell the user Tableau Agent can't use this data source.`,
       ).toErr();
   }
 
