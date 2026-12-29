@@ -2,6 +2,7 @@ import { CallToolResult } from '@modelcontextprotocol/server';
 import { AxiosError } from 'axios';
 
 import * as loggerModule from '../../../logging/logger.js';
+import { notifier } from '../../../logging/notification.js';
 import { WebMcpServer } from '../../../server.web.js';
 import invariant from '../../../utils/invariant.js';
 import { Provider } from '../../../utils/provider.js';
@@ -158,6 +159,90 @@ describe('cabuAskTool', () => {
         message: 'Tableau Agent returned an answer without a chatLuid',
       }),
     );
+  });
+
+  it("sends the token's businessPreferences on every turn and keeps them in the next token", async () => {
+    mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-2' });
+    mocks.mockStreamUtterance.mockResolvedValue({
+      status: 'complete',
+      responseComplete: { node: 'response', response: 'Open pipe was $2M.', chatLuid: 'chat-2' },
+    });
+    const businessPreferences = [
+      'The fiscal year starts on February 1.',
+      'Pipe means open pipeline.',
+    ];
+    const token = tokenWithPreferences(businessPreferences);
+
+    const result = await getToolResult({ conversationToken: token, question: 'Open pipe in Q4?' });
+
+    // CES parses them as a workbook's BusinessPreferences.md, where each preference is an H1 block.
+    expect(mocks.mockAskUtterance).toHaveBeenCalledWith(
+      'conversation-1',
+      expect.objectContaining({
+        businessPreferences:
+          '# The fiscal year starts on February 1.\n\n# Pipe means open pipeline.',
+      }),
+      mocks.deadline,
+    );
+    invariant(result.content[0].type === 'text');
+    const parsed = JSON.parse(result.content[0].text);
+    expect(decodeConversationToken(parsed.conversationToken).businessPreferences).toEqual(
+      businessPreferences,
+    );
+  });
+
+  // The token is unsigned: a caller can edit it between turns to get past start's checks.
+  it.each([
+    ['more than 50 entries', Array.from({ length: 51 }, (_, i) => `Rule ${i}`), 'at most 50'],
+    ['a rule over 8000 characters', ['a'.repeat(8001)], 'at most 8000'],
+    ['a multi-line entry', ['Rule\n# Another heading'], 'single line'],
+  ])(
+    'rejects a token whose businessPreferences have %s before contacting CES',
+    async (_, businessPreferences, message) => {
+      const result = await getToolResult({
+        conversationToken: tokenWithPreferences(businessPreferences),
+        question: 'Open pipe in Q4?',
+      });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain(message);
+      expect(mocks.mockAskUtterance).not.toHaveBeenCalled();
+      expect(mocks.mockStreamUtterance).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps the preferences and the token out of the tool log and notification', async () => {
+    mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-1' });
+    mocks.mockStreamUtterance.mockResolvedValue({
+      status: 'complete',
+      responseComplete: { node: 'response', response: 'ok', chatLuid: 'chat-1' },
+    });
+    const notifySpy = vi.spyOn(notifier, 'debug').mockResolvedValue(undefined);
+    const rule = 'secret-sounding rule';
+    const token = tokenWithPreferences([rule]);
+
+    await getToolResult({ conversationToken: token, question: 'Total sales?' });
+
+    // CES still gets the rule.
+    expect(mocks.mockAskUtterance.mock.calls[0][1].businessPreferences).toBe(`# ${rule}`);
+    const logged = JSON.stringify([vi.mocked(loggerModule.log).mock.calls, notifySpy.mock.calls]);
+    expect(logged).toContain('tableau-agent-ask');
+    expect(logged).not.toContain(rule);
+    expect(logged).not.toContain(token);
+    notifySpy.mockRestore();
+  });
+
+  it('sends no businessPreferences when the token has none', async () => {
+    mocks.mockAskUtterance.mockResolvedValue({ utteranceId: 'utterance-1' });
+    mocks.mockStreamUtterance.mockResolvedValue({
+      status: 'complete',
+      responseComplete: { node: 'response', response: 'ok' },
+    });
+
+    await getToolResult({ conversationToken: VALID_TOKEN, question: 'Total sales?' });
+
+    expect(mocks.mockAskUtterance.mock.calls[0][1].businessPreferences).toBeUndefined();
   });
 
   describe('progress notifications', () => {
@@ -656,4 +741,8 @@ async function getToolResult(
   const tool = getCabuAskTool(new WebMcpServer());
   const callback = await Provider.from(tool.callback);
   return await callback(params, extra);
+}
+
+function tokenWithPreferences(businessPreferences: string[]): string {
+  return encodeConversationToken({ ...decodeConversationToken(VALID_TOKEN), businessPreferences });
 }

@@ -1,5 +1,6 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
+import { z } from 'zod';
 
 import { getConfig } from '../../../config.js';
 import {
@@ -18,6 +19,11 @@ import { WebMcpServer } from '../../../server.web.js';
 import { Provider } from '../../../utils/provider.js';
 import { resourceAccessChecker } from '../resourceAccessChecker.js';
 import { WebTool } from '../tool.js';
+import {
+  MAX_BUSINESS_PREFERENCES,
+  MAX_BUSINESS_PREFERENCES_LENGTH,
+  validateBusinessPreferences,
+} from './cabuBusinessPreferences.js';
 import { DEFAULT_LOCALIZATION, encodeConversationToken } from './cabuConversationToken.js';
 import { asTableauAgentError } from './cabuErrors.js';
 import { findWorkbookConnections } from './cabuWorkbookConnection.js';
@@ -29,6 +35,7 @@ const SAMPLING_WAIT_MS = 15_000;
 const paramsSchema = {
   datasourceLuid: luidSchema,
   workbookLuid: luidSchema.optional(),
+  businessPreferences: z.array(z.string()).optional(),
 };
 
 export const getCabuStartConversationTool = (
@@ -50,7 +57,7 @@ Tableau Agent is an agent that answers analytical questions about a published da
 
 **The server keeps no state.** This tool returns an opaque \`conversationToken\`, the only link between turns: the MCP server stores nothing between calls. Pass it, unmodified, to the first \`tableau-agent-ask\` call. Each \`tableau-agent-ask\` call returns a new token; pass the one from the most recent call.
 
-**Follow-ups.** Once a conversation is open, send every follow-up question about that data source to \`tableau-agent-ask\`, even when the user doesn't name Tableau Agent again. Call this tool again only if the user asks to start over, or asks Tableau Agent about a different data source.
+**Follow-ups.** Once a conversation is open, send every follow-up question about that data source to \`tableau-agent-ask\`, even when the user doesn't name Tableau Agent again. Call this tool again only if the user asks to start over, asks Tableau Agent about a different data source, or changes or adds a business preference: a conversation keeps the preferences it started with, so start a new one with the updated \`businessPreferences\` list.
 
 Use \`search-content\` or \`list-datasources\` first to find the data source's LUID.
 
@@ -58,6 +65,7 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
 
 - \`datasourceLuid\` (required): The LUID of the published data source to ask Tableau Agent about.
 - \`workbookLuid\` (optional): The LUID of a published workbook that connects to this data source. With it, Tableau Agent sees sample values of the data source's fields, which helps it match names and other values in a question. Pass it when the user names a workbook, view, or dashboard built on this data source, or when you already know one. A view's LUID is not a workbook LUID: when the user names a view, pass the \`workbook.id\` that \`list-views\` or \`get-view\` returns for it. \`get-workbook\` lists a workbook's data sources: the one to use has this data source as its \`publishedParent\`. Without a workbook, Tableau Agent sees only the data source's fields.
+- \`businessPreferences\` (optional): Rules for how Tableau Agent should interpret questions about this data, one rule per entry, for example \`["When someone asks about \\"year\\", use the fiscal year, which starts on February 1.", "\\"Pipe\\" means open pipeline."]\`. Pass them when the user states such rules, or gives you a workbook's business preferences: Tableau Agent can't read the preferences saved in a workbook in this conversation. Don't pass the site's business preferences from Tableau Knowledge: Tableau Agent already applies them. They apply to every question in the conversation; to change them, start a new conversation. Each entry must be a single line. At most ${MAX_BUSINESS_PREFERENCES} entries and ${MAX_BUSINESS_PREFERENCES_LENGTH} characters in total.
 `,
     paramsSchema,
     annotations: {
@@ -67,11 +75,24 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
       idempotentHint: false,
       openWorldHint: false,
     },
-    callback: async ({ datasourceLuid, workbookLuid }, extra): Promise<CallToolResult> => {
+    callback: async (
+      { datasourceLuid, workbookLuid, businessPreferences },
+      extra,
+    ): Promise<CallToolResult> => {
       return await cabuStartConversationTool.logAndExecute<{ conversationToken: string }>({
         extra,
-        args: { datasourceLuid, workbookLuid },
+        // Log how many preferences, not their text.
+        args: {
+          datasourceLuid,
+          workbookLuid,
+          ...(businessPreferences && { businessPreferenceCount: businessPreferences.length }),
+        },
         callback: async () => {
+          const checkedPreferences = validateBusinessPreferences(businessPreferences);
+          if (checkedPreferences.isErr()) {
+            return checkedPreferences;
+          }
+
           const isDatasourceAllowedResult = await resourceAccessChecker.isDatasourceAllowed({
             datasourceLuid,
             extra,
@@ -160,6 +181,7 @@ Use \`search-content\` or \`list-datasources\` first to find the data source's L
                 embedded: false,
                 // tableau-agent-ask re-checks the workbook and its connection on every turn.
                 ...(workbookLuid && { workbookLuid }),
+                ...(checkedPreferences.value && { businessPreferences: checkedPreferences.value }),
               });
 
               return new Ok({ conversationToken });
