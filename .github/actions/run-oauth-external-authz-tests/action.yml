@@ -1,0 +1,8 @@
+name: 'Run OAuth External Authorization Tests'
+description: 'Tests external IdP JWT authentication with mocked IdP and Tableau endpoints'
+runs:
+  using: 'composite'
+  steps:
+    - name: OAuth External Authorization Tests
+      shell: bash
+      run: npm run test:oauth:external
