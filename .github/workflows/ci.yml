@@ -58,6 +58,9 @@ jobs:
       - name: Tests
         run: npx vitest run --config ./vitest.config.ts --maxWorkers=2 ${{ matrix.node-version == '>=22.7.5 <23' && '--coverage' || '' }}
 
+      - name: OAuth Tests (External IdP)
+        uses: ./.github/actions/run-oauth-external-authz-tests
+
       - name: E2E Tests
         if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
         uses: ./.github/actions/run-e2e-tests
