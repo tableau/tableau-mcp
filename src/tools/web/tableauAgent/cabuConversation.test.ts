@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   mockStartConversation: vi.fn(),
   mockAskUtterance: vi.fn(),
   mockStreamUtterance: vi.fn(),
+  mockQueryDatasource: vi.fn(),
 }));
 
 // A fresh RestApi per call, as in production: nothing is shared between tool calls except what
@@ -27,6 +28,7 @@ vi.mock('../../../restApiInstance.js', () => ({
         askUtterance: mocks.mockAskUtterance,
         streamUtterance: mocks.mockStreamUtterance,
       },
+      datasourcesMethods: { queryDatasource: mocks.mockQueryDatasource },
       siteId: 'test-site-id',
     }),
   ),
@@ -38,6 +40,11 @@ describe('a Tableau Agent conversation across tool calls', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(loggerModule, 'log').mockImplementation(() => {});
+    mocks.mockQueryDatasource.mockResolvedValue({
+      id: DATASOURCE_LUID,
+      name: 'Superstore',
+      project: { id: 'project-1', name: 'Samples' },
+    });
   });
 
   it('continues from the start output alone, with no server-side session', async () => {
