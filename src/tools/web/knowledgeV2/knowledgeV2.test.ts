@@ -238,21 +238,19 @@ describe('getKnowledgeV2Tools', () => {
 });
 
 describe('the manifest cache', () => {
-  const start = Date.now();
-  const now = vi.spyOn(Date, 'now');
-
   beforeEach(() => {
     mocks.listTools.mockClear();
-    now.mockReturnValue(start);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   });
 
-  afterAll(() => {
-    now.mockRestore();
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
   });
 
   it('reuses the manifest for the same user within the TTL', async () => {
     await getKnowledgeV2Tools(createAuthInfo('user-1'));
-    now.mockReturnValue(start + 59_000);
+    vi.advanceTimersByTime(59_000);
     await getKnowledgeV2Tools(createAuthInfo('user-1'));
 
     expect(mocks.listTools).toHaveBeenCalledOnce();
@@ -272,47 +270,22 @@ describe('the manifest cache', () => {
     expect(mocks.listTools).toHaveBeenCalledTimes(2);
   });
 
-  it('gets the manifest again after the TTL', async () => {
+  it('does not cache with a TTL of 0', async () => {
+    vi.stubEnv('KNOWLEDGE_TOOLS_V2_MANIFEST_CACHE_TTL_SECONDS', '0');
     await getKnowledgeV2Tools(createAuthInfo('user-1'));
-    now.mockReturnValue(start + 60_000);
     await getKnowledgeV2Tools(createAuthInfo('user-1'));
 
     expect(mocks.listTools).toHaveBeenCalledTimes(2);
   });
 
-  it('uses the last manifest when getting a new one fails', async () => {
+  it('gets the manifest again after the TTL, and fails when that fetch fails', async () => {
     await getKnowledgeV2Tools(createAuthInfo('user-1'));
-    now.mockReturnValue(start + 60_000);
+    vi.advanceTimersByTime(60_000);
     mocks.listTools.mockRejectedValue(createHttpError(403));
 
-    const { tools } = await getKnowledgeV2Tools(createAuthInfo('user-1'));
-
-    expect(tools.map((tool) => tool.name)).toEqual(['get_node', 'create_semantic_statements']);
+    await expect(getKnowledgeV2Tools(createAuthInfo('user-1'))).rejects.toThrow();
+    expect(mocks.listTools).toHaveBeenCalledTimes(2);
   });
-
-  it.each([60, 3600])(
-    'with a %d s TTL, uses the last manifest until an hour past the TTL',
-    async (ttlSeconds) => {
-      vi.stubEnv('KNOWLEDGE_TOOLS_V2_MANIFEST_CACHE_TTL_SECONDS', String(ttlSeconds));
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      try {
-        await getKnowledgeV2Tools(createAuthInfo('user-1'));
-        mocks.listTools.mockRejectedValue(createHttpError(403));
-        const stillKeptMs = (ttlSeconds + 3600) * 1000 - 1;
-        now.mockReturnValue(start + stillKeptMs);
-        vi.advanceTimersByTime(stillKeptMs);
-
-        const { tools } = await getKnowledgeV2Tools(createAuthInfo('user-1'));
-        expect(tools.map((tool) => tool.name)).toEqual(['get_node', 'create_semantic_statements']);
-
-        vi.advanceTimersByTime(1);
-        await expect(getKnowledgeV2Tools(createAuthInfo('user-1'))).rejects.toThrow();
-      } finally {
-        vi.useRealTimers();
-        vi.unstubAllEnvs();
-      }
-    },
-  );
 });
 
 describe('a built knowledge tool', () => {

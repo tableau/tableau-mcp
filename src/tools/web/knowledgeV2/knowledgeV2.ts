@@ -42,13 +42,9 @@ const MANIFEST_TIMEOUT_MS = 2000;
 const MANIFEST_ATTEMPTS = 3;
 
 const warnedUnsupportedToolNames = new Set<string>();
-// An entry is kept an hour past its TTL so a failed fetch can still use it; the TTL is checked with fetchedAt.
-const STALE_MANIFEST_WINDOW_MS = milliseconds.fromHours(1);
-const manifestCache = new ExpiringMap<
-  string,
-  { manifest: KnowledgeToolManifest; fetchedAt: number }
->({
-  defaultExpirationTimeMs: STALE_MANIFEST_WINDOW_MS,
+// Each entry is set with the configured TTL; the default only satisfies the constructor.
+const manifestCache = new ExpiringMap<string, KnowledgeToolManifest>({
+  defaultExpirationTimeMs: milliseconds.fromMinutes(1),
   maxSize: 1000,
 });
 
@@ -79,30 +75,17 @@ function getCacheKey(authInfo: TableauAuthInfo | undefined): string | undefined 
   return [getConfig().server || authInfo.server, authInfo.siteId ?? '', authInfo.userId].join('|');
 }
 
-/** A fresh cached manifest skips the request; a failed request falls back to the last one fetched. */
 async function getManifest(
   server: WebMcpServer,
   authInfo: TableauAuthInfo | undefined,
 ): Promise<KnowledgeToolManifest> {
-  const key = getCacheKey(authInfo);
-  const cached = key === undefined ? undefined : manifestCache.get(key);
   const ttlMs = getConfig().knowledgeToolsV2ManifestCacheTtlSeconds * 1000;
-  if (cached && Date.now() - cached.fetchedAt < ttlMs) return cached.manifest;
-  try {
-    const manifest = await fetchManifest(server, authInfo);
-    if (key !== undefined) {
-      manifestCache.set(key, { manifest, fetchedAt: Date.now() }, ttlMs + STALE_MANIFEST_WINDOW_MS);
-    }
-    return manifest;
-  } catch (error) {
-    if (!cached) throw error;
-    log({
-      message: `knowledge v2 manifest failed, using the one from ${new Date(cached.fetchedAt).toISOString()}`,
-      level: 'warning',
-      logger: 'knowledge-v2',
-    });
-    return cached.manifest;
-  }
+  const key = ttlMs > 0 ? getCacheKey(authInfo) : undefined;
+  const cached = key === undefined ? undefined : manifestCache.get(key);
+  if (cached) return cached;
+  const manifest = await fetchManifest(server, authInfo);
+  if (key !== undefined) manifestCache.set(key, manifest, ttlMs);
+  return manifest;
 }
 
 function fetchManifest(
