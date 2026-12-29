@@ -35,7 +35,7 @@ afterEach(async () => {
 
 describe('external IdP OAuth over HTTP', () => {
   it('forwards the external JWT unchanged to Tableau sign-in', async () => {
-    const jwt = await sign('alice');
+    let jwt = await sign('alice');
     const client = new Client({ name: 'test', version: '1' });
     const transport = new StreamableHTTPClientTransport(url, {
       authProvider: { token: async () => jwt },
@@ -43,6 +43,7 @@ describe('external IdP OAuth over HTTP', () => {
 
     try {
       await client.connect(transport);
+      jwt = await sign('alice');
       const result = await client.callTool(listDatasources);
 
       expect(result.isError).toBe(false);
