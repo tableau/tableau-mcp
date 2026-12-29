@@ -33,6 +33,24 @@ describe('secretMask', () => {
     });
   });
 
+  it('masks the business preferences on a Tableau Agent utterance', () => {
+    const maskedRequest = maskRequest({
+      method: 'POST',
+      baseUrl: 'https://example.com',
+      url: '/content-exploration/analytics-assistant/cabu/conversations/conversation-1/utterances',
+      headers: {},
+      data: {
+        utterance: { content: 'Total sales?', source: 'user' },
+        businessPreferences: '# secret-sounding rule',
+      },
+    });
+
+    expect(maskedRequest.data).toEqual({
+      utterance: { content: 'Total sales?', source: 'user' },
+      businessPreferences: '<redacted>',
+    });
+  });
+
   it('should mask secrets in datasource connections', () => {
     const maskedRequest = maskRequest({
       method: 'POST',
