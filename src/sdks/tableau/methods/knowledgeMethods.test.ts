@@ -21,6 +21,23 @@ describe('KnowledgeMethods', () => {
     });
   });
 
+  it('gets the Knowledge status with bearer auth', async () => {
+    const getKnowledgeStatus = vi.fn().mockResolvedValue({ enabled: true });
+    const methods = new KnowledgeMethods(
+      'https://tableau.example/api/v1/knowledge',
+      { type: 'Bearer', token: 'token' },
+      {},
+    );
+    // @ts-expect-error - Mocking private property
+    methods._apiClient = { getKnowledgeStatus };
+
+    await expect(methods.getKnowledgeStatus()).resolves.toEqual({ enabled: true });
+
+    expect(getKnowledgeStatus).toHaveBeenCalledWith({
+      headers: { Authorization: 'Bearer token' },
+    });
+  });
+
   it('forwards semantic statement bodies as snake_case with bearer auth', async () => {
     const createSemanticStatements = vi.fn().mockResolvedValue({});
     const listSemanticStatements = vi.fn().mockResolvedValue([]);

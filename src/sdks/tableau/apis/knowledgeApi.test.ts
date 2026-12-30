@@ -29,6 +29,14 @@ describe('knowledge graph discovery', () => {
     expect(endpoint).toMatchObject({ method: 'get', path: '/graphs' });
     expect(endpoint?.response.parse(response)).toEqual(response);
   });
+
+  it('registers the status endpoint and needs the enabled flag', () => {
+    const endpoint = knowledgeApis.find(({ alias }) => alias === 'getKnowledgeStatus');
+
+    expect(endpoint).toMatchObject({ method: 'get', path: '/status' });
+    expect(endpoint?.response.parse({ enabled: false })).toEqual({ enabled: false });
+    expect(() => endpoint?.response.parse({})).toThrow();
+  });
 });
 
 describe('knowledge node endpoints', () => {

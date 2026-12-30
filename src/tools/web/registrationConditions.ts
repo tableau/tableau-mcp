@@ -254,7 +254,11 @@ export function getUnmetConditionInstructions(condition: RegistrationCondition):
 /** Number of retries for API calls for a condition check (1 initial attempt + {@link MAX_API_RETRY_ATTEMPTS} retries = 3 total attempts). */
 export const MAX_API_RETRY_ATTEMPTS = 2;
 
-/** `listGraphs` is available to every Knowledge read role and succeeds for an entitled empty site. */
+/**
+ * `/status` answers 200 `{enabled: false}` for a site without Knowledge, so that site is not a denied call.
+ * On a site with Knowledge it still checks the caller's role, so a caller without a Knowledge role gets
+ * 403, as `/graphs` did, and the tools stay hidden.
+ */
 async function checkKnowledgeAvailable(restApiArgs: RestApiArgs): Promise<boolean | undefined> {
   try {
     return await retry(
@@ -263,8 +267,8 @@ async function checkKnowledgeAvailable(restApiArgs: RestApiArgs): Promise<boolea
           ...restApiArgs,
           jwtScopes: REGISTRATION_CONDITION_API_SCOPES.RequiresKnowledge,
           callback: async (restApi) => {
-            await restApi.knowledgeMethods.listGraphs();
-            return true;
+            const { enabled } = await restApi.knowledgeMethods.getKnowledgeStatus();
+            return enabled;
           },
         }),
       {

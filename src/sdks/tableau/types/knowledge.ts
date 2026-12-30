@@ -12,6 +12,8 @@ export const knowledgeGraphSchema = z.object({
   updated_at: z.string().datetime({ offset: true }).nullable(),
 });
 
+export const knowledgeStatusSchema = z.object({ enabled: z.boolean() });
+
 const suggestionSchema = z.object({
   id: z.string(),
   type: z.string(),
@@ -261,6 +263,7 @@ export const knowledgeNodeSearchResponseSchema = z.object({
 });
 
 export type KnowledgeGraph = z.infer<typeof knowledgeGraphSchema>;
+export type KnowledgeStatus = z.infer<typeof knowledgeStatusSchema>;
 export type KnowledgeSource = z.infer<typeof knowledgeSourcesSchema>[number];
 export type KnowledgeSourceNodeType = z.infer<typeof knowledgeSourceNodeTypeSchema>;
 export type NodeType = z.infer<typeof nodeTypeSchema>;
