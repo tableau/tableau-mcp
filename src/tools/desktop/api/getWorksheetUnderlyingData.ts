@@ -9,9 +9,7 @@ import { DesktopMcpServer } from '../../../server.desktop.js';
 import { sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { qualifyColumnFields } from './qualifyColumnField.js';
-
-const DEFAULT_MAX_ROWS = 200;
-const MAX_ROWS_CAP = 1000;
+import { capRows, rowsToRequest, toolRowLimit } from './rowCap.js';
 
 const paramsSchema = {
   session: sessionParam(),
@@ -39,7 +37,7 @@ export const getWorksheetUnderlyingDataTool = (
     name: 'get-worksheet-underlying-data',
     title,
     description:
-      "Read row-level underlying data for one of a worksheet's logical tables (see list-worksheet-logical-tables).",
+      "Read rows from a worksheet's logical table. truncated: true means more rows exist; null means unknown.",
     paramsSchema,
     annotations: {
       readOnlyHint: true,
@@ -115,14 +113,15 @@ export const getWorksheetUnderlyingDataTool = (
                 qualifiedColumns = qualified.columns;
               }
 
+              const limit = toolRowLimit(maxRows);
               const query: WorksheetUnderlyingDataQuery = {
-                maxRows: Math.min(maxRows ?? DEFAULT_MAX_ROWS, MAX_ROWS_CAP),
+                maxRows: rowsToRequest(limit),
                 ignoreSelection: true,
                 ...(includeAllColumns !== undefined ? { includeAllColumns } : {}),
                 ...(qualifiedColumns ? { columnsToIncludeByFieldName: qualifiedColumns } : {}),
               };
 
-              return await read(
+              const data = await read(
                 'worksheet underlying data',
                 async (activeExecutor, activeSignal) =>
                   await activeExecutor.getWorksheetUnderlyingData(
@@ -132,6 +131,7 @@ export const getWorksheetUnderlyingDataTool = (
                     activeSignal,
                   ),
               );
+              return data.map((table) => capRows(table, limit));
             },
           });
         },

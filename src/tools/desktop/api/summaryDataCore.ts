@@ -5,6 +5,7 @@ import { ExternalApiToolExecutor } from '../../../desktop/externalApi/externalAp
 import { resolveItemByNameOrId } from '../../../desktop/externalApi/toolUtils.js';
 import { DataTable, WorksheetItem } from '../../../desktop/externalApi/types.js';
 import { ArgsValidationError, McpToolError } from '../../../errors/mcpToolError.js';
+import { capRows, rowsToRequest } from './rowCap.js';
 
 export type SummaryDataRead = <T>(
   endpoint: string,
@@ -34,6 +35,8 @@ export type WorksheetSummaryData = {
   worksheet: WorksheetItem;
   columns: unknown[];
   rows: unknown[][];
+  /** true: more rows exist. null: unknown. false assumes the API's default 10000-row cap; a server configured lower can cut rows silently. */
+  truncated: boolean | null;
   rowOrder: SummaryRowOrder;
   readScope: SummaryDataReadScope;
 };
@@ -75,6 +78,7 @@ export async function fetchWorksheetSummaryData({
       worksheet: resolvedWorksheet,
       columns: [],
       rows: [],
+      truncated: false,
       rowOrder: SUMMARY_ROW_ORDER,
       readScope: SUMMARY_DATA_READ_SCOPE,
     });
@@ -82,6 +86,7 @@ export async function fetchWorksheetSummaryData({
 
   // No columnsToIncludeByFieldName: it matches only a column-instance name, not a plain field
   // name, so it would silently no-op. Columns are projected from the returned data below instead.
+  const requestedRows = rowsToRequest(maxRows);
   const querySummary = async (): Promise<Result<DataTable, McpToolError>> =>
     await read(
       'summary-data',
@@ -89,7 +94,7 @@ export async function fetchWorksheetSummaryData({
         await activeExecutor.getWorksheetSummaryData(
           resolvedWorksheet.id,
           {
-            maxRows,
+            maxRows: requestedRows,
             ignoreSelection: SUMMARY_DATA_READ_SCOPE.ignoreSelection,
           },
           activeSignal,
@@ -124,12 +129,13 @@ export async function fetchWorksheetSummaryData({
   }
 
   const returnedColumns = summaryResult.value.columns ?? [];
-  const returnedRows = summaryResult.value.rows ?? [];
+  const { rows: returnedRows, truncated } = capRows(summaryResult.value, maxRows);
   if (!columns || columns.length === 0) {
     return Ok({
       worksheet: resolvedWorksheet,
       columns: returnedColumns,
       rows: returnedRows,
+      truncated,
       rowOrder: SUMMARY_ROW_ORDER,
       readScope: SUMMARY_DATA_READ_SCOPE,
     });
@@ -143,6 +149,7 @@ export async function fetchWorksheetSummaryData({
     worksheet: resolvedWorksheet,
     columns: projection.value.map((index) => returnedColumns[index]),
     rows: returnedRows.map((row) => projection.value.map((index) => row[index])),
+    truncated,
     rowOrder: SUMMARY_ROW_ORDER,
     readScope: SUMMARY_DATA_READ_SCOPE,
   });

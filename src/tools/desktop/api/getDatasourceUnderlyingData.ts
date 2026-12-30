@@ -10,9 +10,7 @@ import { artifactNameParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { isDatasourceQualified } from './qualifyColumnField.js';
 import { resolveDatasourceRef } from './resolveDatasourceRef.js';
-
-const DEFAULT_MAX_ROWS = 200;
-const MAX_ROWS_CAP = 1000;
+import { capRows, rowsToRequest, toolRowLimit } from './rowCap.js';
 
 const paramsSchema = {
   session: sessionParam(),
@@ -37,7 +35,7 @@ export const getDatasourceUnderlyingDataTool = (
     name: 'get-datasource-underlying-data',
     title,
     description:
-      "Read raw row-level data for one of a datasource's logical tables (see list-datasource-logical-tables), independent of any worksheet.",
+      "Read raw rows from a datasource's logical table, independent of any worksheet. truncated: true means more rows exist; null means unknown.",
     paramsSchema,
     annotations: {
       readOnlyHint: true,
@@ -81,8 +79,9 @@ export const getDatasourceUnderlyingDataTool = (
               }
               const logicalTableId = tableMatch.value.id;
 
+              const limit = toolRowLimit(maxRows);
               const query: DatasourceLogicalTableDataQuery = {
-                maxRows: Math.min(maxRows ?? DEFAULT_MAX_ROWS, MAX_ROWS_CAP),
+                maxRows: rowsToRequest(limit),
                 ...(columns && columns.length > 0
                   ? {
                       columnsToIncludeByFieldName: columns.map((raw) => {
@@ -95,7 +94,7 @@ export const getDatasourceUnderlyingDataTool = (
                   : {}),
               };
 
-              return await read(
+              const data = await read(
                 'datasource underlying data',
                 async (executor, signal) =>
                   await executor.getDatasourceLogicalTableData(
@@ -105,6 +104,7 @@ export const getDatasourceUnderlyingDataTool = (
                     signal,
                   ),
               );
+              return data.map((table) => capRows(table, limit));
             },
           });
         },

@@ -555,7 +555,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
       );
       expect(got).toHaveLength(1);
       expect(got[0].searchParams).toMatchObject({
-        maxRows: '50',
+        maxRows: '51',
         ignoreSelection: 'true',
         includeAllColumns: 'true',
       });
