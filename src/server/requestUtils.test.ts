@@ -104,6 +104,17 @@ describe('getToolNamesFromRequestBody', () => {
     expect(result).toEqual(undefined);
   });
 
+  it('keeps a Knowledge v2 tool name', () => {
+    const body = {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'knowledge-get-asset', arguments: {} },
+    };
+
+    expect(getToolNameFromRequestBody(body)).toEqual('knowledge-get-asset');
+  });
+
   it('should ignore requests with unrecognized tool names', () => {
     const body = {
       jsonrpc: '2.0',

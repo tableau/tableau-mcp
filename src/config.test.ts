@@ -417,6 +417,37 @@ describe('Config', () => {
     { value: 'true', expected: true },
     { value: 'false', expected: false },
   ])(
+    'sets the knowledge tools v2 environment override only when KNOWLEDGE_TOOLS_V2_ENABLED is true or false ($value)',
+    ({ value, expected }) => {
+      vi.stubEnv('KNOWLEDGE_TOOLS_V2_ENABLED', value);
+
+      expect(new Config().knowledgeToolsV2Enabled).toBe(expected);
+    },
+  );
+
+  it.each([
+    { value: undefined, expected: 60 },
+    { value: '0', expected: 0 },
+    { value: '3600', expected: 3600 },
+    { value: '3601', expected: 60 },
+    { value: '-1', expected: 60 },
+    { value: 'abc', expected: 60 },
+  ])(
+    'reads KNOWLEDGE_TOOLS_V2_MANIFEST_CACHE_TTL_SECONDS=$value as $expected',
+    ({ value, expected }) => {
+      vi.stubEnv('KNOWLEDGE_TOOLS_V2_MANIFEST_CACHE_TTL_SECONDS', value);
+
+      expect(new Config().knowledgeToolsV2ManifestCacheTtlSeconds).toBe(expected);
+    },
+  );
+
+  it.each([
+    { value: undefined, expected: undefined },
+    { value: '', expected: undefined },
+    { value: 'yes', expected: undefined },
+    { value: 'true', expected: true },
+    { value: 'false', expected: false },
+  ])(
     'sets the knowledge write environment override only when KNOWLEDGE_WRITE_TOOLS_ENABLED is true or false ($value)',
     ({ value, expected }) => {
       vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', value);

@@ -52,6 +52,7 @@ export function getDefaultEnv(): EnvValues {
     'FLOW_READ_TOOLS_ENABLED',
     'FLOW_WRITE_TOOLS_ENABLED',
     'KNOWLEDGE_TOOLS_ENABLED',
+    'KNOWLEDGE_TOOLS_V2_ENABLED',
     'KNOWLEDGE_WRITE_TOOLS_ENABLED',
   ]);
 }

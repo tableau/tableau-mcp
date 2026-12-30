@@ -569,6 +569,42 @@
       "category": "desktop-tools/dialogs",
       "sidebarPosition": 2
     },
+    "knowledge-create-business-preference": {
+      "category": "web-tools/knowledge",
+      "sidebarPosition": 10
+    },
+    "knowledge-delete-business-preference": {
+      "category": "web-tools/knowledge",
+      "sidebarPosition": 12
+    },
+    "knowledge-find-duplicate-calculations": {
+      "category": "web-tools/knowledge",
+      "sidebarPosition": 9
+    },
+    "knowledge-get-asset": {
+      "category": "web-tools/knowledge",
+      "sidebarPosition": 7
+    },
+    "knowledge-get-lineage": {
+      "category": "web-tools/knowledge",
+      "sidebarPosition": 8
+    },
+    "knowledge-list-business-preferences": {
+      "category": "web-tools/knowledge",
+      "sidebarPosition": 6
+    },
+    "knowledge-list-graphs": {
+      "category": "web-tools/knowledge",
+      "sidebarPosition": 4
+    },
+    "knowledge-query-graph": {
+      "category": "web-tools/knowledge",
+      "sidebarPosition": 5
+    },
+    "knowledge-update-business-preference": {
+      "category": "web-tools/knowledge",
+      "sidebarPosition": 11
+    },
     "list-all-pulse-metric-definitions": {
       "category": "web-tools/pulse",
       "sidebarPosition": 1

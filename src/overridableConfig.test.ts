@@ -101,6 +101,13 @@ describe('OverridableConfig', () => {
       ]);
     });
 
+    it('should parse INCLUDE_TOOLS with v2 Knowledge tool names', () => {
+      vi.stubEnv('INCLUDE_TOOLS', 'knowledge-get-asset,inspect-knowledge-context');
+
+      const config = new OverridableConfig({});
+      expect(config.includeTools).toEqual(['knowledge-get-asset', 'inspect-knowledge-context']);
+    });
+
     it('should parse EXCLUDE_TOOLS into an array of valid tool names', () => {
       vi.stubEnv('EXCLUDE_TOOLS', 'query-datasource');
 

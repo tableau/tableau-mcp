@@ -222,7 +222,48 @@ const deleteSemanticStatementsEndpoint = makeEndpoint({
   response: z.union([z.void(), z.literal('')]),
 });
 
+export const knowledgeToolSchema = z.object({
+  name: z.string(),
+  title: z.string(),
+  description: z.string(),
+  inputSchema: z.record(z.string(), z.unknown()),
+  annotations: z.object({
+    readOnlyHint: z.boolean(),
+    destructiveHint: z.boolean(),
+    idempotentHint: z.boolean(),
+    openWorldHint: z.boolean(),
+  }),
+});
+export const knowledgeToolManifestSchema = z.object({
+  tools: z.array(knowledgeToolSchema),
+  instructions: z.string(),
+});
+export type KnowledgeTool = z.infer<typeof knowledgeToolSchema>;
+export type KnowledgeToolManifest = z.infer<typeof knowledgeToolManifestSchema>;
+
+const listToolsEndpoint = makeEndpoint({
+  method: 'get',
+  path: '/tools',
+  alias: 'listTools',
+  description: 'Lists the Knowledge tools this caller is offered, with their schemas.',
+  response: knowledgeToolManifestSchema,
+});
+
+const callToolEndpoint = makeEndpoint({
+  method: 'post',
+  path: '/tools/:tool_name',
+  alias: 'callTool',
+  description: 'Runs one Knowledge tool with the arguments as sent.',
+  parameters: [
+    pathParam('tool_name', 'segment'),
+    { name: 'body', type: 'Body', schema: z.record(z.string(), z.unknown()) },
+  ],
+  response: z.unknown(),
+});
+
 const knowledgeApi = makeApi([
+  listToolsEndpoint,
+  callToolEndpoint,
   listGraphsEndpoint,
   searchSuggestionsEndpoint,
   searchSourcesEndpoint,
