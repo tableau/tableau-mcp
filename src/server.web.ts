@@ -490,7 +490,6 @@ export class WebMcpServer extends Server {
         // Keep tool callback behavior aligned with the registration path: clients forced onto the
         // plain-tool fallback must receive text results even when the global MCP Apps flag is on.
         mcpAppToolsRenderable: appRenderable,
-        perRequestClientCapabilities: perRequestEra,
       };
 
       return tableauToolCallback(args, tableauRequestHandlerExtra);

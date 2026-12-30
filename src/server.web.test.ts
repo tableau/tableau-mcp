@@ -1510,16 +1510,24 @@ describe('server', () => {
     });
 
     it.each([
-      { support: undefined, registration: 'app', renderable: true, perRequest: false },
-      { support: legacy, registration: 'app', renderable: true, perRequest: false },
-      { support: modernWithUi, registration: 'app', renderable: true, perRequest: true },
-      { support: modernWithoutUi, registration: 'plain', renderable: false, perRequest: true },
+      { support: undefined, clientId: undefined, registration: 'app', renderable: true },
+      { support: legacy, clientId: undefined, registration: 'app', renderable: true },
+      // Claude without mcp-apps-for-claude on a 2025 request: plain tool, so the tool must not
+      // return the app panel either (it keys on mcpAppToolsRenderable, not the flag).
+      {
+        support: legacy,
+        clientId: 'https://claude.ai/some/cimd',
+        registration: 'plain',
+        renderable: false,
+      },
+      { support: modernWithUi, clientId: undefined, registration: 'app', renderable: true },
+      { support: modernWithoutUi, clientId: undefined, registration: 'plain', renderable: false },
     ])(
-      'passes mcpAppToolsRenderable=$renderable and perRequestClientCapabilities=$perRequest to a $registration tool (era=$support.era)',
-      async ({ support, registration, renderable, perRequest }) => {
+      'passes mcpAppToolsRenderable=$renderable to a $registration tool (era=$support.era, clientId=$clientId)',
+      async ({ support, clientId, registration, renderable }) => {
         enableFeatures('mcp-apps');
 
-        const { server, hitlTool } = await register({ requestMcpAppsSupport: support });
+        const { server, hitlTool } = await register({ requestMcpAppsSupport: support, clientId });
 
         const registeredCallback =
           registration === 'app'
@@ -1532,10 +1540,7 @@ describe('server', () => {
 
         expect(hitlTool.callback).toHaveBeenCalledWith(
           {},
-          expect.objectContaining({
-            mcpAppToolsRenderable: renderable,
-            perRequestClientCapabilities: perRequest,
-          }),
+          expect.objectContaining({ mcpAppToolsRenderable: renderable }),
         );
       },
     );

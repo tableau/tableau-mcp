@@ -22,7 +22,9 @@ model-driven `confirm: true` path is **closed** — the assistant cannot apply t
 behalf; the only route is the human gesture. The confirm tool verifies a short-lived, signed approval
 token that the preview hands to the panel (never to the model), bound to the previewed schedule and to
 the task's schedule at preview time (within `MUTATION_PREVIEW_TTL_MINUTES`, default 5); a missing or
-expired approval, or a task whose schedule changed since the preview, rejects the update. When the flag is off the tool behaves exactly as the two-phase
+expired approval, or a task whose schedule changed since the preview, rejects the update. When the flag is off, or the client cannot render the panel (the tool is then
+registered as a plain tool, for example for Claude without `mcp-apps-for-claude`, or a 2026-07-28
+request that does not declare MCP Apps), the tool behaves exactly as the two-phase
 `confirm`/`confirmationToken` flow described above.
 
 :::warning[Cooperative, not server-enforced]

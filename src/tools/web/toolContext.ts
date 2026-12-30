@@ -26,18 +26,13 @@ export type TableauWebToolContext = TableauToolContext<WebMcpServer> & {
    * feature is enabled AND the client advertised the UI capability AND it is not a known-incompatible
    * renderer. Distinct from the global `mcp-apps` flag: a tool is registered as an app-tool only when
    * all three hold (see server.web.ts registerTools). Tools that return an app-shaped card in their
-   * app path (e.g. delete-content) MUST key that decision on THIS signal, not on the flag alone —
-   * otherwise a plain-registered-but-flag-on client receives an unrenderable app payload that
-   * degrades to a raw JSON blob (W-24212898). Absent/false ⇒ fall back to a readable text result.
+   * app path (e.g. delete-content, update-cloud-extract-refresh-task) MUST key that decision on THIS
+   * signal, not on the flag alone — otherwise a plain-registered-but-flag-on client receives an
+   * unrenderable app payload that degrades to a raw JSON blob (W-24212898). On a 2026-07-28 request
+   * it also requires THIS request's own client capabilities to declare the MCP Apps UI extension.
+   * Absent/false ⇒ fall back to a readable text result.
    */
   mcpAppToolsRenderable?: boolean;
-  /**
-   * True when this call arrived on the 2026-07-28 per-request path, where `mcpAppToolsRenderable`
-   * also reflects whether THIS request's client capabilities declare the MCP Apps UI extension.
-   * Absent/false on the 2025 path. Lets a tool that still keys its 2025 behaviour on the global
-   * `mcp-apps` flag switch to the per-request signal on 2026 only.
-   */
-  perRequestClientCapabilities?: boolean;
 };
 
 // An extension of the request fields that includes the TableauWebToolContext

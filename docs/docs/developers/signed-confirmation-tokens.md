@@ -247,7 +247,10 @@ It can be used two ways:
 When the client can render an MCP Apps confirm panel (`delete-content`,
 `update-cloud-extract-refresh-task`), the model-driven `confirm: true` path is closed and the change
 is applied only by an app-only confirm tool (`confirm-delete-content`,
-`confirm-update-cloud-extract-refresh-task`) that the panel invokes on a human click.
+`confirm-update-cloud-extract-refresh-task`) that the panel invokes on a human click. Both tools
+read "can render" from `mcpAppToolsRenderable` on the tool context, not from the `mcp-apps` flag
+alone, so a client registered as a plain tool (for example Claude without `mcp-apps-for-claude`)
+gets the text `confirmationToken` flow.
 
 On an MCP 2026-07-28 request, whether the client can render the panel comes from that request's own
 client capabilities. A client without the MCP Apps UI extension gets the text `confirmationToken`

@@ -186,17 +186,19 @@ export const getUpdateCloudExtractRefreshTaskTool = async (
             ...extra,
             jwtScopes: updateCloudExtractRefreshTaskTool.requiredApiScopes,
             callback: async (restApi) => {
-              // Whether the confirm panel can render for this call. 2025 path: the global flag, as
-              // before. 2026-07-28 path: whether THIS request's client capabilities declare MCP Apps,
-              // so a client without UI gets the token flow instead of a closed confirm.
-              const appRenderable = extra.perRequestClientCapabilities
-                ? (extra.mcpAppToolsRenderable ?? false)
-                : mcpAppsEnabled;
-              // Flag ON (MCP-Apps HITL): the model-driven confirm:true path is CLOSED so an agent
-              // cannot self-confirm a schedule change by re-calling this tool — the only route to
-              // applying the change is a human gesture in the confirm panel
-              // (confirm-update-cloud-extract-refresh-task). Reject before any side effect. Flag OFF
-              // keeps the original nonce-gated confirm:true path intact.
+              // Whether the confirm panel can ACTUALLY render for this client, not merely whether the
+              // `mcp-apps` flag is on. registerTool folds the flag, the known-incompatible client
+              // override (Claude without mcp-apps-for-claude) and, on a 2026-07-28 request, the
+              // request's own client capabilities into this one signal, and registers the tool as a
+              // plain tool when it is false. Keying on the flag alone would hand such a client the
+              // app-panel payload (token in `_meta` only) AND close confirm:true: a dead end. Same
+              // signal as delete-content. Defaults to false when absent.
+              const appRenderable = extra.mcpAppToolsRenderable ?? false;
+              // Panel renderable (MCP-Apps HITL): the model-driven confirm:true path is CLOSED so an
+              // agent cannot self-confirm a schedule change by re-calling this tool — the only route
+              // to applying the change is a human gesture in the confirm panel
+              // (confirm-update-cloud-extract-refresh-task). Reject before any side effect. Otherwise
+              // the original token-gated confirm:true path stays intact.
               if (args.confirm && appRenderable) {
                 return new PreviewNotRunError(
                   renderConfirmClosedMessage({
@@ -270,7 +272,7 @@ export const getUpdateCloudExtractRefreshTaskTool = async (
                   ? ` (${frequencyDetails.start}–${frequencyDetails.end})`
                   : ` (start ${frequencyDetails.start})`;
 
-                // Flag ON: ALSO mint a signed, short-lived app-approval token and return an
+                // Panel renderable: ALSO mint a signed, short-lived app-approval token and return an
                 // AppToolResult so the host renders the in-iframe confirm panel describing the schedule
                 // change. The change is then applied by the model-invisible
                 // confirm-update-cloud-extract-refresh-task tool, which verifies the token (on any

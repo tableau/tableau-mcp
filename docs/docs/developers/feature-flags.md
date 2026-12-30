@@ -94,10 +94,12 @@ A 2026-07-28 client without MCP Apps support never hits a dead end. The HITL too
 two-phase text flow: the preview returns a `confirmationToken` in its text, and a `confirm: true`
 call with that token applies the change. The model-driven confirm stays closed only for clients that
 can render the panel, where the confirm tool is reachable through a human click. Tools read this
-from `mcpAppToolsRenderable` and `perRequestClientCapabilities` on the tool context.
+from `mcpAppToolsRenderable` on the tool context. The server folds the `mcp-apps` flag, the
+known-incompatible client override and (on 2026-07-28) the request's capabilities into that one
+value, on both eras, so a tool registered as a plain tool never returns the app panel.
 
-On the 2025 path nothing changes. The server keys on the `mcp-apps` flag and the client-name
-override, as before.
+On the 2025 path the server keys on the `mcp-apps` flag and the client-name override, as before.
+Client capabilities are not consulted.
 
 Each request is decided on its own, including `resources/read`: the `ui://` app resources are
 registered only for a request that declares the UI extension, so a host fetching an app resource
