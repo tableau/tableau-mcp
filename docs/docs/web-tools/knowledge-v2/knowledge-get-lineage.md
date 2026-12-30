@@ -7,8 +7,8 @@ sidebar_position: 5
 {/* availability _/} <span className="toolAvailability">Preview. Available when
 `KNOWLEDGE_TOOLS_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
 
-Lets agents trace where an asset comes from and what depends on it: how a calculated field is built,
-and which workbooks, sheets and fields would change if a table column, field or data source changes.
+Lets agents trace one asset up, down or both ways: up shows how the asset is built, down shows every
+asset that depends on it and would be affected if it changes.
 
 ## APIs called
 
@@ -22,27 +22,15 @@ Talks to Tableau Cloud or Tableau Server.
 
 _string_. The id of the graph.
 
+### `node_id`
+
+_string_. The `id` of a node from an earlier search or list result. A name, a number, a graph id or
+a Tableau id is not a node id: search for the node first.
+
 ### `direction`
 
 _string_. `up`: how the asset is built and the sheets that use it. `down`: every asset that depends
 on it ("what breaks if it changes"). `both`: the two.
-
-## Optional arguments
-
-### `node_ids`
-
-_list of string_. Nodes the change touches. Leave empty when you give table. The `id` of a node from
-an earlier search or list result. A name, a number, a graph id or a Tableau id is not a node id:
-search for the node first. Default: `[]`.
-
-### `table`
-
-_string_. A database table name: the tool finds the table in every data source that reads it.
-
-### `column`
-
-_string_. With table: a column name. The tool finds every field of that table with this name or
-caption; when none matches it uses the whole table.
 
 {/* tool-details */}
 
@@ -63,6 +51,6 @@ Results hold only the assets and business preferences the signed-in user can see
 
 ## Limits
 
-Very large lineages are cut short, and the result says so.
+Follows up to 10 links in each direction.
 
 {/* /tool-details */}
