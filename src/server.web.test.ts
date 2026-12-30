@@ -1445,11 +1445,11 @@ describe('server', () => {
     knowledgeV2Mocks.getKnowledgeV2Tools.mockResolvedValueOnce({
       tools: [
         {
-          name: 'get_node',
-          title: 'get_node',
-          description: 'get_node',
+          name: 'knowledge-get-asset',
+          title: 'knowledge-get-asset',
+          description: 'knowledge-get-asset',
           paramsSchema: {},
-          annotations: { title: 'get_node' },
+          annotations: { title: 'knowledge-get-asset' },
           callback: vi.fn(),
         },
       ],
@@ -1464,12 +1464,12 @@ describe('server', () => {
 
     expect(knowledgeV2Mocks.getKnowledgeV2Tools).toHaveBeenCalledTimes(1);
     const isAllowed = knowledgeV2Mocks.getKnowledgeV2Tools.mock.calls[0][2];
-    expect(isAllowed('get_node')).toBe(true);
-    expect(isAllowed('list_graphs')).toBe(false);
+    expect(isAllowed('knowledge-get-asset')).toBe(true);
+    expect(isAllowed('knowledge-list-graphs')).toBe(false);
 
     await server.loadWebTools('knowledge');
     const registered = vi.mocked(server.mcpServer.registerTool).mock.calls.map((call) => call[0]);
-    expect(registered).toContain('get_node');
+    expect(registered).toContain('knowledge-get-asset');
     expect(registered).not.toContain('query-knowledge-context');
   });
 
@@ -1477,7 +1477,7 @@ describe('server', () => {
     vi.stubEnv('TOOL_PROFILE', 'combined-lean');
     vi.stubEnv('KNOWLEDGE_TOOLS_V2_ENABLED', 'true');
     vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
-    vi.stubEnv('EXCLUDE_TOOLS', 'get_node');
+    vi.stubEnv('EXCLUDE_TOOLS', 'knowledge-get-asset');
     knowledgeV2Mocks.getKnowledgeV2Tools.mockRejectedValueOnce(new Error('TK is down'));
     const server = getServer({ shared: true });
     const knowledgeTools = (): Array<WebTool<any>> => [
@@ -2276,36 +2276,34 @@ describe('server', () => {
     it.each([
       {
         list: 'INCLUDE_TOOLS',
-        value: 'get_node,list_graphs',
-        expected: ['get_node', 'list_graphs'],
+        value: 'knowledge-get-asset,knowledge-list-graphs',
+        expected: ['knowledge-list-graphs', 'knowledge-get-asset'],
       },
       {
         list: 'INCLUDE_TOOLS',
-        value: 'get_node,manage-knowledge-context',
+        value: 'knowledge-get-asset,manage-knowledge-context',
         expected: [
-          'get_node',
-          'create_semantic_statements',
-          'update_semantic_statements',
-          'delete_semantic_statements',
+          'knowledge-get-asset',
+          'knowledge-create-business-preference',
+          'knowledge-update-business-preference',
+          'knowledge-delete-business-preference',
         ],
       },
       {
         list: 'EXCLUDE_TOOLS',
-        value: 'get_node,manage-knowledge-context',
+        value: 'knowledge-get-asset,manage-knowledge-context',
         expected: [
-          'search_edges',
-          'query_graph',
-          'get_lineage',
-          'get_node_impact',
-          'calculated_field_duplications',
-          'list_graphs',
-          'search_semantic_statements',
+          'knowledge-list-graphs',
+          'knowledge-query-graph',
+          'knowledge-list-business-preferences',
+          'knowledge-get-lineage',
+          'knowledge-find-duplicate-calculations',
         ],
       },
       {
         list: 'EXCLUDE_TOOLS',
         value:
-          'list_graphs,search_semantic_statements,query-knowledge-context,manage-knowledge-context',
+          'knowledge-list-graphs,knowledge-list-business-preferences,query-knowledge-context,manage-knowledge-context',
         expected: [],
       },
     ])('filters the v2 Knowledge tools by $list=$value', async ({ list, value, expected }) => {
@@ -2348,8 +2346,8 @@ describe('server', () => {
 
       const { registered } = await registerKnowledgeTools();
 
-      expect(registered).not.toContain('create_semantic_statements');
-      expect(registered).toContain('get_node');
+      expect(registered).not.toContain('knowledge-create-business-preference');
+      expect(registered).toContain('knowledge-get-asset');
     });
 
     it('registers no v2 write tool for a Viewer', async () => {
@@ -2359,9 +2357,9 @@ describe('server', () => {
 
       const { registered } = await registerKnowledgeTools();
 
-      expect(registered).toContain('get_node');
-      expect(registered).not.toContain('create_semantic_statements');
-      expect(registered).not.toContain('delete_semantic_statements');
+      expect(registered).toContain('knowledge-get-asset');
+      expect(registered).not.toContain('knowledge-create-business-preference');
+      expect(registered).not.toContain('knowledge-delete-business-preference');
     });
 
     it('gets no manifest when the site lacks Knowledge', async () => {
@@ -2389,13 +2387,17 @@ describe('server', () => {
     });
 
     it.each([
-      { v2: 'off', list: 'EXCLUDE_TOOLS', value: 'delete_semantic_statements' },
-      { v2: 'on, manifest failing', list: 'EXCLUDE_TOOLS', value: 'delete_semantic_statements' },
-      { v2: 'off', list: 'INCLUDE_TOOLS', value: 'get_node,inspect-knowledge-context' },
+      { v2: 'off', list: 'EXCLUDE_TOOLS', value: 'knowledge-delete-business-preference' },
+      {
+        v2: 'on, manifest failing',
+        list: 'EXCLUDE_TOOLS',
+        value: 'knowledge-delete-business-preference',
+      },
+      { v2: 'off', list: 'INCLUDE_TOOLS', value: 'knowledge-get-asset,inspect-knowledge-context' },
       {
         v2: 'on, manifest failing',
         list: 'INCLUDE_TOOLS',
-        value: 'get_node,inspect-knowledge-context',
+        value: 'knowledge-get-asset,inspect-knowledge-context',
       },
     ])(
       'with v2 $v2, hides a v1 tool that $list=$value names only some of',

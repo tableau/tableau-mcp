@@ -105,8 +105,8 @@ beforeEach(async () => {
   );
   mocks.listTools.mockResolvedValue({
     tools: [
-      createTool('get_node'),
-      createTool('create_semantic_statements', false),
+      createTool('knowledge-get-asset'),
+      createTool('knowledge-create-business-preference', false),
       createTool('not_offered'),
     ],
     instructions: 'Call get_workflow first.',
@@ -133,13 +133,13 @@ describe('getKnowledgeV2Tools', () => {
 
   it('builds a tool TK lists twice only once', async () => {
     mocks.listTools.mockResolvedValueOnce({
-      tools: [createTool('get_node'), createTool('get_node')],
+      tools: [createTool('knowledge-get-asset'), createTool('knowledge-get-asset')],
       instructions: '',
     });
 
     const tools = await getTools();
 
-    expect(tools.map((tool) => tool.name)).toEqual(['get_node']);
+    expect(tools.map((tool) => tool.name)).toEqual(['knowledge-get-asset']);
   });
 
   it('builds only the tools of the allowed v1 groups', async () => {
@@ -161,25 +161,31 @@ describe('getKnowledgeV2Tools', () => {
       openWorldHint: false,
     };
     mocks.listTools.mockResolvedValueOnce({
-      tools: [{ ...createTool('delete_semantic_statements'), annotations }],
+      tools: [{ ...createTool('knowledge-delete-business-preference'), annotations }],
       instructions: '',
     });
 
     const [remove] = await getTools();
 
     expect(remove.minRequiredRole).toBe('Creator');
-    expect(remove.annotations).toEqual({ title: 'delete_semantic_statements', ...annotations });
+    expect(remove.annotations).toEqual({
+      title: 'knowledge-delete-business-preference',
+      ...annotations,
+    });
   });
 
   it('builds only the offered tools TK lists, with TK text, annotations and a Viewer role', async () => {
     const { tools, instructions } = await getKnowledgeV2Tools();
 
-    expect(tools.map((tool) => tool.name)).toEqual(['get_node', 'create_semantic_statements']);
+    expect(tools.map((tool) => tool.name)).toEqual([
+      'knowledge-get-asset',
+      'knowledge-create-business-preference',
+    ]);
     expect(instructions).toBe('Call get_workflow first.');
-    expect(tools[0].description).toBe('the get_node tool');
+    expect(tools[0].description).toBe('the knowledge-get-asset tool');
     expect(tools[0].minRequiredRole).toBe('Viewer');
     expect(tools[0].annotations).toEqual({
-      title: 'get_node',
+      title: 'knowledge-get-asset',
       readOnlyHint: true,
       destructiveHint: false,
       idempotentHint: false,
@@ -217,7 +223,10 @@ describe('getKnowledgeV2Tools', () => {
 
     const tools = await getTools();
 
-    expect(tools.map((tool) => tool.name)).toEqual(['get_node', 'create_semantic_statements']);
+    expect(tools.map((tool) => tool.name)).toEqual([
+      'knowledge-get-asset',
+      'knowledge-create-business-preference',
+    ]);
   });
 
   it('tries the manifest 3 times on a network error, then fails', async () => {
@@ -233,7 +242,10 @@ describe('getKnowledgeV2Tools', () => {
 
     const tools = await getTools();
 
-    expect(tools.map((tool) => tool.name)).toEqual(['get_node', 'create_semantic_statements']);
+    expect(tools.map((tool) => tool.name)).toEqual([
+      'knowledge-get-asset',
+      'knowledge-create-business-preference',
+    ]);
     expect(mocks.listTools).toHaveBeenCalledTimes(2);
   });
 
@@ -326,7 +338,7 @@ describe('a built knowledge tool', () => {
 
     const result = await callTool(tool, { node_id: 'n1' });
 
-    expect(mocks.callTool).toHaveBeenCalledWith('get_node', { node_id: 'n1' });
+    expect(mocks.callTool).toHaveBeenCalledWith('knowledge-get-asset', { node_id: 'n1' });
     expect(mocks.useRestApi).toHaveBeenLastCalledWith(
       expect.objectContaining({
         jwtScopes: getRequiredApiScopesForTool('query-knowledge-context'),
@@ -337,7 +349,7 @@ describe('a built knowledge tool', () => {
 
   it('refuses a write call when the Knowledge write tools were turned off after registration', async () => {
     mocks.listTools.mockResolvedValueOnce({
-      tools: [createTool('create_semantic_statements', false)],
+      tools: [createTool('knowledge-create-business-preference', false)],
       instructions: '',
     });
     const [tool] = await getTools();
@@ -353,7 +365,7 @@ describe('a built knowledge tool', () => {
     vi.stubEnv('KNOWLEDGE_TOOLS_ENABLED', 'true');
     vi.stubEnv('KNOWLEDGE_WRITE_TOOLS_ENABLED', 'true');
     mocks.listTools.mockResolvedValueOnce({
-      tools: [createTool('create_semantic_statements', false)],
+      tools: [createTool('knowledge-create-business-preference', false)],
       instructions: '',
     });
     const [tool] = await getTools();
@@ -361,7 +373,9 @@ describe('a built knowledge tool', () => {
 
     await callTool(tool, { node_id: 'n1' });
 
-    expect(mocks.callTool).toHaveBeenCalledWith('create_semantic_statements', { node_id: 'n1' });
+    expect(mocks.callTool).toHaveBeenCalledWith('knowledge-create-business-preference', {
+      node_id: 'n1',
+    });
     expect(mocks.useRestApi).toHaveBeenLastCalledWith(
       expect.objectContaining({
         jwtScopes: getRequiredApiScopesForTool('manage-knowledge-context'),
@@ -379,7 +393,7 @@ describe('a built knowledge tool', () => {
     expect(logAndExecute).toHaveBeenCalledOnce();
     expect(mockTelemetrySend).toHaveBeenCalledWith(
       'tool_call',
-      expect.objectContaining({ tool_name: 'get_node', success: true }),
+      expect.objectContaining({ tool_name: 'knowledge-get-asset', success: true }),
     );
   });
 

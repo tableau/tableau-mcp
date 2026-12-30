@@ -5,17 +5,15 @@ import type { WebToolName } from '../toolName.js';
 // names admins already use. TK owns each tool's description, schemas and annotations. Kept free of
 // runtime imports so scopes.ts can import it without an import cycle.
 export const OFFERED_KNOWLEDGE_TOOLS = {
-  get_node: { group: 'query-knowledge-context' },
-  search_edges: { group: 'query-knowledge-context' },
-  query_graph: { group: 'query-knowledge-context' },
-  get_lineage: { group: 'query-knowledge-context' },
-  get_node_impact: { group: 'query-knowledge-context' },
-  calculated_field_duplications: { group: 'query-knowledge-context' },
-  list_graphs: { group: 'inspect-knowledge-context' },
-  search_semantic_statements: { group: 'inspect-knowledge-context' },
-  create_semantic_statements: { group: 'manage-knowledge-context' },
-  update_semantic_statements: { group: 'manage-knowledge-context' },
-  delete_semantic_statements: { group: 'manage-knowledge-context' },
+  'knowledge-list-graphs': { group: 'inspect-knowledge-context' },
+  'knowledge-query-graph': { group: 'query-knowledge-context' },
+  'knowledge-list-business-preferences': { group: 'inspect-knowledge-context' },
+  'knowledge-get-asset': { group: 'query-knowledge-context' },
+  'knowledge-get-lineage': { group: 'query-knowledge-context' },
+  'knowledge-find-duplicate-calculations': { group: 'query-knowledge-context' },
+  'knowledge-create-business-preference': { group: 'manage-knowledge-context' },
+  'knowledge-update-business-preference': { group: 'manage-knowledge-context' },
+  'knowledge-delete-business-preference': { group: 'manage-knowledge-context' },
 } as const satisfies Record<string, { group: WebToolName }>;
 
 export type KnowledgeToolName = keyof typeof OFFERED_KNOWLEDGE_TOOLS;

@@ -956,10 +956,10 @@ describe('subset-mode regression guards (G6)', () => {
       MANDATORY_SCOPE,
     ];
 
-    const read = await drive(readGrant, callBody('get_node'));
+    const read = await drive(readGrant, callBody('knowledge-get-asset'));
     expect(read.next).toHaveBeenCalledOnce();
 
-    const { res, next } = await drive(readGrant, callBody('create_semantic_statements'));
+    const { res, next } = await drive(readGrant, callBody('knowledge-create-business-preference'));
     expect(next).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(403);
     expect(res.body.error_description).toContain('tableau:mcp:knowledge:write');

@@ -109,10 +109,10 @@ describe('getToolNamesFromRequestBody', () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'get_node', arguments: {} },
+      params: { name: 'knowledge-get-asset', arguments: {} },
     };
 
-    expect(getToolNameFromRequestBody(body)).toEqual('get_node');
+    expect(getToolNameFromRequestBody(body)).toEqual('knowledge-get-asset');
   });
 
   it('should ignore requests with unrecognized tool names', () => {
