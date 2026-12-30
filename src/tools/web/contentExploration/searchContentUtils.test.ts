@@ -495,6 +495,26 @@ describe('searchContentUtils', () => {
         ownerId: 123,
       });
     });
+    it('should keep a unifieddatasource with no datasourceLuid as a datasource with no luid', () => {
+      const response = {
+        total: 1,
+        items: [
+          {
+            uri: 'test-uri',
+            content: {
+              type: 'unifieddatasource',
+              title: 'Embedded Datasource',
+              luid: 'test-unifieddatasource-luid',
+            },
+          },
+        ],
+      };
+
+      const result = reduceSearchContentResponse(response);
+      expect(result).toHaveLength(1);
+      expect(result[0].type).toBe('datasource');
+      expect(typeof result[0].luid).not.toBe('string');
+    });
   });
 
   describe('constrainSearchContent', () => {
@@ -673,6 +693,181 @@ describe('searchContentUtils', () => {
           'While search results were found, they were all filtered out by the server configuration.',
         ].join(' '),
       );
+    });
+
+    describe('items with no luid', () => {
+      const filteredOutMessage = [
+        'The set of allowed content that can be queried is limited by the server configuration.',
+        'While search results were found, they were all filtered out by the server configuration.',
+      ].join(' ');
+
+      it('should drop a datasource with no luid when datasourceIds is set', () => {
+        const items = [
+          { type: 'datasource', title: 'No LUID DS' },
+          { type: 'datasource', luid: 'allowed-ds', title: 'Allowed DS' },
+        ];
+        const result = constrainSearchContent({
+          items,
+          boundedContext: {
+            projectIds: null,
+            datasourceIds: new Set(['allowed-ds']),
+            workbookIds: null,
+            viewIds: null,
+            tags: null,
+          },
+        });
+
+        invariant(result.type === 'success');
+        expect(result.result).toEqual([items[1]]);
+      });
+
+      it('should drop a datasource with no luid when datasourceIds only has a foreign id', () => {
+        const result = constrainSearchContent({
+          items: [{ type: 'datasource', title: 'No LUID DS' }],
+          boundedContext: {
+            projectIds: null,
+            datasourceIds: new Set(['aaebf6ae-efa2-41c5-82ac-2de1bfe7a512']),
+            workbookIds: null,
+            viewIds: null,
+            tags: null,
+          },
+        });
+
+        invariant(result.type === 'empty');
+        expect(result.message).toBe(filteredOutMessage);
+      });
+
+      it('should drop a datasource whose luid key is present but undefined', () => {
+        const result = constrainSearchContent({
+          items: [{ type: 'datasource', luid: undefined, title: 'Undefined LUID DS' }],
+          boundedContext: {
+            projectIds: null,
+            datasourceIds: new Set(['allowed-ds']),
+            workbookIds: null,
+            viewIds: null,
+            tags: null,
+          },
+        });
+
+        invariant(result.type === 'empty');
+        expect(result.message).toBe(filteredOutMessage);
+      });
+
+      it('should keep a datasource with no luid when no allowlist is set', () => {
+        const items = [{ type: 'datasource', title: 'No LUID DS' }];
+        const result = constrainSearchContent({
+          items,
+          boundedContext: {
+            projectIds: null,
+            datasourceIds: null,
+            workbookIds: null,
+            viewIds: null,
+            tags: null,
+          },
+        });
+
+        invariant(result.type === 'success');
+        expect(result.result).toEqual(items);
+      });
+
+      it('should drop a workbook with no luid when workbookIds is set', () => {
+        const items = [
+          { type: 'workbook', title: 'No LUID WB' },
+          { type: 'workbook', luid: 'allowed-wb', title: 'Allowed WB' },
+        ];
+        const result = constrainSearchContent({
+          items,
+          boundedContext: {
+            projectIds: null,
+            datasourceIds: null,
+            workbookIds: new Set(['allowed-wb']),
+            viewIds: null,
+            tags: null,
+          },
+        });
+
+        invariant(result.type === 'success');
+        expect(result.result).toEqual([items[1]]);
+      });
+
+      it('should drop a view with no luid when viewIds is set', () => {
+        const items = [
+          { type: 'view', title: 'No LUID View' },
+          { type: 'view', luid: 'allowed-view', title: 'Allowed View' },
+        ];
+        const result = constrainSearchContent({
+          items,
+          boundedContext: {
+            projectIds: null,
+            datasourceIds: null,
+            workbookIds: null,
+            viewIds: new Set(['allowed-view']),
+            tags: null,
+          },
+        });
+
+        invariant(result.type === 'success');
+        expect(result.result).toEqual([items[1]]);
+      });
+
+      it('should only apply the rule to its own type', () => {
+        const items = [
+          { type: 'workbook', title: 'No LUID WB' },
+          { type: 'project', title: 'No LUID Project' },
+        ];
+        const result = constrainSearchContent({
+          items,
+          boundedContext: {
+            projectIds: null,
+            datasourceIds: new Set(['allowed-ds']),
+            workbookIds: null,
+            viewIds: null,
+            tags: null,
+          },
+        });
+
+        invariant(result.type === 'success');
+        expect(result.result).toEqual(items);
+      });
+
+      it('should drop a unified datasource with no datasourceLuid after reducing', () => {
+        const items = reduceSearchContentResponse({
+          total: 2,
+          items: [
+            {
+              uri: 'test-uri-1',
+              content: {
+                type: 'unifieddatasource',
+                title: 'Hidden Embedded DS',
+                luid: 'unified-luid',
+              },
+            },
+            {
+              uri: 'test-uri-2',
+              content: {
+                type: 'unifieddatasource',
+                title: 'Allowed DS',
+                luid: 'other-unified-luid',
+                datasourceLuid: 'allowed-ds',
+              },
+            },
+          ],
+        });
+        const result = constrainSearchContent({
+          items,
+          boundedContext: {
+            projectIds: null,
+            datasourceIds: new Set(['allowed-ds', 'unified-luid']),
+            workbookIds: null,
+            viewIds: null,
+            tags: null,
+          },
+        });
+
+        invariant(result.type === 'success');
+        expect(result.result).toHaveLength(1);
+        expect(result.result[0].luid).toBe('allowed-ds');
+      });
     });
   });
 });
