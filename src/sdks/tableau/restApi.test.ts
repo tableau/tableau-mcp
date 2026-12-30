@@ -184,6 +184,20 @@ describe('RestApi', () => {
         expect(String(error)).toContain('was redirected to https://tableau.example.com.');
       });
 
+      it('names the instance host, not the static one, in the error', async () => {
+        respondWithRedirect(307, 'https://elsewhere.example.com/api/3.24/auth/signin');
+        const restApi = new RestApi({
+          maxRequestTimeoutMs: 1000,
+          host: 'https://other.example.com',
+        });
+
+        const error = await restApi.signIn(jwtAuth).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(SignInRedirectedError);
+        expect((error as Error).message).toContain('https://other.example.com');
+        expect((error as Error).message).not.toContain('tableau.example.com');
+      });
+
       it('reports a redirect with no Location', async () => {
         respondWithRedirect(307);
 
@@ -238,6 +252,42 @@ describe('RestApi', () => {
           expect(targetBodies).toEqual([]);
         });
       });
+    });
+  });
+
+  describe('host and version', () => {
+    it('uses the static host and version when none are given', async () => {
+      RestApi.version = '3.24';
+      respondWith(200, { credentials });
+      const restApi = new RestApi({ maxRequestTimeoutMs: 1000 });
+
+      await restApi.signIn(jwtAuth);
+
+      expect(sendRequest.mock.calls[0][0].baseURL).toBe('https://tableau.example.com/api/3.24');
+      expect(restApi.host).toBe('https://tableau.example.com');
+      expect(restApi.version).toBe('3.24');
+    });
+
+    it('sends every request to its own host and version', async () => {
+      RestApi.version = '3.24';
+      respondWith(200, { credentials });
+      respondWith(204);
+      const restApi = new RestApi({
+        maxRequestTimeoutMs: 1000,
+        host: 'https://other.example.com',
+        version: '3.27',
+      });
+
+      await restApi.signIn(jwtAuth);
+      await restApi.signOut();
+
+      expect(sendRequest.mock.calls.map(([request]) => request.baseURL)).toEqual([
+        'https://other.example.com/api/3.27',
+        'https://other.example.com/api/3.27',
+      ]);
+      // The statics, which other calls use, are unchanged.
+      expect(RestApi.host).toBe('https://tableau.example.com');
+      expect(RestApi.version).toBe('3.24');
     });
   });
 

@@ -72,18 +72,25 @@ export class RestApi {
   private _signal?: AbortSignal;
   private _requestInterceptor?: [RequestInterceptor, ErrorInterceptor?];
   private _responseInterceptor?: [ResponseInterceptor, ErrorInterceptor?];
+  // Set only for a call that targets a server other than the default; otherwise the statics apply.
+  private _host?: string;
+  private _version?: string;
 
   constructor(
     options: { maxRequestTimeoutMs: number } & Partial<{
       signal: AbortSignal;
       requestInterceptor: [RequestInterceptor, ErrorInterceptor?];
       responseInterceptor: [ResponseInterceptor, ErrorInterceptor?];
+      host: string;
+      version: string;
     }>,
   ) {
     this._maxRequestTimeoutMs = options.maxRequestTimeoutMs;
     this._signal = options.signal;
     this._requestInterceptor = options.requestInterceptor;
     this._responseInterceptor = options.responseInterceptor;
+    this._host = options.host;
+    this._version = options.version;
   }
 
   public static get isHostSet(): boolean {
@@ -110,12 +117,20 @@ export class RestApi {
     RestApi._version = version;
   }
 
-  private static get baseUrl(): string {
-    return `${RestApi.host}/api/${RestApi._version}`;
+  get host(): string {
+    return this._host ?? RestApi.host;
   }
 
-  private static get baseUrlWithoutVersion(): string {
-    return `${RestApi.host}/api/-`;
+  get version(): string {
+    return this._version ?? RestApi._version;
+  }
+
+  private get baseUrl(): string {
+    return `${this.host}/api/${this.version}`;
+  }
+
+  private get baseUrlWithoutVersion(): string {
+    return `${this.host}/api/-`;
   }
 
   private get creds(): RestApiCredentials {
@@ -143,33 +158,33 @@ export class RestApi {
   }
 
   private get authenticationMethods(): AuthenticationMethods {
-    const authenticationMethods = new AuthenticationMethods(RestApi.baseUrl, {
+    const authenticationMethods = new AuthenticationMethods(this.baseUrl, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, authenticationMethods.interceptors);
+    this._addInterceptors(this.baseUrl, authenticationMethods.interceptors);
     return authenticationMethods;
   }
 
   private get authenticatedAuthenticationMethods(): AuthenticatedAuthenticationMethods {
     const authenticatedAuthenticationMethods = new AuthenticatedAuthenticationMethods(
-      RestApi.baseUrl,
+      this.baseUrl,
       this.creds,
       {
         timeout: this._maxRequestTimeoutMs,
         signal: this._signal,
       },
     );
-    this._addInterceptors(RestApi.baseUrl, authenticatedAuthenticationMethods.interceptors);
+    this._addInterceptors(this.baseUrl, authenticatedAuthenticationMethods.interceptors);
     return authenticatedAuthenticationMethods;
   }
 
   get authenticatedServerMethods(): AuthenticatedServerMethods {
-    const authenticatedServerMethods = new AuthenticatedServerMethods(RestApi.baseUrl, this.creds, {
+    const authenticatedServerMethods = new AuthenticatedServerMethods(this.baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, authenticatedServerMethods.interceptors);
+    this._addInterceptors(this.baseUrl, authenticatedServerMethods.interceptors);
     return authenticatedServerMethods;
   }
 
@@ -177,7 +192,7 @@ export class RestApi {
     // CABU lives directly under the CES voltron resource tree, not under the versioned REST API
     // or `contentExplorationMethods`'s unrelated `/api/-/search` content-exploration endpoint
     // (same name, different feature) -- see `.work/specs/W-24280234-cabu-tools.md`.
-    const baseUrl = `${RestApi.host}/content-exploration/analytics-assistant/cabu`;
+    const baseUrl = `${this.host}/content-exploration/analytics-assistant/cabu`;
     const cabuMethods = new CabuMethods(baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
@@ -188,39 +203,39 @@ export class RestApi {
 
   get contentExplorationMethods(): ContentExplorationMethods {
     const contentExplorationMethods = new ContentExplorationMethods(
-      RestApi.baseUrlWithoutVersion,
+      this.baseUrlWithoutVersion,
       this.creds,
       {
         timeout: this._maxRequestTimeoutMs,
         signal: this._signal,
       },
     );
-    this._addInterceptors(RestApi.baseUrlWithoutVersion, contentExplorationMethods.interceptors);
+    this._addInterceptors(this.baseUrlWithoutVersion, contentExplorationMethods.interceptors);
     return contentExplorationMethods;
   }
 
   get datasourcesMethods(): DatasourcesMethods {
-    const datasourcesMethods = new DatasourcesMethods(RestApi.baseUrl, this.creds, {
+    const datasourcesMethods = new DatasourcesMethods(this.baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, datasourcesMethods.interceptors);
+    this._addInterceptors(this.baseUrl, datasourcesMethods.interceptors);
     return datasourcesMethods;
   }
 
   get flowsMethods(): FlowsMethods {
-    const flowsMethods = new FlowsMethods(RestApi.baseUrl, this.creds, {
+    const flowsMethods = new FlowsMethods(this.baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, flowsMethods.interceptors);
+    this._addInterceptors(this.baseUrl, flowsMethods.interceptors);
     return flowsMethods;
   }
 
   get flowDocumentMethods(): FlowDocumentMethods {
     // Experimental endpoint lives under `/api/exp`, not the versioned `/api/3.x`
     // path used by the other flow methods.
-    const baseUrl = `${RestApi.host}/api/exp`;
+    const baseUrl = `${this.host}/api/exp`;
     const flowDocumentMethods = new FlowDocumentMethods(baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
@@ -233,7 +248,7 @@ export class RestApi {
     // Experimental endpoint lives under `/api/exp`, not the versioned `/api/3.x`
     // path, so it uses its own methods class with the `/api/exp` base URL.
     // TODO: switch to the versioned REST base URL once allowed-origins ships in a numbered version.
-    const baseUrl = `${RestApi.host}/api/exp`;
+    const baseUrl = `${this.host}/api/exp`;
     const packagesMethods = new PackagesMethods(baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
@@ -243,7 +258,7 @@ export class RestApi {
   }
 
   get metadataMethods(): MetadataMethods {
-    const baseUrl = `${RestApi.host}/api/metadata`;
+    const baseUrl = `${this.host}/api/metadata`;
     const metadataMethods = new MetadataMethods(baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
@@ -253,79 +268,79 @@ export class RestApi {
   }
 
   get projectsMethods(): ProjectsMethods {
-    const projectsMethods = new ProjectsMethods(RestApi.baseUrl, this.creds, {
+    const projectsMethods = new ProjectsMethods(this.baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, projectsMethods.interceptors);
+    this._addInterceptors(this.baseUrl, projectsMethods.interceptors);
     return projectsMethods;
   }
 
   get personalSpaceMethods(): PersonalSpaceMethods {
-    const personalSpaceMethods = new PersonalSpaceMethods(RestApi.baseUrl, this.creds, {
+    const personalSpaceMethods = new PersonalSpaceMethods(this.baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, personalSpaceMethods.interceptors);
+    this._addInterceptors(this.baseUrl, personalSpaceMethods.interceptors);
     return personalSpaceMethods;
   }
 
   get publishingMethods(): PublishingMethods {
-    const publishingMethods = new PublishingMethods(RestApi.baseUrl, this.creds, {
+    const publishingMethods = new PublishingMethods(this.baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, publishingMethods.interceptors);
+    this._addInterceptors(this.baseUrl, publishingMethods.interceptors);
     return publishingMethods;
   }
 
   get pulseMethods(): PulseMethods {
-    const pulseMethods = new PulseMethods(RestApi.baseUrlWithoutVersion, this.creds, {
+    const pulseMethods = new PulseMethods(this.baseUrlWithoutVersion, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrlWithoutVersion, pulseMethods.interceptors);
+    this._addInterceptors(this.baseUrlWithoutVersion, pulseMethods.interceptors);
     return pulseMethods;
   }
 
   get serverMethods(): ServerMethods {
-    const serverMethods = new ServerMethods(RestApi.baseUrl, {
+    const serverMethods = new ServerMethods(this.baseUrl, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, serverMethods.interceptors);
+    this._addInterceptors(this.baseUrl, serverMethods.interceptors);
     return serverMethods;
   }
 
   get mcpSettingsMethods(): McpSettingsMethods {
-    const mcpSettingsMethods = new McpSettingsMethods(RestApi.baseUrl, this.creds, {
+    const mcpSettingsMethods = new McpSettingsMethods(this.baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, mcpSettingsMethods.interceptors);
+    this._addInterceptors(this.baseUrl, mcpSettingsMethods.interceptors);
     return mcpSettingsMethods;
   }
 
   get tasksMethods(): TasksMethods {
-    const tasksMethods = new TasksMethods(RestApi.baseUrl, this.creds, {
+    const tasksMethods = new TasksMethods(this.baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, tasksMethods.interceptors);
+    this._addInterceptors(this.baseUrl, tasksMethods.interceptors);
     return tasksMethods;
   }
 
   get jobsMethods(): JobsMethods {
-    const jobsMethods = new JobsMethods(RestApi.baseUrl, this.creds, {
+    const jobsMethods = new JobsMethods(this.baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, jobsMethods.interceptors);
+    this._addInterceptors(this.baseUrl, jobsMethods.interceptors);
     return jobsMethods;
   }
 
   get knowledgeMethods(): KnowledgeMethods {
-    const baseUrl = `${RestApi.host}/api/v1/knowledge`;
+    const baseUrl = `${this.host}/api/v1/knowledge`;
     const knowledgeMethods = new KnowledgeMethods(baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
@@ -335,16 +350,16 @@ export class RestApi {
   }
 
   get usersMethods(): UsersMethods {
-    const usersMethods = new UsersMethods(RestApi.baseUrl, this.creds, {
+    const usersMethods = new UsersMethods(this.baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, usersMethods.interceptors);
+    this._addInterceptors(this.baseUrl, usersMethods.interceptors);
     return usersMethods;
   }
 
   get vizqlDataServiceMethods(): VizqlDataServiceMethods {
-    const baseUrl = `${RestApi.host}/api/v1/vizql-data-service`;
+    const baseUrl = `${this.host}/api/v1/vizql-data-service`;
     const vizqlDataServiceMethods = new VizqlDataServiceMethods(baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
@@ -355,20 +370,20 @@ export class RestApi {
   }
 
   get viewsMethods(): ViewsMethods {
-    const viewsMethods = new ViewsMethods(RestApi.baseUrl, this.creds, {
+    const viewsMethods = new ViewsMethods(this.baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, viewsMethods.interceptors);
+    this._addInterceptors(this.baseUrl, viewsMethods.interceptors);
     return viewsMethods;
   }
 
   get workbooksMethods(): WorkbooksMethods {
-    const workbooksMethods = new WorkbooksMethods(RestApi.baseUrl, this.creds, {
+    const workbooksMethods = new WorkbooksMethods(this.baseUrl, this.creds, {
       timeout: this._maxRequestTimeoutMs,
       signal: this._signal,
     });
-    this._addInterceptors(RestApi.baseUrl, workbooksMethods.interceptors);
+    this._addInterceptors(this.baseUrl, workbooksMethods.interceptors);
     return workbooksMethods;
   }
 
@@ -385,9 +400,9 @@ export class RestApi {
         ...(await this.authenticationMethods.signIn(authConfig)),
       };
     } catch (error) {
-      const redirectTarget = getRedirectTarget(error, RestApi.host);
+      const redirectTarget = getRedirectTarget(error, this.host);
       if (redirectTarget !== undefined) {
-        throw new SignInRedirectedError(RestApi.host, redirectTarget);
+        throw new SignInRedirectedError(this.host, redirectTarget);
       }
       throw sanitizeTableauError(error);
     }

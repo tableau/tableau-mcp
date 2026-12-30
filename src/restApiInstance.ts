@@ -4,6 +4,7 @@ import { RequestId } from '@modelcontextprotocol/server';
 
 import { getConfig } from './config.js';
 import { ServerNotAllowedError } from './errors/mcpToolError.js';
+import { getTableauServerInfo } from './getTableauServerInfo.js';
 import { log } from './logging/logger.js';
 import { notifier, shouldNotifyWhenLevelIsAtLeast } from './logging/notification.js';
 import { maskRequest, maskResponse } from './logging/secretMask.js';
@@ -22,7 +23,7 @@ import { buildAuthConfig } from './sdks/tableau/buildAuthConfig.js';
 import { RestApi } from './sdks/tableau/restApi.js';
 import { Server } from './server.js';
 import { assertSignedInSiteMatchesToken } from './server/oauth/siteBinding.js';
-import { isAllowedServer } from './serverList.js';
+import { isAllowedServer, tryNormalizeServerUrl } from './serverList.js';
 import { TableauWebRequestHandlerExtra } from './tools/web/toolContext.js';
 import { isAxiosError } from './utils/axios.js';
 import { getExceptionMessage } from './utils/getExceptionMessage.js';
@@ -73,12 +74,19 @@ type JwtScopes =
   | 'tableau:permissions:read'
   | 'tableau:packages:read';
 
+/**
+ * The server and site one call signs in to, instead of `SERVER` and `SITE_NAME`. The caller fills in
+ * both; `siteName` "" is the Default site. External JWT auth only.
+ */
+export type RestApiTarget = { server: string; siteName: string };
+
 export type RestApiArgs = Pick<
   TableauWebRequestHandlerExtra,
   'config' | 'server' | 'signal' | 'tableauAuthInfo' | 'setSiteLuid' | 'setUserLuid'
 > &
-  Partial<Pick<TableauWebRequestHandlerExtra, 'getSiteLuid' | 'getUserLuid'>> &
-  (
+  Partial<Pick<TableauWebRequestHandlerExtra, 'getSiteLuid' | 'getUserLuid'>> & {
+    target?: RestApiTarget;
+  } & (
     | {
         requestId: RequestId;
         disableLogging?: false;
@@ -104,6 +112,7 @@ const getNewRestApiInstanceAsync = async (
     setUserLuid,
     getSiteLuid,
     getUserLuid,
+    target,
   } = args;
 
   if (!disableLogging) {
@@ -125,12 +134,18 @@ const getNewRestApiInstanceAsync = async (
     );
   }
 
-  const tableauServer = config.server || tableauAuthInfo?.server;
+  const tableauServer = target?.server ?? (config.server || tableauAuthInfo?.server);
   invariant(tableauServer, 'Tableau server could not be determined');
+
+  const { host, version } = target
+    ? await resolveTarget({ config, target })
+    : { host: undefined, version: undefined };
 
   const restApi = new RestApi({
     maxRequestTimeoutMs: config.maxRequestTimeoutMs,
     signal,
+    host,
+    version,
     requestInterceptor: disableLogging
       ? undefined
       : [
@@ -154,7 +169,12 @@ const getNewRestApiInstanceAsync = async (
     signOutWhenCompleted = false;
     restApi.setCredentials(tableauAuthInfo.raw, tableauAuthInfo.userId);
   } else {
-    const authConfig = buildAuthConfig({ config, tableauAuthInfo, scopes: jwtScopes });
+    const authConfig = buildAuthConfig({
+      config,
+      tableauAuthInfo,
+      scopes: jwtScopes,
+      siteName: target?.siteName,
+    });
     // Every external-JWT sign-in passes this check, so the user's IdP JWT only reaches allowlisted
     // servers. Other auth modes are unchanged.
     if (authConfig?.type === 'jwt' && !isAllowedServer(config, tableauServer)) {
@@ -193,6 +213,43 @@ const getNewRestApiInstanceAsync = async (
 
   return { restApi, signOutWhenCompleted };
 };
+
+// Only the user's own IdP JWT may go to a chosen server. PATs, signing material and reused Tableau
+// tokens are all bound to SERVER.
+function assertTargetAllowedForAuth({
+  config,
+  tableauAuthInfo,
+}: Pick<RestApiArgs, 'config' | 'tableauAuthInfo'>): void {
+  if (config.auth !== 'oauth' || tableauAuthInfo?.type !== 'ExternalJwt') {
+    throw new Error('Choosing a Tableau server or site requires external JWT authentication.');
+  }
+}
+
+/**
+ * Returns the host and REST API version for a call's target, after checking it against the server
+ * list. Both are undefined for the default server, so its RestApi statics apply.
+ */
+async function resolveTarget({
+  config,
+  target,
+}: Pick<RestApiArgs, 'config'> & { target: RestApiTarget }): Promise<{
+  host: string | undefined;
+  version: string | undefined;
+}> {
+  // Before the server info request, so an unlisted host gets no request at all.
+  if (!isAllowedServer(config, target.server)) {
+    throw new ServerNotAllowedError(target.server);
+  }
+
+  const host = tryNormalizeServerUrl(target.server);
+  invariant(host, 'An allowed server has a valid URL');
+  if (host === tryNormalizeServerUrl(config.server)) {
+    return { host: undefined, version: undefined };
+  }
+
+  const { restApiVersion } = await getTableauServerInfo(host);
+  return { host, version: restApiVersion };
+}
 
 /**
  * Serializes PAT sessions per credential.
@@ -245,6 +302,11 @@ export const useRestApi = async <T>(
     callback: (restApi: RestApi) => Promise<T>;
   },
 ): Promise<T> => {
+  // Before the PAT session reuse below, which skips sign-in and would silently drop the target.
+  if (args.target) {
+    assertTargetAllowedForAuth(args);
+  }
+
   const lockKey = getPatSessionLockKey(args);
   if (lockKey === undefined) {
     return await runWithRestApi(args);

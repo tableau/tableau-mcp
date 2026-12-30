@@ -23,6 +23,30 @@ describe('buildAuthConfig', () => {
     expect(result).toEqual({ type: 'jwt', jwt: 'original-idp-jwt', siteName: config.siteName });
   });
 
+  it.each([
+    ['a named site', 'finance'],
+    ['the Default site', ''],
+  ])('signs in to a given siteName instead of SITE_NAME: %s', (_name, siteName) => {
+    const { config } = getMockRequestHandlerExtra();
+    config.auth = 'oauth';
+    config.siteName = 'configured-site';
+
+    const result = buildAuthConfig({
+      config,
+      scopes: new Set(),
+      siteName,
+      tableauAuthInfo: {
+        type: 'ExternalJwt',
+        raw: 'original-idp-jwt',
+        username: 'user@example.com',
+        server: config.server,
+        siteName: config.siteName,
+      },
+    });
+
+    expect(result).toEqual({ type: 'jwt', jwt: 'original-idp-jwt', siteName });
+  });
+
   it('builds AuthConfig for pat mode', () => {
     const extra = getMockRequestHandlerExtra();
     extra.config.auth = 'pat';

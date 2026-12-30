@@ -221,6 +221,272 @@ describe('restApiInstance', () => {
         expect(vi.mocked(RestApi).mock.results.at(-1)?.value.signIn).not.toHaveBeenCalled();
       });
 
+      describe('per-call target', () => {
+        const otherHost = 'https://other.example.com';
+        const externalJwtAuthInfo: TableauAuthInfo = {
+          type: 'ExternalJwt',
+          raw: idpJwt,
+          username: 'user@example.com',
+          server: mockHost,
+          siteName: 'tc25',
+        };
+
+        let originalRestApiImpl: ReturnType<
+          ReturnType<typeof vi.mocked<typeof RestApi>>['getMockImplementation']
+        >;
+
+        // Every RestApi also answers server info, so a non-default target can look up its version.
+        beforeEach(() => {
+          originalRestApiImpl = vi.mocked(RestApi).getMockImplementation();
+          const base = originalRestApiImpl as unknown as (
+            this: unknown,
+            ...args: ConstructorParameters<typeof RestApi>
+          ) => RestApi;
+          vi.mocked(RestApi).mockImplementation(function (
+            this: unknown,
+            ...args: ConstructorParameters<typeof RestApi>
+          ) {
+            const instance = base.apply(this, args) as unknown as {
+              serverMethods: { getServerInfo: ReturnType<typeof vi.fn> };
+            };
+            instance.serverMethods.getServerInfo.mockResolvedValue({
+              productVersion: { value: '2025.3.0', build: '1' },
+              restApiVersion: '3.27',
+            });
+            return instance;
+          } as unknown as () => RestApi);
+        });
+
+        afterEach(() => {
+          vi.mocked(RestApi).mockImplementation(originalRestApiImpl!);
+        });
+
+        function callWithTarget(
+          target: { server: string; siteName: string },
+          overrides: Partial<Parameters<typeof useRestApi>[0]> = {},
+        ): Promise<RestApi> {
+          return useRestApi({
+            config: getConfig(),
+            server: new WebMcpServer(),
+            disableLogging: true,
+            tableauAuthInfo: externalJwtAuthInfo,
+            jwtScopes: [],
+            signal: new AbortController().signal,
+            callback: (restApi) => Promise.resolve(restApi),
+            target,
+            ...overrides,
+          } as Parameters<typeof useRestApi>[0]) as Promise<RestApi>;
+        }
+
+        // The options each RestApi was constructed with, in order.
+        const constructedWith = (): Array<{ host?: string; version?: string }> =>
+          vi.mocked(RestApi).mock.calls.map(([options]) => options);
+
+        it("signs in to another listed server with that server's host, version and site", async () => {
+          stubExternalJwtAuth();
+          stubServerList([mockHost, otherHost]);
+
+          const restApi = await callWithTarget({ server: otherHost, siteName: 'finance' });
+
+          expect(constructedWith().at(-1)).toMatchObject({ host: otherHost, version: '3.27' });
+          expect(restApi.signIn).toHaveBeenCalledExactlyOnceWith({
+            type: 'jwt',
+            jwt: idpJwt,
+            siteName: 'finance',
+          });
+          expect(restApi.signOut).toHaveBeenCalledOnce();
+        });
+
+        it('uses the default host and version, with no server info request, for SERVER', async () => {
+          stubExternalJwtAuth();
+          stubServerList([mockHost, otherHost]);
+
+          const restApi = await callWithTarget({
+            server: 'HTTPS://My-Tableau-Server.com/',
+            siteName: '',
+          });
+
+          expect(constructedWith()).toHaveLength(1);
+          expect(constructedWith()[0]).toMatchObject({ host: undefined, version: undefined });
+          expect(restApi.signIn).toHaveBeenCalledExactlyOnceWith({
+            type: 'jwt',
+            jwt: idpJwt,
+            siteName: '',
+          });
+        });
+
+        it('allows another site on SERVER when there is no server list', async () => {
+          stubExternalJwtAuth();
+
+          const restApi = await callWithTarget({ server: mockHost, siteName: 'finance' });
+
+          expect(restApi.signIn).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ siteName: 'finance' }),
+          );
+        });
+
+        it.each([
+          ['an unlisted server', [mockHost], 'https://evil.example.com'],
+          ['any server but SERVER when there is no list', undefined, otherHost],
+        ])(
+          'refuses %s before sending any request',
+          async (_name, list: string[] | undefined, server) => {
+            stubExternalJwtAuth();
+            if (list) {
+              stubServerList(list);
+            }
+
+            const error = await callWithTarget({ server, siteName: 'tc25' }).catch(
+              (e: unknown) => e,
+            );
+
+            expect(error).toBeInstanceOf(ServerNotAllowedError);
+            // No RestApi at all: neither a server info request nor a sign-in.
+            expect(RestApi).not.toHaveBeenCalled();
+          },
+        );
+
+        it.each([
+          ['PAT', { AUTH: 'pat' }, undefined],
+          [
+            'Direct Trust',
+            {
+              AUTH: 'direct-trust',
+              JWT_SUB_CLAIM: 'test-jwt-sub-claim',
+              CONNECTED_APP_CLIENT_ID: 'test-client-id',
+              CONNECTED_APP_SECRET_ID: 'test-secret-id',
+              CONNECTED_APP_SECRET_VALUE: 'test-secret-value',
+            },
+            undefined,
+          ],
+          [
+            'Passthrough',
+            { AUTH: 'pat' },
+            {
+              type: 'Passthrough',
+              username: 'test-user',
+              userId: 'user-luid-123',
+              server: mockHost,
+              siteId: 'site-luid',
+              siteName: 'tc25',
+              raw: 'abc123|xyz789|site-luid',
+            },
+          ],
+          [
+            'a reused Bearer token',
+            {
+              AUTH: 'oauth',
+              OAUTH_ISSUER: 'https://idp.example.com',
+              OAUTH_EMBEDDED_AUTHZ_SERVER: 'false',
+              OAUTH_EXTERNAL_DISCOVERY: 'true',
+            },
+            {
+              type: 'Bearer',
+              username: 'test-user',
+              server: mockHost,
+              siteId: 'site-luid',
+              siteName: 'tc25',
+              raw: 'abc123|xyz789|site-luid',
+            },
+          ],
+        ])(
+          'refuses a target under %s auth',
+          async (_name, env: Record<string, string>, tableauAuthInfo) => {
+            for (const [key, value] of Object.entries(env)) {
+              vi.stubEnv(key, value);
+            }
+
+            const error = await callWithTarget(
+              { server: mockHost, siteName: 'finance' },
+              { tableauAuthInfo: tableauAuthInfo as TableauAuthInfo | undefined },
+            ).catch((e: unknown) => e);
+
+            expect((error as Error).message).toBe(
+              'Choosing a Tableau server or site requires external JWT authentication.',
+            );
+            expect(RestApi).not.toHaveBeenCalled();
+          },
+        );
+
+        it('refuses a target on a nested PAT call that would reuse the outer session', async () => {
+          vi.stubEnv('AUTH', 'pat');
+
+          const nested = await useRestApi({
+            config: getConfig(),
+            requestId: mockRequestId,
+            server: new WebMcpServer(),
+            tableauAuthInfo: undefined,
+            jwtScopes: [],
+            signal: new AbortController().signal,
+            ...defaultLuidGetters,
+            callback: () =>
+              callWithTarget(
+                { server: mockHost, siteName: 'finance' },
+                { tableauAuthInfo: undefined },
+              ).catch((e: unknown) => e),
+          });
+
+          expect((nested as Error).message).toBe(
+            'Choosing a Tableau server or site requires external JWT authentication.',
+          );
+          // Only the outer call signed in.
+          expect(RestApi).toHaveBeenCalledOnce();
+        });
+
+        it('returns the sign-in error for the target and does not fall back', async () => {
+          stubExternalJwtAuth();
+          stubServerList([mockHost, otherHost]);
+          const signInError = new Error('401001: Signin Error');
+          const base = vi.mocked(RestApi).getMockImplementation() as unknown as (
+            this: unknown,
+            ...args: ConstructorParameters<typeof RestApi>
+          ) => RestApi;
+          vi.mocked(RestApi).mockImplementation(function (
+            this: unknown,
+            ...args: ConstructorParameters<typeof RestApi>
+          ) {
+            const instance = base.apply(this, args);
+            vi.mocked(instance.signIn).mockRejectedValue(signInError);
+            return instance;
+          } as unknown as () => RestApi);
+
+          const error = await callWithTarget({ server: otherHost, siteName: 'finance' }).catch(
+            (e: unknown) => e,
+          );
+
+          expect(error).toBe(signInError);
+          const signIns = vi
+            .mocked(RestApi)
+            .mock.results.flatMap(({ value }) => vi.mocked(value.signIn).mock.calls);
+          expect(signIns).toEqual([[expect.objectContaining({ siteName: 'finance' })]]);
+        });
+
+        it('keeps concurrent calls to different targets on separate instances', async () => {
+          stubExternalJwtAuth();
+          stubServerList([mockHost, otherHost]);
+
+          const [other, home] = await Promise.all([
+            callWithTarget({ server: otherHost, siteName: 'finance' }),
+            callWithTarget({ server: mockHost, siteName: 'sales' }),
+          ]);
+
+          expect(other).not.toBe(home);
+          expect(other.signIn).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ siteName: 'finance' }),
+          );
+          expect(home.signIn).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ siteName: 'sales' }),
+          );
+          const signInHosts = vi
+            .mocked(RestApi)
+            .mock.calls.filter((_call, i) =>
+              [other, home].includes(vi.mocked(RestApi).mock.results[i].value),
+            )
+            .map(([options]) => options.host);
+          expect(signInHosts.sort()).toEqual([otherHost, undefined].sort());
+        });
+      });
+
       it.each([
         [
           'pat',

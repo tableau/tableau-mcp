@@ -4,6 +4,7 @@ import { isZodErrorLike } from 'zod-validation-error/v4';
 import { getConfig } from './config.js';
 import { RestApi } from './sdks/tableau/restApi.js';
 import { ServerInfo } from './sdks/tableau/types/serverInfo.js';
+import { tryNormalizeServerUrl } from './serverList.js';
 import { ExpiringMap } from './utils/expiringMap.js';
 import { formatZodError } from './utils/formatZodError.js';
 import { getExceptionMessage } from './utils/getExceptionMessage.js';
@@ -28,19 +29,24 @@ export const getTableauServerInfo = async (server?: string): Promise<ServerInfo>
     });
   }
 
-  const serverInfo = tableauServerInfoCache.get(server);
+  const cacheKey = tryNormalizeServerUrl(server) ?? server;
+  const serverInfo = tableauServerInfoCache.get(cacheKey);
   if (serverInfo) {
     return serverInfo;
   }
 
   const restApi = new RestApi({
     maxRequestTimeoutMs: getConfig().maxRequestTimeoutMs,
+    host: server,
   });
 
   try {
     const serverInfo = await restApi.serverMethods.getServerInfo();
-    RestApi.version = serverInfo.restApiVersion;
-    tableauServerInfoCache.set(server, serverInfo);
+    // The static version belongs to the default server; another server's must not overwrite it.
+    if (!RestApi.isHostSet || cacheKey === tryNormalizeServerUrl(RestApi.host)) {
+      RestApi.version = serverInfo.restApiVersion;
+    }
+    tableauServerInfoCache.set(cacheKey, serverInfo);
     return serverInfo;
   } catch (error) {
     const reason =
