@@ -3,7 +3,7 @@ import { Err, Ok } from 'ts-results-es';
 
 import * as loggerModule from '../../logging/logger.js';
 import invariant from '../../utils/invariant.js';
-import { makeExecutorMock } from '../externalApi/executor.mock.js';
+import { makeExecutorMock, simulateSizeRepair } from '../externalApi/executor.mock.js';
 import { ExternalApiToolExecutor } from '../externalApi/executorTypes.js';
 import { normalizeArray, parseXML } from '../metadata/parser.js';
 import type { ParsedWindow } from '../metadata/types.js';
@@ -122,19 +122,25 @@ describe('loadDashboardXml (External Client API transport)', () => {
           ).find((node) => node.getAttribute('name') === id)!;
           return Ok({ xml: new XMLSerializer().serializeToString(node) });
         }),
-        applyDashboardDocument: vi.fn().mockImplementation(async (id: string, xml: string) => {
-          calls.push({ kind: 'apply', xml });
-          const doc = new DOMParser().parseFromString(liveXml, 'text/xml');
-          const node = Array.from(doc.getElementsByTagName('dashboard')).find(
-            (node) => node.getAttribute('name') === id,
-          )!;
-          node.parentNode!.replaceChild(
-            doc.importNode(new DOMParser().parseFromString(xml, 'text/xml').documentElement!, true),
-            node,
-          );
-          liveXml = new XMLSerializer().serializeToString(doc);
-          return Ok({ command_id: 'apply', status: 'completed', submitted_at: '' });
-        }),
+        applyDashboardDocument: vi
+          .fn()
+          .mockImplementation(async (id: string, sourceXml: string) => {
+            const { sentXml: xml, sizeRepairs } = simulateSizeRepair(sourceXml);
+            calls.push({ kind: 'apply', xml });
+            const doc = new DOMParser().parseFromString(liveXml, 'text/xml');
+            const node = Array.from(doc.getElementsByTagName('dashboard')).find(
+              (node) => node.getAttribute('name') === id,
+            )!;
+            node.parentNode!.replaceChild(
+              doc.importNode(
+                new DOMParser().parseFromString(xml, 'text/xml').documentElement!,
+                true,
+              ),
+              node,
+            );
+            liveXml = new XMLSerializer().serializeToString(doc);
+            return Ok({ command_id: 'apply', status: 'completed', submitted_at: '', sizeRepairs });
+          }),
       }),
       calls,
     };
@@ -1003,6 +1009,65 @@ describe('loadDashboardXml (External Client API transport)', () => {
 
     expect(result.isOk()).toBe(true);
     if (result.isOk()) expect(result.value.documentWarnings).toEqual([]);
+  });
+
+  it('repairs an invalid dashboard size before apply and passes readback against the repair', async () => {
+    const { executor, calls } = dispatchingExecutor(liveWorkbook([dashboardName]));
+    const sized = (size: string): string =>
+      `<dashboard name='${dashboardName}'>${size}<zones></zones></dashboard>`;
+
+    const result = await loadDashboardXml({
+      dashboardName,
+      xml: sized("<size maxwidth='1400' minheight='2400' minwidth='1400' sizing-mode='vscroll'/>"),
+      executor,
+      signal: mockSignal,
+      focus: NO_FOCUS,
+    });
+
+    invariant(result.isOk());
+    const applied = calls.find((call) => call.kind === 'apply')?.xml;
+    expect(applied).toBe(
+      `<dashboard name="${dashboardName}"><size minheight="2400" sizing-mode="vscroll" maxheight="2400"/><zones/></dashboard>`,
+    );
+    expect(result.value.verifiedWorksheetNames).toEqual([]);
+    expect(result.value.validationWarnings).toEqual([
+      expect.objectContaining({
+        ruleId: 'dashboard-size-normalized',
+        severity: 'warning',
+        message: expect.stringContaining(
+          `Dashboard "${dashboardName}" had an invalid size that Desktop asserts on (error 6A063CF5) when its size panel refreshes`,
+        ),
+      }),
+    ]);
+  });
+
+  it('repairs an invalid storyboard size before apply', async () => {
+    const story = (size: string): string =>
+      `<dashboard name='${dashboardName}' type-v2='storyboard'>${size}<zones></zones></dashboard>`;
+    const executor = makeExecutorMock({
+      listStoryboards: vi
+        .fn()
+        .mockResolvedValue(Ok({ storyboards: [{ id: 'sb-1', name: dashboardName }] })),
+      getStoryboardDocument: vi.fn().mockResolvedValue(Ok({ xml: story('') })),
+      applyStoryboardDocument: vi.fn().mockImplementation(async (_id: string, xml: string) => {
+        const { sizeRepairs } = simulateSizeRepair(xml);
+        return Ok({ command_id: 'cmd-apply', status: 'completed', submitted_at: '', sizeRepairs });
+      }),
+    });
+
+    const result = await loadStoryboardXml({
+      storyboardName: dashboardName,
+      xml: story("<size sizing-mode='fixed' minwidth='1016' minheight='964'/>"),
+      executor,
+      signal: mockSignal,
+      focus: NO_FOCUS,
+      requireExistingSheet: true,
+    });
+
+    invariant(result.isOk());
+    expect(result.value.validationWarnings.map(({ message }) => message)).toEqual([
+      expect.stringMatching(/^Storyboard "Sales Dashboard" had an invalid size/),
+    ]);
   });
 
   it('surfaces sheet-absent (no whole-workbook fallback) when requireExistingSheet is set', async () => {

@@ -419,24 +419,27 @@ export async function loadDashboardXml({
           });
         }
       }
-      let matchesReadback: ((workbookXml: string) => boolean) | undefined;
-      if ((verifyReadback || requiresRegistrationReadback) && snapshot !== null) {
+      const readbackVerifier = (
+        fragmentXml: string,
+      ): Result<(workbookXml: string) => boolean, SnapshotOrApplyError> => {
         try {
           // Compose only an in-memory expectation for readback, never a workbook POST.
-          const expected = composeDashboardWorkbook(
-            snapshot.xml,
-            checked.name,
-            checked.fragmentXml,
-          );
+          const expected = composeDashboardWorkbook(snapshot!.xml, checked.name, fragmentXml);
           if (expected.isErr())
             return Err({
               type: 'load-dashboard-xml-error',
               error: { type: 'validation-failed', issues: expected.error },
             });
-          matchesReadback = createDashboardReadbackVerifier(expected.value.xml, checked.name);
+          return Ok(createDashboardReadbackVerifier(expected.value.xml, checked.name));
         } catch (error) {
           return Err({ type: 'execute-command-error', error: { type: 'invalid-response', error } });
         }
+      };
+      let matchesReadback: ((workbookXml: string) => boolean) | undefined;
+      if ((verifyReadback || requiresRegistrationReadback) && snapshot !== null) {
+        const verifier = readbackVerifier(checked.fragmentXml);
+        if (verifier.isErr()) return verifier;
+        matchesReadback = verifier.value;
       }
       const applied = await applyPreparedSheet({
         kind,
@@ -450,7 +453,12 @@ export async function loadDashboardXml({
         return Err({ type: 'execute-command-error', error: applied.error });
       }
       if (matchesReadback && typeof applied.value === 'object' && 'status' in applied.value) {
-        const matches = matchesReadback;
+        let matches = matchesReadback;
+        if (applied.value.sizeRepairs) {
+          const repaired = readbackVerifier(applied.value.sizeRepairs.xml);
+          if (repaired.isErr()) return repaired;
+          matches = repaired.value;
+        }
         const readback = await pollReadback({
           read: () => executor.getWorkbookDocument(signal),
           settled: (value) =>
@@ -493,7 +501,10 @@ export async function loadDashboardXml({
     // verification receipt without re-running validation.
     return Ok({
       appliedName: outcome.name,
-      validationWarnings: validation.issues.filter((issue) => issue.severity !== 'error'),
+      validationWarnings: [
+        ...(outcome.sizeRepairs?.issues ?? []),
+        ...validation.issues.filter((issue) => issue.severity !== 'error'),
+      ],
       documentWarnings: outcome.documentWarnings,
       ...(outcome.diagnostics ? { diagnostics: outcome.diagnostics } : {}),
       ...(outcome.diagnosticsInvalid ? { diagnosticsInvalid: true } : {}),

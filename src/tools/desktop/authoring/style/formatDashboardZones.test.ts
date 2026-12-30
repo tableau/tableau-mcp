@@ -5,6 +5,7 @@ import { CallToolResult } from '@modelcontextprotocol/server';
 import { DOMParser } from '@xmldom/xmldom';
 import { Err, Ok } from 'ts-results-es';
 
+import { simulateSizeRepair } from '../../../../desktop/externalApi/executor.mock.js';
 import {
   READBACK_POLL_INTERVAL_MS,
   READBACK_POLL_MAX_ATTEMPTS,
@@ -802,6 +803,34 @@ describe('format-dashboard-zones tool', () => {
     expect(applyDashboardDocument).toHaveBeenCalledTimes(1);
   });
 
+  it('repairs an invalid dashboard size before apply and verifies readback against the repair', async () => {
+    const source = DASHBOARD_XML.replace(
+      '<zones>',
+      "<size minheight='800' minwidth='1000' sizing-mode='vscroll' />\n  <zones>",
+    );
+
+    const { result, applyDashboardDocument } = await callTool(
+      { dashboardName: 'dashboard-1', cornerRadius: 14, scope: 'containers' },
+      { source },
+    );
+
+    expect(result.isError).toBe(false);
+    expect(applyDashboardDocument).toHaveBeenCalledTimes(1);
+    expect(applyDashboardDocument.mock.calls[0]?.[1]).toContain(
+      "<size minheight='800' minwidth='1000' sizing-mode='vscroll' />",
+    );
+    invariant(result.content[0].type === 'text');
+    expect(JSON.parse(result.content[0].text)).toEqual({
+      dashboard: 'Executive Overview',
+      cornerRadius: 14,
+      zoneIds: ['2', '4'],
+      verified: true,
+      normalizations: [
+        expect.stringMatching(/^Dashboard "Executive Overview" had an invalid size/),
+      ],
+    });
+  });
+
   it('accepts supported Desktop versions for native dashboard corner radius', async () => {
     const { result, applyDashboardDocument } = await callTool(
       {
@@ -1274,7 +1303,8 @@ async function callTool(
     });
   const applyDashboardDocument =
     options.executorFunctions?.applyDashboardDocument ??
-    vi.fn(async (_id: string, xml: string) => {
+    vi.fn(async (_id: string, sourceXml: string) => {
+      const { sentXml: xml, sizeRepairs } = simulateSizeRepair(sourceXml);
       applied = true;
       if (options.readback !== 'unsettled') {
         if (options.readbackXml !== undefined) {
@@ -1305,6 +1335,7 @@ async function callTool(
         command_id: 'apply-1',
         status: 'completed',
         result: null,
+        sizeRepairs,
         warnings:
           options.applyDocumentWarning === undefined
             ? []

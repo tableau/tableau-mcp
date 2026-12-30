@@ -79,6 +79,7 @@ import {
 import { createPuppetCompatibilityProjection } from '../../../../desktop/templates/puppetCompatibilityProjection.js';
 import { loadRuntimeTemplateCatalogSnapshots } from '../../../../desktop/templates/runtimeTemplateCatalog.js';
 import type { TemplateRuntimeSnapshot } from '../../../../desktop/templates/templateRuntimeSnapshot.js';
+import { isDashboardSizeNormalization } from '../../../../desktop/validation/dashboardSize.js';
 import {
   classifyWorksheetPromiseOutcome,
   formatDesktopWarnings,
@@ -3130,6 +3131,9 @@ async function performAutoApply({
             : `${receiptText} ${terminalGuidance}`
   }${documentWarnings.length > 0 ? ` ${DESKTOP_WARNINGS_GUIDANCE}${formatDesktopWarnings(documentWarnings)}` : ''}${emptySummaryReadback ? ` ${EMPTY_SUMMARY_ROWS_GUIDANCE}` : ''}${summaryReadbackTimedOut ? ` ${SUMMARY_ROWS_TIMEOUT_GUIDANCE}` : ''}${defaultGuidance}${currencyGuidance ? ` ${currencyGuidance}` : ''}${readbackEvidence}${promiseCheck}`;
   const nativeFindings = verificationReport.findings ?? [];
+  // A whole-workbook apply also repairs invalid sizes on unrelated dashboards; that says nothing
+  // about whether this sheet's bind is complete.
+  const preflightClean = applyResult.value.validationWarnings.every(isDashboardSizeNormalization);
   const nativeFieldVerified =
     verificationReport.ok === true &&
     verificationReport.status === 'passed' &&
@@ -3151,7 +3155,7 @@ async function performAutoApply({
     (base.warnings?.length ?? 0) === 0 &&
     (injected.warnings?.length ?? 0) === 0 &&
     spliced.warnings.length === 0 &&
-    applyResult.value.validationWarnings.length === 0 &&
+    preflightClean &&
     verification?.ok === true &&
     verification.status === 'passed' &&
     verification.findings.length === 0 &&
@@ -3178,7 +3182,7 @@ async function performAutoApply({
     (base.warnings?.length ?? 0) === 0 &&
     (injected.warnings?.length ?? 0) === 0 &&
     spliced.warnings.length === 0 &&
-    applyResult.value.validationWarnings.length === 0 &&
+    preflightClean &&
     verification?.ok === true &&
     verification.status === 'passed' &&
     verification.findings.length === 0 &&

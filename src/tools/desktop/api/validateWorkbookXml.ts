@@ -3,6 +3,7 @@ import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import { ValidationResult } from '../../../desktop/externalApi/types.js';
+import { dashboardSizeValidRule } from '../../../desktop/validation/rules/dashboardSizeValid.js';
 import { wellFormedXmlRule } from '../../../desktop/validation/rules/wellFormedXml.js';
 import { ValidationIssue } from '../../../desktop/validation/types.js';
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
@@ -17,12 +18,28 @@ const paramsSchema = {
 type LocalValidationResult = {
   type: 'local';
   issues: ValidationIssue[];
+  sizeWarnings?: ValidationIssue[];
 };
 
 type ServerValidationResult = {
   type: 'server';
   result: ValidationResult;
+  sizeWarnings?: ValidationIssue[];
 };
+
+// Desktop's validator accepts sizes that later assert (6A063CF5), so report them locally.
+function sizeWarningContent(
+  sizeWarnings: readonly ValidationIssue[] = [],
+): Array<{ type: 'text'; text: string }> {
+  if (sizeWarnings.length === 0) return [];
+  const list = sizeWarnings.map((issue, i) => `${i + 1}. ${issue.message}`).join('\n');
+  return [
+    {
+      type: 'text',
+      text: `Dashboard size warning(s) (${sizeWarnings.length}):\n\n${list}`,
+    },
+  ];
+}
 
 type WorkbookValidationResult = LocalValidationResult | ServerValidationResult;
 
@@ -51,6 +68,8 @@ export const getValidateWorkbookXmlTool = (
           if (localIssues.length > 0) {
             return new Ok({ type: 'local', issues: localIssues });
           }
+          const sizeWarnings = dashboardSizeValidRule.validate(xml);
+          const withSizeWarnings = sizeWarnings.length > 0 ? { sizeWarnings } : {};
 
           const serverValidation = await runExternalApiReadTool<WorkbookValidationResult>({
             session,
@@ -63,7 +82,7 @@ export const getValidateWorkbookXmlTool = (
               if (result.isErr()) {
                 return result;
               }
-              return new Ok({ type: 'server', result: result.value });
+              return new Ok({ type: 'server', result: result.value, ...withSizeWarnings });
             },
           });
           // Offline honesty: with no reachable Desktop the local well-formed
@@ -72,7 +91,7 @@ export const getValidateWorkbookXmlTool = (
             serverValidation.isErr() &&
             serverValidation.error.type === 'no-desktop-instances-found'
           ) {
-            return new Ok({ type: 'local', issues: [] });
+            return new Ok({ type: 'local', issues: [], ...withSizeWarnings });
           }
           return serverValidation;
         },
@@ -80,13 +99,21 @@ export const getValidateWorkbookXmlTool = (
           if (validation.type === 'server') {
             return {
               isError: !validation.result.isValid,
-              content: [{ type: 'text', text: JSON.stringify(validation.result) }],
+              content: [
+                { type: 'text', text: JSON.stringify(validation.result) },
+                ...sizeWarningContent(validation.sizeWarnings),
+              ],
             };
           }
 
           const { issues } = validation;
           if (issues.length === 0) {
-            return { content: [{ type: 'text', text: 'Workbook structure is well-formed.' }] };
+            return {
+              content: [
+                { type: 'text', text: 'Workbook structure is well-formed.' },
+                ...sizeWarningContent(validation.sizeWarnings),
+              ],
+            };
           }
           const errorList = issues.map((issue, i) => `${i + 1}. ${issue.message}`).join('\n');
           return {

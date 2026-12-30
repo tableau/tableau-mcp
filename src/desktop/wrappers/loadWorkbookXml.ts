@@ -4,6 +4,7 @@ import { log } from '../../logging/logger.js';
 import {
   ApplyWorkbookDocumentOptions,
   ExecuteCommandError,
+  ExecuteCommandResult,
   ExecuteCommandWarning,
   WithExecutorAndAbortSignal,
 } from '../externalApi/executorTypes.js';
@@ -168,9 +169,13 @@ export async function loadWorkbookXml({
     if (result.isErr()) {
       return Err({ type: 'execute-command-error', error: result.error });
     }
+    const { sizeRepairs, ...applied } = result.value;
     // Preflight warnings ride along so apply responses can compute the host
     // verification receipt (W-23447506) without re-running validation.
-    return Ok({ validationWarnings: validation.issues, ...result.value });
+    return Ok({
+      validationWarnings: [...(sizeRepairs?.issues ?? []), ...validation.issues],
+      ...applied,
+    });
   });
 }
 
@@ -273,6 +278,7 @@ export async function applyWorkbookText({
       documentWarnings: ExecuteCommandWarning[];
       diagnostics?: WorkbookDiagnostics;
       diagnosticsInvalid?: boolean;
+      sizeRepairs?: ExecuteCommandResult['sizeRepairs'];
     },
     ExecuteCommandError
   >
@@ -307,5 +313,6 @@ export async function applyWorkbookText({
     documentWarnings: result.value.warnings ?? [],
     ...(result.value.diagnostics ? { diagnostics: result.value.diagnostics } : {}),
     ...(result.value.diagnosticsInvalid ? { diagnosticsInvalid: true } : {}),
+    ...(result.value.sizeRepairs ? { sizeRepairs: result.value.sizeRepairs } : {}),
   });
 }

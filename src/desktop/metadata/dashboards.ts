@@ -11,14 +11,27 @@ import type { ParsedDashboard, ParsedWindow, ParsedWorkbook } from './types.js';
 type SizingMode =
   'auto' | 'fixed' | 'min' | 'max' | 'range' | 'fit-width' | 'fit-height' | 'vscroll';
 
-function createValidSize(
+// The XSD allows only these sizing-mode values. Desktop infers min, max and fit modes from the
+// bounds of a `range` size, and reads any other value as unspecified.
+const XSD_SIZING_MODE: Record<SizingMode, string> = {
+  auto: 'automatic',
+  fixed: 'fixed',
+  min: 'range',
+  max: 'range',
+  range: 'range',
+  'fit-width': 'range',
+  'fit-height': 'range',
+  vscroll: 'vscroll',
+};
+
+export function createValidSize(
   sizingMode: SizingMode,
   width?: number,
   height?: number,
 ): Record<string, string> {
   const w = width || 1000;
   const h = height || 800;
-  const sizeObj: Record<string, string> = { '@_sizing-mode': sizingMode };
+  const sizeObj: Record<string, string> = { '@_sizing-mode': XSD_SIZING_MODE[sizingMode] };
 
   switch (sizingMode) {
     case 'fixed':

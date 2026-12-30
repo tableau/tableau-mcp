@@ -93,6 +93,33 @@ describe('applyDashboardTool', () => {
     });
   });
 
+  it('tells the agent about a dashboard size repaired before apply', async () => {
+    const normalization = {
+      ruleId: 'dashboard-size-normalized',
+      severity: 'warning' as const,
+      message:
+        'Dashboard "Sales Dashboard" had an invalid size that Desktop asserts on (error 6A063CF5) when its size panel refreshes (…). Changed <size minwidth="1000" minheight="800" sizing-mode="vscroll"/> to <size minheight="800" maxheight="800" sizing-mode="vscroll"/> before the apply.',
+    };
+    vi.spyOn(loadDashboardXmlModule, 'loadDashboardXml').mockResolvedValue(
+      Ok({ validationWarnings: [normalization], documentWarnings: [] }),
+    );
+
+    const result = await getToolResult({
+      dashboardXml: '<dashboard name="Sales Dashboard"><zones></zones></dashboard>',
+    });
+
+    expect(result.isError).toBe(false);
+    invariant(result.content[0].type === 'text');
+    const body = JSON.parse(result.content[0].text);
+    expect(body.message).toContain('NORMALIZED BEFORE APPLY');
+    expect(body.message).toContain(normalization.message);
+    expect(body.normalizations).toEqual([normalization.message]);
+    const structured = structuredSchema.parse(result.structuredContent);
+    expect(structured.nextAction.receipt.did).toContain(
+      'repaired 1 invalid dashboard size(s) before the apply',
+    );
+  });
+
   it('shows Desktop warnings and does not mark a warned dashboard apply done', async () => {
     const warnings = [{ code: 'dropped-node', message: 'Removed an unsupported zone.' }];
     vi.spyOn(loadDashboardXmlModule, 'loadDashboardXml').mockResolvedValue(

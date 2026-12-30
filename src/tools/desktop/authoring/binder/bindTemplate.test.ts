@@ -30,6 +30,7 @@ import type { RuntimeTemplateCatalogSnapshot } from '../../../../desktop/templat
 import * as runtimeTemplateCatalogModule from '../../../../desktop/templates/runtimeTemplateCatalog.js';
 import { readTemplate } from '../../../../desktop/templates/templatePath.js';
 import { createTemplateRuntimeSnapshot } from '../../../../desktop/templates/templateRuntimeSnapshot.js';
+import { DASHBOARD_SIZE_NORMALIZED_RULE_ID } from '../../../../desktop/validation/dashboardSize.js';
 import * as validationRegistry from '../../../../desktop/validation/registry.js';
 import { calcFieldNamesRule } from '../../../../desktop/validation/rules/calcFieldNames.js';
 import * as getWorkbookXmlModule from '../../../../desktop/wrappers/getWorkbookXml.js';
@@ -9606,6 +9607,65 @@ describe('bindTemplateTool host verification on the bind hot path', () => {
       caveats: expect.arrayContaining(['summary_preview_unavailable']),
     });
     expect(result.structuredContent?.nextAction).toMatchObject({ kind: 'done' });
+  });
+
+  it.each([
+    [
+      'a repaired dashboard size elsewhere in the workbook',
+      DASHBOARD_SIZE_NORMALIZED_RULE_ID,
+      true,
+    ],
+    ['any other preflight warning', 'calc-field-names', false],
+  ])('a verified complete apply with %s finishes: %s', async (_label, ruleId, finishes) => {
+    const ask = 'bar chart of Sales by Region';
+    const mocks = setupAutoApplyMocks({
+      bind: completeBar(ask),
+      inject: { ok: true, xml: INJECTED_RANKING_WORKBOOK_XML },
+      workbookReads: [CURRENCY_WORKBOOK_XML],
+    });
+    const actual = await vi.importActual<typeof loadWorkbookXmlModule>(
+      '../../../../desktop/wrappers/loadWorkbookXml.js',
+    );
+    vi.mocked(loadWorkbookXmlModule.loadWorkbookXml).mockImplementationOnce(async (...args) => {
+      const loaded = await actual.loadWorkbookXml(...args);
+      if (loaded.isErr()) return loaded;
+      return Ok({
+        ...loaded.value,
+        validationWarnings: [
+          ...loaded.value.validationWarnings,
+          {
+            ruleId,
+            severity: 'warning' as const,
+            message: 'Dashboard "Other" had an invalid size.',
+            xpath: '//dashboard[@name="Other"]/size',
+          },
+        ],
+      });
+    });
+    const result = await getToolResult({
+      session: `completion-preflight-${ruleId}`,
+      ask,
+      auto_apply: true,
+      requireCompleteRequest: true,
+      getExecutor: summaryRowsExecutor(mocks, {
+        columns: [
+          { name: 'Region', dataType: 'string' },
+          { name: 'SUM(Sales)', dataType: 'real' },
+        ],
+        rows: [['West', 1200]],
+      }),
+    });
+
+    expect(vi.mocked(loadWorkbookXmlModule.loadWorkbookXml)).toHaveBeenCalled();
+    const applied = body(result);
+    expect(applied.applied).toBe(true);
+    if (finishes) {
+      expect(applied.completionEvidence).toMatchObject({ coverage: 'complete_request' });
+      expect(result.structuredContent?.nextAction).toMatchObject({ kind: 'done' });
+    } else {
+      expect(applied.completionEvidence).toBeUndefined();
+      expect(result.structuredContent?.nextAction).not.toMatchObject({ kind: 'done' });
+    }
   });
 
   it('does not mint applied_operation evidence or done on a zero-row summary in ordinary mode', async () => {

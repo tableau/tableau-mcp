@@ -1,5 +1,7 @@
 import { Ok } from 'ts-results-es';
 
+import { normalizeDashboardSizes } from '../validation/dashboardSize.js';
+import type { ExecuteCommandResult } from './executorTypes.js';
 import type { ExternalApiToolExecutor } from './externalApiToolExecutor.js';
 
 /**
@@ -126,4 +128,16 @@ export function makeExecutorMock(
     resumeDashboardAutoUpdates: vi.fn(),
   };
   return { ...defaults, ...overrides } as ExternalApiToolExecutor;
+}
+
+/** What the real executor sends and returns for a document apply: size-repaired XML plus `sizeRepairs`. */
+export function simulateSizeRepair(xml: string): {
+  sentXml: string;
+  sizeRepairs?: ExecuteCommandResult['sizeRepairs'];
+} {
+  const repair = normalizeDashboardSizes(xml);
+  return {
+    sentXml: repair.xml,
+    ...(repair.issues.length > 0 && { sizeRepairs: { xml: repair.xml, issues: repair.issues } }),
+  };
 }

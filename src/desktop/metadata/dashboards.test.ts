@@ -1,6 +1,15 @@
+import { DOMParser } from '@xmldom/xmldom';
+
+import invariant from '../../utils/invariant.js';
+import {
+  dashboardSizePanelMode,
+  isDashboardSizeValid,
+  readDashboardSize,
+} from '../validation/dashboardSize.js';
 import { wellFormedXmlRule } from '../validation/rules/wellFormedXml.js';
 import {
   addDashboard,
+  createValidSize,
   deleteDashboard,
   extractDashboardXml,
   listDashboardRefs,
@@ -20,6 +29,34 @@ describe('addDashboard', () => {
     expect(flow).toMatchObject({ '@_type-v2': 'layout-flow', '@_param': 'vert' });
     expect(root?.['@_id']).not.toBe(flow?.['@_id']);
   });
+});
+
+describe('createValidSize', () => {
+  it.each([
+    ['auto', 'automatic', 'automatic'],
+    ['fixed', 'fixed', 'fixed'],
+    ['min', 'range', 'minimum'],
+    ['max', 'range', 'maximum'],
+    ['range', 'range', 'range'],
+    ['fit-width', 'range', 'fit-width'],
+    ['fit-height', 'range', 'fit-height'],
+    ['vscroll', 'vscroll', 'scroll-height'],
+  ] as const)(
+    'writes %s as the XSD value %s that Desktop reads as a valid %s size',
+    (mode, xsdValue, panelMode) => {
+      const attributes = createValidSize(mode);
+      const xml = `<size ${Object.entries(attributes)
+        .map(([name, value]) => `${name.replace(/^@_/, '')}='${value}'`)
+        .join(' ')}/>`;
+      const element = new DOMParser().parseFromString(xml, 'text/xml').documentElement;
+      invariant(element);
+      const size = readDashboardSize(element);
+
+      expect(attributes['@_sizing-mode']).toBe(xsdValue);
+      expect(size && dashboardSizePanelMode(size)).toBe(panelMode);
+      expect(size && isDashboardSizeValid(size)).toBe(true);
+    },
+  );
 });
 
 // Same shape as the worksheet regression (sheets.test.ts): the <workbook> root declares
