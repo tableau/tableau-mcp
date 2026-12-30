@@ -8,7 +8,7 @@ sidebar_position: 3
 <span className="toolAvailability">Available September 2026 and later.</span>
 {/* /availability */}
 
-Builds one finished worksheet from a chart template and the fields of the workbook currently open in %product_name%, without changing anything in that workbook. You name the template, the worksheet title, the live datasource, and which live field fills each of the template's slots; the tool reads the open workbook, binds the template to those fields, and keeps the finished worksheet as an *artifact* — a prepared worksheet held by this MCP server and identified by the `artifactId` it returns.
+Builds one finished worksheet from a chart template and the fields of the workbook currently open in %product_name%, without changing anything in that workbook. You name the template, the worksheet title, the live datasource id, and which live field fills each of the template's slots; the tool reads the open workbook, binds the template to those fields, and keeps the finished worksheet as an *artifact* — a prepared worksheet held by this MCP server and identified by the `artifactId` it returns.
 
 The artifact is the unit of work that a later step applies. Nothing appears in %product_name% until that `artifactId` is applied: [`apply-worksheet`](../worksheet/apply-worksheet.md) applies a single artifact, and `run-dashboard-batch` applies several artifacts in order and composes them into a dashboard.
 
@@ -27,7 +27,7 @@ This tool reads the workbook open in the local %product_name% instance, communic
 - Reads the named template from the template library.
   - Local filesystem; no %ecapi_name% call.
 - Binds each template slot to its mapped field, builds the worksheet against a copy of the workbook that was read, and validates the result. Performed in-process; not an %ecapi_name% call, and nothing is posted back to %product_name%.
-- Stores the finished worksheet as an artifact held by this MCP server and returns its id and bindings. In-memory to the MCP server; no %ecapi_name% call and no file written.
+- Stores the finished worksheet as an artifact held by this MCP server and returns its id, the bound datasource's id, and the bindings. In-memory to the MCP server; no %ecapi_name% call and no file written.
 
 ## Required arguments
 
@@ -57,25 +57,25 @@ The name to give the worksheet being built. It is the name the artifact carries,
 
 <hr />
 
-### `datasource`
+### `datasourceId`
 
-Name of the live datasource in the open workbook that the mapped fields belong to.
+Id of the live datasource in the open workbook that the mapped fields belong to. A unique datasource caption also works.
 
-This is checked, not trusted: the tool binds the mapping first and then compares the datasource the mapping actually resolved to against the one you named. On a disagreement it refuses and names the resolved datasource, so you can correct `datasource` and retry with the same mapping.
+This is checked, not trusted: the tool binds the mapping first and then compares the datasource the mapping actually resolved to against the one you passed. On a disagreement it refuses and names the resolved datasource, so you can correct `datasourceId` and retry with the same mapping.
 
 #### Example
 
-`"Sales Extract"`
+`"Sales%20Extract"`
 
 :::note
-Datasource "the name you passed" is not a unique live datasource name or caption. Datasource "the name you passed" does not match the bound datasource "the datasource the mapping resolved to".
+Datasource "the id you passed" is not a unique live datasource id or caption. Datasource "the id you passed" does not match the bound datasource "the datasource the mapping resolved to".
 :::
 
 <hr />
 
 ### `fieldMapping`
 
-An object mapping each of the template's slot identifiers to the exact `column_ref` returned by field resolution. Between 1 and 32 entries; an empty mapping, or one over 32 entries, is refused before anything is built.
+An object mapping each of the template's slot identifiers to the exact `columnRef` returned by field resolution. Between 1 and 32 entries; an empty mapping, or one over 32 entries, is refused before anything is built.
 
 Field references are the fully qualified form the workbook uses, for example `[Sales Extract].[sum:Revenue:qk]`. A plainer field name or caption is also accepted, but only when it identifies exactly one field: a name that matches several is refused as ambiguous, with the qualified references it matched listed so you can pick one. Every mapping is checked against the schema of the workbook that was read, and any binding problem — a field the workbook does not contain, an ambiguous name, or a field whose role does not suit the slot it was mapped to — is reported per slot with nothing built.
 
@@ -144,7 +144,7 @@ If the named template is not a simple ranked worksheet that can take a Top-N fil
   "artifactId": "8f1c2b90-3f5a-4a2e-9c7d-16a0b8e4f2d1",
   "templateName": "ranking-ordered-bar",
   "title": "Revenue by Segment",
-  "datasource": "Sales Extract",
+  "datasourceId": "Sales%20Extract",
   "provenance": "protected",
   "bindings": [
     { "slotId": "field_base_1", "field": "[Sales Extract].[none:Segment:nk]" },

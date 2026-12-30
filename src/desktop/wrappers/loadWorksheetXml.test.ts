@@ -1251,10 +1251,9 @@ describe('loadWorksheetXml (External Client API transport)', () => {
 
       const message = nameMismatchMessage(result);
       expect(message).toContain(
-        'worksheetName "Renamed" does not match <worksheet name="Old Name"> in the file',
+        'worksheetId "Renamed" does not match <worksheet name="Old Name"> in the file',
       );
-      expect(message).toContain('with get-sheets');
-      expect(message).toContain('pass "Old Name" as worksheetName');
+      expect(message).toContain(`pass the file's worksheet id "${sheetId}" as worksheetId`);
       expect(message).toContain('get-xml');
       expect(e.applyWorksheetDocument).not.toHaveBeenCalled();
     });

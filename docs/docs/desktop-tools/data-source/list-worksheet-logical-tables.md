@@ -8,32 +8,32 @@ sidebar_position: 13
 <span className="toolAvailability">Available September 2026 and later.</span>
 {/* /availability */}
 
-Lists the logical tables of one worksheet in the workbook open in the connected %product_name% instance, returning each table's `id` and `caption` — the identifiers you pass when reading that worksheet's row-level underlying data with `get-worksheet-underlying-data`. Choose the worksheet with `worksheet`, giving either its name or its id. This is a read-only operation that makes no changes to the workbook.
+Lists the logical tables of one worksheet in the workbook open in the connected %product_name% instance, returning each table's `id` and `caption` — the identifiers you pass when reading that worksheet's row-level underlying data with `get-worksheet-underlying-data`. Choose the worksheet with `worksheetId`. This is a read-only operation that makes no changes to the workbook.
 
 ## APIs called
 
 This tool reads from the workbook open in the running %product_name% instance, not the Tableau Cloud or Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. Because this API is local rather than a cloud service, it uses **no OAuth scopes**; each call is authorized instead by the running %product_name% instance's **per-session bearer token over the loopback interface**. A workbook must be open in the resolved %product_name% session.
 
-- Reads the worksheet inventory of the open workbook to resolve the target worksheet by name or id. Authorized by the session's loopback bearer token; requires a workbook to be open in the session.
+- Reads the worksheet inventory of the open workbook to resolve the target worksheet by id. Authorized by the session's loopback bearer token; requires a workbook to be open in the session.
   - `GET /v<x>/workbook/worksheets` — list the worksheets in the open workbook. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
 - Reads the logical tables available for that worksheet's underlying data, returning each table's id and caption. Authorized by the session's loopback bearer token.
   - `GET /v<x>/workbook/worksheets/{id}/logicalTables` — list the worksheet's logical tables. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheetLogicalTables)
 
 ## Required arguments
 
-### `worksheet`
+### `worksheetId`
 
-Name or id of the worksheet whose logical tables to list. A string. The worksheet must exist in the open workbook.
+Id of the worksheet whose logical tables to list. A string. The worksheet must exist in the open workbook.
 
 #### Example
 
 ```json
-{ "worksheet": "Sales by Region" }
+{ "worksheetId": "sheet-sales" }
 ```
 
 #### Worksheet resolution
 
-If the value matches no worksheet, the tool returns an error listing the available worksheet names and ids. If the value matches more than one worksheet by name, the tool returns an error listing the matching worksheets so the ambiguity can be resolved (for example, by passing the worksheet's id instead of its name).
+If the value matches no worksheet, the tool returns an error listing the available worksheet names and ids. If the value matches more than one worksheet by name, the tool returns an error listing the matching worksheets; pass the worksheet's id instead.
 
 ## Optional arguments
 
@@ -51,7 +51,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 
 ## Example results
 
-### Logical tables found (`worksheet: "Sales by Region"`)
+### Logical tables found (`worksheetId: "sheet-sales"`)
 
 ```json
 {

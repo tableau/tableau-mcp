@@ -26,4 +26,4 @@ True to switch %product_name% to the Data Source page, false to switch back to a
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; omit if pinned or unique.

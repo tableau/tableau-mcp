@@ -237,8 +237,8 @@ describe('ask-router — shared behavioral parity with classify.ts (selection ou
     expect(cls).toMatchObject({
       template: 'spatial-symbol-map',
       bindings: [
-        { slot_id: 'field_base_1', field: 'Goals For' },
-        { slot_id: 'field_base_2', field: 'Country Code' },
+        { slotId: 'field_base_1', field: 'Goals For' },
+        { slotId: 'field_base_2', field: 'Country Code' },
       ],
     });
   });

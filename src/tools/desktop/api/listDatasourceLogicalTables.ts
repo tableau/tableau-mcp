@@ -2,13 +2,13 @@ import { CallToolResult } from '@modelcontextprotocol/server';
 
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { artifactNameParam, sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { resolveDatasourceRef } from './resolveDatasourceRef.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  datasourceName: artifactNameParam('datasource', { min: 1 }),
+  datasourceId: objectIdParam('datasource', { min: 1 }),
 };
 const title = 'List Datasource Logical Tables';
 
@@ -28,16 +28,20 @@ export const getListDatasourceLogicalTablesTool = (
       idempotentHint: true,
       openWorldHint: false,
     },
-    callback: async ({ session, datasourceName }, extra): Promise<CallToolResult> => {
+    callback: async ({ session, datasourceId }, extra): Promise<CallToolResult> => {
       return await listDatasourceLogicalTables.logAndExecute({
         extra,
-        args: { session, datasourceName },
+        args: { session, datasourceId },
         callback: async () => {
-          const resolved = await resolveDatasourceRef({ session, datasourceName, extra });
+          const resolved = await resolveDatasourceRef({
+            session,
+            datasourceId,
+            extra,
+          });
           if (resolved.isErr()) {
             return resolved;
           }
-          const datasourceId = resolved.value.id;
+          const resolvedDatasourceId = resolved.value.id;
 
           return await runExternalApiReadTool({
             session: resolved.value.resolvedSession,
@@ -46,7 +50,7 @@ export const getListDatasourceLogicalTablesTool = (
               await read(
                 'datasource logical tables',
                 async (executor, signal) =>
-                  await executor.listDatasourceLogicalTables(datasourceId, signal),
+                  await executor.listDatasourceLogicalTables(resolvedDatasourceId, signal),
               ),
           });
         },

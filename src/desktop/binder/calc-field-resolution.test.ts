@@ -13,7 +13,7 @@ function field({ caption, columnName }: { caption?: string; columnName: string }
     datatype: 'real',
     datasource: 'Superstore',
     isAggregated: false,
-    column_ref: `[Superstore].[sum:${bare}:qk]`,
+    columnRef: `[Superstore].[sum:${bare}:qk]`,
   };
 }
 
@@ -160,7 +160,7 @@ describe('calc-reference normalization isolation', () => {
           datasource: 'DS',
           table: 'Dimensions',
           isAggregated: false,
-          column_ref: '[DS].[none:Region:nk]',
+          columnRef: '[DS].[none:Region:nk]',
         },
         {
           name: 'Revenuë',
@@ -172,7 +172,7 @@ describe('calc-reference normalization isolation', () => {
           datasource: 'DS',
           table: 'Orders',
           isAggregated: false,
-          column_ref: '[DS].[sum:Revenue Orders:qk]',
+          columnRef: '[DS].[sum:Revenue Orders:qk]',
         },
         {
           name: 'Revenuë',
@@ -183,7 +183,7 @@ describe('calc-reference normalization isolation', () => {
           datasource: 'DS',
           table: 'Returns',
           isAggregated: false,
-          column_ref: '[DS].[sum:Revenuë:qk]',
+          columnRef: '[DS].[sum:Revenuë:qk]',
         },
       ],
     };

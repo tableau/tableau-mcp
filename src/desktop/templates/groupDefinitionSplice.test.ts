@@ -51,7 +51,7 @@ const HOLLOW_SHEET = `<worksheet name='chart'>
   </table>
 </worksheet>`;
 
-// field_mapping VALUE spellings the binder emits: qualified [ds].[deriv:Field:suffix].
+// fieldMapping VALUE spellings the binder emits: qualified [ds].[deriv:Field:suffix].
 const GROUP_MAPPING = {
   Facet: '[Sample - Superstore].[none:Product Name (group):nk]',
   Measure: '[Sample - Superstore].[sum:Profit:qk]',
@@ -287,7 +287,7 @@ describe('spliceBoundGroupDefinitions - datasource names with XML metacharacters
     </datasource>
   </datasources>`,
   );
-  // The binder escapes the whole field_mapping value once, datasource included.
+  // The binder escapes the whole fieldMapping value once, datasource included.
   const mapping = {
     Facet: `[${escaped}].[none:Product Name (group):nk]`,
     Measure: `[${escaped}].[sum:Profit:qk]`,

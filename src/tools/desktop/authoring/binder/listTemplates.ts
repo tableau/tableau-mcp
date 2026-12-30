@@ -23,7 +23,7 @@ import { jsonToolResult } from '../../structuredContent.js';
 import { DesktopTool } from '../../tool.js';
 
 const paramsSchema = {
-  query: z.string().trim().min(1).max(256).optional().describe('Search template IDs.'),
+  query: z.string().trim().min(1).max(256).optional().describe('Search templates.'),
   cursor: z.string().max(255).optional().describe('Previous nextCursor.'),
   limit: z.number().int().min(1).max(50).optional().describe('Page size; default 20, max 50.'),
   includeSlots: z.boolean().optional().describe('Include slots; limit must be 1.'),
@@ -51,45 +51,51 @@ type ResolvedTemplate = {
 };
 
 interface SlotSummary {
-  slot_id: string;
+  slotId: string;
   kind: string;
   required: boolean;
   bindable: boolean;
   derivation: string;
   role: string[];
-  binding_usage: 'direct' | 'calculation-input' | 'both';
-  calculation_channels: string[];
-  semantic_role?: string;
-  communicative_role?: string;
+  bindingUsage: 'direct' | 'calculation-input' | 'both';
+  calculationChannels: string[];
+  semanticRole?: string;
+  communicativeRole?: string;
   purpose?: string;
 }
 
 type CompactSlotSummary = Pick<
   SlotSummary,
-  | 'slot_id'
+  | 'slotId'
   | 'kind'
   | 'derivation'
   | 'role'
-  | 'binding_usage'
-  | 'calculation_channels'
-  | 'semantic_role'
+  | 'bindingUsage'
+  | 'calculationChannels'
+  | 'semanticRole'
 >;
 
 interface TemplateSummary {
   template: string;
   provenance: string;
   overridesLowerPrecedence: boolean;
-  pass1_eligible: boolean;
-  pass1_blockers: string[];
-  slot_signature: {
+  pass1Eligible: boolean;
+  pass1Blockers: string[];
+  slotSignature: {
     total: number;
     required: number;
     kinds: string[];
-    required_slots: CompactSlotSummary[];
-    optional_slots: CompactSlotSummary[];
+    requiredSlots: CompactSlotSummary[];
+    optionalSlots: CompactSlotSummary[];
   };
-  visible_channels: TemplateFitFacts['visible_channels'];
-  same_field_groups: string[][];
+  visibleChannels: {
+    direct: TemplateFitFacts['visible_channels']['direct'];
+    calculated: Array<{
+      channel: TemplateFitFacts['visible_channels']['calculated'][number]['channel'];
+      dependencySlotIds: string[];
+    }>;
+  };
+  sameFieldGroups: string[][];
   slots?: SlotSummary[];
 }
 
@@ -143,16 +149,16 @@ function fuzzyQueryScore(template: string, query: string): number {
 
 function summarizeSlot(slot: SlotSpec, usage: TemplateFitFacts['slot_usage'][number]): SlotSummary {
   return {
-    slot_id: slot.slot_id,
+    slotId: slot.slot_id,
     kind: slot.kind,
     required: slot.required,
     bindable: slot.bindable,
     derivation: slot.derivation,
     role: usage.direct_roles.slice(),
-    binding_usage: usage.binding_usage,
-    calculation_channels: usage.calculation_channels.slice(),
-    ...(slot.semantic_role ? { semantic_role: slot.semantic_role } : {}),
-    ...(slot.communicative_role ? { communicative_role: slot.communicative_role } : {}),
+    bindingUsage: usage.binding_usage,
+    calculationChannels: usage.calculation_channels.slice(),
+    ...(slot.semantic_role ? { semanticRole: slot.semantic_role } : {}),
+    ...(slot.communicative_role ? { communicativeRole: slot.communicative_role } : {}),
     ...(slot.purpose ? { purpose: slot.purpose } : {}),
   };
 }
@@ -166,13 +172,13 @@ function slotUsage(slot: SlotSpec, fit: TemplateFitFacts): TemplateFitFacts['slo
 function summarizeCompactSlot(slot: SlotSpec, fit: TemplateFitFacts): CompactSlotSummary {
   const usage = slotUsage(slot, fit);
   return {
-    slot_id: slot.slot_id,
+    slotId: slot.slot_id,
     kind: slot.kind,
     derivation: slot.derivation,
     role: usage.direct_roles.slice(),
-    binding_usage: usage.binding_usage,
-    calculation_channels: usage.calculation_channels.slice(),
-    ...(slot.semantic_role ? { semantic_role: slot.semantic_role } : {}),
+    bindingUsage: usage.binding_usage,
+    calculationChannels: usage.calculation_channels.slice(),
+    ...(slot.semantic_role ? { semanticRole: slot.semantic_role } : {}),
   };
 }
 
@@ -187,21 +193,27 @@ function summarizeTemplate(
     template: entry.template,
     provenance: entry.provenance,
     overridesLowerPrecedence: entry.overridesLowerPrecedence,
-    pass1_eligible: eligibility.pass1_eligible,
-    pass1_blockers: eligibility.pass1_blockers.slice(),
-    slot_signature: {
+    pass1Eligible: eligibility.pass1_eligible,
+    pass1Blockers: eligibility.pass1_blockers.slice(),
+    slotSignature: {
       total: slots.length,
       required: slots.filter((slot) => slot.required).length,
       kinds: [...new Set(slots.map((slot) => slot.kind))].sort(compareTemplateNames),
-      required_slots: slots
+      requiredSlots: slots
         .filter((slot) => slot.required)
         .map((slot) => summarizeCompactSlot(slot, fit)),
-      optional_slots: slots
+      optionalSlots: slots
         .filter((slot) => !slot.required)
         .map((slot) => summarizeCompactSlot(slot, fit)),
     },
-    visible_channels: fit.visible_channels,
-    same_field_groups: fit.same_field_groups,
+    visibleChannels: {
+      direct: fit.visible_channels.direct,
+      calculated: fit.visible_channels.calculated.map(({ channel, dependency_slot_ids }) => ({
+        channel,
+        dependencySlotIds: dependency_slot_ids,
+      })),
+    },
+    sameFieldGroups: fit.same_field_groups,
     ...(includeSlots
       ? {
           slots: slots.map((slot) => summarizeSlot(slot, slotUsage(slot, fit))),

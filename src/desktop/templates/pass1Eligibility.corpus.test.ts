@@ -58,7 +58,7 @@ describe('bundled bookmark pass-1 eligibility', () => {
             (issue) =>
               issue.severity === 'error' &&
               // Mirror the production eligibility gate (isBindingResolvedPlaceholderError):
-              // DATASOURCE, field_base_N, and ALL-CAPS literal template_parameters
+              // DATASOURCE, field_base_N, and ALL-CAPS literal templateParameters
               // ({{DIRECTION}}, {{DATE_MIN}}/{{DATE_MAX}}) are all filled at bind time,
               // so leaving them unsubstituted in a raw template is expected, not an error.
               !(

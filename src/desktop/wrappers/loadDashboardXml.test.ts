@@ -1235,10 +1235,9 @@ describe('loadDashboardXml (External Client API transport)', () => {
       });
       const gateMessage = nameMismatchMessage(gate);
       expect(gateMessage).toContain(
-        'dashboardName "Renamed" does not match <dashboard name="Old Name"> in the file',
+        'dashboardId "Renamed" does not match <dashboard name="Old Name"> in the file',
       );
-      expect(gateMessage).toContain('with get-sheets');
-      expect(gateMessage).toContain('pass "Old Name" as dashboardName');
+      expect(gateMessage).toContain(`pass the file's dashboard id "${dashboardId}" as dashboardId`);
       expect(gateMessage).toContain('get-xml');
       expect(gateMessage).not.toContain('Retry with');
 
@@ -1289,12 +1288,28 @@ describe('loadDashboardXml (External Client API transport)', () => {
       });
       const message = nameMismatchMessage(result);
       expect(message).toContain(
-        'storyboardName "Renamed" does not match <storyboard name="Old Name">',
+        'storyboardId "Renamed" does not match <storyboard name="Old Name">',
       );
       expect(message).toContain('get-xml');
-      expect(message).toContain('pass "Old Name" as storyboardName');
+      expect(message).toContain(`pass the file's storyboard id "${dashboardId}" as storyboardId`);
       expect(message).not.toContain('list-');
       expect(message).not.toContain('Retry with');
+      expectNoApply(e);
+    });
+
+    it('asks for the id from get-sheets when the fragment has no simple-id', async () => {
+      const e = executorFor('Renamed', doc('Renamed'), 'dashboard');
+      const result = await loadDashboardXml({
+        dashboardName: 'Renamed',
+        xml: "<dashboard name='Old Name'><zones /></dashboard>",
+        executor: e.executor,
+        signal: mockSignal,
+        focus: NO_FOCUS,
+        requireExistingSheet: true,
+      });
+      expect(nameMismatchMessage(result)).toContain(
+        "pass the dashboard's id from get-sheets as dashboardId",
+      );
       expectNoApply(e);
     });
 

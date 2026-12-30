@@ -3,6 +3,10 @@ import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import type { ExecuteCommandWarning } from '../../../../desktop/externalApi/executorTypes.js';
+import {
+  datasourceIdFromName,
+  decodeDatasourceId,
+} from '../../../../desktop/metadata/field-resolver.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import {
   extractColorMaps,
@@ -14,7 +18,7 @@ import { formatDesktopWarnings } from '../../../../desktop/validation/promise-ch
 import { withApplyLock } from '../../../../desktop/wrappers/applyMutex.js';
 import { sourceSha256 } from '../../../../desktop/wrappers/cacheFingerprint.js';
 import { getWorksheetXml } from '../../../../desktop/wrappers/getWorksheetXml.js';
-import { decodedId, readColorMapsBack } from '../../../../desktop/wrappers/readColorMapsBack.js';
+import { readColorMapsBack } from '../../../../desktop/wrappers/readColorMapsBack.js';
 import {
   DesktopCommandExecutionError,
   GetWorksheetXmlFailedError,
@@ -25,7 +29,7 @@ import {
   XmlModificationError,
 } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { artifactNameParam, sessionParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import { DATA_MAX_ROWS, readAliases, readDataMembers } from './memberColorsData.js';
 import { existingBuckets, spliceMemberColors } from './memberColorsSplice.js';
@@ -33,7 +37,7 @@ import { buildBuckets, resolveColorTarget } from './memberColorsTarget.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  worksheetName: artifactNameParam('worksheet'),
+  worksheetId: objectIdParam('worksheet'),
   colors: z
     .array(
       z.object({
@@ -55,7 +59,7 @@ const paramsSchema = {
 type SetMemberColorsResult = {
   message: string;
   field: string;
-  datasource: string;
+  datasourceId: string;
   colors: Array<{ member: string; color: string }>;
   warnings?: ExecuteCommandWarning[];
 };
@@ -76,10 +80,10 @@ export const getSetMemberColorsTool = (
       destructiveHint: true,
       idempotentHint: true,
     },
-    callback: async ({ session, worksheetName, colors, field }, extra): Promise<CallToolResult> => {
+    callback: async ({ session, worksheetId, colors, field }, extra): Promise<CallToolResult> => {
       return await tool.logAndExecute<SetMemberColorsResult>({
         extra,
-        args: { session, worksheetName, colors, field },
+        args: { session, worksheetId, colors, field },
         callback: async () => {
           const sessionResult = resolveSession(session);
           if (sessionResult.isErr()) {
@@ -87,7 +91,11 @@ export const getSetMemberColorsTool = (
           }
           const executor = await extra.getExecutor(sessionResult.value);
 
-          const sheet = await getWorksheetXml({ worksheetName, executor, signal: extra.signal });
+          const sheet = await getWorksheetXml({
+            worksheetName: worksheetId,
+            executor,
+            signal: extra.signal,
+          });
           if (sheet.isErr()) {
             const { type, error } = sheet.error;
             if (type === 'get-worksheet-xml-error') {
@@ -109,7 +117,8 @@ export const getSetMemberColorsTool = (
             return new DesktopCommandExecutionError(inventory.error).toErr();
           }
           const datasourceId = (inventory.value.datasources ?? []).find(
-            (item) => typeof item.id === 'string' && decodedId(item.id) === target.datasource,
+            (item) =>
+              typeof item.id === 'string' && decodeDatasourceId(item.id) === target.datasource,
           )?.id;
           if (datasourceId === undefined) {
             return new ArgsValidationError(
@@ -121,7 +130,7 @@ export const getSetMemberColorsTool = (
             target.datatype === 'string'
               ? await readDataMembers({
                   executor,
-                  worksheetName,
+                  worksheetId,
                   target,
                   signal: extra.signal,
                 })
@@ -244,7 +253,7 @@ export const getSetMemberColorsTool = (
               `${pairs.map(({ member, color }) => `${member} -> ${color}`).join('; ')}.` +
               `${formatColorMapCheck(verification)}${memberNote}${stale}${formatDesktopWarnings(applied.warnings)}`,
             field: target.label,
-            datasource: target.datasource,
+            datasourceId: datasourceIdFromName(target.datasource),
             colors: pairs,
             ...(applied.warnings.length > 0 ? { warnings: [...applied.warnings] } : {}),
           });

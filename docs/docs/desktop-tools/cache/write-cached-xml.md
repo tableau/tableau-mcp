@@ -4,16 +4,14 @@ sidebar_position: 5
 
 # Save Cached Workbook Draft
 
-{/* availability */}
+{/* availability _/}
 <span className="toolAvailability">Available September 2026 and later.</span>
-{/* /availability */}
+{/_ /availability */}
 
 Saves workbook or worksheet XML to a cache file on the server's local machine, so it can later be applied to the workbook open in %product_name% with an `apply-*` tool. The supplied XML is checked for well-formedness before anything is written, and the target path must resolve inside the server's cache directory. There are two ways to write:
 
 - Full write (no selector) — the file is created or overwritten with the XML you supply.
-- Targeted splice (`worksheetName` or `dashboardName` selector) — only the named element is replaced inside an existing file, leaving its siblings untouched, so a client never has to round-trip a whole large document.
-
-`worksheet` and `dashboard` are deprecated aliases of `worksheetName` and `dashboardName`, kept working for existing callers. A selector names an element *within* the file; it plays no part in deciding which file is written. That is decided by `filePath` alone.
+- Targeted splice (`worksheetName` or `dashboardName` selector) — only the named element is replaced inside an existing file, leaving its siblings untouched, so a client never has to round-trip a whole large document. A selector names an element _within_ the file; it plays no part in deciding which file is written. That is decided by `filePath` alone.
 
 ## APIs called
 
@@ -87,18 +85,8 @@ The splice is guarded so a mistyped or mismatched fragment can never overwrite t
 
 `"Sales"`
 
-<hr />
-
-### `worksheet`
-
-Deprecated alias of `worksheetName`, kept working so existing callers do not break. Prefer `worksheetName`. Passing both is allowed only when they are identical; if they disagree, the call is refused with an error naming both values and nothing is written.
-
-#### Example
-
-`"Sales"`
-
 :::note
-Multiple selectors provided: a worksheet selector and a dashboard selector together, including `worksheetName` or `dashboardName` and the deprecated aliases. Pass exactly one of worksheet or dashboard so the splice target is unambiguous — re-call with a single selector. Nothing was written.
+Multiple selectors provided: `worksheetName` and `dashboardName` together. Pass exactly one of worksheetName or dashboardName so the splice target is unambiguous — re-call with a single selector. Nothing was written.
 :::
 
 <hr />
@@ -111,19 +99,9 @@ Name of a dashboard to replace in the existing file, by a targeted splice. Behav
 
 `"Main"`
 
-<hr />
-
-### `dashboard`
-
-Deprecated alias of `dashboardName`, with the same conflict rule: pass one or the other, and supplying both is allowed only when they are identical.
-
-#### Example
-
-`"Main"`
-
 ## Notes and caveats
 
-- **Pass at most one splice selector.** Supplying both a worksheet name and a dashboard name is rejected — the tool names both offending selectors and writes nothing, so the target element is never ambiguous. A `*Name` argument and its deprecated alias count as one selector when they agree.
+- **Pass at most one splice selector.** Supplying both a worksheet name and a dashboard name is rejected — the tool names both offending selectors and writes nothing, so the target element is never ambiguous.
 - **A missing element writes nothing.** When no `<worksheet>` or `<dashboard>` element with that name is found, nothing is written. The selector is the plain worksheet or dashboard name (A & B), not the XML-escaped form from the raw file (A &amp; B); use `get-sheets` to get exact names.
 - **Every rejection happens before the file is touched.** A path outside the cache directory, malformed XML, a splice target that is missing or does not match the selector, and an unresolvable session are all caught up front, so a failed call never leaves a partially-written or corrupted file.
 - **The result reports the UTF-8 byte count written.** A full write reports the bytes written to the file; a splice reports the byte size of the resulting spliced file, which includes the untouched siblings, not just the replaced fragment.

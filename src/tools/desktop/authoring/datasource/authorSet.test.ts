@@ -73,7 +73,7 @@ describe('authorSetTool', () => {
     expect(JSON.parse(result.content[0].text)).toEqual({
       setName: '[Top N Sub-Category Set]',
       caption: 'Top N Sub-Category Set',
-      datasource: 'Sample - Superstore',
+      datasourceId: 'Sample%20-%20Superstore',
       hint: 'reference it by caption in a build-worksheets-from-templates fieldMapping, or as a filter/color field',
     });
 
@@ -308,7 +308,7 @@ describe('authorSetTool', () => {
         mode: 'empty',
         caption: 'Shared',
         dimension: 'Category',
-        datasource: 'Datasource B',
+        datasourceId: 'Datasource B',
       },
       initialXml: twoDatasourceXml,
       readbackXml,
@@ -328,7 +328,7 @@ describe('authorSetTool', () => {
         mode: 'empty',
         caption: 'Returned Orders',
         dimension: 'Order ID',
-        datasource: 'Returns',
+        datasourceId: 'Returns',
       },
       initialXml: CAPTIONED_DATASOURCES_XML,
       readbackXml: withGroupInDatasource(
@@ -340,13 +340,13 @@ describe('authorSetTool', () => {
 
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
-    expect(JSON.parse(result.content[0].text).datasource).toBe('federated.returns');
+    expect(JSON.parse(result.content[0].text).datasourceId).toBe('federated.returns');
     const appliedXml = appliedDocumentXml(applyWorkbookDocument);
     expect(datasourceBlock(appliedXml, 'federated.returns')).toContain("caption='Returned Orders'");
     expect(datasourceBlock(appliedXml, 'federated.orders')).not.toContain(
       "caption='Returned Orders'",
     );
-    expect(JSON.parse(result.content[0].text).datasource).not.toBe('textscan.returns');
+    expect(JSON.parse(result.content[0].text).datasourceId).not.toBe('textscan.returns');
   });
 
   it('rejects a duplicate datasource caption before writing', async () => {
@@ -359,7 +359,7 @@ describe('authorSetTool', () => {
         mode: 'empty',
         caption: 'Returned Orders',
         dimension: 'Order ID',
-        datasource: 'Returns',
+        datasourceId: 'Returns',
       },
       initialXml: duplicateCaptionXml,
     });
@@ -621,7 +621,7 @@ type AuthorSetArgs = {
   count?: string;
   conditionExpression?: string;
   end?: 'top' | 'bottom';
-  datasource?: string;
+  datasourceId?: string;
 };
 
 async function getToolResult({
@@ -667,7 +667,7 @@ async function getToolResult({
       count: args.count,
       conditionExpression: args.conditionExpression,
       end: args.end ?? 'top',
-      datasource: args.datasource,
+      datasourceId: args.datasourceId,
     },
     extra,
   );

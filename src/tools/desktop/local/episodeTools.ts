@@ -9,12 +9,12 @@ import { DesktopMcpServer } from '../../../server.desktop.js';
 import { DesktopTool } from '../tool.js';
 
 const beginParamsSchema = {
-  session: z.string().optional().describe('Session ID; optional if pinned or unique.'),
+  session: z.string().optional().describe('Session ID; omit if pinned or unique.'),
   intent: z.string().optional().describe('Optional episode intent label.'),
 };
 
 const endParamsSchema = {
-  session: z.string().optional().describe('Session ID; optional if pinned or unique.'),
+  session: z.string().optional().describe('Session ID; omit if pinned or unique.'),
   status: z.enum(['succeeded', 'failed', 'abandoned']).describe('Episode terminal status.'),
   notes: z.string().optional().describe('Optional terminal notes.'),
 };

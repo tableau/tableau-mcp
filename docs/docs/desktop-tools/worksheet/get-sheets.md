@@ -22,7 +22,7 @@ This tool reads the workbook open in the running %product_name% instance through
 
 - With no `kind`, reads the workbook inventory: title, unsaved changes, and every sheet.
 - With `kind` and no `sheetId`, lists worksheets, dashboards, or storyboards.
-- With `kind` and `sheetId`, resolves the name or id and reads that sheet.
+- With `kind` and `sheetId`, resolves the id, or a unique name as a fallback, and reads that sheet.
 
 ## Optional arguments
 
@@ -52,7 +52,7 @@ Kind to list or read. Omit it to return every sheet. One of `worksheet`, `dashbo
 
 ### `sheetId`
 
-Id of one sheet to read. A unique sheet name also works. Requires `kind`. Omit it to list that kind.
+Id of one sheet to read. Requires `kind`. Omit it to list that kind.
 
 #### Example
 

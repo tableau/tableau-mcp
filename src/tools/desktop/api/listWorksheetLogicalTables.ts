@@ -1,15 +1,14 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
-import { z } from 'zod';
 
 import { resolveItemByNameOrId } from '../../../desktop/externalApi/toolUtils.js';
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  worksheet: z.string().describe('Worksheet name/id.'),
+  worksheetId: objectIdParam('worksheet'),
 };
 const title = 'List Worksheet Logical Tables';
 
@@ -29,10 +28,10 @@ export const getListWorksheetLogicalTablesTool = (
       idempotentHint: true,
       openWorldHint: false,
     },
-    callback: async ({ session, worksheet }, extra): Promise<CallToolResult> => {
+    callback: async ({ session, worksheetId }, extra): Promise<CallToolResult> => {
       return await listWorksheetLogicalTables.logAndExecute({
         extra,
-        args: { session, worksheet },
+        args: { session, worksheetId },
         callback: async () => {
           return await runExternalApiReadTool({
             session,
@@ -48,7 +47,7 @@ export const getListWorksheetLogicalTablesTool = (
 
               const worksheetResult = resolveItemByNameOrId(
                 'Worksheet',
-                worksheet,
+                worksheetId,
                 listResult.value.worksheets ?? [],
               );
               if (worksheetResult.isErr()) {

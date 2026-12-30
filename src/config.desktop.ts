@@ -94,10 +94,10 @@ export class Config extends BaseConfig {
   desktopCallTimeoutMs: number;
 
   /**
-   * Server-side gate for bind-template's `skip_validation`. Set true (env ALLOW_SKIP_VALIDATION)
+   * Server-side gate for bind-template's `skipValidation`. Set true (env ALLOW_SKIP_VALIDATION)
    * only by a trusted spawner — the backend's self-owned deterministic build_viz session, which
    * builds the proposal in code. Over stdio there is no per-call principal; this process-env flag
-   * is the caller-identity boundary. When false the `skip_validation` param is ignored and the
+   * is the caller-identity boundary. When false the `skipValidation` param is ignored and the
    * apply-time preflight always runs, so an ordinary LLM turn cannot bypass it by passing the flag.
    */
   allowSkipValidation: boolean;

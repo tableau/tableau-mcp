@@ -9,14 +9,14 @@ import {
 } from '../../../errors/mcpToolError.desktop.js';
 import { UnknownError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { artifactFileParam, artifactNameParam, sessionParam } from '../params.js';
+import { artifactFileParam, objectIdParam, sessionParam } from '../params.js';
 import { jsonToolResult } from '../structuredContent.js';
 import { DesktopTool } from '../tool.js';
 import { acceptedDashboardLoadResult, runApplyPreamble } from './applyPreamble.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  dashboardName: artifactNameParam('dashboard'),
+  dashboardId: objectIdParam('dashboard'),
   dashboardFile: artifactFileParam('dashboard').optional(),
 };
 
@@ -38,10 +38,10 @@ export const getApplyDashboardTool = (
       destructiveHint: true,
       idempotentHint: false,
     },
-    callback: async ({ session, dashboardName, dashboardFile }, extra): Promise<CallToolResult> => {
+    callback: async ({ session, dashboardId, dashboardFile }, extra): Promise<CallToolResult> => {
       return await applyDashboardTool.logAndExecute({
         extra,
-        args: { session, dashboardName, dashboardFile },
+        args: { session, dashboardId, dashboardFile },
         callback: async () => {
           const preamble = runApplyPreamble({
             kind: 'dashboard',
@@ -59,14 +59,14 @@ export const getApplyDashboardTool = (
 
           const executor = await extra.getExecutor(resolvedSession);
           const result = await loadDashboardXml({
-            dashboardName,
+            dashboardName: dashboardId,
             xml: dashboardXml,
             expectedSourceHash: sourceHash,
-            focus: { navigate: 'artifact', sheetName: dashboardName },
+            focus: { navigate: 'artifact', sheetId: dashboardId },
             executor,
             signal: extra.signal,
             // apply-dashboard updates an existing dashboard in place via the per-sheet `/document`
-            // route; a name that does not resolve surfaces as an error rather than creating a
+            // route; an id that does not resolve surfaces as an error rather than creating a
             // dashboard through the whole-workbook path.
             requireExistingSheet: true,
           });
@@ -104,7 +104,7 @@ export const getApplyDashboardTool = (
             acceptedDashboardLoadResult({
               kind: 'dashboard',
               loaded: result.value,
-              fallbackName: dashboardName,
+              fallbackName: dashboardId,
             }),
           );
         },

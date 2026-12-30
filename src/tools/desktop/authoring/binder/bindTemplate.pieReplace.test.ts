@@ -6,7 +6,11 @@ import { Ok } from 'ts-results-es';
 import { Config } from '../../../../config.desktop.js';
 import type { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
 import { parseXML } from '../../../../desktop/metadata/parser.js';
-import { extractSheetXml } from '../../../../desktop/metadata/sheets.js';
+import {
+  extractSheetXml,
+  listWorksheetRefs,
+  resolveWorksheetRef,
+} from '../../../../desktop/metadata/sheets.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import invariant from '../../../../utils/invariant.js';
 import { Provider } from '../../../../utils/provider.js';
@@ -82,7 +86,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
       listWorksheets: vi.fn(async () =>
         Ok({
           worksheets: worksheetNames(liveXml).map((name) => ({
-            id: `id-${name}`,
+            id: listWorksheetRefs(liveXml).find((ref) => ref.name === name)?.id ?? `id-${name}`,
             name,
             datasources: ['Superstore'],
           })),
@@ -92,7 +96,13 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
         Ok({ worksheets: [{ worksheetId, status: 'complete', invalidFields: [] }] }),
       ),
       getWorksheetDocument: vi.fn(async (id: string) =>
-        Ok({ xml: extractSheetXml(liveXml, id.replace(/^id-/, '')) ?? '' }),
+        Ok({
+          xml:
+            extractSheetXml(
+              liveXml,
+              resolveWorksheetRef(liveXml, id.replace(/^id-/, ''))?.name ?? '',
+            ) ?? '',
+        }),
       ),
       getWorksheetSummaryData: vi.fn(async (_id: string, options: { maxRows: number }) =>
         Ok({
@@ -115,34 +125,34 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
     };
 
     const pie = await callback(
-      { session: '7', ask: 'pie chart of Sales by Region', auto_apply: true } as any,
+      { session: '7', ask: 'pie chart of Sales by Region', autoApply: true } as any,
       extra,
     );
     invariant(pie.content[0].type === 'text');
     const pieBody = JSON.parse(pie.content[0].text);
-    expect(pieBody).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
-    const offered = /call bind-template with ask "([^"]+)" and target_worksheet "([^"]+)"/.exec(
+    expect(pieBody).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
+    const offered = /call bind-template with ask "([^"]+)" and worksheetId "([^"]+)"/.exec(
       pieBody.guidance,
     );
     invariant(offered, `no concrete offer in: ${pieBody.guidance}`);
     const [, offeredAsk, offeredTarget] = offered;
-    const pieSheetName = pieBody.sheet_name as string;
-    expect(offeredTarget).toBe(pieSheetName);
+    const pieSheetName = pieBody.sheetName as string;
+    expect(offeredTarget).toBe(pieBody.worksheetId);
     expect(extractSheetXml(liveXml, pieSheetName)).toMatch(/<mark class=['"]Pie['"]/);
 
     const bar = await callback(
       {
         session: '7',
         ask: offeredAsk,
-        auto_apply: true,
-        target_worksheet: offeredTarget,
+        autoApply: true,
+        worksheetId: offeredTarget,
       } as any,
       extra,
     );
     invariant(bar.content[0].type === 'text');
     const barBody = JSON.parse(bar.content[0].text);
-    expect(barBody).toMatchObject({ applied: true, sheet_name: pieSheetName });
-    expect(barBody.pie_slice_warning).toBeUndefined();
+    expect(barBody).toMatchObject({ applied: true, sheetName: pieSheetName });
+    expect(barBody.pieSliceWarning).toBeUndefined();
 
     expect(worksheetNames(liveXml).sort()).toEqual([pieSheetName, 'Untouched'].sort());
     // Each apply reserializes the document (quotes, xmlns:user, whitespace), so compare by content.
@@ -184,7 +194,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
       listWorksheets: vi.fn(async () =>
         Ok({
           worksheets: worksheetNames(liveXml).map((name) => ({
-            id: `id-${name}`,
+            id: listWorksheetRefs(liveXml).find((ref) => ref.name === name)?.id ?? `id-${name}`,
             name,
             datasources,
           })),
@@ -194,7 +204,13 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
         Ok({ worksheets: [{ worksheetId, status: 'complete', invalidFields: [] }] }),
       ),
       getWorksheetDocument: vi.fn(async (id: string) =>
-        Ok({ xml: extractSheetXml(liveXml, id.replace(/^id-/, '')) ?? '' }),
+        Ok({
+          xml:
+            extractSheetXml(
+              liveXml,
+              resolveWorksheetRef(liveXml, id.replace(/^id-/, ''))?.name ?? '',
+            ) ?? '',
+        }),
       ),
       getWorksheetSummaryData: vi.fn(async (_id: string, options: { maxRows: number }) =>
         Ok({
@@ -216,7 +232,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
     };
     const call = async (args: Record<string, unknown>): Promise<any> => {
       const callback = await Provider.from(getBindTemplateTool(new DesktopMcpServer()).callback);
-      const result = await callback({ session: '7', auto_apply: true, ...args } as any, extra);
+      const result = await callback({ session: '7', autoApply: true, ...args } as any, extra);
       invariant(result.content[0].type === 'text');
       return JSON.parse(result.content[0].text);
     };
@@ -246,17 +262,15 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
     title: 'pie',
     confidence: 0.9,
     bindings: [
-      { slot_id: 'field_base_1', field: `[${ds_}].[${dim_}]` },
+      { slotId: 'field_base_1', field: `[${ds_}].[${dim_}]` },
       {
-        slot_id: 'field_base_2',
+        slotId: 'field_base_2',
         field: measure.includes(':') ? `[${ds_}].[${measure}]` : measure,
       },
     ],
   });
   const concreteOffer = (body: any): [string, string] | undefined => {
-    const m = /call bind-template with ask "([^"]+)" and target_worksheet "([^"]+)"/.exec(
-      body.guidance,
-    );
+    const m = /call bind-template with ask "([^"]+)" and worksheetId "([^"]+)"/.exec(body.guidance);
     return m ? [m[1], m[2]] : undefined;
   };
   const setTemplate = (name: string, edit: (xml: string) => string): void => {
@@ -276,7 +290,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
       ['Sales'],
     );
     const body = await h.call({ ask: 'collision pie', proposal: pieProposal('Superstore') });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
     expect(body.guidance).toContain(PLAIN_OFFER);
     expect(concreteOffer(body)).toBeUndefined();
   });
@@ -290,9 +304,10 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
     const body = await h.call({ ask: 'clean pie', proposal: pieProposal('Superstore') });
     const offer = concreteOffer(body);
     invariant(offer, body.guidance);
-    const bar = await h.call({ ask: offer[0], target_worksheet: offer[1] });
-    expect(bar).toMatchObject({ applied: true, sheet_name: offer[1] });
-    const sheet = extractSheetXml(h.live(), offer[1]);
+    expect(offer[1]).toBe(body.worksheetId);
+    const bar = await h.call({ ask: offer[0], worksheetId: offer[1] });
+    expect(bar).toMatchObject({ applied: true, sheetName: body.sheetName });
+    const sheet = extractSheetXml(h.live(), body.sheetName);
     expect(sheet).toMatch(/<rows>\[Superstore\]\.\[none:Region:nk\]<\/rows>/);
     expect(sheet).toMatch(/<cols>\[Superstore\]\.\[sum:Sales:qk\]<\/cols>/);
   });
@@ -308,7 +323,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
       ask: 'avg pie',
       proposal: pieProposal('Superstore', 'Sales'),
     });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
     expect(concreteOffer(body)).toBeUndefined();
     expect(body.guidance).toContain(PLAIN_OFFER);
   });
@@ -321,7 +336,7 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
       ['Sales'],
     );
     const body = await h.call({ ask: 'sum pie', proposal: pieProposal('Superstore') });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
     expect(concreteOffer(body)).toBeUndefined();
     expect(body.guidance).toContain(PLAIN_OFFER);
   });
@@ -353,9 +368,9 @@ describe('bind-template offered sorted-bar replacement (real binder + injector)'
     const body = await h.call({
       ask: 'two source pie',
       proposal: pieProposal('Superstore Copy'),
-      datasource: 'Superstore Copy',
+      datasourceId: 'Superstore Copy',
     });
-    expect(body).toMatchObject({ applied: true, pie_slice_warning: { rows: 13 } });
+    expect(body).toMatchObject({ applied: true, pieSliceWarning: { rows: 13 } });
     expect(concreteOffer(body)).toBeUndefined();
     expect(body.guidance).toContain(PLAIN_OFFER);
   });

@@ -2,7 +2,7 @@
  * Apply-path facet splice: make a BOUND optional facet slot RENDER.
  *
  * The optional small-multiples facet slot on trend-line-chart and ranking-ordered-bar is
- * armed: the binder emits `field_mapping["Facet"]`, and the byte-locked
+ * armed: the binder emits `fieldMapping["Facet"]`, and the byte-locked
  * field-reference rewriter (src/desktop/templates/fieldReferenceRewriter.ts) renames the
  * OFF-SHELF `[Facet]` base column to the bound dimension. But nothing lands on the
  * rows/cols shelf, so a bound facet is visually a NO-OP.
@@ -31,7 +31,7 @@
  * facet_col (cols hold the truncated-date dimension) and ranking-ordered-bar's
  * facet_row (rows hold the ranked category) — without reading sidecar metadata at
  * apply time, so every apply path (anything that funnels template XML +
- * field_mapping into rewriteFieldReferences) picks it up uniformly.
+ * fieldMapping into rewriteFieldReferences) picks it up uniformly.
  */
 
 import { columnInstancePrefixLength } from '../derivations.js';

@@ -29,7 +29,7 @@ describe('validate-calculated-field tool', () => {
     expect(tool.name).toBe('validate-calculated-field');
     expect(tool.paramsSchema).toMatchObject({
       session: expect.any(Object),
-      datasourceName: expect.any(Object),
+      datasourceId: expect.any(Object),
       formula: expect.any(Object),
       caption: expect.any(Object),
       fieldName: expect.any(Object),
@@ -42,22 +42,22 @@ describe('validate-calculated-field tool', () => {
     });
   });
 
-  it('rejects an empty formula and an empty datasource name', () => {
+  it('rejects an empty formula and an empty datasource id', () => {
     const tool = getValidateCalculatedFieldTool(new DesktopMcpServer());
     const schema = z.object(tool.paramsSchema as z.ZodRawShape);
 
-    expect(schema.safeParse({ datasourceName: 'Superstore', formula: '' }).success).toBe(false);
-    expect(schema.safeParse({ datasourceName: '', formula: 'SUM([Sales])' }).success).toBe(false);
+    expect(schema.safeParse({ datasourceId: 'wb-ds-superstore', formula: '' }).success).toBe(false);
+    expect(schema.safeParse({ datasourceId: '', formula: 'SUM([Sales])' }).success).toBe(false);
     expect(
-      schema.safeParse({ datasourceName: 'Superstore', formula: 'SUM([Sales])' }).success,
+      schema.safeParse({ datasourceId: 'wb-ds-superstore', formula: 'SUM([Sales])' }).success,
     ).toBe(true);
   });
 
-  it('resolves the datasource name and posts the formula to its validate route', async () => {
+  it('posts the formula to the datasource validate route', async () => {
     const harness = await startHarness();
     try {
       const result = await harness.callTool({
-        datasourceName: 'Sample - Superstore',
+        datasourceId: 'wb-ds-superstore',
         formula: 'SUM([Sales])',
       });
 
@@ -77,11 +77,27 @@ describe('validate-calculated-field tool', () => {
     }
   });
 
+  it('falls back to the datasource name when no id matches', async () => {
+    const harness = await startHarness();
+    try {
+      const result = await harness.callTool({
+        datasourceId: 'Sample - Superstore',
+        formula: 'SUM([Sales])',
+      });
+
+      expect(result.isError).toBe(false);
+      const post = harness.server.requests.find((request) => request.method === 'POST');
+      expect(post?.path).toBe('/v0/workbook/datasources/wb-ds-superstore:validateCalculatedField');
+    } finally {
+      await harness.close();
+    }
+  });
+
   it('sends caption and fieldName when given', async () => {
     const harness = await startHarness();
     try {
       await harness.callTool({
-        datasourceName: 'wb-ds-superstore',
+        datasourceId: 'wb-ds-superstore',
         formula: '[Sales] * 2',
         caption: 'Double Sales',
         fieldName: '[wb-ds-superstore].[Calc_1]',
@@ -102,7 +118,7 @@ describe('validate-calculated-field tool', () => {
     const harness = await startHarness();
     try {
       await harness.callTool({
-        datasourceName: 'Sample - Superstore',
+        datasourceId: 'wb-ds-superstore',
         formula: '[Sales] * 2',
         fieldName: 'Calc_1',
       });
@@ -121,7 +137,7 @@ describe('validate-calculated-field tool', () => {
     const harness = await startHarness();
     try {
       const result = await harness.callTool({
-        datasourceName: 'Sample - Superstore',
+        datasourceId: 'wb-ds-superstore',
         formula: 'SUM([Sales]',
       });
 
@@ -139,7 +155,7 @@ describe('validate-calculated-field tool', () => {
   it('returns an error for an unknown datasource without validating', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ datasourceName: 'Missing', formula: 'SUM([Sales])' });
+      const result = await harness.callTool({ datasourceId: 'Missing', formula: 'SUM([Sales])' });
 
       expect(result.isError).toBe(true);
       expect(harness.server.requests.some((request) => request.method === 'POST')).toBe(false);

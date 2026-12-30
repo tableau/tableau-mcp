@@ -12,13 +12,13 @@ import { decodeXmlEntities } from '../../../../desktop/xmlElement.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, XmlModificationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { artifactNameParam, sessionParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 
-const scopeSchema = z.enum(['all', 'containers', 'zone_ids']);
+const scopeSchema = z.enum(['all', 'containers', 'zoneIds']);
 const paramsSchema = {
   session: sessionParam(),
-  dashboardName: artifactNameParam('dashboard'),
+  dashboardId: objectIdParam('dashboard'),
   cornerRadius: z.number().int().min(0).max(100).describe('Radius in pixels, from 0 to 100.'),
   scope: scopeSchema.describe('Zones to format.'),
   zoneIds: z.array(z.string().trim().min(1).max(255)).min(1).max(64).optional(),
@@ -34,7 +34,8 @@ export type FormatDashboardZonesDocumentResult =
   { ok: true; xml: string; targetZoneIds: string[] } | { ok: false; message: string };
 
 type ZoneFormatReceipt = {
-  dashboard: string;
+  dashboardId: string;
+  dashboardName: string;
   cornerRadius: number;
   zoneIds: string[];
   verified: true;
@@ -58,12 +59,12 @@ export const getFormatDashboardZonesTool = (
       openWorldHint: false,
     },
     callback: async (
-      { session, dashboardName, cornerRadius, scope, zoneIds },
+      { session, dashboardId, cornerRadius, scope, zoneIds },
       extra,
     ): Promise<CallToolResult> => {
       return await tool.logAndExecute<ZoneFormatReceipt>({
         extra,
-        args: { session, dashboardName, cornerRadius, scope, zoneIds },
+        args: { session, dashboardId, cornerRadius, scope, zoneIds },
         callback: async () => {
           const requestError = validateRequest({ cornerRadius, scope, zoneIds });
           if (requestError !== undefined) return new ArgsValidationError(requestError).toErr();
@@ -75,7 +76,7 @@ export const getFormatDashboardZonesTool = (
           if (listed.isErr()) return new DesktopCommandExecutionError(listed.error).toErr();
           const resolved = resolveItemByNameOrId(
             'Dashboard',
-            dashboardName,
+            dashboardId,
             listed.value.dashboards ?? [],
           );
           if (resolved.isErr()) return resolved.error.toErr();
@@ -156,7 +157,8 @@ export const getFormatDashboardZonesTool = (
           }
 
           return new Ok({
-            dashboard: resolved.value.name,
+            dashboardId: resolved.value.id,
+            dashboardName: resolved.value.name,
             cornerRadius,
             zoneIds: formatted.targetZoneIds,
             verified: true,
@@ -185,7 +187,7 @@ export function formatDashboardZonesDocument(
     }
     return requested.has(zone.id);
   });
-  if (request.scope === 'zone_ids') {
+  if (request.scope === 'zoneIds') {
     const found = new Set(targets.map(({ id }) => id));
     const missing = (request.zoneIds ?? []).filter((id) => !found.has(id));
     if (missing.length > 0) {
@@ -290,11 +292,11 @@ function validateRequest(request: DashboardZoneFormatRequest): string | undefine
     return 'cornerRadius must be an integer from 0 to 100.';
   }
   const zoneIds = request.zoneIds;
-  if (request.scope === 'zone_ids' && (zoneIds === undefined || zoneIds.length === 0)) {
-    return 'zoneIds is required when scope is "zone_ids".';
+  if (request.scope === 'zoneIds' && (zoneIds === undefined || zoneIds.length === 0)) {
+    return 'zoneIds is required when scope is "zoneIds".';
   }
-  if (request.scope !== 'zone_ids' && zoneIds !== undefined) {
-    return 'zoneIds is only allowed when scope is "zone_ids".';
+  if (request.scope !== 'zoneIds' && zoneIds !== undefined) {
+    return 'zoneIds is only allowed when scope is "zoneIds".';
   }
   if (zoneIds !== undefined && new Set(zoneIds).size !== zoneIds.length) {
     return 'zoneIds must not contain duplicates.';

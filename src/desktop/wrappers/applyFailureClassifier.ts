@@ -46,7 +46,7 @@ const GUIDANCE: Record<ApplyFailureClass, string> = {
     'The External Client API rejected the command or verb. Check the command name and required params; do not retry the same command unchanged.',
   'command-failed-bare': BARE_COMMAND_FAILURE_GUIDANCE,
   'worksheet-not-found':
-    'The target worksheet does not exist. List the live worksheets, verify the actual sheet name, then target or rename the real sheet before applying. Do not regenerate the workbook.',
+    'The target worksheet does not exist. List the live sheets with get-sheets. For a single-sheet apply, retry with the real sheet id; for a whole-workbook apply, make sure every sheet the payload references exists. Do not regenerate the workbook.',
   'timeout-or-transport':
     'Transport failed before Tableau could evaluate the payload. Confirm Tableau Desktop and the External Client API are reachable, then re-issue the same payload once instead of rewriting the XML.',
   unknown:

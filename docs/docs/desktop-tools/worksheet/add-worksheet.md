@@ -50,7 +50,7 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ## Notes and caveats
 
-- **The result does not include the generated name.** The tool reports that the worksheet was added (or that the request is still being applied), not what %product_name% named it. Use `get-sheets` to see the names in the open workbook.
+- **The result does not include the generated name.** The tool reports that the worksheet was added (or that the request is still being applied), not what %product_name% named it. Use `get-sheets` to get its id.
 - **A request that has been accepted but not finished is reported as such.** When %product_name% answers before the change has settled, the result says a new worksheet was requested and is still being applied instead of claiming it completed.
 
 ## Example results
@@ -69,6 +69,6 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ## Related
 
-- `get-sheets` — lists worksheet names in the open workbook, including the generated name of the sheet just added.
-- `get-xml` — reads the new worksheet's structure once you know its name.
+- `get-sheets` — lists worksheet ids in the open workbook, including the id of the sheet just added.
+- `get-xml` — reads the new worksheet's structure once you know its id.
 - [`apply-worksheet`](apply-worksheet.md) — replaces an existing worksheet with prepared content; it does not create the blank sheet this tool adds.

@@ -37,7 +37,7 @@ import {
  * app's external origins in it.
  */
 export type DataAppWorkspaceResult = {
-  datappName: string;
+  dataAppName: string;
   allowedOrigins: string[];
   requestedOrigins: RequestedOriginsGuide;
   filePath?: string;
@@ -50,19 +50,19 @@ export const exportedForTesting = {
 };
 
 export async function createDataAppWorkspace({
-  datappName,
+  dataAppName,
   productVersion,
   allowedOrigins,
   config,
 }: {
-  datappName: string;
+  dataAppName: string;
   productVersion: ProductVersion;
   allowedOrigins: string[];
   config: Config;
 }): Promise<Result<DataAppWorkspaceResult, McpToolError>> {
-  const identity = deriveIdentity(datappName);
+  const identity = deriveIdentity(dataAppName);
   const workspace: DataAppWorkspaceResult = {
-    datappName,
+    dataAppName,
     allowedOrigins,
     requestedOrigins: buildRequestedOriginsGuide(identity),
     postUnzip: buildPostUnzipPlan(identity, productVersion),
@@ -107,7 +107,7 @@ async function createS3Workspace({
   source: TemplateSource;
 }): Promise<Result<DataAppWorkspaceResult, McpToolError>> {
   // Upload the template zip to S3 fresh on every call, then presign a GET URL for exactly those
-  // bytes. The uploaded content is identical regardless of `datappName` (only `postUnzip` varies),
+  // bytes. The uploaded content is identical regardless of `dataAppName` (only `postUnzip` varies),
   // so a fixed key is intentional — concurrent overwrites are harmless. Nothing is published out of
   // band; the object is always what this code path just wrote.
   //

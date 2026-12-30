@@ -15,22 +15,22 @@ import { pollReadback } from '../../../../desktop/wrappers/pollReadback.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, XmlModificationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { sessionParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 
 const pointSchema = z.object({
-  dashboard: z.string().trim().min(1).max(255),
+  dashboardId: objectIdParam('dashboard').trim().min(1).max(255),
   caption: z.string().trim().min(1).max(80).optional(),
 });
 
 const paramsSchema = {
   session: sessionParam(),
-  storyboard: z.string().trim().min(1).max(255).describe('Existing story name or id.'),
+  storyboardId: objectIdParam('storyboard').trim().min(1).max(255),
   points: z.array(pointSchema).min(1).max(12),
   replaceExisting: z.boolean().optional(),
 };
 
-type StoryPoint = z.infer<typeof pointSchema>;
+type StoryPoint = { dashboard: string; caption?: string };
 type StorySize = { width: number; height: number };
 
 export type ComposeStoryDocumentResult = { ok: true; xml: string } | { ok: false; message: string };
@@ -51,12 +51,12 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
       openWorldHint: false,
     },
     callback: async (
-      { session, storyboard, points, replaceExisting = false },
+      { session, storyboardId, points, replaceExisting = false },
       extra,
     ): Promise<CallToolResult> => {
       return await tool.logAndExecute({
         extra,
-        args: { session, storyboard, points, replaceExisting },
+        args: { session, storyboardId, points, replaceExisting },
         callback: async () => {
           const sessionResult = resolveSession(session);
           if (sessionResult.isErr()) return sessionResult.error.toErr();
@@ -67,7 +67,7 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
             return new DesktopCommandExecutionError(storyboards.error).toErr();
           const resolvedStory = resolveItemByNameOrId(
             'Storyboard',
-            storyboard,
+            storyboardId,
             storyboards.value.storyboards ?? [],
           );
           if (resolvedStory.isErr()) return resolvedStory.error.toErr();
@@ -76,12 +76,17 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
           if (dashboards.isErr()) return new DesktopCommandExecutionError(dashboards.error).toErr();
 
           const resolvedPoints: StoryPoint[] = [];
+          const resultPoints: Array<{
+            dashboardId: string;
+            dashboardName: string;
+            caption: string;
+          }> = [];
           const preflightDashboards: Array<{ id: string; name: string; sourceHash: string }> = [];
           const sizes: StorySize[] = [];
           for (const point of points) {
             const resolved = resolveItemByNameOrId(
               'Dashboard',
-              point.dashboard,
+              point.dashboardId,
               dashboards.value.dashboards ?? [],
             );
             if (resolved.isErr()) return resolved.error.toErr();
@@ -103,6 +108,11 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
             }
             resolvedPoints.push({
               dashboard: resolved.value.name,
+              caption,
+            });
+            resultPoints.push({
+              dashboardId: resolved.value.id,
+              dashboardName: resolved.value.name,
               caption,
             });
             preflightDashboards.push({
@@ -251,9 +261,10 @@ export const getComposeStoryTool = (server: DesktopMcpServer): DesktopTool<typeo
           }
 
           return new Ok({
-            storyboard: resolvedStory.value.name,
+            storyboardId: resolvedStory.value.id,
+            storyboardName: resolvedStory.value.name,
             size,
-            points: resolvedPoints,
+            points: resultPoints,
             verified: true,
           });
         },

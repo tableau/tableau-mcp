@@ -15,7 +15,7 @@ Sets mark labels and number formats on worksheets in the workbook open in %produ
 This tool acts on worksheets in the workbook open in the running %product_name% instance, not on the Tableau Cloud or Tableau Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. There are **no OAuth scopes**: each call is authorized by the running %product_name% instance's per-session bearer token over the loopback interface. A workbook must be open in the target session.
 
 - Settles on which %product_name% session to target before anything is sent. Resolved in-process (not an %ecapi_name% call).
-- Reads the worksheet inventory of the open workbook so each requested name or id can be matched to one worksheet. Requires a connected %product_name% session with an open workbook; authorized by that session's loopback bearer token. When a match refuses, no further calls are made.
+- Reads the worksheet inventory of the open workbook so each requested id can be matched to one worksheet. Requires a connected %product_name% session with an open workbook; authorized by that session's loopback bearer token. When a match refuses, no further calls are made.
   - `GET /v<x>/workbook/worksheets` — list the worksheets in the open workbook. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
 - Reads each matched worksheet so the requested formatting can be composed against the fields that worksheet actually uses.
   - `GET /v<x>/workbook/worksheets/{id}/document` — read that worksheet's document. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/getWorksheetDocument)
@@ -30,7 +30,7 @@ This tool acts on worksheets in the workbook open in the running %product_name% 
 
 ### `worksheets`
 
-The worksheets to format, and the formatting to set on each. Type: array of objects. Range: 1-12 entries. Each entry names one worksheet and sets mark labels, number formats, or both on it; the worksheets are formatted in the order given.
+The worksheets to format, and the formatting to set on each. Type: array of objects. Range: 1-12 entries. Each entry selects one worksheet by id and sets mark labels, number formats, or both on it; the worksheets are formatted in the order given.
 
 #### Example
 
@@ -38,26 +38,26 @@ The worksheets to format, and the formatting to set on each. Type: array of obje
 {
   "worksheets": [
     {
-      "name": "Sales by Category",
+      "worksheetId": "sheet-sales",
       "showLabels": true,
       "numberFormats": [
         { "field": "Sales", "kind": "currency", "currencySymbol": "$", "decimals": 1, "displayUnits": "millions" }
       ]
     },
     {
-      "name": "Margin by Segment",
+      "worksheetId": "sheet-margin",
       "numberFormats": [{ "field": "Margin", "kind": "percentage", "decimals": 1 }]
     }
   ]
 }
 ```
 
-#### `name`
+#### `worksheetId`
 
-Name or id of the worksheet to format. Type: string. Range: 1-255 characters after surrounding whitespace is trimmed. The tool matches against the live worksheet inventory: an exact id match wins; otherwise an exact name match. A name that matches more than one worksheet is refused and the tool asks you to pass an id; a name or id that matches nothing is refused with the worksheets that are available.
+Id of the worksheet to format, as listed by `get-sheets`. Type: string. Surrounding whitespace is trimmed. The tool matches against the live worksheet inventory: an exact id match wins; a worksheet name is still matched when no id matches. A name that matches more than one worksheet is refused; pass the worksheet's id instead. A value that matches nothing is refused with the worksheets that are available.
 
-:::note[Each worksheet may be named once]
-Two entries that resolve to the same worksheet are refused with `Worksheet targets must not contain duplicates.`, and nothing is written. The check runs after every name or id has been matched, so naming one worksheet by name in one entry and by id in another is refused too.
+:::note[Each worksheet may be selected once]
+Two entries that resolve to the same worksheet are refused with `Worksheet targets must not contain duplicates.`, and nothing is written. The check runs after every entry has been matched, so selecting one worksheet by name in one entry and by id in another is refused too.
 :::
 
 #### `showLabels`
@@ -72,7 +72,7 @@ A worksheet with no chart pane to label is refused with `The worksheet has no pa
 
 Number formats to set on fields of this worksheet. Type: array of objects. Range: 1-12 entries. Optional. Each entry formats one field:
 
-- `field` — the field to format, given as it appears on the worksheet (for example `Sales`). Range: 1-255 characters after trimming. Matched case-insensitively against the fields the worksheet uses, tolerating surrounding brackets; the exact shelf field string is accepted as well
+- `field` — the field to format, given as it appears on the worksheet (for example `Sales`). At least 1 character after trimming. Matched case-insensitively against the fields the worksheet uses, tolerating surrounding brackets; the exact shelf field string is accepted as well
 - `kind` — the kind of format. One of `number`, `currency`, or `percentage`
 - `decimals` — how many decimal places to show. Integer. Range: 0-2. Defaults to `0`
 - `displayUnits` — the scale values are shown in: `none`, `thousands` (K), `millions` (M), or `billions` (B). Defaults to `none`. Not allowed with `kind: "percentage"`
@@ -117,13 +117,13 @@ With no `session` given and no %product_name% instance running, or more than one
 
 ## Example result
 
-The tool reports one entry per requested worksheet, in the order they were given. A worksheet that was skipped because it already carried the requested formatting is reported the same way as one that was just changed.
+The tool reports one entry per requested worksheet, in the order they were given, with its id under `worksheetId` and its name under `worksheetName`. A worksheet that was skipped because it already carried the requested formatting is reported the same way as one that was just changed.
 
 ```json
 {
   "formatted": [
-    { "worksheet": "Sales by Category", "verified": true },
-    { "worksheet": "Margin by Segment", "verified": true }
+    { "worksheetId": "sheet-sales", "worksheetName": "Sales by Category", "verified": true },
+    { "worksheetId": "sheet-margin", "worksheetName": "Margin by Segment", "verified": true }
   ]
 }
 ```
@@ -133,5 +133,5 @@ The tool reports one entry per requested worksheet, in the order they were given
 - [`sort-worksheet`](sort-worksheet.md) — applies or clears a native field sort on a worksheet, without opening the sort dialog.
 - [`refine-worksheet`](refine-worksheet.md) — bounded top-N and computed-sort edits on worksheet structure.
 - [`apply-worksheet`](apply-worksheet.md) — replaces a worksheet with authored content when the change is more than labels and number formats.
-- `get-sheets` — lists worksheet names and ids in the open workbook so each `name` you pass resolves to one worksheet.
+- `get-sheets` — lists worksheet names and ids in the open workbook so each `worksheetId` you pass resolves to one worksheet.
 - [`format-dashboard-zones`](../dashboard/format-dashboard-zones.md) — the dashboard-side counterpart, for formatting zones rather than worksheet marks and labels.

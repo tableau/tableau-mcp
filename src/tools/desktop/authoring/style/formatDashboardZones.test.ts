@@ -207,7 +207,7 @@ describe('formatDashboardZonesDocument', () => {
 
   it('targets one nested zone by id without changing its parent', () => {
     const result = formatDashboardZonesDocument(DASHBOARD_XML, {
-      scope: 'zone_ids',
+      scope: 'zoneIds',
       zoneIds: ['3'],
       cornerRadius: 9,
     });
@@ -279,7 +279,7 @@ describe('formatDashboardZonesDocument', () => {
     const source =
       "<dashboard name='D'><zones><zone id='7' name='Sales'><zone id='8' /></zone></zones></dashboard>";
     const result = formatDashboardZonesDocument(source, {
-      scope: 'zone_ids',
+      scope: 'zoneIds',
       zoneIds: ['7'],
       cornerRadius: 6,
     });
@@ -295,7 +295,7 @@ describe('formatDashboardZonesDocument', () => {
     const source =
       '<dashboard name="D"><zones><zone id="7" type-v2="worksheet"><zone-style><format vendor-keep="yes" value = "4" attr="corner-radius" future-byte="untouched" /></zone-style></zone></zones></dashboard>';
     const result = formatDashboardZonesDocument(source, {
-      scope: 'zone_ids',
+      scope: 'zoneIds',
       zoneIds: ['7'],
       cornerRadius: 23,
     });
@@ -311,7 +311,7 @@ describe('formatDashboardZonesDocument', () => {
     const source =
       "<dashboard name='D'><zones><zone id='7'><zone-style vendor-keep='yes' future-byte=\"untouched\" /></zone></zones></dashboard>";
     const result = formatDashboardZonesDocument(source, {
-      scope: 'zone_ids',
+      scope: 'zoneIds',
       zoneIds: ['7'],
       cornerRadius: 11,
     });
@@ -342,7 +342,7 @@ describe('formatDashboardZonesDocument', () => {
     [
       'a missing requested id',
       DASHBOARD_XML,
-      { scope: 'zone_ids' as const, zoneIds: ['999'], cornerRadius: 8 },
+      { scope: 'zoneIds' as const, zoneIds: ['999'], cornerRadius: 8 },
       '999',
     ],
     [
@@ -363,7 +363,7 @@ describe('formatDashboardZonesDocument', () => {
         "<zone id='1' name='Sales'>",
         "<zone id='1' name='Sales'><zone-style />",
       ),
-      { scope: 'zone_ids' as const, zoneIds: ['1'], cornerRadius: 8 },
+      { scope: 'zoneIds' as const, zoneIds: ['1'], cornerRadius: 8 },
       'more than one direct zone-style',
     ],
     [
@@ -437,7 +437,7 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
   it('does not treat a Phone zone that shares a default-layout id as a duplicate or a target', () => {
     const source = SHEETS_WITH_PHONE.replace("id='4'", "id='2'");
     const result = formatDashboardZonesDocument(source, {
-      scope: 'zone_ids',
+      scope: 'zoneIds',
       zoneIds: ['2'],
       cornerRadius: 10,
     });
@@ -463,7 +463,7 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
 
   it('expands a self-closing blank zone into a well-formed zone with one zone-style', () => {
     const result = formatDashboardZonesDocument(BLANK_ZONE, {
-      scope: 'zone_ids',
+      scope: 'zoneIds',
       zoneIds: ['20'],
       cornerRadius: 10,
     });
@@ -489,7 +489,7 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
 
   it('verifies a blank-zone format when Desktop adds border formats to the new style', async () => {
     const formatted = formatDashboardZonesDocument(BLANK_ZONE, {
-      scope: 'zone_ids',
+      scope: 'zoneIds',
       zoneIds: ['20'],
       cornerRadius: 12,
     });
@@ -502,7 +502,7 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
     expect(readbackXml).not.toBe(formatted.xml);
 
     const { result, applyDashboardDocument } = await run(
-      { dashboardName: 'dashboard-1', cornerRadius: 12, scope: 'zone_ids', zoneIds: ['20'] },
+      { dashboardId: 'dashboard-1', cornerRadius: 12, scope: 'zoneIds', zoneIds: ['20'] },
       { source: BLANK_ZONE, readbackXml },
     );
 
@@ -512,7 +512,7 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
 
   it('verifies scope all on Probe Rows when Desktop writes corner-radius before margin', async () => {
     const { result } = await run(
-      { dashboardName: 'dashboard-1', cornerRadius: 12, scope: 'all' },
+      { dashboardId: 'dashboard-1', cornerRadius: 12, scope: 'all' },
       { source: PROBE_BEFORE, readbackXml: PROBE_READBACK },
     );
 
@@ -536,7 +536,7 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
       .replace("value='8'", "value='6'");
 
     const { result } = await run(
-      { dashboardName: 'dashboard-1', cornerRadius: 10, scope: 'containers' },
+      { dashboardId: 'dashboard-1', cornerRadius: 10, scope: 'containers' },
       { source: SHEETS_WITH_PHONE, readbackXml },
     );
 
@@ -545,7 +545,7 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
 
   it('fails when the readback drops a target margin', async () => {
     const { result } = await run(
-      { dashboardName: 'dashboard-1', cornerRadius: 12, scope: 'all' },
+      { dashboardId: 'dashboard-1', cornerRadius: 12, scope: 'all' },
       {
         source: PROBE_BEFORE,
         readbackXml: PROBE_READBACK.replace("<format attr='margin' value='4' />", ''),
@@ -557,9 +557,9 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
 
   it('fails when the readback changes a non-target zone style', async () => {
     const targetOnly = {
-      dashboardName: 'dashboard-1',
+      dashboardId: 'dashboard-1',
       cornerRadius: 12,
-      scope: 'zone_ids' as const,
+      scope: 'zoneIds' as const,
       zoneIds: ['13'],
     };
     const readback = PROBE_BEFORE.replace("value='8'", "value='12'");
@@ -582,7 +582,7 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
     const PHONE_BLOCK = /<devicelayouts>[\s\S]*<\/devicelayouts>\s*/.exec(SHEETS_WITH_PHONE)![0];
     const WITHOUT_BLOCK = SHEETS_WITH_PHONE.replace(PHONE_BLOCK, '');
     const request = {
-      dashboardName: 'dashboard-1',
+      dashboardId: 'dashboard-1',
       cornerRadius: 10,
       scope: 'containers' as const,
     };
@@ -629,9 +629,9 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
 
   it('fails when a non-target zone-style has its formats swapped', async () => {
     const targetOnly = {
-      dashboardName: 'dashboard-1',
+      dashboardId: 'dashboard-1',
       cornerRadius: 12,
-      scope: 'zone_ids' as const,
+      scope: 'zoneIds' as const,
       zoneIds: ['13'],
     };
     const readback = PROBE_BEFORE.replace("value='8'", "value='12'");
@@ -650,14 +650,14 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
     const CUSTOM =
       "<dashboard name='D'><zones><zone id='2' type-v2='layout-basic'><zone id='3' name='Sales' /></zone></zones><devicelayouts><devicelayout name='Tablet'><size minheight='700' /><zones><zone id='2' type-v2='layout-basic'><zone-style><format attr='margin' value='8' /><format attr='padding' value='1' /></zone-style></zone></zones></devicelayout></devicelayouts></dashboard>";
     const request = {
-      dashboardName: 'dashboard-1',
+      dashboardId: 'dashboard-1',
       cornerRadius: 10,
-      scope: 'zone_ids' as const,
+      scope: 'zoneIds' as const,
       zoneIds: ['2'],
     };
     const formattedReadback = (): string => {
       const formatted = formatDashboardZonesDocument(CUSTOM, {
-        scope: 'zone_ids',
+        scope: 'zoneIds',
         zoneIds: ['2'],
         cornerRadius: 10,
       });
@@ -704,7 +704,7 @@ describe('Desktop-owned dashboard state (captured from live Desktop)', () => {
         "<dashboard name='D'><zones><zone id='2' type-v2='layout-basic' x='0' y='0' w='100000' h='100000'><zone id='3' name='Sales' x='0' y='0' w='50000' h='100000' /><layout-cache cache='a' /></zone></zones><devicelayouts><devicelayout name='Tablet'><size minheight='700' /><zones><zone id='2' type-v2='layout-basic' x='0' y='0' w='100000' h='100000'><zone id='20' name='Sales' x='1000' y='2000' w='100000' h='100000' /><layout-cache cache='b' /></zone></zones></devicelayout></devicelayouts></dashboard>";
       const geoReadback = (): string => {
         const formatted = formatDashboardZonesDocument(GEO, {
-          scope: 'zone_ids',
+          scope: 'zoneIds',
           zoneIds: ['2'],
           cornerRadius: 10,
         });
@@ -776,7 +776,7 @@ describe('format-dashboard-zones tool', () => {
     expect(tool.name).toBe('format-dashboard-zones');
     expect(Object.keys(tool.paramsSchema)).toEqual([
       'session',
-      'dashboardName',
+      'dashboardId',
       'cornerRadius',
       'scope',
       'zoneIds',
@@ -786,7 +786,7 @@ describe('format-dashboard-zones tool', () => {
 
   it('resolves a dashboard id, applies once, and verifies exact target ids', async () => {
     const { result, applyDashboardDocument } = await callTool({
-      dashboardName: 'dashboard-1',
+      dashboardId: 'dashboard-1',
       cornerRadius: 14,
       scope: 'containers',
     });
@@ -794,7 +794,8 @@ describe('format-dashboard-zones tool', () => {
     expect(result.isError).toBe(false);
     invariant(result.content[0].type === 'text');
     expect(JSON.parse(result.content[0].text)).toEqual({
-      dashboard: 'Executive Overview',
+      dashboardId: 'dashboard-1',
+      dashboardName: 'Executive Overview',
       cornerRadius: 14,
       zoneIds: ['2', '4'],
       verified: true,
@@ -805,7 +806,7 @@ describe('format-dashboard-zones tool', () => {
   it('accepts supported Desktop versions for native dashboard corner radius', async () => {
     const { result, applyDashboardDocument } = await callTool(
       {
-        dashboardName: 'Executive Overview',
+        dashboardId: 'dashboard-1',
         cornerRadius: 14,
         scope: 'containers',
       },
@@ -819,7 +820,7 @@ describe('format-dashboard-zones tool', () => {
   it('rejects released Desktop versions before native dashboard corner radius', async () => {
     const { result, applyDashboardDocument } = await callTool(
       {
-        dashboardName: 'Executive Overview',
+        dashboardId: 'dashboard-1',
         cornerRadius: 14,
         scope: 'containers',
       },
@@ -835,7 +836,7 @@ describe('format-dashboard-zones tool', () => {
   it('rechecks the Desktop version under the apply lock before mutation', async () => {
     const { result, applyDashboardDocument } = await callTool(
       {
-        dashboardName: 'Executive Overview',
+        dashboardId: 'dashboard-1',
         cornerRadius: 14,
         scope: 'containers',
       },
@@ -854,7 +855,7 @@ describe('format-dashboard-zones tool', () => {
     async (applicationVersion) => {
       const { result, applyDashboardDocument } = await callTool(
         {
-          dashboardName: 'Executive Overview',
+          dashboardId: 'dashboard-1',
           cornerRadius: 14,
           scope: 'containers',
         },
@@ -868,13 +869,13 @@ describe('format-dashboard-zones tool', () => {
 
   it('rejects duplicate zone ids and invalid scope combinations before any read', async () => {
     const duplicate = await callTool({
-      dashboardName: 'Executive Overview',
+      dashboardId: 'dashboard-1',
       cornerRadius: 14,
-      scope: 'zone_ids',
+      scope: 'zoneIds',
       zoneIds: ['2', '2'],
     });
     const ignored = await callTool({
-      dashboardName: 'Executive Overview',
+      dashboardId: 'dashboard-1',
       cornerRadius: 14,
       scope: 'all',
       zoneIds: ['2'],
@@ -889,9 +890,9 @@ describe('format-dashboard-zones tool', () => {
   it('skips apply when the target radius already matches', async () => {
     const { result, applyDashboardDocument } = await callTool(
       {
-        dashboardName: 'Executive Overview',
+        dashboardId: 'dashboard-1',
         cornerRadius: 4,
-        scope: 'zone_ids',
+        scope: 'zoneIds',
         zoneIds: ['2'],
       },
       { source: DASHBOARD_XML },
@@ -904,7 +905,7 @@ describe('format-dashboard-zones tool', () => {
   it('does not apply stale bytes after the dashboard drifts', async () => {
     const { result, applyDashboardDocument } = await callTool(
       {
-        dashboardName: 'Executive Overview',
+        dashboardId: 'dashboard-1',
         cornerRadius: 14,
         scope: 'containers',
       },
@@ -920,7 +921,7 @@ describe('format-dashboard-zones tool', () => {
   it('surfaces a readback error after one apply', async () => {
     const { result, applyDashboardDocument } = await callTool(
       {
-        dashboardName: 'Executive Overview',
+        dashboardId: 'dashboard-1',
         cornerRadius: 14,
         scope: 'containers',
       },
@@ -934,7 +935,7 @@ describe('format-dashboard-zones tool', () => {
   it('rejects document warnings returned by the apply', async () => {
     const { result, applyDashboardDocument } = await callTool(
       {
-        dashboardName: 'Executive Overview',
+        dashboardId: 'dashboard-1',
         cornerRadius: 14,
         scope: 'containers',
       },
@@ -951,7 +952,7 @@ describe('format-dashboard-zones tool', () => {
     vi.useFakeTimers();
     const resultPromise = callTool(
       {
-        dashboardName: 'Executive Overview',
+        dashboardId: 'dashboard-1',
         cornerRadius: 14,
         scope: 'containers',
       },
@@ -970,7 +971,7 @@ describe('format-dashboard-zones tool', () => {
     vi.useFakeTimers();
     const resultPromise = callTool(
       {
-        dashboardName: 'Executive Overview',
+        dashboardId: 'dashboard-1',
         cornerRadius: 14,
         scope: 'containers',
       },
@@ -989,7 +990,7 @@ describe('format-dashboard-zones tool', () => {
     vi.useFakeTimers();
     const resultPromise = callTool(
       {
-        dashboardName: 'Executive Overview',
+        dashboardId: 'dashboard-1',
         cornerRadius: 14,
         scope: 'containers',
       },
@@ -1007,7 +1008,7 @@ describe('format-dashboard-zones tool', () => {
   it('accepts semantically identical readback with benign XML reserialization', async () => {
     const { result, applyDashboardDocument } = await callTool(
       {
-        dashboardName: 'Executive Overview',
+        dashboardId: 'dashboard-1',
         cornerRadius: 14,
         scope: 'containers',
       },
@@ -1056,12 +1057,12 @@ describe('format-dashboard-zones tool', () => {
     const executorFunctions = { getDashboardDocument, applyDashboardDocument };
 
     const first = callTool(
-      { dashboardName: 'Executive Overview', cornerRadius: 14, scope: 'containers' },
+      { dashboardId: 'dashboard-1', cornerRadius: 14, scope: 'containers' },
       { executorFunctions },
     );
     await firstReadbackStarted;
     const second = callTool(
-      { dashboardName: 'Executive Overview', cornerRadius: 15, scope: 'containers' },
+      { dashboardId: 'dashboard-1', cornerRadius: 15, scope: 'containers' },
       { executorFunctions },
     );
     await secondInitialReadStarted;
@@ -1085,7 +1086,7 @@ describe('format-dashboard-zones tool', () => {
     vi.useFakeTimers();
     const resultPromise = callTool(
       {
-        dashboardName: 'dashboard-1',
+        dashboardId: 'dashboard-1',
         cornerRadius: 18,
         scope: 'containers',
       },
@@ -1104,7 +1105,7 @@ describe('format-dashboard-zones tool', () => {
   it('accepts the live high-contrast scope-all format reordering and hex color casing', async () => {
     const { result, applyDashboardDocument } = await callTool(
       {
-        dashboardName: 'dashboard-1',
+        dashboardId: 'dashboard-1',
         cornerRadius: 36,
         scope: 'all',
       },
@@ -1170,7 +1171,7 @@ describe('format-dashboard-zones tool', () => {
     vi.useFakeTimers();
     const resultPromise = callTool(
       {
-        dashboardName: 'dashboard-1',
+        dashboardId: 'dashboard-1',
         cornerRadius: 36,
         scope: 'all',
       },
@@ -1190,7 +1191,7 @@ describe('format-dashboard-zones tool', () => {
     );
     expect(readbackXml).not.toBe(HIGH_CONTRAST_DASHBOARD_READBACK_XML);
     const { result } = await callTool(
-      { dashboardName: 'dashboard-1', cornerRadius: 36, scope: 'all' },
+      { dashboardId: 'dashboard-1', cornerRadius: 36, scope: 'all' },
       { source: HIGH_CONTRAST_DASHBOARD_XML, readbackXml },
     );
 
@@ -1201,7 +1202,7 @@ describe('format-dashboard-zones tool', () => {
     vi.useFakeTimers();
     const resultPromise = callTool(
       {
-        dashboardName: 'dashboard-1',
+        dashboardId: 'dashboard-1',
         cornerRadius: 18,
         scope: 'containers',
       },
@@ -1222,9 +1223,9 @@ describe('format-dashboard-zones tool', () => {
 });
 
 type ToolArgs = {
-  dashboardName: string;
+  dashboardId: string;
   cornerRadius: number;
-  scope: 'all' | 'containers' | 'zone_ids';
+  scope: 'all' | 'containers' | 'zoneIds';
   zoneIds?: string[];
 };
 

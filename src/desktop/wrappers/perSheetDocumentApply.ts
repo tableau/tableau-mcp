@@ -205,7 +205,9 @@ export async function applyPreparedSheet({
   // The POST moves the view whether we ask or not, so state where it belongs. Never fails the
   // apply that already landed.
   const resolvedFocus: ApplyFocus =
-    focus.navigate === 'artifact' ? { ...focus, sheetName: prepared.name } : focus;
+    focus.navigate === 'artifact'
+      ? { ...focus, sheetId: prepared.id, sheetName: prepared.name }
+      : focus;
   await dispatchApplyFocus({
     focus: resolvedFocus,
     postedXml: prepared.fragmentXml,

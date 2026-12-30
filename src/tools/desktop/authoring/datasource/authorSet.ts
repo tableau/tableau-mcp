@@ -3,12 +3,13 @@ import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import { validateWorkbookDocumentApply } from '../../../../desktop/guards/workbookDocumentGuard.js';
+import { datasourceIdFromName } from '../../../../desktop/metadata/field-resolver.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import { getWorkbookXml } from '../../../../desktop/wrappers/getWorkbookXml.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, XmlModificationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { sessionParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import { applyAndVerify } from './applyAndVerify.js';
 import {
@@ -33,13 +34,13 @@ const paramsSchema = {
   count: z.string().optional().describe(''),
   conditionExpression: z.string().optional().describe(''),
   end: endSchema.default('top').describe(''),
-  datasource: z.string().optional().describe('Internal datasource name or unique caption.'),
+  datasourceId: objectIdParam('datasource').optional(),
 };
 
 type AuthorSetResult = {
   setName: string;
   caption: string;
-  datasource: string;
+  datasourceId: string;
   hint: string;
 };
 
@@ -67,7 +68,7 @@ export const getAuthorSetTool = (server: DesktopMcpServer): DesktopTool<typeof p
         count,
         conditionExpression,
         end = 'top',
-        datasource,
+        datasourceId,
       },
       extra,
     ): Promise<CallToolResult> => {
@@ -82,7 +83,7 @@ export const getAuthorSetTool = (server: DesktopMcpServer): DesktopTool<typeof p
           count,
           conditionExpression,
           end,
-          datasource,
+          datasourceId,
         },
         callback: async () => {
           if (caption.trim().length === 0) {
@@ -122,7 +123,7 @@ export const getAuthorSetTool = (server: DesktopMcpServer): DesktopTool<typeof p
           }
 
           const liveXml = readResult.value;
-          const targetResult = selectTargetDatasource(liveXml, datasource);
+          const targetResult = selectTargetDatasource(liveXml, datasourceId);
           if (targetResult.isErr()) {
             return targetResult.error.toErr();
           }
@@ -218,7 +219,7 @@ export const getAuthorSetTool = (server: DesktopMcpServer): DesktopTool<typeof p
           return new Ok({
             setName,
             caption,
-            datasource: target.name,
+            datasourceId: datasourceIdFromName(target.name),
             hint: 'reference it by caption in a build-worksheets-from-templates fieldMapping, or as a filter/color field',
           });
         },

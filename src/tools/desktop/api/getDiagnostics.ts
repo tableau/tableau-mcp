@@ -1,20 +1,17 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
-import { z } from 'zod';
 
 import { resolveItemByNameOrId } from '../../../desktop/externalApi/toolUtils.js';
 import { runExternalApiReadTool } from '../../../desktop/wrappers/readHarness.js';
 import { DesktopCommandExecutionError } from '../../../errors/mcpToolError.desktop.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  worksheetName: z
-    .string()
-    .min(1)
+  worksheetId: objectIdParam('worksheet', { min: 1 })
     .optional()
-    .describe('Worksheet name or stable id; omit for diagnostics for the entire workbook.'),
+    .describe('Worksheet id; omit for diagnostics for the entire workbook.'),
 };
 
 export const getDiagnosticsTool = (server: DesktopMcpServer): DesktopTool<typeof paramsSchema> => {
@@ -31,10 +28,10 @@ export const getDiagnosticsTool = (server: DesktopMcpServer): DesktopTool<typeof
       idempotentHint: true,
       openWorldHint: false,
     },
-    callback: async ({ session, worksheetName }, extra): Promise<CallToolResult> => {
+    callback: async ({ session, worksheetId }, extra): Promise<CallToolResult> => {
       return await tool.logAndExecute({
         extra,
-        args: { session, worksheetName },
+        args: { session, worksheetId },
         callback: async () =>
           await runExternalApiReadTool({
             session,
@@ -47,7 +44,7 @@ export const getDiagnosticsTool = (server: DesktopMcpServer): DesktopTool<typeof
                   error: 'Workbook diagnostics could not pin the current Desktop instance.',
                 }).toErr();
               }
-              if (worksheetName === undefined) {
+              if (worksheetId === undefined) {
                 return await read(
                   'workbook diagnostics',
                   async (activeExecutor, activeSignal) =>
@@ -63,7 +60,7 @@ export const getDiagnosticsTool = (server: DesktopMcpServer): DesktopTool<typeof
               if (worksheets.isErr()) return worksheets;
               const target = resolveItemByNameOrId(
                 'Worksheet',
-                worksheetName,
+                worksheetId,
                 worksheets.value.worksheets ?? [],
               );
               if (target.isErr()) return target.error.toErr();

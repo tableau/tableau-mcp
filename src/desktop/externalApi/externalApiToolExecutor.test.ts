@@ -225,7 +225,13 @@ describe('ExternalApiToolExecutor', () => {
         getFormatDashboardZonesTool(new DesktopMcpServer()).callback,
       );
       const result = await formatter(
-        { session: 'test', dashboardName: 'D', cornerRadius: 10, scope: 'all', zoneIds: undefined },
+        {
+          session: 'test',
+          dashboardId: 'dashboard-sales',
+          cornerRadius: 10,
+          scope: 'all',
+          zoneIds: undefined,
+        },
         extra,
       );
       expect(result.isError).toBe(true);

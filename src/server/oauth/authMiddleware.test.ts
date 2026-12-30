@@ -269,7 +269,7 @@ describe('scaffold-data-app required API scope', () => {
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: { name: 'scaffold-data-app', arguments: { datappName: 'Sales Demo' } },
+        params: { name: 'scaffold-data-app', arguments: { dataAppName: 'Sales Demo' } },
       },
     } as unknown as AuthenticatedRequest;
     const res = makeRes();
@@ -321,7 +321,7 @@ describe('step-up challenge preserves held scopes and names the missing ones (G4
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: { name: 'scaffold-data-app', arguments: { datappName: 'Sales Demo' } },
+        params: { name: 'scaffold-data-app', arguments: { dataAppName: 'Sales Demo' } },
       },
     } as unknown as AuthenticatedRequest;
     const res = makeRes();
@@ -405,7 +405,7 @@ describe('scope-gap log level (G5)', () => {
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: { name: TOOL_NAME, arguments: { datappName: 'Sales Demo' } },
+        params: { name: TOOL_NAME, arguments: { dataAppName: 'Sales Demo' } },
       },
     } as unknown as AuthenticatedRequest;
     const res = makeRes();

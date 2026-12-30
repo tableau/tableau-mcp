@@ -200,7 +200,7 @@ describe('metadata/fields — relation columns at any nesting depth', () => {
   it('resolves every field it advertises from a join of joins', () => {
     for (const field of listAvailableFields(JOIN_OF_JOINS)) {
       expect(() =>
-        addFieldToCols(JOIN_OF_JOINS, field.column_ref, undefined, JOIN_OF_JOINS),
+        addFieldToCols(JOIN_OF_JOINS, field.columnRef, undefined, JOIN_OF_JOINS),
       ).not.toThrow();
     }
   });
@@ -249,7 +249,7 @@ describe('metadata/fields — writer datatype agrees with what the reader advert
     const reader = advertised('[Order Date]');
     expect(reader.datatype).toBe('datetime');
 
-    const out = addFieldToCols(CONFLICTING_TYPES, reader.column_ref, undefined, CONFLICTING_TYPES);
+    const out = addFieldToCols(CONFLICTING_TYPES, reader.columnRef, undefined, CONFLICTING_TYPES);
     expect(declaredColumn(out, '[Order Date]')['@_datatype']).toBe(reader.datatype);
   });
 
@@ -257,7 +257,7 @@ describe('metadata/fields — writer datatype agrees with what the reader advert
     const reader = advertised('[Quantity]');
     expect(reader.datatype).toBe('integer');
 
-    const out = addFieldToCols(CONFLICTING_TYPES, reader.column_ref, undefined, CONFLICTING_TYPES);
+    const out = addFieldToCols(CONFLICTING_TYPES, reader.columnRef, undefined, CONFLICTING_TYPES);
     const col = declaredColumn(out, '[Quantity]');
     expect(col['@_datatype']).toBe('integer');
     expect(col['@_role']).toBe('measure');
@@ -266,7 +266,7 @@ describe('metadata/fields — writer datatype agrees with what the reader advert
   it('still resolves a typeless metadata record no other source describes', () => {
     const reader = advertised('[Notes]');
     expect(() =>
-      addFieldToCols(CONFLICTING_TYPES, reader.column_ref, undefined, CONFLICTING_TYPES),
+      addFieldToCols(CONFLICTING_TYPES, reader.columnRef, undefined, CONFLICTING_TYPES),
     ).not.toThrow();
   });
 });

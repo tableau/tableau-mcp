@@ -4,9 +4,9 @@ sidebar_position: 4
 
 # Apply Storyboard
 
-{/* availability */}
+{/* availability _/}
 <span className="toolAvailability">Available September 2026 and later.</span>
-{/* /availability */}
+{/_ /availability */}
 
 Applies an edited storyboard document to the workbook open in %product_name%, replacing that one storyboard and leaving the workbook's other sheets intact. The edited document is always read from a cached file on the local machine — there is no inline option — and the storyboard must already exist: this tool updates one in place and never creates one. When that cache file carries source metadata, a freshness check rejects the apply if this storyboard has changed in %product_name% since the read (_available September 2026 and later_).
 
@@ -20,8 +20,9 @@ This tool acts on the workbook open in the running %product_name% instance, not 
 
 - Reads the edited storyboard document from the cached file path you pass, and checks that the file belongs to the resolved %product_name% session. Local filesystem; no API call.
 - Validates the document before anything is sent to %product_name% — validated in-process (not an API call). Blocking problems stop the apply so a bad document never reaches %product_name%; the remaining findings ride along as preflight warnings and are counted in the result.
-- Checks that `storyboardName` agrees with the name carried inside the document, then resolves that name to a storyboard that is actually open. Requires a connected %product_name% session with an open workbook; authorized by that session's loopback bearer token.
-  - `GET /v<x>/workbook/storyboards` — list the storyboards in the open workbook so the name can be matched to one. [API reference](ext://eca/reference/index.html#tag/Storyboards/operation/listStoryboards)
+- Checks that `storyboardId` identifies the storyboard carried inside the document, then resolves it to a storyboard that is actually open. Requires a connected %product_name% session with an open workbook; authorized by that session's loopback bearer token.
+  - `GET /v<x>/workbook/storyboards` — list the storyboards in the open workbook so the document's
+    storyboard can be matched to one. [API reference](ext://eca/reference/index.html#tag/Storyboards/operation/listStoryboards)
   - `GET /v<x>/workbook/storyboards/{id}/document` — read the live storyboard to validate the edit against it and, when the cache file carries source metadata, for the freshness check. [API reference](ext://eca/reference/index.html#tag/Storyboards/operation/getStoryboardDocument)
 - Replaces that single storyboard with the document you supplied, leaving the workbook's other sheets untouched.
   - `POST /v<x>/workbook/storyboards/{id}/document` — replace one storyboard from the posted document (`Content-Type: application/xml`). [API reference](ext://eca/reference/index.html#tag/Storyboards/operation/applyStoryboardDocument)
@@ -32,24 +33,24 @@ This tool acts on the workbook open in the running %product_name% instance, not 
 
 ## Required arguments
 
-### `storyboardName`
+### `storyboardId`
 
-The name of the storyboard to update. It is first checked against the name carried in the cached document itself, compared case-sensitively after trimming and Unicode normalization. If the two disagree, the tool refuses before touching %product_name% and names both spellings, so you can retry with the document's name or correct the document to match.
+%ecapi_name% id of the storyboard to update, as returned by `get-sheets`. It is first checked against the `<simple-id uuid>` carried in the cached document itself. For a document without a `<simple-id>`, the storyboard's name is accepted instead and compared case-sensitively with the document's name after trimming and Unicode normalization. If they disagree, the tool refuses before touching %product_name%, names the document's storyboard, and asks you to retry with its id.
 
-Once that check passes, the same name is matched against the storyboards in the open workbook to find the one to replace.
+Once that check passes, the document's storyboard is matched against the storyboards in the open workbook to find the one to replace.
 
 #### Example
 
 ```json
-{ "storyboardName": "QBR Story" }
+{ "storyboardId": "{8C4B2D6E-1A3F-4B5C-8D7E-9F0A1B2C3D4E}" }
 ```
 
 :::note[Storyboards are serialized as dashboards]
-A storyboard is stored as a `<dashboard>` element carrying `type="storyboard"`, so the name the tool checks against is that element's `name` attribute, and some messages about the document refer to dashboards. A cached file that holds a whole `<workbook>` document rather than a single storyboard element is rejected, with guidance on pulling out just the element you meant to edit.
+A storyboard is stored as a `<dashboard>` element carrying `type="storyboard"`, so the name the tool falls back to is that element's `name` attribute, and some messages about the document refer to dashboards. A cached file that holds a whole `<workbook>` document rather than a single storyboard element is rejected, with guidance on pulling out just the element you meant to edit.
 :::
 
 :::note[No storyboard by that name]
-If the name does not resolve to exactly one storyboard in the open workbook, the tool reports that there is nothing to update and reminds you that it updates an existing storyboard in place rather than creating one. Verify the name, and that the storyboard exists in the workbook that is open.
+If the document's storyboard does not resolve to exactly one storyboard in the open workbook, the tool reports that there is nothing to update and reminds you that it updates an existing storyboard in place rather than creating one. Verify the id, and that the storyboard exists in the workbook that is open.
 :::
 
 ## Optional arguments
@@ -69,7 +70,7 @@ The path must be a regular file inside the Desktop cache directory. A path outsi
 #### Example
 
 ```json
-{ "storyboardName": "QBR Story", "storyboardFile": "/Users/me/.tableau-mcp/cache/storyboard-abc123.xml" }
+{ "storyboardId": "{8C4B2D6E-1A3F-4B5C-8D7E-9F0A1B2C3D4E}", "storyboardFile": "/Users/me/.tableau-mcp/cache/storyboard-abc123.xml" }
 ```
 
 <hr />

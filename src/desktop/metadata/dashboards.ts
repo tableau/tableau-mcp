@@ -194,26 +194,6 @@ export function listDashboardRefs(workbookXml: string): Array<{ id: string; name
   });
 }
 
-// Match a caller's ref against the dashboard's `<simple-id uuid>` (its External Client API id)
-// first, then its display name. Name stays the fallback because the .twb cross-references
-// dashboards by name (window definitions, story points), so the returned name is what the
-// name-keyed surgery in this module keys off.
-export function resolveDashboardRef(
-  workbookXml: string,
-  ref: string,
-): { id?: string; name: string } | null {
-  const workbook = parseXML(workbookXml);
-  const dashboards = normalizeArray(workbook.workbook?.dashboards?.dashboard);
-  const trimmed = ref.trim();
-  const matched =
-    dashboards.find((db) => db['simple-id']?.['@_uuid']?.trim() === trimmed) ??
-    dashboards.find((db) => db['@_name'] && xmlNamesEqual(db['@_name'], ref)) ??
-    null;
-  if (!matched?.['@_name']) return null;
-  const id = matched['simple-id']?.['@_uuid'];
-  return { ...(id ? { id } : {}), name: matched['@_name'] };
-}
-
 // Returns a standalone `<dashboard>` fragment (not a whole workbook), or null if absent.
 export function extractDashboardXml(workbookXml: string, dashboardName: string): string | null {
   const workbook = parseXML(workbookXml);

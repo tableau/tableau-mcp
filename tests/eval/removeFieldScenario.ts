@@ -195,6 +195,10 @@ export class RemoveFieldScenario {
       args.worksheetName == null || args.worksheetName === worksheetName,
       'Unknown fixture worksheet',
     );
+    invariant(
+      args.worksheetId == null || args.worksheetId === worksheetName,
+      'Unknown fixture worksheet id',
+    );
     switch (name) {
       case 'get_xml': {
         invariant(
@@ -225,9 +229,8 @@ export class RemoveFieldScenario {
         invariant(typeof args.filePath === 'string', 'filePath is required');
         const xml = this.files.get(args.filePath);
         invariant(xml !== undefined, 'Unknown fixture file');
-        invariant(args.dashboardName == null && args.dashboard == null, 'Not a dashboard');
-        invariant(args.worksheet == null || args.worksheet === worksheetName, 'Unknown worksheet');
-        const worksheetSelector = args.worksheetName ?? args.worksheet;
+        invariant(args.dashboardName == null, 'Not a dashboard');
+        const worksheetSelector = args.worksheetName;
         const usesByteRange = args.startByte !== undefined || args.endByte !== undefined;
         invariant(
           worksheetSelector == null || !usesByteRange,
@@ -250,7 +253,7 @@ export class RemoveFieldScenario {
       }
       case 'remove_field': {
         invariant(
-          args.worksheetFile != null || args.worksheetName != null,
+          args.worksheetFile != null || args.worksheetId != null,
           'A worksheet is required',
         );
         const file = args.worksheetFile ?? this.activeFile;

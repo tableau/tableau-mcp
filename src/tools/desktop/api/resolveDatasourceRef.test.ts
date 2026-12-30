@@ -21,7 +21,7 @@ describe('resolveDatasourceRef', () => {
 
     const result = await resolveDatasourceRef({
       session: 'requested-session',
-      datasourceName: 'shared-value',
+      datasourceId: 'shared-value',
       extra,
     });
 
@@ -46,7 +46,7 @@ describe('resolveDatasourceRef', () => {
 
     const result = await resolveDatasourceRef({
       session: undefined,
-      datasourceName: 'Profit',
+      datasourceId: 'Profit',
       extra,
     });
 
@@ -66,7 +66,7 @@ describe('resolveDatasourceRef', () => {
 
     const result = await resolveDatasourceRef({
       session: undefined,
-      datasourceName: 'Sales &amp; Profit',
+      datasourceId: 'Sales &amp; Profit',
       extra,
     });
 
@@ -86,7 +86,7 @@ describe('resolveDatasourceRef', () => {
 
     const result = await resolveDatasourceRef({
       session: undefined,
-      datasourceName: 'Sample - Superstore',
+      datasourceId: 'Sample - Superstore',
       extra,
     });
 
@@ -106,7 +106,7 @@ describe('resolveDatasourceRef', () => {
 
     const result = await resolveDatasourceRef({
       session: undefined,
-      datasourceName: 'Sales',
+      datasourceId: 'Sales',
       extra,
     });
 
@@ -121,7 +121,7 @@ describe('resolveDatasourceRef', () => {
 
     const result = await resolveDatasourceRef({
       session: undefined,
-      datasourceName: 'Orders',
+      datasourceId: 'Orders',
       extra,
     });
 
@@ -141,7 +141,7 @@ describe('resolveDatasourceRef', () => {
 
     const result = await resolveDatasourceRef({
       session: undefined,
-      datasourceName: 'Sales &amp; Profit',
+      datasourceId: 'Sales &amp; Profit',
       extra,
     });
 
@@ -156,7 +156,7 @@ describe('resolveDatasourceRef', () => {
 
     const result = await resolveDatasourceRef({
       session: undefined,
-      datasourceName: 'Superstore',
+      datasourceId: 'Superstore',
       extra,
     });
 
@@ -174,7 +174,7 @@ describe('resolveDatasourceRef', () => {
 
     const result = await resolveDatasourceRef({
       session: undefined,
-      datasourceName: 'Duplicate',
+      datasourceId: 'Duplicate',
       extra,
     });
 
@@ -190,7 +190,7 @@ describe('resolveDatasourceRef', () => {
 
     const result = await resolveDatasourceRef({
       session: undefined,
-      datasourceName: 'Missing',
+      datasourceId: 'Missing',
       extra,
     });
 
@@ -203,7 +203,7 @@ describe('resolveDatasourceRef', () => {
 
   it.each(['id-without-name', 'name-without-id'])(
     'does not resolve an incomplete fail-open inventory entry by %s',
-    async (datasourceName) => {
+    async (datasourceId) => {
       const { executor, extra } = harnessFor([
         { id: 'id-without-name' },
         { name: 'name-without-id' },
@@ -212,7 +212,7 @@ describe('resolveDatasourceRef', () => {
 
       const result = await resolveDatasourceRef({
         session: undefined,
-        datasourceName,
+        datasourceId,
         extra,
       });
 

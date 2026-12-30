@@ -7,12 +7,13 @@ import {
   dashboardApplyCases,
   DashboardApplyScenario,
   dashboardFragment,
+  dashboardId,
   dashboardName,
   draftFile,
   getDashboardApplyEvalAgent,
 } from './dashboardApplyScenario.js';
 
-const applyArgs = { session: 'eval-session', dashboardName, dashboardFile: draftFile };
+const applyArgs = { session: 'eval-session', dashboardId, dashboardFile: draftFile };
 const readbackArgs = {
   session: 'eval-session',
   kind: 'dashboard',

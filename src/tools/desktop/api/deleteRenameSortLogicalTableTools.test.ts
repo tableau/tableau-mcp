@@ -25,7 +25,6 @@ vi.mock('../../../desktop/session/sessionResolution.js');
 // Seeded by mockExternalApiServer.
 const WORKSHEET_ID = 'sheet-sales';
 const WORKSHEET_NAME = 'Sales by Region';
-const DASHBOARD_NAME = 'Executive Dashboard';
 const DASHBOARD_ID = 'dash-exec';
 const LOGICAL_TABLE_ID = 'lt-orders';
 const WORKSHEET_DOCUMENT_XML = `<?xml version="1.0"?>
@@ -66,7 +65,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     const tool = getSortWorksheetTool(new DesktopMcpServer());
     const paramsSchema = await Provider.from(tool.paramsSchema);
     expect(tool.description).toBe(
-      'Order members of a discrete field. For measure ranking, use refine-worksheet with operation sort_by_field.',
+      'Order members of a discrete field. For measure ranking, use refine-worksheet with operation sortByField.',
     );
     expect(paramsSchema.fieldName.description).toBe(
       'On-shelf discrete field to order (for example, "Region").',
@@ -84,7 +83,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
   it('delete-sheet POSTs the worksheet :delete route body-less', async () => {
     const harness = await startHarness(getDeleteSheetTool);
     try {
-      const { result } = await run(harness, { sheet: WORKSHEET_NAME });
+      const { result } = await run(harness, { sheetId: WORKSHEET_ID });
       expect(result.isError).toBeFalsy();
       const posted = harness.server.requests.filter(
         (r) => r.method === 'POST' && r.path === `/v0/workbook/worksheets/${WORKSHEET_ID}:delete`,
@@ -99,7 +98,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
   it('delete-sheet routes a dashboard target to the dashboards :delete path', async () => {
     const harness = await startHarness(getDeleteSheetTool);
     try {
-      const { result } = await run(harness, { sheet: DASHBOARD_NAME });
+      const { result } = await run(harness, { sheetId: DASHBOARD_ID });
       expect(result.isError).toBeFalsy();
       const posted = harness.server.requests.filter(
         (r) => r.method === 'POST' && r.path === `/v0/workbook/dashboards/${DASHBOARD_ID}:delete`,
@@ -113,7 +112,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
   it('delete-sheet waits for an in-flight apply before POSTing its mutation', async () => {
     await expectMutationWaitsForApplyLock(
       getDeleteSheetTool,
-      { sheet: WORKSHEET_NAME },
+      { sheetId: WORKSHEET_ID },
       `/v0/workbook/worksheets/${WORKSHEET_ID}:delete`,
     );
   });
@@ -121,7 +120,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
   it('rename-sheet POSTs the worksheet :rename route with the new name', async () => {
     const harness = await startHarness(getRenameSheetTool);
     try {
-      const { result } = await run(harness, { sheet: WORKSHEET_NAME, name: 'Regional Sales' });
+      const { result } = await run(harness, { sheetId: WORKSHEET_ID, name: 'Regional Sales' });
       expect(result.isError).toBeFalsy();
       const posted = harness.server.requests.filter(
         (r) => r.method === 'POST' && r.path === `/v0/workbook/worksheets/${WORKSHEET_ID}:rename`,
@@ -136,7 +135,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
   it('rename-sheet waits for an in-flight apply before POSTing its mutation', async () => {
     await expectMutationWaitsForApplyLock(
       getRenameSheetTool,
-      { sheet: WORKSHEET_NAME, name: 'Regional Sales' },
+      { sheetId: WORKSHEET_ID, name: 'Regional Sales' },
       `/v0/workbook/worksheets/${WORKSHEET_ID}:rename`,
     );
   });
@@ -144,7 +143,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
   it('sort-worksheet waits for an in-flight apply before reading and POSTing its mutation', async () => {
     await expectMutationWaitsForApplyLock(
       getSortWorksheetTool,
-      { worksheet: WORKSHEET_NAME, fieldName: 'Region' },
+      { worksheetId: WORKSHEET_NAME, fieldName: 'Region' },
       `/v0/workbook/worksheets/${WORKSHEET_ID}:sort`,
     );
   });
@@ -186,9 +185,9 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
       getExecutor: vi.fn().mockResolvedValue(executor),
     };
 
-    const first = callback({ sheet: 'Worksheet A' }, extra);
+    const first = callback({ sheetId: 'sheet-a' }, extra);
     await firstDeleteStarted;
-    const second = callback({ sheet: 'Worksheet B' }, extra);
+    const second = callback({ sheetId: 'sheet-b' }, extra);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     const listReadsWhileFirstDeleteWasBlocked = listWorksheets.mock.calls.length;
     releaseFirstDelete();
@@ -211,14 +210,14 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     const harness = await startHarness(getSortWorksheetTool);
     try {
       const { result } = await run(harness, {
-        worksheet: WORKSHEET_NAME,
+        worksheetId: WORKSHEET_NAME,
         fieldName: 'Sales',
         direction: 'desc',
       });
       expect(result.isError).toBe(true);
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toBe(
-        'Field "Sales" resolves to a quantitative/continuous shelf field, but sort-worksheet only orders members of a discrete shelf field. To rank a dimension by a measure, use refine-worksheet with operation sort_by_field.',
+        'Field "Sales" resolves to a quantitative/continuous shelf field, but sort-worksheet only orders members of a discrete shelf field. To rank a dimension by a measure, use refine-worksheet with operation sortByField.',
       );
       expect(harness.server.requests.filter((request) => request.method === 'POST')).toHaveLength(
         0,
@@ -232,7 +231,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     const harness = await startHarness(getSortWorksheetTool);
     try {
       const { result } = await run(harness, {
-        worksheet: WORKSHEET_NAME,
+        worksheetId: WORKSHEET_NAME,
         fieldName: 'Region',
         direction: 'desc',
         sortType: 'alpha',
@@ -260,7 +259,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     });
     try {
       const { result } = await run(harness, {
-        worksheet: WORKSHEET_NAME,
+        worksheetId: WORKSHEET_NAME,
         fieldName: 'Order Date',
         direction: 'desc',
       });
@@ -291,7 +290,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     });
     try {
       const { result } = await run(harness, {
-        worksheet: WORKSHEET_NAME,
+        worksheetId: WORKSHEET_NAME,
         fieldName: '[Sample - Superstore].[qr:Order Date:ok]',
         direction: 'desc',
       });
@@ -329,7 +328,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
       const harness = await startHarness(getSortWorksheetTool);
       try {
         const { result } = await run(harness, {
-          worksheet: WORKSHEET_NAME,
+          worksheetId: WORKSHEET_NAME,
           fieldName: 'Region',
           ...args,
         });
@@ -361,7 +360,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     });
     try {
       const { result } = await run(harness, {
-        worksheet: WORKSHEET_NAME,
+        worksheetId: WORKSHEET_NAME,
         fieldName: 'Profit Tier',
         direction: 'asc',
       });
@@ -381,7 +380,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     const harness = await startHarness(getSortWorksheetTool);
     try {
       const { result } = await run(harness, {
-        worksheet: WORKSHEET_NAME,
+        worksheetId: WORKSHEET_NAME,
         fieldName: 'Sales',
         clearSort: true,
       });
@@ -398,7 +397,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     const harness = await startHarness(getSortWorksheetTool);
     try {
       const { result } = await run(harness, {
-        worksheet: WORKSHEET_NAME,
+        worksheetId: WORKSHEET_NAME,
         fieldName: 'Region',
         clearSort: true,
       });
@@ -429,7 +428,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     });
     try {
       const { result } = await run(harness, {
-        worksheet: WORKSHEET_NAME,
+        worksheetId: WORKSHEET_NAME,
         fieldName: 'Calc',
         direction: 'asc',
       });
@@ -458,7 +457,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     });
     try {
       const { result } = await run(harness, {
-        worksheet: WORKSHEET_NAME,
+        worksheetId: WORKSHEET_NAME,
         fieldName: 'Region',
       });
       expect(result.isError).toBe(true);
@@ -477,7 +476,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
   it('sort-worksheet rejects a field that is not on the worksheet shelves, POSTing nothing', async () => {
     const harness = await startHarness(getSortWorksheetTool);
     try {
-      const { result } = await run(harness, { worksheet: WORKSHEET_NAME, fieldName: 'Discount' });
+      const { result } = await run(harness, { worksheetId: WORKSHEET_NAME, fieldName: 'Discount' });
       expect(result.isError).toBeTruthy();
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain('not on worksheet');
@@ -505,7 +504,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
         '</table><simple-id uuid="sheet-sales" /></worksheet>',
     });
     try {
-      const { result } = await run(harness, { worksheet: WORKSHEET_NAME, fieldName: 'Sales' });
+      const { result } = await run(harness, { worksheetId: WORKSHEET_NAME, fieldName: 'Sales' });
       expect(result.isError).toBeTruthy();
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain(salesSum);
@@ -522,7 +521,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
   it('list-worksheet-logical-tables GETs the logicalTables route and returns the tables', async () => {
     const harness = await startHarness(getListWorksheetLogicalTablesTool);
     try {
-      const { result } = await run(harness, { worksheet: WORKSHEET_NAME });
+      const { result } = await run(harness, { worksheetId: WORKSHEET_NAME });
       expect(result.isError).toBeFalsy();
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain(LOGICAL_TABLE_ID);
@@ -540,8 +539,8 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     const harness = await startHarness(getWorksheetUnderlyingDataTool);
     try {
       const { result } = await run(harness, {
-        worksheet: WORKSHEET_NAME,
-        logicalTable: LOGICAL_TABLE_ID,
+        worksheetId: WORKSHEET_NAME,
+        logicalTableId: LOGICAL_TABLE_ID,
         maxRows: 50,
         includeAllColumns: true,
       });
@@ -568,8 +567,8 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
     const harness = await startHarness(getWorksheetUnderlyingDataTool);
     try {
       const { result } = await run(harness, {
-        worksheet: WORKSHEET_NAME,
-        logicalTable: 'Orders',
+        worksheetId: WORKSHEET_NAME,
+        logicalTableId: 'Orders',
       });
       expect(result.isError).toBeFalsy();
       const got = harness.server.requests.filter(
@@ -597,8 +596,8 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
         ),
       });
       const { result } = await run(harness, {
-        worksheet: WORKSHEET_NAME,
-        logicalTable: LOGICAL_TABLE_ID,
+        worksheetId: WORKSHEET_NAME,
+        logicalTableId: LOGICAL_TABLE_ID,
         columns: ['Sales'],
       });
       expect(result.isError).toBeFalsy();
@@ -638,7 +637,7 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
       getExecutor: vi.fn().mockResolvedValue(executor),
     };
 
-    const result = await callback({ sheet: WORKSHEET_NAME }, extra);
+    const result = await callback({ sheetId: WORKSHEET_ID }, extra);
 
     expect(result.isError).toBeFalsy();
     invariant(result.content[0].type === 'text');

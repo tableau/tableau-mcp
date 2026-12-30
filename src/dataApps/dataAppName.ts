@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const datappNameSchema = z
+export const dataAppNameSchema = z
   .string()
   .min(1)
   .max(100)

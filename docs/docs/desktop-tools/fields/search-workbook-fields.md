@@ -17,7 +17,7 @@ This tool reads the workbook open in the running %product_name% instance, not th
 - Settles on which %product_name% session to target before anything is sent. Resolved in-process (not an API call).
 - Reads the open workbook document. Authorized by the session's loopback bearer token; requires a workbook to be open.
   - `GET /v<x>/workbook/document` — read the open workbook document. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/getWorkbookDocument)
-- Searches field captions, local names, formulas, folders, and datasource names, and records Rows, Columns, and Marks placements. Parsed in-process; not an API call.
+- Searches field captions, local names, formulas, folders, and data source ids, and records Rows, Columns, and Marks placements. Parsed in-process; not an API call.
 
 ## Required arguments
 
@@ -65,15 +65,15 @@ Maximum number of matches to return. Type: integer. Range: 1–100. Default: `20
   "usageScope": "worksheet shelves and mark encodings only",
   "matches": [
     {
-      "datasource": "Sample - Superstore",
+      "datasourceId": "federated.0a1b2c3",
       "caption": "Sales",
       "localName": "Sales",
-      "columnRef": "[Sample - Superstore].[sum:Sales:qk]",
+      "columnRef": "[federated.0a1b2c3].[sum:Sales:qk]",
       "role": "measure",
       "datatype": "real",
       "matchedOn": ["caption", "localName"],
       "placements": [
-        { "worksheet": "Overview", "location": "columns" }
+        { "worksheetId": "{3B7E1C2A-0000-4000-8000-000000000001}", "worksheetName": "Overview", "location": "columns" }
       ]
     }
   ]

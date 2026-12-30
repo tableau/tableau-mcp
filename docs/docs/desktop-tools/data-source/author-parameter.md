@@ -20,7 +20,7 @@ This tool acts on the workbook open in the local %product_name% instance, not on
 
 - Reads the open workbook's XML to inventory existing parameters and reject a caption that already exists.
   - `GET /v<x>/workbook/document` — read the open workbook's XML. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/getWorkbookDocument)
-- Injects a Parameters dependency block onto a host datasource (the optional `datasource`, or one the tool selects) and builds the new parameter column. Done in-process; no API call.
+- Injects a Parameters dependency block onto a host datasource (the optional `datasourceId`, or one the tool selects) and builds the new parameter column. Done in-process; no API call.
 - Applies the edited workbook document to the running instance and reads it back until the new parameter caption is present.
   - `POST /v<x>/workbook/document` — replace the open workbook from the posted document (`Content-Type: application/xml`). [API reference](ext://eca/reference/index.html#tag/Workbook/operation/applyWorkbookDocument)
   - `GET /v<x>/workbook/document` — re-read the open workbook's XML to confirm the parameter materialized. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/getWorkbookDocument)
@@ -77,8 +77,8 @@ An optional list of allowable values for the parameter. When one or more members
 
 <hr />
 
-### `datasource`
-Host datasource id or name that should carry the Parameters dependency block. When omitted, the tool selects a host datasource from the open workbook.
+### `datasourceId`
+Id of the host datasource that should carry the Parameters dependency block. When omitted, the tool selects a host datasource from the open workbook.
 
 #### Example
 
@@ -87,9 +87,9 @@ Host datasource id or name that should carry the Parameters dependency block. Wh
 :::note
 The host is a datasource other than Parameters.
 
-- A name that matches nothing is refused with `Datasource "<name>" was not found. Candidates: <names>`.
-- A caption shared by more than one datasource is refused with `Datasource caption "<name>" is ambiguous. Use an internal datasource name: <names>`.
-- When `datasource` is omitted and more than one non-Parameters datasource is present, the tool refuses with `Multiple datasources found; specify datasource. Candidates: <names>`.
+- An id that matches nothing is refused with `Datasource "<datasourceId>" was not found. Candidates: <caption (id)>`.
+- A caption shared by more than one datasource is refused with `Datasource caption "<caption>" is ambiguous. Pass one of these datasourceIds: <caption (id)>`.
+- When `datasourceId` is omitted and more than one non-Parameters datasource is present, the tool refuses with `Multiple datasources found; specify datasourceId. Candidates: <caption (id)>`.
 - When the workbook has no non-Parameters datasource, the tool refuses with `No non-Parameters datasource found.`
 :::
 

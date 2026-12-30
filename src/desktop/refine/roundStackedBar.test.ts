@@ -1517,8 +1517,8 @@ describe('planRoundStackedBar', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.reason).toMatch(/subtle/i);
-      expect(result.reason).toContain('round_bar');
-      expect(result.reason).not.toContain('round_stacked_bar');
+      expect(result.reason).toContain('roundBar');
+      expect(result.reason).not.toContain('roundStackedBar');
     }
   });
 });

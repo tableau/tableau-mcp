@@ -124,8 +124,8 @@ describe('binder encoding honesty — requested vs filled', () => {
     expect(result).not.toBeNull();
     // The bind itself is unchanged: still fail-closed, still no guessed color field.
     expect(result!.bindings).toEqual([
-      { slot_id: 'country', field: 'Country Code' },
-      { slot_id: 'sales', field: 'Goals' },
+      { slotId: 'country', field: 'Country Code' },
+      { slotId: 'sales', field: 'Goals' },
     ]);
     // ...but the binder now says so, instead of leaving the caller to assume color landed.
     expect(result!.encodings).toEqual({ filled: ['size'], unfilled: ['color'] });
@@ -137,10 +137,10 @@ describe('binder encoding honesty — requested vs filled', () => {
     expect(result).toEqual({
       template: 'spatial-symbol-map',
       bindings: [
-        { slot_id: 'country', field: 'Country Code' },
-        { slot_id: 'sales', field: 'Goals' },
-        { slot_id: 'color', field: 'Goals' },
-        { slot_id: 'tooltip', field: 'Goals' },
+        { slotId: 'country', field: 'Country Code' },
+        { slotId: 'sales', field: 'Goals' },
+        { slotId: 'color', field: 'Goals' },
+        { slotId: 'tooltip', field: 'Goals' },
       ],
       encodings: { filled: ['size', 'color', 'tooltip'], unfilled: [] },
     });
@@ -172,7 +172,7 @@ describe('binder encoding honesty — requested vs filled', () => {
       if (bound.status !== 'bound') throw new Error(`expected bound, got ${bound.status}`);
       const boundValue = (slotId: string): string | undefined => {
         const sourceSlot = manifest.slots.find((slot) => slot.slot_id === slotId);
-        return sourceSlot ? bound.args.field_mapping[sourceSlot.template_field] : undefined;
+        return sourceSlot ? bound.args.fieldMapping[sourceSlot.template_field] : undefined;
       };
       const runtimeMapping: Record<string, string> = {};
       const assign = (runtimeRole: string, sourceSlotId: string): void => {
@@ -191,7 +191,7 @@ describe('binder encoding honesty — requested vs filled', () => {
         xml: rewriteFieldReferences(
           snapshot.xml,
           runtimeMapping,
-          bound.args.template_parameters.DATASOURCE,
+          bound.args.templateParameters.DATASOURCE,
           undefined,
           { templateSlots: runtimeSlots },
         ),
@@ -217,8 +217,8 @@ describe('binder encoding honesty — requested vs filled', () => {
     expect(filled.encodings?.filled).toContain('color');
     const filledXml = rewriteFieldReferences(
       filledSnapshot.xml,
-      filled.args.field_mapping,
-      filled.args.template_parameters.DATASOURCE,
+      filled.args.fieldMapping,
+      filled.args.templateParameters.DATASOURCE,
       undefined,
       { templateSlots: filledSnapshot.descriptor.slots },
     );

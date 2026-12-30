@@ -48,7 +48,9 @@ describe('set-auto-updates-paused', () => {
       invariant(result.content[0].type === 'text');
       expect(JSON.parse(result.content[0].text)).toMatchObject({
         paused: true,
-        sheet: { id: WORKSHEET_ID, kind: 'worksheet', name: WORKSHEET_NAME },
+        sheetId: WORKSHEET_ID,
+        kind: 'worksheet',
+        sheetName: WORKSHEET_NAME,
         message: `Paused auto-updates for worksheet "${WORKSHEET_NAME}".`,
       });
     } finally {

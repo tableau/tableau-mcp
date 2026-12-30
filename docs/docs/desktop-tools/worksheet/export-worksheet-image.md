@@ -18,38 +18,26 @@ The workbook is never modified — but the tool is not marked read-only, because
 
 This tool acts on the workbook open in the local %product_name% instance, communicating with %product_name% directly rather than calling the Tableau Cloud or Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. These loopback calls carry **no OAuth scopes**; each is authorized by the running %product_name% instance's **per-session bearer token** over the loopback interface. A workbook must be open in the target session.
 
-- Lists the worksheets in the open workbook so the name or id you passed can be resolved to one worksheet. When it resolves to none, the tool reports the available worksheets and no render is requested.
+- Lists the worksheets in the open workbook so the id you passed can be resolved to one worksheet. When it resolves to none, the tool reports the available worksheets and no render is requested.
   - `GET /v<x>/workbook/worksheets` — list worksheets to resolve the selector. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/listWorksheets)
 - Renders the resolved worksheet as an image. `filePath` and `mimeType`, when given, ride along on this call: %product_name% does the rendering, decides the format it actually produced, and writes the file when a path was requested. Only this call runs under the render deadline described in [Notes and caveats](#notes-and-caveats); the worksheet listing above does not.
   - `GET /v<x>/workbook/worksheets/{id}/image` — render the worksheet. [API reference](ext://eca/reference/index.html#tag/Worksheets/operation/exportWorksheetImage)
 - Writes the rendered bytes to a cache file when they are too large to return inline (see [Inline size cap](#inline-size-cap)).
   - Local filesystem; no %ecapi_name% call.
 
-## Optional arguments
+## Required arguments
 
-Every argument is optional in the schema, but a worksheet selector is not: supply either `worksheetName` or its deprecated alias `worksheet`. The tool — not the schema — enforces that, so a call with neither is refused with `worksheetName is required (worksheet is a deprecated alias).`
+### `worksheetId`
 
-### `worksheetName`
-
-The worksheet to render, given as either its display name or its id. An id is matched first; failing that, the name must match exactly one worksheet in the open workbook. A selector that matches nothing is refused with an error listing the worksheets that are available, and nothing is rendered.
+The id of the worksheet to render. An id is matched first; failing that, a name must match exactly one worksheet in the open workbook. A value that matches nothing is refused with an error listing the worksheets that are available, and nothing is rendered.
 
 #### Example
 
 ```json
-{ "worksheetName": "Sales by Region" }
+{ "worksheetId": "sheet-sales" }
 ```
 
-<hr />
-
-### `worksheet`
-
-Deprecated alias of `worksheetName`, kept working so existing callers do not break. Prefer `worksheetName`. Passing both is allowed only when they are identical; if they disagree, the tool refuses with an error naming both values rather than guessing which worksheet you meant.
-
-#### Example
-
-`"Sales by Region"`
-
-<hr />
+## Optional arguments
 
 ### `filePath`
 Absolute path to save the image to. Omit it to get the image inline. When you supply a path, %product_name% writes the file itself and the result is a one-line message naming the path and the rendered pixel dimensions — no image bytes ride back in the conversation, and no cache file is written.
@@ -63,7 +51,7 @@ When `filePath` is omitted, the rendered image rides back inline only while it f
 #### Example
 
 ```json
-{ "worksheetName": "Sales by Region", "filePath": "/Users/me/reports/sales.png" }
+{ "worksheetId": "sheet-sales", "filePath": "/Users/me/reports/sales.png" }
 ```
 
 <hr />

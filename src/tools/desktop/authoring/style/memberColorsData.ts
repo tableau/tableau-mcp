@@ -18,12 +18,12 @@ export type DataMembers = {
 /** Distinct string values of the target's column in the sheet's summary data, or undefined. */
 export async function readDataMembers({
   executor,
-  worksheetName,
+  worksheetId,
   target,
   signal: callSignal,
 }: {
   executor: ExternalApiToolExecutor;
-  worksheetName: string;
+  worksheetId: string;
   target: ColorTarget;
   signal: AbortSignal;
 }): Promise<DataMembers | undefined> {
@@ -38,7 +38,7 @@ export async function readDataMembers({
   };
   const summary = await fetchWorksheetSummaryData({
     read,
-    worksheet: worksheetName,
+    worksheet: worksheetId,
     maxRows: DATA_MAX_ROWS,
     materializeEmpty: true,
   });

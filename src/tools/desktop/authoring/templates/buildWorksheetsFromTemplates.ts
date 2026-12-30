@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
+import { datasourceIdFromName } from '../../../../desktop/metadata/field-resolver.js';
 import { resolveSession } from '../../../../desktop/session/sessionResolution.js';
 import {
   buildTemplateWorksheetArtifact,
@@ -15,6 +16,7 @@ import {
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { jsonToolResult } from '../../structuredContent.js';
 import { DesktopTool } from '../../tool.js';
 
@@ -33,17 +35,17 @@ export const worksheetAggregationSchema = z.enum([
 ]);
 
 export const buildWorksheetsFromTemplatesParamsSchema = {
-  session: z.string().optional().describe('Desktop PID.'),
-  templateName: z.string().trim().min(1).max(128).describe('Template ID.'),
+  session: sessionParam(),
+  templateName: z.string().trim().min(1).max(128).describe('Listed template name.'),
   title: z.string().trim().min(1).max(255).describe('Worksheet name.'),
-  datasource: z.string().trim().min(1).max(255).describe('Live datasource.'),
+  datasourceId: objectIdParam('datasource').trim().min(1).max(255),
   fieldMapping: z
     .record(z.string().trim().min(1).max(128), z.string().trim().min(1).max(255))
-    .describe('Slot to column_ref.'),
+    .describe('Slot to columnRef.'),
   derivationOverrides: z
     .record(z.string(), worksheetAggregationSchema)
     .optional()
-    .describe('Aggregation by slot.'),
+    .describe('Slot aggregations.'),
   topN: z.number().int().min(1).max(50).optional().describe('Rank limit.'),
 };
 const paramsSchema = buildWorksheetsFromTemplatesParamsSchema;
@@ -72,7 +74,7 @@ export const getBuildWorksheetsFromTemplatesTool = (
       idempotentHint: false,
     },
     callback: async (
-      { session, templateName, title, datasource, fieldMapping, derivationOverrides, topN },
+      { session, templateName, title, datasourceId, fieldMapping, derivationOverrides, topN },
       extra,
     ): Promise<CallToolResult> => {
       return await tool.logAndExecute({
@@ -81,7 +83,7 @@ export const getBuildWorksheetsFromTemplatesTool = (
           session,
           templateName,
           title,
-          datasource,
+          datasourceId,
           fieldMapping,
           derivationOverrides,
           topN,
@@ -109,7 +111,7 @@ export const getBuildWorksheetsFromTemplatesTool = (
           const plan: WorksheetTemplatePlan = {
             templateName,
             title,
-            datasource,
+            datasourceId,
             fieldMapping,
             derivationOverrides,
             topN,
@@ -134,7 +136,7 @@ export const getBuildWorksheetsFromTemplatesTool = (
             artifactId,
             templateName,
             title,
-            datasource: built.value.artifact.datasource,
+            datasourceId: datasourceIdFromName(built.value.artifact.datasource),
             provenance: built.value.provenance,
             bindings: built.value.bindings,
             ...(topN !== undefined ? { topN } : {}),

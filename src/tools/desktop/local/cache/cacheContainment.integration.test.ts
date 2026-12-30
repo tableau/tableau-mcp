@@ -120,7 +120,7 @@ describe('cached XML callback containment', () => {
       const spliceResult = await invokeWrite(
         candidate,
         "<worksheet name='Sales'><rows>[escaped]</rows></worksheet>",
-        { worksheet: 'Sales' },
+        { worksheetName: 'Sales' },
       );
       expect(spliceResult.isError).toBe(true);
       expect(text(spliceResult)).toContain('Security error');
@@ -139,7 +139,7 @@ describe('cached XML callback containment', () => {
         '</worksheets></workbook>',
     );
 
-    const readResult = await invokeRead(file, { worksheet: 'Sales' });
+    const readResult = await invokeRead(file, { worksheetName: 'Sales' });
     expect(readResult.isError).toBeFalsy();
     expect(text(readResult)).toContain('[old]');
     expect(text(readResult)).not.toContain('[keep]');
@@ -147,7 +147,7 @@ describe('cached XML callback containment', () => {
     const writeResult = await invokeWrite(
       file,
       "<worksheet name='Sales'><rows>[new]</rows></worksheet>",
-      { worksheet: 'Sales' },
+      { worksheetName: 'Sales' },
     );
     expect(writeResult.isError).toBeFalsy();
     expect(readFileSync(file, 'utf-8')).toContain('[new]');
@@ -157,16 +157,14 @@ describe('cached XML callback containment', () => {
 
 async function invokeRead(
   filePath: string,
-  selectors: { worksheet?: string; dashboard?: string } = {},
+  selectors: { worksheetName?: string; dashboardName?: string } = {},
 ): Promise<CallToolResult> {
   const callback = await Provider.from(getReadCachedXmlTool(new DesktopMcpServer()).callback);
   return callback(
     {
       filePath,
-      worksheetName: undefined,
-      worksheet: selectors.worksheet,
-      dashboardName: undefined,
-      dashboard: selectors.dashboard,
+      worksheetName: selectors.worksheetName,
+      dashboardName: selectors.dashboardName,
       startByte: undefined,
       endByte: undefined,
     },
@@ -177,7 +175,7 @@ async function invokeRead(
 async function invokeWrite(
   filePath: string,
   xmlContent: string,
-  selectors: { worksheet?: string; dashboard?: string } = {},
+  selectors: { worksheetName?: string; dashboardName?: string } = {},
 ): Promise<CallToolResult> {
   const callback = await Provider.from(getWriteCachedXmlTool(new DesktopMcpServer()).callback);
   return callback(
@@ -185,10 +183,8 @@ async function invokeWrite(
       session: '12345',
       filePath,
       xmlContent,
-      worksheetName: undefined,
-      worksheet: selectors.worksheet,
-      dashboardName: undefined,
-      dashboard: selectors.dashboard,
+      worksheetName: selectors.worksheetName,
+      dashboardName: selectors.dashboardName,
     },
     getMockRequestHandlerExtra(),
   );

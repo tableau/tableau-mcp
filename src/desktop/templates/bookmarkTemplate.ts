@@ -194,7 +194,7 @@ function sanitizeValidationRuleId(ruleId: string): string {
 
 function isBindingResolvedPlaceholderError(ruleId: string, message: string): boolean {
   // These tokens are filled at bind time, so leaving them unsubstituted in a raw
-  // template is fine: DATASOURCE, field_base_N, and ALL-CAPS template_parameters
+  // template is fine: DATASOURCE, field_base_N, and ALL-CAPS templateParameters
   // like {{DATE_MIN}}/{{DATE_MAX}}.
   return (
     ruleId === 'unsubstituted-template-token' &&

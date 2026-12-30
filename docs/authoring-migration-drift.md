@@ -103,7 +103,7 @@ no new command layer (AGENTS.md); the only Agent-API call reuses the existing `g
 
 - Top-level params are camelCase (`session`, `ask`, `proposal`, `minConfidence`) — no `_session`, no
   `min_confidence`. The **nested `proposal`** mirrors the binder library's public `BindingProposal` /
-  `PROPOSAL_OUTPUT_SCHEMA` contract verbatim (incl. `bindings[].slot_id`) so a Call-1 `propose` payload
+  `PROPOSAL_OUTPUT_SCHEMA` contract verbatim (incl. `bindings[].slotId`) so a Call-1 `propose` payload
   round-trips into a Call-2 `proposal` unchanged — this is a serialized library data contract, not
   tool-ergonomics naming.
 - `escalate` is returned as a **normal `Ok` outcome** (with plain-text `guidance`), **not** `isError: true`.
@@ -155,14 +155,12 @@ An adversarial security review of the bind output pipeline landed four fail-clos
 hardenings that are **new in this port and not present in the source implementation** — they
 are additive safety, not a sync:
 
-- **XML output escaping.** `bindTemplate` returns a `title`, `template_parameters.DATASOURCE`,
-  and `field_mapping` values that the apply instruction tells the consumer to substitute
-  verbatim into template XML attributes. A new `escapeXml` utility (`src/desktop/binder/escape.ts`)
+- **XML output escaping.** `bindTemplate` returns a `title`, `templateParameters.DATASOURCE`,
+  and `fieldMapping` values that the consumer substitutes verbatim into template XML attributes. A new `escapeXml` utility (`src/desktop/binder/escape.ts`)
   escapes the five XML metacharacters exactly once at production (field values + datasource in
   `validate.ts` gate 7; title in `binder.ts`), so a workbook- or proposal-controlled value can no
   longer break out of the attribute and inject XML structure. Tableau field-reference brackets are
-  intentionally left intact, so clean names round-trip byte-identical. The apply instruction now
-  documents the "escaped once — do not double-escape" contract.
+  intentionally left intact, so clean names round-trip byte-identical.
 - **Title control-char rejection.** The shared proposal schema now rejects C0 control
   characters and DEL in `title` (illegal in XML 1.0 even when escaped), and the no-LLM title
   generator strips them, from one shared definition so the tool boundary and library agree.

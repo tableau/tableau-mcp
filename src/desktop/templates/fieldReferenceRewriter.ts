@@ -308,7 +308,7 @@ export function rewriteFieldReferencesWithDiagnostics(
 
   // Metadata lookup mirroring resolveFieldInfo's key handling: the binder keys
   // fieldMetadata by `template_field` OR `template_field@derivation` (whichever the
-  // field_mapping used), so a qualified-key slot must still find its own metadata.
+  // fieldMapping used), so a qualified-key slot must still find its own metadata.
   // All derivations of one template field resolve to one base column (enforced
   // below), so any qualified entry for that field describes the same column.
   const resolveFieldMetadata = (field: string): FieldMetadataOverride | undefined => {

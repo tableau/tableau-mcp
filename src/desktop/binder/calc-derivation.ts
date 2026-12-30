@@ -5,7 +5,7 @@
 // datasource-dependencies. This module turns that XML into a DECLARED, CLASSIFIED
 // contract — each bare `[Field]` token in the formula becomes an input that either
 // references one of the template's declared slots (bindable ⇒ the binder resolves it
-// via field_mapping) or is template-INTERNAL (the template owns the field). With the
+// via fieldMapping) or is template-INTERNAL (the template owns the field). With the
 // inputs declared, the propose/validate path can PROVE a calc's inputs bind against a
 // new dataset instead of discovering breakage at render.
 //

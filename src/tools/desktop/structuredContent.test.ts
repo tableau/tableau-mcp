@@ -24,14 +24,14 @@ describe('structuredContent helpers', () => {
     // Measured 2026-07-25 against a live client: given a result carrying both a 371-char
     // content[0] and a 90-char {nextAction} structured block, only the structured block
     // reached the model. A bare {nextAction} therefore deleted status/guidance/applied/
-    // sheet_name/phase_ms on every successful bind — the agent never learned the name of
+    // sheetName/phaseMs on every successful bind — the agent never learned the name of
     // the sheet it had just created.
     const body = {
       status: 'bound',
       applied: true,
-      sheet_name: 'Sales by Region',
+      sheetName: 'Sales by Region',
       guidance: 'Applied "Sales by Region" to the live workbook.',
-      phase_ms: { bind: 114, inject: 30, apply: 513 },
+      phaseMs: { bind: 114, inject: 30, apply: 513 },
     };
     const result = jsonToolResult(withNextAction(body, doneNextAction(boundReceipt)), {
       isError: false,

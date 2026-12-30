@@ -21,7 +21,7 @@ const field = (over: Partial<SchemaField> = {}): SchemaField => ({
   datatype: 'string',
   datasource: 'World Indicators',
   isAggregated: false,
-  column_ref: '[World Indicators].[none:Business Tax Rate:nk]',
+  columnRef: '[World Indicators].[none:Business Tax Rate:nk]',
   ...over,
 });
 

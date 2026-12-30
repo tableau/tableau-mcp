@@ -15,6 +15,7 @@
 
 import Fuse from 'fuse.js';
 
+import { datasourceIdFromName } from '../metadata/field-resolver.js';
 import { calcForcedSlotIds } from './calc-derivation.js';
 import type { Derivation, RuntimeTemplateDescriptor, SlotKind } from './manifest-types.js';
 import { inferStringTemporal } from './stringTemporal.js';
@@ -46,7 +47,7 @@ interface SchemaField {
   datasource: string;
   table?: string; // metadata-record parent-name for federated grain disambiguation
   isAggregated: boolean;
-  column_ref: string; // straight from listAvailableFields, e.g. "[Superstore].[sum:Sales:qk]"
+  columnRef: string; // straight from listAvailableFields, e.g. "[Superstore].[sum:Sales:qk]"
 }
 
 interface SchemaSummary {
@@ -68,27 +69,27 @@ export interface LlmProposeInput {
    */
   recommended?: {
     measure: string;
-    top_n: number;
+    topN: number;
     reason: string;
-    context_measures: string[];
+    contextMeasures: string[];
     binding: {
       template: string;
-      bindings: Array<{ slot_id: string; field: string }>;
+      bindings: Array<{ slotId: string; field: string }>;
     };
   };
-  candidate_templates: Array<{
+  candidateTemplates: Array<{
     template: string;
     description: string;
-    intent_keywords: string[];
+    intentKeywords: string[];
     // Negative routing guidance (chart-selection anti-patterns) so the proposing
     // model can WEIGH the caution before committing to this template. Absent ⇒ no
     // encoded caution. Never a blocker — purely advisory context for the model.
-    avoid_when?: string[];
+    avoidWhen?: string[];
     // bindable only; `derivation` is the template's DEFAULT for the slot, exposed
     // so the model overrides in its output ONLY when the ask asks for something
     // different (see PROPOSAL_OUTPUT_SCHEMA's derivation instruction line).
     slots: Array<{
-      slot_id: string;
+      slotId: string;
       role: string[];
       kind: SlotKind;
       required: boolean;
@@ -98,7 +99,7 @@ export interface LlmProposeInput {
       // Present + true on a temporal slot that also accepts a date-like STRING field
       // (DATEPARSE'd to a continuous axis) — tells the proposer a 'YYYY-MM' string month
       // is a valid source for this temporal slot, not a kind mismatch.
-      temporal_from_string?: boolean;
+      temporalFromString?: boolean;
     }>;
   }>;
   fields: Array<{
@@ -106,8 +107,8 @@ export interface LlmProposeInput {
     role: 'dimension' | 'measure';
     type: string;
     datatype: string;
-    datasource?: string;
-    column_ref?: string;
+    datasourceId?: string;
+    columnRef?: string;
     table?: string;
     label?: string;
   }>;
@@ -117,7 +118,7 @@ export interface LlmProposeInput {
    * were withheld, and `note` tells the caller to re-query with a field-name hint
    * if the field it needs is not in `fields`. Absent ⇒ every schema field is here.
    */
-  more_available?: { count: number; note: string };
+  moreAvailable?: { count: number; note: string };
 }
 
 /** Default field cap for the propose prompt. See buildLlmInput opts. */
@@ -927,7 +928,7 @@ function resolveLatLonSymbolMap(
   rawAsk: string,
   maskedAsk: string,
   summary: SchemaSummary,
-): Array<{ slot_id: string; field: string }> | null {
+): Array<{ slotId: string; field: string }> | null {
   if (!askHasCoordinateOrPointIntent(rawAsk, maskedAsk)) return null;
 
   const lat = uniqueCoordinateField(summary.fields, LATITUDE_TOKENS);
@@ -973,11 +974,11 @@ function resolveLatLonSymbolMap(
   if (!lonSlot || !latSlot || detailSlots.length < detailDims.length) return null; // manifest shape changed → fail closed
 
   return [
-    { slot_id: lonSlot.slot_id, field: lon.name },
-    { slot_id: latSlot.slot_id, field: lat.name },
+    { slotId: lonSlot.slot_id, field: lon.name },
+    { slotId: latSlot.slot_id, field: lat.name },
     // Bind each dimension to detail1, detail2, … in order; extra (optional) detail slots
     // are left unbound and pruned by the optional-geo-LOD path.
-    ...detailDims.map((d, i) => ({ slot_id: detailSlots[i].slot_id, field: d.name })),
+    ...detailDims.map((d, i) => ({ slotId: detailSlots[i].slot_id, field: d.name })),
   ];
 }
 
@@ -1098,7 +1099,7 @@ function recommendedRankingDefault(
   proposedFields: readonly SchemaField[],
   candidate: TemplateManifest | undefined,
 ): LlmProposeInput['recommended'] {
-  // A top_n proposal always ranks the top end, so negative rankings (bottom/lowest)
+  // A topN proposal always ranks the top end, so negative rankings (bottom/lowest)
   // are deliberately excluded rather than silently reversing the user's direction.
   if (!/\b(?:top|highest|rank|ranked|ranking)\b/i.test(ask)) return undefined;
   if (
@@ -1156,14 +1157,14 @@ function recommendedRankingDefault(
 
   return {
     measure: measure.name,
-    top_n: 10,
+    topN: 10,
     reason: REVENUE_RECOMMENDATION_REASON,
-    context_measures: contextMeasures,
+    contextMeasures: contextMeasures,
     binding: {
       template: candidate.template,
       bindings: [
-        { slot_id: categorySlots[0].slot_id, field: dimensions[0].name },
-        { slot_id: measureSlots[0].slot_id, field: measure.name },
+        { slotId: categorySlots[0].slot_id, field: dimensions[0].name },
+        { slotId: measureSlots[0].slot_id, field: measure.name },
       ],
     },
   };
@@ -1899,7 +1900,9 @@ function proposeField(
     role: f.role,
     type: f.type,
     datatype: f.datatype,
-    ...(exposeIdentity ? { datasource: f.datasource, column_ref: f.column_ref } : {}),
+    ...(exposeIdentity
+      ? { datasourceId: datasourceIdFromName(f.datasource), columnRef: f.columnRef }
+      : {}),
     ...(grainLabel && f.table ? { table: f.table, label: grainLabel } : {}),
   };
 }
@@ -2292,11 +2295,11 @@ function roleGreedyBind(
   schemaDims: SchemaField[],
   temporalCompletion?: { maskedAsk: string; schemaFields: SchemaField[] } | null,
 ): {
-  bindings: Array<{ slot_id: string; field: string; derivation?: Derivation }>;
+  bindings: Array<{ slotId: string; field: string; derivation?: Derivation }>;
   provenance: string[];
 } | null {
   const used = new Set<SchemaField>();
-  const bindings: Array<{ slot_id: string; field: string; derivation?: Derivation }> = [];
+  const bindings: Array<{ slotId: string; field: string; derivation?: Derivation }> = [];
   // A REQUIRED calc forces its bindable input slots to bind even when the slot is
   // authored optional (H3) — otherwise the calc's formula ref would dangle and the
   // no-LLM path would needlessly escalate.
@@ -2524,8 +2527,8 @@ function roleGreedyBind(
     }
     if (!chosen && isOptionalCategoricalDetail(slot)) continue;
     if (!chosen) return null; // required slot unfilled / geo affinity ambiguous → fail closed
-    const binding: { slot_id: string; field: string; derivation?: Derivation } = {
-      slot_id: slot.slot_id,
+    const binding: { slotId: string; field: string; derivation?: Derivation } = {
+      slotId: slot.slot_id,
       field: chosen.name,
     };
     if (slot.kind === 'quantitative' && aggOverride) binding.derivation = aggOverride;
@@ -2723,18 +2726,18 @@ function isFacetSlot(s: TemplateManifest['slots'][number]): boolean {
  */
 function facetBinding(
   m: TemplateManifest,
-  bound: Array<{ slot_id: string; field: string; derivation?: Derivation }>,
+  bound: Array<{ slotId: string; field: string; derivation?: Derivation }>,
   matched: SchemaField[],
   maskedAsk: string,
-): { slot_id: string; field: string } | null {
+): { slotId: string; field: string } | null {
   if (!askImpliesFacet(maskedAsk)) return null;
-  const boundIds = new Set(bound.map((b) => b.slot_id));
+  const boundIds = new Set(bound.map((b) => b.slotId));
   const facetSlot = m.slots.find((s) => isFacetSlot(s) && !boundIds.has(s.slot_id));
   if (!facetSlot) return null;
   const boundFields = new Set(bound.map((b) => b.field));
   const spare = matched.find((f) => isCategorical(f) && !boundFields.has(f.name));
   if (!spare) return null;
-  return { slot_id: facetSlot.slot_id, field: spare.name };
+  return { slotId: facetSlot.slot_id, field: spare.name };
 }
 
 /**
@@ -2745,10 +2748,10 @@ function facetBinding(
  */
 function colorSeriesBinding(
   m: TemplateManifest,
-  bound: Array<{ slot_id: string; field: string; derivation?: Derivation }>,
+  bound: Array<{ slotId: string; field: string; derivation?: Derivation }>,
   candidates: SchemaField[],
-): { slot_id: string; field: string } | null {
-  const boundIds = new Set(bound.map((binding) => binding.slot_id));
+): { slotId: string; field: string } | null {
+  const boundIds = new Set(bound.map((binding) => binding.slotId));
   const colorSlot = m.slots.find(
     (slot) =>
       slot.role.includes('color') &&
@@ -2760,7 +2763,7 @@ function colorSeriesBinding(
   const boundFields = new Set(bound.map((binding) => binding.field));
   const spares = candidates.filter((field) => isCategorical(field) && !boundFields.has(field.name));
   if (spares.length !== 1) return null;
-  return { slot_id: colorSlot.slot_id, field: spares[0].name };
+  return { slotId: colorSlot.slot_id, field: spares[0].name };
 }
 
 type BasicLineSlots = {
@@ -2884,7 +2887,7 @@ function basicLineFieldSpans(
 }
 
 export type SymbolMapEncodingRole = 'size' | 'color' | 'tooltip';
-type ClassifiedBinding = { slot_id: string; field: string; derivation?: Derivation };
+type ClassifiedBinding = { slotId: string; field: string; derivation?: Derivation };
 
 /**
  * What the ask asked for, split by what the bind actually filled. The binder knows this
@@ -2896,7 +2899,7 @@ export type EncodingReport = {
   unfilled: SymbolMapEncodingRole[];
 };
 
-export type EncodingFieldCandidate = Pick<SchemaField, 'name' | 'caption' | 'column_ref'>;
+export type EncodingFieldCandidate = Pick<SchemaField, 'name' | 'caption' | 'columnRef'>;
 
 export type EncodingFieldResolution = {
   field: EncodingFieldCandidate | null;
@@ -2993,7 +2996,7 @@ export function resolveEncodingFieldInAsk(
   const project = (candidate: SchemaField): EncodingFieldCandidate => ({
     name: candidate.name,
     ...(candidate.caption ? { caption: candidate.caption } : {}),
-    column_ref: candidate.column_ref,
+    columnRef: candidate.columnRef,
   });
   return {
     field: field ? project(field) : null,
@@ -3105,7 +3108,7 @@ function sizeMeasureFromSymbolMapBindings(
   const sizeSlotIds = new Set(
     manifest.slots.filter((slot) => slot.role.includes('size')).map((slot) => slot.slot_id),
   );
-  const sizeBindings = bindings.filter((binding) => sizeSlotIds.has(binding.slot_id));
+  const sizeBindings = bindings.filter((binding) => sizeSlotIds.has(binding.slotId));
   if (sizeBindings.length !== 1) return null;
   const field = summary.fields.find((candidate) => candidate.name === sizeBindings[0].field);
   return field && isMeasure(field) ? field : null;
@@ -3148,12 +3151,12 @@ function symbolMapEncodingBindings(
 ): { bindings: ClassifiedBinding[]; encodings: EncodingReport } {
   const empty = { bindings: [], encodings: { filled: [], unfilled: [] } };
   if (!SYMBOL_MAP_TEMPLATES.has(manifest.template)) return empty;
-  const boundIds = new Set(bound.map((binding) => binding.slot_id));
+  const boundIds = new Set(bound.map((binding) => binding.slotId));
   const boundFieldNames = new Set(bound.map((binding) => binding.field));
   const detailFields = new Set(
     bound
       .filter((binding) =>
-        manifest.slots.find((slot) => slot.slot_id === binding.slot_id)?.role.includes('lod'),
+        manifest.slots.find((slot) => slot.slot_id === binding.slotId)?.role.includes('lod'),
       )
       .map((binding) => binding.field),
   );
@@ -3187,7 +3190,7 @@ function symbolMapEncodingBindings(
     const field = explicitField ?? naturalCue ?? naturalSize;
     if (!field) continue;
     additions.push({
-      slot_id: slot.slot_id,
+      slotId: slot.slot_id,
       field: field.name,
       ...(aggOverride && isMeasure(field) ? { derivation: aggOverride } : {}),
     });
@@ -3203,7 +3206,7 @@ function symbolMapEncodingBindings(
   const filled: SymbolMapEncodingRole[] = [];
   const unfilled: SymbolMapEncodingRole[] = [];
   for (const role of ['size', 'color', 'tooltip'] as const) {
-    if (all.some((binding) => rolesOf(binding.slot_id).includes(role))) {
+    if (all.some((binding) => rolesOf(binding.slotId).includes(role))) {
       filled.push(role);
     } else if (askRequestsSymbolMapEncoding(ask, role, summary)) {
       unfilled.push(role);
@@ -3254,7 +3257,7 @@ function resolveMeasureByDimensionBar(
   matched: SchemaField[],
   aggOverride: Derivation | null,
   schemaDims: SchemaField[],
-): Array<{ slot_id: string; field: string; derivation?: Derivation }> | null {
+): Array<{ slotId: string; field: string; derivation?: Derivation }> | null {
   if (manifest.template !== MEASURE_BY_DIMENSION_TEMPLATE || manifest.family !== 'magnitude') {
     return null;
   }
@@ -3297,7 +3300,7 @@ function resolveBareMeasureKpi(
   matched: SchemaField[],
   aggOverride: Derivation | null,
   schemaDims: SchemaField[],
-): Array<{ slot_id: string; field: string; derivation?: Derivation }> | null {
+): Array<{ slotId: string; field: string; derivation?: Derivation }> | null {
   if (manifest.template !== BARE_MEASURE_KPI_TEMPLATE || manifest.family !== 'kpi') return null;
   const residual = nameTokens(maskedAsk);
   if (
@@ -3325,7 +3328,7 @@ function resolveExplicitCorrelationBubble(
   matched: SchemaField[],
   summary: SchemaSummary,
   aggOverride: Derivation | null,
-): Array<{ slot_id: string; field: string }> | null {
+): Array<{ slotId: string; field: string }> | null {
   if (manifest.template !== CORRELATION_BUBBLE_TEMPLATE || aggOverride !== null) return null;
   if (phraseIndexInAsk(maskedAsk, 'bubble') < 0) return null;
 
@@ -3394,10 +3397,10 @@ function resolveExplicitCorrelationBubble(
   const lod = uniqueSlot('lod', 'categorical');
   if (!cols || !rows || !sizeSlot || !lod) return null;
   const bindings = [
-    { slot_id: cols.slot_id, field: x.field.name },
-    { slot_id: rows.slot_id, field: y.field.name },
-    { slot_id: sizeSlot.slot_id, field: size.field.name },
-    { slot_id: lod.slot_id, field: dimension.field.name },
+    { slotId: cols.slot_id, field: x.field.name },
+    { slotId: rows.slot_id, field: y.field.name },
+    { slotId: sizeSlot.slot_id, field: size.field.name },
+    { slotId: lod.slot_id, field: dimension.field.name },
   ];
   if (colorField) {
     const color = manifest.slots.find(
@@ -3409,7 +3412,7 @@ function resolveExplicitCorrelationBubble(
         slot.role.includes('color'),
     );
     if (!color) return null;
-    bindings.push({ slot_id: color.slot_id, field: colorField.name });
+    bindings.push({ slotId: color.slot_id, field: colorField.name });
   }
   return bindings;
 }
@@ -3439,7 +3442,7 @@ function resolveExplicitBoxPlot(
   matched: SchemaField[],
   summary: SchemaSummary,
   aggOverride: Derivation | null,
-): Array<{ slot_id: string; field: string; derivation?: Derivation }> | null {
+): Array<{ slotId: string; field: string; derivation?: Derivation }> | null {
   if (manifest.template !== BOX_PLOT_TEMPLATE) return null;
   const phrases = parseExplicitBoxRolePhrases(ask);
   if (!phrases) return null;
@@ -3463,12 +3466,12 @@ function resolveExplicitBoxPlot(
   if (!measureSlot || !categorySlot || !grainSlot) return null;
   return [
     {
-      slot_id: measureSlot.slot_id,
+      slotId: measureSlot.slot_id,
       field: measures[0].name,
       ...(aggOverride ? { derivation: aggOverride } : {}),
     },
-    { slot_id: categorySlot.slot_id, field: categories[0].name },
-    { slot_id: grainSlot.slot_id, field: grain.name },
+    { slotId: categorySlot.slot_id, field: categories[0].name },
+    { slotId: grainSlot.slot_id, field: grain.name },
   ];
 }
 
@@ -3478,7 +3481,7 @@ function resolveExplicitGantt(
   maskedAsk: string,
   matched: SchemaField[],
   summary: SchemaSummary,
-): Array<{ slot_id: string; field: string }> | null {
+): Array<{ slotId: string; field: string }> | null {
   if (manifest.template !== GANTT_TASK_TEMPLATE || phraseIndexInAsk(maskedAsk, 'gantt') < 0) {
     return null;
   }
@@ -3517,9 +3520,9 @@ function resolveExplicitGantt(
     (slot) => slot.bindable && slot.template_field === startSlot.template_field,
   );
   return [
-    { slot_id: taskSlot.slot_id, field: tasks[0].name },
-    ...startSlots.map((slot) => ({ slot_id: slot.slot_id, field: startFields[0].name })),
-    { slot_id: endSlot.slot_id, field: endFields[0].name },
+    { slotId: taskSlot.slot_id, field: tasks[0].name },
+    ...startSlots.map((slot) => ({ slotId: slot.slot_id, field: startFields[0].name })),
+    { slotId: endSlot.slot_id, field: endFields[0].name },
   ];
 }
 
@@ -3527,7 +3530,7 @@ function resolveSingleMeasureHistogram(
   manifest: TemplateManifest,
   maskedAsk: string,
   matched: SchemaField[],
-): Array<{ slot_id: string; field: string }> | null {
+): Array<{ slotId: string; field: string }> | null {
   if (manifest.template !== HISTOGRAM_TEMPLATE || phraseIndexInAsk(maskedAsk, 'histogram') < 0) {
     return null;
   }
@@ -3538,7 +3541,7 @@ function resolveSingleMeasureHistogram(
   if (slots.length !== 2 || new Set(slots.map((slot) => slot.template_field)).size !== 1) {
     return null;
   }
-  return slots.map((slot) => ({ slot_id: slot.slot_id, field: matched[0].name }));
+  return slots.map((slot) => ({ slotId: slot.slot_id, field: matched[0].name }));
 }
 
 function resolveOrderedWaterfall(
@@ -3546,7 +3549,7 @@ function resolveOrderedWaterfall(
   maskedAsk: string,
   matched: SchemaField[],
   summary: SchemaSummary,
-): Array<{ slot_id: string; field: string }> | null {
+): Array<{ slotId: string; field: string }> | null {
   if (
     manifest.template !== WATERFALL_TEMPLATE_NAME ||
     phraseIndexInAsk(maskedAsk, 'waterfall') < 0
@@ -3577,15 +3580,15 @@ function resolveOrderedWaterfall(
     return null;
   }
   return [
-    ...measureSlots.map((slot) => ({ slot_id: slot.slot_id, field: measures[0].name })),
-    { slot_id: categorySlots[0].slot_id, field: categories[0].name },
+    ...measureSlots.map((slot) => ({ slotId: slot.slot_id, field: measures[0].name })),
+    { slotId: categorySlots[0].slot_id, field: categories[0].name },
   ];
 }
 
 interface NoLlmClassification {
   template: string;
-  bindings: Array<{ slot_id: string; field: string; derivation?: Derivation }>;
-  top_n?: number;
+  bindings: Array<{ slotId: string; field: string; derivation?: Derivation }>;
+  topN?: number;
   filters?: Array<{ field: string; context?: boolean }>;
   /** Advisory provenance (e.g. a required geo slot auto-completed from the schema). Present only when non-empty. */
   notes?: string[];
@@ -3805,7 +3808,7 @@ export function provesCompleteSingleSheetRequest(
   if (
     manifest.template !== classification.template ||
     (classification.notes?.length ?? 0) > 0 ||
-    classification.top_n !== undefined ||
+    classification.topN !== undefined ||
     (classification.filters?.length ?? 0) > 0 ||
     classification.encodings === undefined ||
     classification.encodings.filled.length > 0 ||
@@ -3816,7 +3819,7 @@ export function provesCompleteSingleSheetRequest(
   if (!parsed || parsed.ask !== ask || parsed.template !== manifest.template) return false;
   const { shape, fields: resolved, grain, aggregation } = parsed;
   const groups = new Map<string, TemplateManifest['slots']>();
-  const bindings = new Map(classification.bindings.map((binding) => [binding.slot_id, binding]));
+  const bindings = new Map(classification.bindings.map((binding) => [binding.slotId, binding]));
   const required = manifest.slots.filter((slot) => slot.bindable && slot.required);
   if (bindings.size !== required.length || classification.bindings.length !== required.length)
     return false;
@@ -3861,7 +3864,7 @@ export function provesCompleteSingleSheetRequest(
 
 /**
  * A clear "top N" phrase; zero and non-integers deliberately do not match.
- * The current proposal contract carries only `top_n: integer` and the apply path
+ * The current proposal contract carries only `topN: integer` and the apply path
  * therefore defaults to the top end. A clear bottom-N request is recognized but
  * fails closed instead of being silently applied as the opposite ranking.
  */
@@ -4065,9 +4068,7 @@ function boundedAmbiguousFilterCandidateRefs(ask: string, summary: SchemaSummary
   const dimensions = summary.fields.filter((field) => field.role === 'dimension');
   const dimensionSummary: SchemaSummary = { datasource: summary.datasource, fields: dimensions };
   return [
-    ...new Set(
-      literalFieldMatchesInAsk(ask, dimensionSummary).map(({ field }) => field.column_ref),
-    ),
+    ...new Set(literalFieldMatchesInAsk(ask, dimensionSummary).map(({ field }) => field.columnRef)),
   ].slice(0, MAX_EXACT_FILTER_FIELDS);
 }
 
@@ -4110,7 +4111,7 @@ export function parseExactFilterIntent(ask: string, summary: SchemaSummary): Exa
       kind: 'ambiguous',
       candidateFieldRefs:
         fields && fields.length > 0
-          ? fields.map((field) => field.column_ref).slice(0, MAX_EXACT_FILTER_FIELDS)
+          ? fields.map((field) => field.columnRef).slice(0, MAX_EXACT_FILTER_FIELDS)
           : boundedAmbiguousFilterCandidateRefs(ask, summary),
     };
   }
@@ -4158,7 +4159,7 @@ function attachAskModifiers(
 
   return {
     ...classification,
-    ...(topN !== undefined ? { top_n: topN } : {}),
+    ...(topN !== undefined ? { topN } : {}),
     ...(filters.length > 0 ? { filters } : {}),
   };
 }
@@ -4485,13 +4486,13 @@ export function classifyNoLlm(
     if (lineSlots) {
       if (completeRequestParse?.shape !== 'pair') return null;
       const temporalBinding = bindings.find(
-        (binding) => binding.slot_id === lineSlots.temporal.slot_id,
+        (binding) => binding.slotId === lineSlots.temporal.slot_id,
       );
       const temporalField = temporalBinding
         ? summary.fields.find((field) => field.name === temporalBinding.field)
         : undefined;
       const measureBinding = bindings.find(
-        (binding) => binding.slot_id === lineSlots.measure.slot_id,
+        (binding) => binding.slotId === lineSlots.measure.slot_id,
       );
       if (
         !temporalBinding ||
@@ -4535,7 +4536,7 @@ export function classifyNoLlm(
 /**
  * Build the compact LLM input: keyword-ranked fast-path candidates
  * (Fuse fallback when no exact hit), each with its BINDABLE slots only, plus the
- * field schema. The model only picks a template + maps slot_id→field name.
+ * field schema. The model only picks a template + maps slotId→field name.
  */
 export function buildLlmInput(
   ask: string,
@@ -4608,7 +4609,7 @@ export function buildLlmInput(
   // FAIL-CLOSED cost guard: narrowFields runs one regex per field
   // (askNamesField) — the same unbounded hot loop classifyNoLlm caps. Over the cap, rank
   // only a bounded prefix so a pathological wide schema can't block the event loop for
-  // seconds; `withheld` below is computed against the TRUE total so more_available stays
+  // seconds; `withheld` below is computed against the TRUE total so moreAvailable stays
   // honest and the caller is told to re-query with a field-name hint.
   const rankPool =
     summary.fields.length > MAX_CLASSIFIABLE_FIELDS
@@ -4623,16 +4624,16 @@ export function buildLlmInput(
   const result: LlmProposeInput = {
     ask,
     ...(recommended ? { recommended } : {}),
-    candidate_templates: top.map(({ m }) => ({
+    candidateTemplates: top.map(({ m }) => ({
       template: m.template,
       description: m.description,
-      intent_keywords: m.intent_keywords,
+      intentKeywords: m.intent_keywords,
       // Surface the negative guidance so the proposing model sees the cautions.
-      ...(m.avoid_when && m.avoid_when.length > 0 ? { avoid_when: m.avoid_when } : {}),
+      ...(m.avoid_when && m.avoid_when.length > 0 ? { avoidWhen: m.avoid_when } : {}),
       slots: m.slots
         .filter((slot) => slot.bindable)
         .map((slot) => ({
-          slot_id: slot.slot_id,
+          slotId: slot.slot_id,
           role: slot.role,
           kind: slot.kind,
           required: slot.required,
@@ -4641,14 +4642,14 @@ export function buildLlmInput(
             ? { examples: slot.examples }
             : {}),
           derivation: slot.derivation, // template default; override only if the ask differs
-          ...(slot.temporal_from_string ? { temporal_from_string: true } : {}),
+          ...(slot.temporal_from_string ? { temporalFromString: true } : {}),
         })),
     })),
     fields: narrowed.map((f) => proposeField(f, exposeFieldIdentity, grainLabels.get(f))),
   };
 
   if (withheld > 0) {
-    result.more_available = {
+    result.moreAvailable = {
       count: withheld,
       note:
         `Narrowed to the top ${narrowed.length} of ${summary.fields.length} fields most ` +

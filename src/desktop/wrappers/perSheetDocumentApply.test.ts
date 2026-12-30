@@ -3,6 +3,7 @@ import { Err, Ok } from 'ts-results-es';
 import * as loggerModule from '../../logging/logger.js';
 import { makeExecutorMock } from '../externalApi/executor.mock.js';
 import * as validationRegistry from '../validation/registry.js';
+import * as applyFocusModule from './applyFocus.js';
 import { sourceSha256 } from './cacheFingerprint.js';
 import { type PerSheetKind, tryApplyViaPerSheetRoute } from './perSheetDocumentApply.js';
 
@@ -105,6 +106,34 @@ describe('tryApplyViaPerSheetRoute', () => {
       expect(postedXml).not.toContain('<workbook>');
     },
   );
+
+  it('focuses the applied sheet by the id the route resolved', async () => {
+    const fixture = FIXTURES[0];
+    const dispatchApplyFocus = vi
+      .spyOn(applyFocusModule, 'dispatchApplyFocus')
+      .mockResolvedValue(undefined);
+    const executor = makeExecutorMock({
+      listWorksheets: vi.fn().mockResolvedValue(Ok(fixture.listValue)),
+      applyWorksheetDocument: vi
+        .fn()
+        .mockResolvedValue(Ok({ command_id: 'cmd-apply', status: 'completed', submitted_at: '' })),
+    });
+
+    await tryApplyViaPerSheetRoute({
+      kind: fixture.kind,
+      sheetName: fixture.sheetName,
+      fragmentXml: fixture.fragmentXml,
+      focus: { navigate: 'artifact', sheetName: 'Stale name' },
+      executor,
+      signal: mockSignal,
+    });
+
+    expect(dispatchApplyFocus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        focus: { navigate: 'artifact', sheetId: fixture.id, sheetName: fixture.sheetName },
+      }),
+    );
+  });
 
   it('retains inline diagnostics for the exact worksheet addressed by the document POST', async () => {
     const fixture = FIXTURES[0];

@@ -11,7 +11,7 @@ const WORKBOOK = `<workbook><datasources>
 const plan = {
   templateName: 'magnitude-simple-bar',
   title: 'Sales by Category',
-  datasource: 'federated.actual',
+  datasourceId: 'federated.actual',
   fieldMapping: {
     field_base_1: '[federated.actual].[none:Category:nk]',
     field_base_2: '[federated.actual].[sum:Sales:qk]',

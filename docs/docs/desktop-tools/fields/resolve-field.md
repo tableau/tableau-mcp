@@ -8,20 +8,19 @@ sidebar_position: 6
 <span className="toolAvailability">Available September 2026 and later.</span>
 {/* /availability */}
 
-Disambiguates a field name to its exact column reference (`column_ref`) — the
+Disambiguates a field name to its exact column reference (`columnRef`) — the
 `Country`-vs-`Country1` class of problem where a human-readable name maps to more
 than one underlying column. It matches the name against the fields in a local
 `%product_name%` workbook snapshot; with `workbookFile` omitted it takes that
 snapshot itself, reading the workbook open in the running `%product_name%`
 instance. It reports one of four outcomes:
 
-- `exact` — the name resolves to a single column; the `column_ref` is returned
-- `rewritten` — the name resolves after a rewrite (for example, `sum of Profit`); the `column_ref` is returned
+- `exact` — the name resolves to a single column; the `columnRef` is returned
+- `rewritten` — the name resolves after a rewrite (for example, `sum of Profit`); the `columnRef` is returned
 - `ambiguous` — the name matches more than one column; the candidates are returned so the caller can choose
 - `not_found` — no column matches the name
 
-`rewritten`, `ambiguous` and `not_found` are reported with `isError: true` in the result body
-(the tool call itself still succeeds).
+The tool call succeeds for every outcome; read `status` to tell them apart.
 
 ## APIs called
 
@@ -54,7 +53,7 @@ snapshot yields no match.
 
 ### `query`
 The field name to resolve — the human-readable name the caller wants mapped to a
-`column_ref`. String.
+`columnRef`. String.
 
 #### Example
 
@@ -95,15 +94,15 @@ guidance rather than a second read.
 
 <hr />
 
-### `datasource`
-Restricts resolution to a single datasource by name, so a name that appears in
-more than one datasource resolves within only the named one. String. When omitted,
+### `datasourceId`
+Restricts resolution to a single datasource by id, so a name that appears in
+more than one datasource resolves within only that one. String. When omitted,
 all datasources in the workbook are searched.
 
 #### Example
 
 ```json
-{ "datasource": "Sample - Superstore" }
+{ "datasourceId": "federated.0abc123" }
 ```
 
 <hr />
@@ -136,8 +135,7 @@ for proof the field is absent.
 
 Every result carries a `status` (`resolved`, `ambiguous`, `not_found`, or
 `stale_not_found`) and the `workbookFile` the match was made against — the path
-you passed, or the one the tool minted when you omitted it. `isError` is a legacy
-mirror of `status`: it is `true` for anything other than `resolved`.
+you passed, or the one the tool minted when you omitted it.
 
 ### Exact match (`kind: "exact"`)
 
@@ -146,12 +144,11 @@ mirror of `status`: it is `true` for anything other than `resolved`.
   "resolution": {
     "kind": "exact",
     "query": "Profit",
-    "column_ref": "[Sample - Superstore].[sum:Profit:qk]",
-    "datasource": "Sample - Superstore"
+    "columnRef": "[Sample - Superstore].[sum:Profit:qk]",
+    "datasourceId": "Sample%20-%20Superstore"
   },
   "status": "resolved",
-  "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml",
-  "isError": false
+  "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml"
 }
 ```
 
@@ -164,25 +161,24 @@ mirror of `status`: it is `true` for anything other than `resolved`.
     "query": "Profit",
     "candidates": [
       {
-        "column_ref": "[DS1].[sum:Profit:qk]",
-        "datasource": "DS1",
-        "column_name": "[Profit]",
+        "columnRef": "[DS1].[sum:Profit:qk]",
+        "datasourceId": "DS1",
+        "columnName": "[Profit]",
         "role": "measure",
-        "is_aggregated": false
+        "isAggregated": false
       },
       {
-        "column_ref": "[DS2].[sum:Profit:qk]",
-        "datasource": "DS2",
-        "column_name": "[Profit]",
+        "columnRef": "[DS2].[sum:Profit:qk]",
+        "datasourceId": "DS2",
+        "columnName": "[Profit]",
         "role": "measure",
-        "is_aggregated": false
+        "isAggregated": false
       }
     ],
-    "reason": "\"Profit\" matches 2 fields. Disambiguate with options.datasource or by picking a column_ref."
+    "reason": "\"Profit\" matches 2 fields. Disambiguate by passing the datasource id or picking a columnRef."
   },
   "status": "ambiguous",
-  "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml",
-  "isError": true
+  "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml"
 }
 ```
 
@@ -201,7 +197,6 @@ plainly:
   },
   "status": "not_found",
   "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml",
-  "isError": true,
   "note": "Refreshed the workbook live from Tableau and \"NonExistent\" still does not resolve. The field genuinely does not exist in the CURRENT workbook — stop re-reading stale caches. Call list-available-fields (with session) to see the fields that DO exist, or ask-user to clarify."
 }
 ```
@@ -221,7 +216,6 @@ reported as possibly stale rather than as an error:
   },
   "status": "stale_not_found",
   "workbookFile": "/Users/me/.tableau-mcp/cache/workbook-abc123.xml",
-  "isError": true,
   "stale": true,
   "note": "Attempted a live refresh from Tableau to rule out a stale cache, but it failed."
 }

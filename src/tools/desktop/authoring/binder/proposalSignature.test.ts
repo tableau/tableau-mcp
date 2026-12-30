@@ -4,12 +4,12 @@ const baseProposal = {
   template: 'ranking-ordered-bar',
   title: 'Sales by Region',
   bindings: [
-    { slot_id: 'measure', field: 'Sales', derivation: 'sum' },
-    { slot_id: 'dimension', field: 'Region' },
+    { slotId: 'measure', field: 'Sales', derivation: 'sum' },
+    { slotId: 'dimension', field: 'Region' },
   ],
   confidence: 0.62,
   sort: { by: 'Sales', direction: 'desc' },
-  top_n: 10,
+  topN: 10,
 };
 
 describe('proposalSignature', () => {
@@ -36,8 +36,8 @@ describe('proposalSignature', () => {
       proposalSignature({
         ...baseProposal,
         bindings: [
-          { slot_id: 'measure', field: 'Sales', derivation: 'sum' },
-          { slot_id: 'color', field: 'Region' },
+          { slotId: 'measure', field: 'Sales', derivation: 'sum' },
+          { slotId: 'color', field: 'Region' },
         ],
       }),
     ).not.toBe(proposalSignature(baseProposal));
@@ -48,8 +48,8 @@ describe('proposalSignature', () => {
       proposalSignature({
         ...baseProposal,
         bindings: [
-          { slot_id: 'measure', field: 'Profit', derivation: 'sum' },
-          { slot_id: 'dimension', field: 'Region' },
+          { slotId: 'measure', field: 'Profit', derivation: 'sum' },
+          { slotId: 'dimension', field: 'Region' },
         ],
       }),
     ).not.toBe(proposalSignature(baseProposal));
@@ -64,14 +64,14 @@ describe('proposalSignature', () => {
     ).not.toBe(proposalSignature(baseProposal));
   });
 
-  it('changes when top_n changes', () => {
-    expect(proposalSignature({ ...baseProposal, top_n: 5 })).not.toBe(
+  it('changes when topN changes', () => {
+    expect(proposalSignature({ ...baseProposal, topN: 5 })).not.toBe(
       proposalSignature(baseProposal),
     );
   });
 
-  it('changes when histogram bin_size changes', () => {
-    expect(proposalSignature({ ...baseProposal, bin_size: 250 })).not.toBe(
+  it('changes when histogram binSize changes', () => {
+    expect(proposalSignature({ ...baseProposal, binSize: 250 })).not.toBe(
       proposalSignature(baseProposal),
     );
   });
@@ -89,14 +89,14 @@ describe('proposalSignature', () => {
   });
 
   it('changes when only a template parameter value changes, and ignores parameter key order', () => {
-    const a = { ...baseProposal, template_parameters: { DATE_MIN: '2020', DATE_MAX: '2021' } };
+    const a = { ...baseProposal, templateParameters: { DATE_MIN: '2020', DATE_MAX: '2021' } };
     expect(
-      proposalSignature({ ...a, template_parameters: { DATE_MIN: '2019', DATE_MAX: '2021' } }),
+      proposalSignature({ ...a, templateParameters: { DATE_MIN: '2019', DATE_MAX: '2021' } }),
     ).not.toBe(proposalSignature(a));
     expect(
-      proposalSignature({ ...a, template_parameters: { DATE_MAX: '2021', DATE_MIN: '2020' } }),
+      proposalSignature({ ...a, templateParameters: { DATE_MAX: '2021', DATE_MIN: '2020' } }),
     ).toBe(proposalSignature(a));
-    expect(proposalSignature({ ...baseProposal, template_parameters: {} })).toBe(
+    expect(proposalSignature({ ...baseProposal, templateParameters: {} })).toBe(
       proposalSignature(baseProposal),
     );
   });
@@ -125,7 +125,7 @@ describe('proposalSignature', () => {
   it('ignores the idempotency key but still counts other template parameters', () => {
     const withKey = (key: string): Parameters<typeof proposalSignature>[0] => ({
       ...baseProposal,
-      template_parameters: { DATE_MIN: '2020', [IDEMPOTENCY_TEMPLATE_PARAMETER]: key },
+      templateParameters: { DATE_MIN: '2020', [IDEMPOTENCY_TEMPLATE_PARAMETER]: key },
     });
 
     expect(proposalSignature(withKey('run-1'))).toBe(proposalSignature(withKey('run-2')));

@@ -20,6 +20,8 @@ import {
 import { findAllWorksheets, parseXML } from '../../../../desktop/metadata/parser.js';
 import {
   extractSheetXml,
+  listWorksheetRefs,
+  resolveWorksheetRef,
   upsertWorksheetAndWindowIntoWorkbook,
 } from '../../../../desktop/metadata/sheets.js';
 import {
@@ -92,22 +94,22 @@ const paramsSchema = {
   session: sessionParam({ max: 64 }),
   artifactIds: z.array(z.string().trim().min(1).max(255)).max(7).optional(),
   dashboardName: z.string().trim().min(1).max(255),
-  existingWorksheetNames: z
+  existingWorksheetIds: z
     .array(z.string().trim().min(1).max(255))
     .max(7)
     .optional()
-    .describe('Live non-KPI chart worksheet names in dashboard order.'),
+    .describe('Live non-KPI chart worksheet ids in dashboard order.'),
   title: z.string().trim().min(1).max(255).optional(),
   layoutType: z
     .enum(['auto-grid', 'rows', 'columns', 'executive-summary'])
     .optional()
     .describe('Dashboard layout; executive-summary uses KPI and chart roles.'),
   gridColumns: z.number().int().min(1).max(6).optional(),
-  kpiWorksheetNames: z
+  kpiWorksheetIds: z
     .array(z.string().trim().min(1).max(255))
     .max(5)
     .optional()
-    .describe('Live KPI worksheet names in display order from left to right.'),
+    .describe('KPI worksheet or artifact ids in display order from left to right.'),
   replaceExisting: z.boolean().optional(),
 };
 
@@ -120,7 +122,8 @@ type StepReceipt =
       artifactId: string;
       state: 'applied';
       retrySafe: false;
-      title: string;
+      worksheetName: string;
+      worksheetId?: string;
       verification: ReadbackVerificationResult;
     }
   | {
@@ -130,16 +133,18 @@ type StepReceipt =
       state: 'failed' | 'unknown';
       retrySafe: boolean;
       error?: string;
-      title?: string;
+      worksheetName?: string;
       verification?: ReadbackVerificationResult;
     }
   | {
       index: number;
       operation: 'dashboard';
       dashboardName: string;
+      dashboardId?: string;
       state: 'applied';
       retrySafe: false;
-      worksheets: string[];
+      worksheetNames: string[];
+      worksheetIds?: string[];
       replaced: boolean;
       verification: { status: 'passed'; issues: [] };
       warnings?: string[];
@@ -198,6 +203,8 @@ type Removal = {
 
 const MAX_DYNAMIC_TEXT_LENGTH = 384;
 const MAX_BATCH_WORKSHEETS = 7;
+const BATCH_WORKSHEET_COUNT_ERROR =
+  'A dashboard batch requires 1-7 combined worksheets, including KPI roles.';
 
 export const getRunDashboardBatchTool = (
   server: DesktopMcpServer,
@@ -221,17 +228,17 @@ export const getRunDashboardBatchTool = (
         session,
         artifactIds,
         dashboardName,
-        existingWorksheetNames,
+        existingWorksheetIds,
         title: dashboardTitle,
         layoutType,
         gridColumns,
-        kpiWorksheetNames: requestedKpiWorksheetNames,
+        kpiWorksheetIds: requestedKpiWorksheetIds,
         replaceExisting = false,
       },
       extra,
     ): Promise<CallToolResult> => {
-      const kpiWorksheetNames = requestedKpiWorksheetNames?.length
-        ? requestedKpiWorksheetNames
+      const kpiWorksheetIds = requestedKpiWorksheetIds?.length
+        ? requestedKpiWorksheetIds
         : undefined;
       const startedAt = performance.now();
       const sessionId = resolveEpisodeKey(
@@ -246,16 +253,16 @@ export const getRunDashboardBatchTool = (
           session,
           artifactIds,
           dashboardName,
-          existingWorksheetNames,
+          existingWorksheetIds,
           title: dashboardTitle,
           layoutType,
           gridColumns,
-          kpiWorksheetNames,
+          kpiWorksheetIds,
           replaceExisting,
         },
         callback: async (): Promise<Result<RunDashboardBatchResult, McpToolError>> => {
           const orderedArtifactIds = artifactIds ?? [];
-          const requestedExistingNames = existingWorksheetNames ?? [];
+          const requestedExistingIds = existingWorksheetIds ?? [];
           const sessionResult = resolveSession(session);
           if (sessionResult.isErr()) return sessionResult.error.toErr();
           const resolvedSession = sessionResult.value;
@@ -326,6 +333,41 @@ export const getRunDashboardBatchTool = (
               reservations.push(reservation);
             }
 
+            const explicitCount = requestedExistingIds.length + reservations.length;
+            if (
+              explicitCount > MAX_BATCH_WORKSHEETS ||
+              explicitCount + (kpiWorksheetIds?.length ?? 0) < 1
+            ) {
+              return preflightInputFailure(
+                steps,
+                orderedArtifactIds,
+                dashboardName,
+                BATCH_WORKSHEET_COUNT_ERROR,
+              );
+            }
+
+            const workbookResult = await executor.getWorkbookDocument(extra.signal);
+            if (workbookResult.isErr()) {
+              const fatal = getSessionFatalError(workbookResult.error);
+              if (fatal) return fatal.toErr();
+              return preflightInputFailure(
+                steps,
+                orderedArtifactIds,
+                dashboardName,
+                new DesktopCommandExecutionError(workbookResult.error).getErrorText(),
+                'workbookRead',
+              );
+            }
+            const workbookXml = workbookResult.value.xml;
+            const liveInstanceId = workbookResult.value.instanceId;
+            const worksheetNameForRef = (ref: string): string =>
+              resolveWorksheetRef(workbookXml, ref)?.name ?? ref;
+            const requestedExistingNames = requestedExistingIds.map(worksheetNameForRef);
+            const kpiWorksheetNames = kpiWorksheetIds?.map(
+              (ref) =>
+                reservations.find((reservation) => reservation.artifact.id === ref)?.artifact
+                  .title ?? worksheetNameForRef(ref),
+            );
             const explicitlyPlannedNames = [
               ...requestedExistingNames,
               ...reservations.map((reservation) => reservation.artifact.title),
@@ -349,24 +391,9 @@ export const getRunDashboardBatchTool = (
                 steps,
                 orderedArtifactIds,
                 dashboardName,
-                'A dashboard batch requires 1-7 combined worksheets, including KPI roles.',
+                BATCH_WORKSHEET_COUNT_ERROR,
               );
             }
-
-            const workbookResult = await executor.getWorkbookDocument(extra.signal);
-            if (workbookResult.isErr()) {
-              const fatal = getSessionFatalError(workbookResult.error);
-              if (fatal) return fatal.toErr();
-              return preflightInputFailure(
-                steps,
-                orderedArtifactIds,
-                dashboardName,
-                new DesktopCommandExecutionError(workbookResult.error).getErrorText(),
-                'workbookRead',
-              );
-            }
-            const workbookXml = workbookResult.value.xml;
-            const liveInstanceId = workbookResult.value.instanceId;
             const existingDashboardName = listWorkbookDashboards(workbookXml).find((name) =>
               xmlNamesEqual(name, dashboardName),
             );
@@ -465,16 +492,16 @@ export const getRunDashboardBatchTool = (
               workbookXml,
               requestedExistingNames,
             );
-            const missingExistingNames = requestedExistingNames.filter(
+            const missingExistingIds = requestedExistingIds.filter(
               (_, index) => !resolvedExistingNames[index],
             );
-            if (missingExistingNames.length > 0) {
+            if (missingExistingIds.length > 0) {
               return preflightInputFailure(
                 steps,
                 orderedArtifactIds,
                 dashboardName,
-                `Missing live worksheet name(s): ${missingExistingNames
-                  .map((name) => `"${name}"`)
+                `Missing live worksheet id(s): ${missingExistingIds
+                  .map((id) => `"${id}"`)
                   .join(', ')}.`,
                 'existingWorksheet',
               );
@@ -499,11 +526,11 @@ export const getRunDashboardBatchTool = (
                 steps,
                 orderedArtifactIds,
                 dashboardName,
-                `Missing live KPI worksheet name(s): ${missingKpiNames
+                `Missing live KPI worksheet(s): ${missingKpiNames
                   .map((name) => `"${name}"`)
                   .join(
                     ', ',
-                  )}. Create or render each KPI worksheet, or correct kpiWorksheetNames; then retry with the same executive-summary layout.`,
+                  )}. Create or render each KPI worksheet, or correct kpiWorksheetIds; then retry with the same executive-summary layout.`,
                 'kpiWorksheet',
               );
             }
@@ -875,8 +902,12 @@ export const getRunDashboardBatchTool = (
               ),
             ];
 
+            const dashboardId = listDashboardRefs(polled.value).find((ref) =>
+              xmlNamesEqual(ref.name, dashboardName),
+            )?.id;
             await hideStartPage({ executor, signal: extra.signal });
             const activation = await activateSheetWithValidatedGoto({
+              sheetId: dashboardId,
               sheetName: dashboardName,
               executor,
               signal: extra.signal,
@@ -885,27 +916,39 @@ export const getRunDashboardBatchTool = (
               const fatal = getSessionFatalError(activation.error);
               if (fatal) return fatal.toErr();
             }
+            const liveWorksheetRefs = listWorksheetRefs(polled.value);
+            const liveWorksheetId = (name: string): string | undefined =>
+              liveWorksheetRefs.find((ref) => xmlNamesEqual(ref.name, name))?.id;
+            const worksheetIds = worksheetNames.map(liveWorksheetId);
             const successSteps: StepReceipt[] = verification.worksheets.map(
               (
                 { artifactId, title: worksheetTitle, verification: worksheetVerification },
                 index,
-              ) => ({
-                index,
-                operation: 'worksheet',
-                artifactId,
-                state: 'applied',
-                retrySafe: false,
-                title: worksheetTitle,
-                verification: worksheetVerification,
-              }),
+              ) => {
+                const worksheetId = liveWorksheetId(worksheetTitle);
+                return {
+                  index,
+                  operation: 'worksheet',
+                  artifactId,
+                  state: 'applied',
+                  retrySafe: false,
+                  worksheetName: worksheetTitle,
+                  ...(worksheetId ? { worksheetId } : {}),
+                  verification: worksheetVerification,
+                };
+              },
             );
             successSteps.push({
               index: orderedArtifactIds.length,
               operation: 'dashboard',
               dashboardName,
+              ...(dashboardId ? { dashboardId } : {}),
               state: 'applied',
               retrySafe: false,
-              worksheets: worksheetNames,
+              worksheetNames,
+              ...(worksheetIds.every((id) => id !== undefined)
+                ? { worksheetIds: worksheetIds as string[] }
+                : {}),
               replaced,
               verification: { status: 'passed', issues: [] },
               ...(warnings.length > 0 ? { warnings } : {}),
@@ -935,7 +978,7 @@ export const getRunDashboardBatchTool = (
         session_id: sessionId,
         episode_id: currentEpisodeId(sessionId),
         artifact_count: artifactIds?.length ?? 0,
-        existing_worksheet_count: existingWorksheetNames?.length ?? 0,
+        existing_worksheet_count: existingWorksheetIds?.length ?? 0,
         duration_ms: performance.now() - startedAt,
         outcome: batchApplyOutcome(result, executionStarted),
       });
@@ -1069,7 +1112,7 @@ function unknownBatch({
       artifactId,
       state: 'unknown',
       retrySafe: false,
-      title: reservations[index]?.artifact.title,
+      worksheetName: reservations[index]?.artifact.title,
       ...(item ? { verification: boundedVerification(item.verification) } : {}),
     };
   });

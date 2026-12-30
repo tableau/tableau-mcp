@@ -1,6 +1,10 @@
 import { Ok, Result } from 'ts-results-es';
 
 import { DatasourceItem } from '../../../../desktop/externalApi/types.js';
+import {
+  datasourceIdFromName,
+  decodeDatasourceId,
+} from '../../../../desktop/metadata/field-resolver.js';
 import { listAvailableFields } from '../../../../desktop/metadata/index.js';
 import { ArgsValidationError, McpToolError } from '../../../../errors/mcpToolError.js';
 
@@ -18,7 +22,7 @@ type BreakdownDimensionCandidate = [
 ];
 
 interface DatasourceFieldCandidateGroup {
-  datasource: string;
+  datasourceId: string;
   name?: string;
   luid?: string;
   /** Candidate local name to authoritative Tableau logical-table object id. */
@@ -54,7 +58,7 @@ export function projectListAvailableFieldsSlim(
     let group = groups.get(field.datasource);
     if (!group) {
       group = {
-        datasource: field.datasource,
+        datasourceId: datasourceIdFromName(field.datasource),
         fieldTables: {},
         measures: [],
         timeDimensions: [],
@@ -112,17 +116,16 @@ export function filterListAvailableFieldsSlimByLuid({
   const matchedWithoutLuid = new Set<string>();
 
   for (const group of result.datasources) {
+    const datasourceName = decodeDatasourceId(group.datasourceId);
     // Workbook fields carry the datasource's internal name, which the API exposes as `id`
     // for modern federated datasources. Friendly name/caption matching is the legacy fallback.
-    const idMatches = workbookDatasources.filter(
-      (datasource) => datasource.id === group.datasource,
-    );
+    const idMatches = workbookDatasources.filter((datasource) => datasource.id === datasourceName);
     const matchingDatasources =
       idMatches.length > 0
         ? idMatches
         : workbookDatasources.filter(
             (datasource) =>
-              datasource.name === group.datasource || datasource.caption === group.datasource,
+              datasource.name === datasourceName || datasource.caption === datasourceName,
           );
     if (matchingDatasources.length > 0) matchedWorkbookIdentity = true;
     const luidBackedMatches = matchingDatasources.filter(
@@ -131,7 +134,7 @@ export function filterListAvailableFieldsSlimByLuid({
     );
 
     if (luidBackedMatches.length === 0) {
-      if (matchingDatasources.length > 0) matchedWithoutLuid.add(group.datasource);
+      if (matchingDatasources.length > 0) matchedWithoutLuid.add(datasourceName);
       continue;
     }
     if (
@@ -146,12 +149,12 @@ export function filterListAvailableFieldsSlimByLuid({
         typeof datasource.luid === 'string' ? datasource.luid : '<no LUID>',
       );
       return new ArgsValidationError(
-        `Datasource "${group.datasource}" matched multiple workbook datasources: ${identities.join(', ')}.`,
+        `Datasource "${datasourceName}" matched multiple workbook datasources: ${identities.join(', ')}.`,
       ).toErr();
     }
 
     const luid = luidBackedMatches[0].luid;
-    const name = luidBackedMatches[0].caption ?? luidBackedMatches[0].name ?? group.datasource;
+    const name = luidBackedMatches[0].caption ?? luidBackedMatches[0].name ?? datasourceName;
     datasources.push({ ...group, name, luid });
   }
 
@@ -161,7 +164,9 @@ export function filterListAvailableFieldsSlimByLuid({
     workbookDatasources.length > 0 &&
     !matchedWorkbookIdentity
   ) {
-    const fieldIdentities = result.datasources.map(({ datasource }) => datasource);
+    const fieldIdentities = result.datasources.map(({ datasourceId }) =>
+      decodeDatasourceId(datasourceId),
+    );
     const workbookIdentities = workbookDatasources.flatMap(({ id, name, caption }) =>
       [id, name, caption].filter((identity): identity is string => Boolean(identity)),
     );

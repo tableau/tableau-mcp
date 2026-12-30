@@ -45,7 +45,7 @@ describe('datasource logical table tools', () => {
     it('resolves the datasource name and lists its tables', async () => {
       const harness = await startHarness(getListDatasourceLogicalTablesTool);
       try {
-        const result = await harness.callTool({ datasourceName: 'Sample - Superstore' });
+        const result = await harness.callTool({ datasourceId: 'Sample - Superstore' });
 
         expect(result.isError).toBe(false);
         expect(parseResult(result)).toEqual({
@@ -66,7 +66,7 @@ describe('datasource logical table tools', () => {
     it('returns an error for an unknown datasource', async () => {
       const harness = await startHarness(getListDatasourceLogicalTablesTool);
       try {
-        const result = await harness.callTool({ datasourceName: 'Missing' });
+        const result = await harness.callTool({ datasourceId: 'Missing' });
 
         expect(result.isError).toBe(true);
         expect(requestPaths(harness.server)).toEqual(['/v0/workbook/datasources']);
@@ -81,8 +81,8 @@ describe('datasource logical table tools', () => {
       const harness = await startHarness(getDatasourceUnderlyingDataTool);
       try {
         const result = await harness.callTool({
-          datasourceName: 'Sample - Superstore',
-          logicalTable: 'Orders',
+          datasourceId: 'Sample - Superstore',
+          logicalTableId: 'Orders',
         });
 
         expect(result.isError).toBe(false);
@@ -110,8 +110,8 @@ describe('datasource logical table tools', () => {
       const harness = await startHarness(getDatasourceUnderlyingDataTool);
       try {
         await harness.callTool({
-          datasourceName: 'wb-ds-superstore',
-          logicalTable: 'lt-returns',
+          datasourceId: 'wb-ds-superstore',
+          logicalTableId: 'lt-returns',
           maxRows: 5000,
           columns: [column],
         });
@@ -133,8 +133,8 @@ describe('datasource logical table tools', () => {
       const harness = await startHarness(getDatasourceUnderlyingDataTool);
       try {
         const result = await harness.callTool({
-          datasourceName: 'Sample - Superstore',
-          logicalTable: 'Missing',
+          datasourceId: 'Sample - Superstore',
+          logicalTableId: 'Missing',
         });
 
         expect(result.isError).toBe(true);

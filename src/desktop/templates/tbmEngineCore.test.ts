@@ -91,7 +91,7 @@ describe('clean TBM engine', () => {
         role: 'measure',
         type: 'quantitative',
         datatype: 'integer',
-        column_ref: '[target.ds].[sum:Accounts:qk]',
+        columnRef: '[target.ds].[sum:Accounts:qk]',
       },
       {
         datasource: 'target.ds',
@@ -99,7 +99,7 @@ describe('clean TBM engine', () => {
         role: 'measure',
         type: 'quantitative',
         datatype: 'real',
-        column_ref: '[target.ds].[sum:Revenue:qk]',
+        columnRef: '[target.ds].[sum:Revenue:qk]',
       },
     ]);
 
@@ -154,7 +154,7 @@ describe('clean TBM engine', () => {
         role: 'dimension',
         type: 'nominal',
         datatype: 'string',
-        column_ref: '[target.ds].[none:Segment:nk]',
+        columnRef: '[target.ds].[none:Segment:nk]',
       },
       {
         datasource: 'target.ds',
@@ -162,7 +162,7 @@ describe('clean TBM engine', () => {
         role: 'dimension',
         type: 'nominal',
         datatype: 'string',
-        column_ref: '[target.ds].[none:Customer ID:nk]',
+        columnRef: '[target.ds].[none:Customer ID:nk]',
       },
     ]);
     const input = Object.fromEntries(

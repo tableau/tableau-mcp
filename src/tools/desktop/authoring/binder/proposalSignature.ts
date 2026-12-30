@@ -1,7 +1,7 @@
 export const IDEMPOTENCY_TEMPLATE_PARAMETER = '__TABLEAU_AGENT_IDEMPOTENCY_KEY__';
 
 export interface ProposalSignatureBinding {
-  slot_id: string;
+  slotId: string;
   field: string;
   derivation?: string;
 }
@@ -19,10 +19,10 @@ export interface ProposalSignatureInput {
     by: string;
     direction: string;
   };
-  top_n?: number;
-  bin_size?: number;
+  topN?: number;
+  binSize?: number;
   filters?: ProposalSignatureFilter[];
-  template_parameters?: Record<string, string>;
+  templateParameters?: Record<string, string>;
 }
 
 function compareText(a: string | undefined, b: string | undefined): number {
@@ -32,12 +32,12 @@ function compareText(a: string | undefined, b: string | undefined): number {
 export function proposalSignature(proposal: ProposalSignatureInput): string {
   const bindings = proposal.bindings
     .map((binding) => ({
-      slot_id: binding.slot_id,
+      slotId: binding.slotId,
       field: binding.field,
       ...(binding.derivation !== undefined ? { derivation: binding.derivation } : {}),
     }))
     .sort((a, b) => {
-      const slot = compareText(a.slot_id, b.slot_id);
+      const slot = compareText(a.slotId, b.slotId);
       if (slot !== 0) return slot;
       const field = compareText(a.field, b.field);
       if (field !== 0) return field;
@@ -52,7 +52,7 @@ export function proposalSignature(proposal: ProposalSignatureInput): string {
     }))
     .sort((a, b) => compareText(a.field, b.field));
 
-  const templateParameters = Object.entries(proposal.template_parameters ?? {})
+  const templateParameters = Object.entries(proposal.templateParameters ?? {})
     .filter(([key]) => key !== IDEMPOTENCY_TEMPLATE_PARAMETER)
     .sort(([a], [b]) => compareText(a, b));
 
@@ -62,9 +62,9 @@ export function proposalSignature(proposal: ProposalSignatureInput): string {
     ...(proposal.sort !== undefined
       ? { sort: { by: proposal.sort.by, direction: proposal.sort.direction } }
       : {}),
-    ...(proposal.top_n !== undefined ? { top_n: proposal.top_n } : {}),
-    ...(proposal.bin_size !== undefined ? { bin_size: proposal.bin_size } : {}),
+    ...(proposal.topN !== undefined ? { topN: proposal.topN } : {}),
+    ...(proposal.binSize !== undefined ? { binSize: proposal.binSize } : {}),
     ...(filters !== undefined && filters.length > 0 ? { filters } : {}),
-    ...(templateParameters.length > 0 ? { template_parameters: templateParameters } : {}),
+    ...(templateParameters.length > 0 ? { templateParameters } : {}),
   });
 }

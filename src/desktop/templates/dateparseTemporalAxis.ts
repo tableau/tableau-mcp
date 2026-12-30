@@ -20,7 +20,7 @@
  *   2. Declares the bound string SOURCE column (`[month]`) so the formula resolves.
  * The existing `[tmn:Order Date:qk]` CI and every shelf/format reference stay
  * byte-unchanged — they now truncate a real (parsed) date. The binder MUST skip the
- * temporal slot's field_mapping entry so the core rewrite leaves `[Order Date]` alone.
+ * temporal slot's fieldMapping entry so the core rewrite leaves `[Order Date]` alone.
  *
  * INVARIANTS
  *   - No dateparse axis requested (null spec) → identity: byte-for-byte unchanged.

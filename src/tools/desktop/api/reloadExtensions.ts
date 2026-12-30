@@ -1,19 +1,18 @@
 import { CallToolResult } from '@modelcontextprotocol/server';
 import { Ok } from 'ts-results-es';
-import { z } from 'zod';
 
 import { resolveSession } from '../../../desktop/session/sessionResolution.js';
 import { DesktopCommandExecutionError } from '../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError } from '../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../server.desktop.js';
-import { sessionParam } from '../params.js';
+import { objectIdParam, sessionParam } from '../params.js';
 import { DesktopTool } from '../tool.js';
 import { commandOk, commandSuccessResult } from './desktopCommandResult.js';
 import { resolveSheetRef } from './resolveSheetRef.js';
 
 const paramsSchema = {
   session: sessionParam(),
-  sheet: z.string().describe('Worksheet or dashboard name/id whose extensions to reload.'),
+  sheetId: objectIdParam('sheet'),
 };
 const title = 'Reload Extensions';
 
@@ -33,10 +32,10 @@ export const getReloadExtensionsTool = (
       openWorldHint: true,
     },
     paramsSchema,
-    callback: async ({ session, sheet }, extra): Promise<CallToolResult> => {
+    callback: async ({ session, sheetId }, extra): Promise<CallToolResult> => {
       return await reloadExtensionsTool.logAndExecute({
         extra,
-        args: { session, sheet },
+        args: { session, sheetId },
         getSuccessResult: commandSuccessResult,
         callback: async () => {
           const sessionResult = resolveSession(session);
@@ -44,7 +43,7 @@ export const getReloadExtensionsTool = (
             return sessionResult.error.toErr();
           }
 
-          const refResult = await resolveSheetRef({ session, sheet, extra });
+          const refResult = await resolveSheetRef({ session, sheet: sheetId, extra });
           if (refResult.isErr()) {
             return refResult.error.toErr();
           }
@@ -72,7 +71,9 @@ export const getReloadExtensionsTool = (
           return new Ok(
             commandOk(
               {
-                sheet: { id: ref.id, kind: ref.kind, name: previousName },
+                sheetId: ref.id,
+                kind: ref.kind,
+                sheetName: previousName,
                 message: `${subject}.`,
               },
               result.value,

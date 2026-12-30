@@ -112,7 +112,7 @@ export async function prepareDesktopDataApp(args: {
   workspaceRoot: string;
   worksheetFile: string;
   templatePackageDir: string;
-  datappName: string;
+  dataAppName: string;
   worksheetId: string;
   datasourceId: string;
   datasources: LiveDatasource[];
@@ -136,14 +136,14 @@ export async function prepareDesktopDataApp(args: {
     return selected;
   }
 
-  const identity = deriveIdentity(args.datappName);
+  const identity = deriveIdentity(args.dataAppName);
   const suffix = randomBytes(4).toString('hex');
   const packageId = `${identity.packageId}.${suffix}`;
   let sourceDir: string;
   try {
     sourceDir = containedPath(
       args.workspaceRoot,
-      resolve(args.workspaceRoot, `${slugDataAppName(args.datappName)}-${suffix}`),
+      resolve(args.workspaceRoot, `${slugDataAppName(args.dataAppName)}-${suffix}`),
     );
   } catch {
     return new McpToolError({

@@ -63,7 +63,7 @@ describe.skipIf(process.platform === 'win32')('fetchAndCacheWorksheet cache writ
       extra.getExecutor = vi.fn().mockResolvedValue({});
 
       await expect(
-        fetchAndCacheWorksheet({ worksheetName: 'Sheet1', resolvedSession: '1', extra }),
+        fetchAndCacheWorksheet({ worksheetId: 'Sheet1', resolvedSession: '1', extra }),
       ).rejects.toThrow(/refused to write[\s\S]*\nReason: symlink/);
       expect(readFileSync(victim, 'utf-8')).toBe('precious');
     } finally {
@@ -87,7 +87,7 @@ describe('fetchAndCacheWorksheet redaction', () => {
       extra.getExecutor = vi.fn().mockResolvedValue({});
 
       const result = await fetchAndCacheWorksheet({
-        worksheetName: 'S',
+        worksheetId: 'S',
         resolvedSession: '1',
         extra,
       });

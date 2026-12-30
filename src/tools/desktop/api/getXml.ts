@@ -32,12 +32,8 @@ const paramsSchema = {
     .enum(['worksheet', 'dashboard', 'storyboard', 'datasource'])
     .optional()
     .describe('Omit for the whole workbook.'),
-  sheetId: z.string().min(1).optional().describe('Sheet id or name, for sheet kinds.'),
-  datasourceId: z
-    .string()
-    .min(1)
-    .optional()
-    .describe('Datasource id or name, for kind datasource.'),
+  sheetId: z.string().min(1).optional().describe('Sheet id, for sheet kinds.'),
+  datasourceId: z.string().min(1).optional().describe('Datasource id, for kind datasource.'),
   mode: xmlModeParam(),
 };
 

@@ -34,7 +34,7 @@ const EMPTY_WORKBOOK = "<?xml version='1.0'?><workbook><worksheets/><windows/></
 const FIELD_TOKEN = /^\{\{field_base_[1-9]\d*\}\}$/;
 
 // Supply a value for every literal ALL-CAPS {{TOKEN}} the template declares, like a real
-// bind's template_parameters. DATASOURCE and field_base_* are filled by the field rewriter.
+// bind's templateParameters. DATASOURCE and field_base_* are filled by the field rewriter.
 function literalTemplateParameters(templateXml: string): Record<string, string> {
   const params: Record<string, string> = { DATASOURCE: 'Unrelated DS' };
   for (const match of templateXml.matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)) {

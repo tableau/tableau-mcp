@@ -4,9 +4,9 @@ sidebar_position: 16
 
 # Apply Datasource Changes
 
-{/* availability */}
+{/* availability _/}
 <span className="toolAvailability">Available November 2026 and later.</span>
-{/* /availability */}
+{/_ /availability */}
 
 Replaces an existing datasource definition in the workbook currently open in %product_name% with a document previously retrieved from that workbook. The document always comes from a cached file on the local machine: the path in `datasourceFile` is the handle to the content, so there is no way to pass a datasource document in the call itself. This tool does not add datasources or import `.tds`/`.tdsx` files.
 
@@ -18,9 +18,9 @@ This tool is not read-only and not idempotent. It replaces the named datasource 
 
 This tool acts on one datasource in the workbook open in the local %product_name% instance, not on the Tableau Cloud or Tableau Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. There are no OAuth scopes: each call is authorized by the running %product_name% instance's per-session bearer token over the loopback interface. The named datasource is replaced in place through its own document route, so the rest of the open workbook is left untouched.
 
-- Resolves `datasourceName` to the datasource it will replace in the open workbook. Authorized by the session's loopback bearer token; requires a workbook to be open. This list-and-match step finishes before any cache file is opened.
+- Resolves `datasourceId` to the datasource it will replace in the open workbook. Authorized by the session's loopback bearer token; requires a workbook to be open. This list-and-match step finishes before any cache file is opened.
   - `GET /v<x>/workbook/datasources` — list the open workbook's datasources to resolve the target's id. [API reference](ext://eca/reference/index.html#tag/Workbook/operation/listWorkbookDatasources)
-  - The requested name or id is then matched to one of those datasources in-process (not an API call).
+  - The requested id is then matched to one of those datasources in-process (not an API call).
 - Reads the datasource content to apply from the cached file path, after checking that the file is a regular file in the local cache directory and, when a companion fingerprint is present, that it belongs to the resolved %product_name% session. Local filesystem; no API call.
 - Replaces that datasource in place with the document you supply. Authorized by the same session's loopback bearer token.
   - `POST /v<x>/workbook/datasources/{id}/document` — replace the datasource from the posted document (`Content-Type: application/xml`). [API reference](ext://eca/reference/index.html#tag/Workbook/operation/applyDatasourceDocument)
@@ -29,21 +29,21 @@ This tool acts on one datasource in the workbook open in the local %product_name
 
 ## Required arguments
 
-### `datasourceName`
+### `datasourceId`
 
-Name or inventory id of the datasource to replace in the open workbook. Type: string. The inventory id is the `id` from the open workbook's datasource list (it may be URL-encoded), not a published LUID.
+Id of the datasource to replace in the open workbook. Type: string. The id is the `id` from the open workbook's datasource list (it may be URL-encoded), not a published LUID.
 
-#### Name or id resolution
+#### Id resolution
 
-An exact inventory id match is tried first, then an exact name match, then an exact caption match. Names containing XML entities (for example `&amp;`) are also matched against their decoded form. Only datasources that have both an id and a name are considered.
+An exact id match is tried first. As a fallback, a unique exact name match, then a unique exact caption match, is accepted. Names containing XML entities (for example `&amp;`) are also matched against their decoded form. Only datasources that have both an id and a name are considered.
 
 :::note
-If the value matches no datasource, the tool reports that the datasource was not found and lists the available datasources so you can retry with a specific value. If a name or caption matches more than one datasource, the tool asks you to disambiguate by supplying the inventory id. Resolution finishes before any cache file is opened, so a missing or ambiguous name never reads local files or posts a document.
+If the value matches no datasource, the tool reports that the datasource was not found and lists the available datasources so you can retry with its id. If a name or caption matches more than one datasource, the tool asks you to supply the id. Resolution finishes before any cache file is opened, so a missing or ambiguous datasource never reads local files or posts a document.
 :::
 
 #### Example
 
-`"Sales"`
+`"Sales%20Extract"`
 
 :::note
 - `Datasource "<name>" matched multiple datasources. Specify one id: <caption (id), ...>`
@@ -71,7 +71,7 @@ The file must be a regular file inside the local cache directory. A path outside
 #### Example
 
 ```json
-{ "datasourceName": "Sales", "datasourceFile": "/Users/me/.tableau-mcp/cache/datasource-Sales-abc123.xml" }
+{ "datasourceId": "Sales%20Extract", "datasourceFile": "/Users/me/.tableau-mcp/cache/datasource-Sales-abc123.xml" }
 ```
 
 <hr />
@@ -85,7 +85,7 @@ Identifier of the target %product_name% session. When omitted, the session is re
 
 ## Notes and caveats
 
-- **In-place replace, never create.** The datasource must already exist in the open workbook: this replaces its local definition and does not add a datasource or import a `.tds` or `.tdsx` file. A name or id that resolves to none is refused; use `get-datasources` to check what is open. The apply is serialized against other mutating applies so they cannot interleave.
+- **In-place replace, never create.** The datasource must already exist in the open workbook: this replaces its local definition and does not add a datasource or import a `.tds` or `.tdsx` file. An id that resolves to none is refused; use `get-datasources` to check what is open. The apply is serialized against other mutating applies so they cannot interleave.
 - **Apply is not re-verified.** A datasource apply has no structural readback, so the result carries an honest receipt that lists the applied structure as unverified. When the applied document sets member colors, they are read back and reported in `verification`; a mismatch is reported as a failure. %product_name% accepting the document and the preflight warning count are observed; whether the datasource kept the structure you intended is not. Read the datasource back if you need to confirm it.
 - **Last writer wins.** This apply does not check whether the datasource changed in %product_name% since the document was read, so a later apply overwrites an intervening edit. It does not publish changes to a Tableau Cloud or Server datasource.
 - **Load rejections surface verbatim.** When %product_name% accepts the request at the transport level but rejects the document (for example, an empty body, a malformed document, or a document that targets a different datasource), the tool reports that failure text as-is rather than a success message.
@@ -116,4 +116,4 @@ Identifier of the target %product_name% session. When omitted, the session is re
 ## Related
 
 - `get-xml` — reads the datasource document into a cache file you can edit and then apply.
-- `get-datasources` — lists every datasource in the open workbook, or reads one datasource's metadata, so you can confirm the name or id before applying.
+- `get-datasources` — lists every datasource in the open workbook, or reads one datasource's metadata, so you can confirm the id before applying.

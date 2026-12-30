@@ -85,7 +85,7 @@ describe('show-me tool', () => {
     const harness = await startHarness();
     try {
       const result = await harness.callTool({
-        worksheet: WORKSHEET_ID,
+        worksheetId: WORKSHEET_ID,
         showMeType: 'native-future-viz',
       });
 
@@ -101,7 +101,7 @@ describe('show-me tool', () => {
   it.each([
     [{ showMeType: 'bar-horiz' }, { showMeType: 'bar-horiz' }],
     [
-      { showMeType: 'bar-horiz', dataSource: 'Sample - Superstore' },
+      { showMeType: 'bar-horiz', datasourceId: 'Superstore' },
       { showMeType: 'bar-horiz', dataSource: 'Superstore' },
     ],
     [
@@ -121,7 +121,7 @@ describe('show-me tool', () => {
     [
       {
         showMeType: 'scatter',
-        dataSource: 'Sample - Superstore',
+        datasourceId: 'Superstore',
         fieldsSelectedInSchemaViewer: ['[Superstore].[Sales]', '[Superstore].[Profit]'],
       },
       {
@@ -133,7 +133,7 @@ describe('show-me tool', () => {
   ])('posts the closed Show Me body %#', async (args, expectedBody) => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ worksheet: WORKSHEET_NAME, ...args });
+      const result = await harness.callTool({ worksheetId: WORKSHEET_ID, ...args });
       expect(result.isError).toBe(false);
       const posts = showMePosts(harness.server);
       expect(posts).toHaveLength(1);
@@ -142,7 +142,8 @@ describe('show-me tool', () => {
       expect(resultBody(result)).toMatchObject({
         showMeRequested: true,
         operationStatus: 'completed',
-        worksheet: { id: WORKSHEET_ID, name: WORKSHEET_NAME },
+        worksheetId: WORKSHEET_ID,
+        worksheetName: WORKSHEET_NAME,
       });
     } finally {
       await harness.close();
@@ -153,9 +154,9 @@ describe('show-me tool', () => {
     const harness = await startHarness();
     try {
       const captionResult = await harness.callTool({
-        worksheet: WORKSHEET_NAME,
+        worksheetId: WORKSHEET_ID,
         showMeType: 'bar-horiz',
-        dataSource: 'Sample - Superstore',
+        datasourceId: 'Superstore',
         fieldsSelectedInSchemaViewer: ['Sales', '[Sample - Superstore].[Profit]'],
       });
       expect(captionResult.isError).toBe(false);
@@ -166,7 +167,7 @@ describe('show-me tool', () => {
       });
 
       const invalidResult = await harness.callTool({
-        worksheet: WORKSHEET_NAME,
+        worksheetId: WORKSHEET_ID,
         showMeType: 'bar-horiz',
         fieldsSelectedInSchemaViewer: ['[Superstore].[Sales]', 'Missing'],
       });
@@ -201,7 +202,7 @@ describe('show-me tool', () => {
       }),
     });
     try {
-      const result = await harness.callTool({ worksheet: 'sheet a/b', showMeType: 'text' });
+      const result = await harness.callTool({ worksheetId: 'sheet a/b', showMeType: 'text' });
       expect(result.isError).toBe(false);
       expect(showMePosts(harness.server)[0].path).toBe(
         '/v0/workbook/worksheets/sheet%20a%2Fb:showMe',
@@ -220,7 +221,7 @@ describe('show-me tool', () => {
       poll: [{ id: 'op-show-me', kind: 'tabdoc:show-me', state: 'SUCCEEDED', result: {} }],
     });
     try {
-      const result = await harness.callTool({ worksheet: WORKSHEET_ID, showMeType: 'heat' });
+      const result = await harness.callTool({ worksheetId: WORKSHEET_ID, showMeType: 'heat' });
       expect(result.isError).toBe(false);
       expect(resultBody(result)).toMatchObject({
         showMeRequested: true,
@@ -252,7 +253,7 @@ describe('show-me tool', () => {
       });
       try {
         const result = await harness.callTool({
-          worksheet: WORKSHEET_ID,
+          worksheetId: WORKSHEET_ID,
           showMeType: 'heat',
         });
 
@@ -286,7 +287,7 @@ describe('show-me tool', () => {
       });
       try {
         const result = await harness.callTool({
-          worksheet: WORKSHEET_ID,
+          worksheetId: WORKSHEET_ID,
           showMeType: 'heat',
         });
 
@@ -317,7 +318,7 @@ describe('show-me tool', () => {
     const result = await callWithExecutor(
       { listWorksheets, showMeWorksheet },
       {
-        worksheet: WORKSHEET_NAME,
+        worksheetId: WORKSHEET_ID,
         showMeType: 'heat',
       },
     );
@@ -328,10 +329,23 @@ describe('show-me tool', () => {
     expect(String(resultBody(result).message)).toContain('still applying');
   });
 
+  it('falls back to an exact worksheet name when no id matches', async () => {
+    const harness = await startHarness();
+    try {
+      const result = await harness.callTool({ worksheetId: WORKSHEET_NAME, showMeType: 'text' });
+      expect(result.isError).toBe(false);
+      expect(showMePosts(harness.server)[0].path).toBe(
+        `/v0/workbook/worksheets/${WORKSHEET_ID}:showMe`,
+      );
+    } finally {
+      await harness.close();
+    }
+  });
+
   it('rejects an unknown worksheet without dispatching', async () => {
     const harness = await startHarness();
     try {
-      const result = await harness.callTool({ worksheet: 'Missing Sheet', showMeType: 'text' });
+      const result = await harness.callTool({ worksheetId: 'Missing Sheet', showMeType: 'text' });
       expect(result.isError).toBe(true);
       expect(showMePosts(harness.server)).toHaveLength(0);
     } finally {
@@ -361,9 +375,9 @@ describe('show-me tool', () => {
       return new Ok({ command_id: 'show-me', status: 'completed' as const, result: null });
     });
     const executor = { listWorksheets, showMeWorksheet };
-    const first = callWithExecutor(executor, { worksheet: WORKSHEET_NAME, showMeType: 'text' });
+    const first = callWithExecutor(executor, { worksheetId: WORKSHEET_ID, showMeType: 'text' });
     await firstDispatched;
-    const second = callWithExecutor(executor, { worksheet: WORKSHEET_NAME, showMeType: 'heat' });
+    const second = callWithExecutor(executor, { worksheetId: WORKSHEET_ID, showMeType: 'heat' });
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(listWorksheets).toHaveBeenCalledTimes(1);
     release();

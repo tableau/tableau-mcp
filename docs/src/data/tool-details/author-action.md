@@ -7,7 +7,7 @@ These arguments were described on an earlier page and are not accepted by the cu
 Worksheet names to opt out of a dashboard-scoped URL action, so marks on those sheets do not fire it.
 
 :::note
-`excludeSheets` is only allowed with a dashboard-only source: set `sourceDashboard` and leave `sourceWorksheet` empty.
+`excludeSheets` is only allowed with a dashboard-only source: set `sourceDashboardId` and leave `sourceWorksheetId` empty.
 :::
 
 #### Example

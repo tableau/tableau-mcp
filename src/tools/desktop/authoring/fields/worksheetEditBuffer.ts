@@ -1,7 +1,7 @@
 /**
- * Sticky worksheet edit buffer — lets add-field/remove-field calls that name a sheet
+ * Sticky worksheet edit buffer — lets add-field/remove-field calls that pass a worksheetId
  * accumulate edits on one cache file instead of each minting a fresh (blank) fetch from
- * the live workbook. Without it, five name-only add-field calls each fetched a fresh
+ * the live workbook. Without it, five add-field calls without a worksheetFile each fetched a fresh
  * sheet, so only the LAST edit survived to apply-worksheet.
  *
  * Keyed by `worksheetId` — the sheet's `<simple-id uuid>`, which is also the id the
@@ -160,7 +160,7 @@ export function setStickyWorksheetFile({
 
 /**
  * Close the open edit buffer for this sheet+session — called after a successful
- * apply-worksheet (the edits landed; a later name-only call should start from a fresh
+ * apply-worksheet (the edits landed; a later call without a worksheetFile should start from a fresh
  * live read, not silently re-touch an already-applied file) and after an explicit
  * get-xml worksheet re-read (the agent asked for live truth; treat that as the
  * new starting point rather than resuming the old buffer underneath it).
@@ -190,29 +190,29 @@ export function clearStickyWorksheetFile({
 
 /**
  * The cache file add-field/remove-field should edit for this sheet+session, minting one from
- * a live fetch when no buffer is open. Resolves a worksheetName through the sheet's stable id
+ * a live fetch when no buffer is open. Resolves a worksheetId through the sheet's stable id
  * so a rename cannot strand the buffer, and updates the buffer pointer to the returned file.
  */
 export async function resolveWorksheetEditFile({
-  worksheetName,
+  worksheetId,
   worksheetFile,
   resolvedSession,
   extra,
 }: {
-  worksheetName: string | undefined;
+  worksheetId: string | undefined;
   worksheetFile: string | undefined;
   resolvedSession: string;
   extra: TableauDesktopRequestHandlerExtra;
 }): Promise<Result<string, McpToolError>> {
-  if (!worksheetFile?.trim() && !worksheetName?.trim()) {
+  if (!worksheetFile?.trim() && !worksheetId?.trim()) {
     return Err(
       new ArgsValidationError(
-        'Provide either worksheetName (to edit an existing sheet) or worksheetFile (a cached path).',
+        'Provide either worksheetId (to edit an existing sheet) or worksheetFile (a cached path).',
       ),
     );
   }
 
-  const trimmedWorksheetName = worksheetName?.trim() || undefined;
+  const trimmedWorksheetId = worksheetId?.trim() || undefined;
 
   // Check the file before any Desktop call so a bad path costs no round trip or cache write.
   let resolvedFile: string | undefined;
@@ -227,9 +227,9 @@ export async function resolveWorksheetEditFile({
   }
 
   let bufferWorksheetId: string | undefined;
-  if (trimmedWorksheetName) {
+  if (trimmedWorksheetId) {
     const resolved = await resolveWorksheetBufferId({
-      worksheetRef: trimmedWorksheetName,
+      worksheetRef: trimmedWorksheetId,
       resolvedSession,
       extra,
     });
@@ -248,7 +248,7 @@ export async function resolveWorksheetEditFile({
       resolvedFile = sticky;
     } else {
       const minted = await fetchAndCacheWorksheet({
-        worksheetName: trimmedWorksheetName!,
+        worksheetId: trimmedWorksheetId!,
         resolvedSession,
         extra,
       });

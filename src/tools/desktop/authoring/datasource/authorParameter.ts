@@ -7,7 +7,7 @@ import { getWorkbookXml } from '../../../../desktop/wrappers/getWorkbookXml.js';
 import { DesktopCommandExecutionError } from '../../../../errors/mcpToolError.desktop.js';
 import { ArgsValidationError, XmlModificationError } from '../../../../errors/mcpToolError.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
-import { sessionParam } from '../../params.js';
+import { objectIdParam, sessionParam } from '../../params.js';
 import { DesktopTool } from '../../tool.js';
 import { applyAndVerify } from './applyAndVerify.js';
 import { DatasourceElement, quoteCalcString, selectTargetDatasource } from './authorCalcCore.js';
@@ -27,7 +27,7 @@ const paramsSchema = {
   datatype: datatypeSchema.default('integer').describe(''),
   value: z.string().describe(''),
   members: z.array(z.string()).optional().describe(''),
-  datasource: z.string().optional().describe('Internal datasource name or unique caption.'),
+  datasourceId: objectIdParam('datasource').optional(),
 };
 
 type AuthorParameterResult = {
@@ -58,12 +58,12 @@ export const getAuthorParameterTool = (
       idempotentHint: false,
     },
     callback: async (
-      { session, caption, datatype = 'integer', value, members, datasource },
+      { session, caption, datatype = 'integer', value, members, datasourceId },
       extra,
     ): Promise<CallToolResult> => {
       return await tool.logAndExecute<AuthorParameterResult>({
         extra,
-        args: { session, caption, datatype, value, members, datasource },
+        args: { session, caption, datatype, value, members, datasourceId },
         callback: async () => {
           if (caption.trim().length === 0) {
             return new ArgsValidationError('caption empty').toErr();
@@ -87,7 +87,7 @@ export const getAuthorParameterTool = (
             ).toErr();
           }
 
-          const hostResult = selectTargetDatasource(liveXml, datasource);
+          const hostResult = selectTargetDatasource(liveXml, datasourceId);
           if (hostResult.isErr()) {
             return hostResult.error.toErr();
           }

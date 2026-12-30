@@ -16,20 +16,18 @@ This tool is not read-only and not idempotent. When you supply `filePath`, %prod
 
 ## APIs called
 
-This tool reads from the workbook open in the local %product_name% instance, not from the Tableau Cloud or Tableau Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. There are no OAuth scopes: each call is authorized by the running %product_name% instance's per-session bearer token over the loopback interface. Rendering is a two-step sequence: the storyboard you name is resolved to an id against the live workbook, then that id is rendered.
+This tool reads from the workbook open in the local %product_name% instance, not from the Tableau Cloud or Tableau Server REST API. Under the hood these are calls to the local **%product_name% %ecapi_name%** — a REST API the running %product_name% instance serves at `http://127.0.0.1:<port>/v<x>`, where `<x>` is the latest API version. There are no OAuth scopes: each call is authorized by the running %product_name% instance's per-session bearer token over the loopback interface. Rendering is a two-step sequence: the storyboard id you pass is resolved against the live workbook, then that id is rendered.
 
 - Lists the storyboards in the open workbook so your selector can be resolved to a storyboard id. If it resolves to nothing, or to more than one storyboard, the tool stops here and no render is attempted.
   - `GET /v<x>/workbook/storyboards` — list the storyboards in the open workbook. [API reference](ext://eca/reference/index.html#tag/Storyboards/operation/listStoryboards)
 - Renders the resolved storyboard's active story point. `filePath` and `mimeType` ride along as query parameters, so %product_name% decides both the output format and whether it writes the file. This call runs under its own deadline (`IMAGE_EXPORT_TIMEOUT_MS`, 30 seconds by default), so a render that never returns (for example, because %product_name% is showing a modal dialog) is reported as a timeout rather than waited on indefinitely.
   - `GET /v<x>/workbook/storyboards/{id}/image` — render the storyboard's active story point as an image. [API reference](ext://eca/reference/index.html#tag/Storyboards/operation/exportStoryboardImage)
 
-## Optional arguments
+## Required arguments
 
-### `storyboardName`
+### `storyboardId`
 
-The storyboard to render, given as either its name or its id. This selects the storyboard, not a story point: only the currently active story point is rendered, and other points cannot be selected.
-
-**Required unless it is supplied through the deprecated `storyboard` alias.** The two arguments are the same selector, so exactly one of them has to carry a value: a call that supplies neither fails with `storyboardName is required (storyboard is a deprecated alias).` and never reaches %product_name%. When both are supplied, `storyboardName` is the one used — and it must agree with the alias, or the call is refused (see [`storyboard`](#storyboard)).
+The id of the storyboard to render. This selects the storyboard, not a story point: only the currently active story point is rendered, and other points cannot be selected.
 
 #### How the selector resolves
 
@@ -42,19 +40,9 @@ The value is matched against the storyboards in the open workbook, id first and 
 
 #### Example
 
-`"QBR Story"`
+`"story-qbr"`
 
-<hr />
-
-### `storyboard`
-
-Deprecated alias of `storyboardName`, kept working for existing callers. Pass one or the other. Supplying both is allowed only when they are identical; if they disagree the call fails with an error naming both values, and no storyboard list or render is attempted.
-
-#### Example
-
-`"QBR Story"`
-
-<hr />
+## Optional arguments
 
 ### `session`
 Identifier of the target %product_name% session. When omitted, the session is resolved automatically (for example, when exactly one %product_name% instance is connected).

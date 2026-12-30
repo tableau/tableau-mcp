@@ -18,16 +18,16 @@ Talks to the open %product_name% workbook through the External Client API.
 
 ## Required arguments
 
-### `sheet`
+### `sheetId`
 
-Worksheet or dashboard name/id whose extensions to reload.
+Id of the worksheet or dashboard whose extensions to reload.
 
 :::note
-A storyboard name or id is refused. The tool reports that the name is a storyboard; extensions can only be reloaded on a worksheet or dashboard.
+A storyboard id is refused. The tool reports that the sheet is a storyboard; extensions can only be reloaded on a worksheet or dashboard.
 :::
 
 ## Optional arguments
 
 ### `session`
 
-Session ID; optional if pinned or unique.
+Session ID; omit if pinned or unique.

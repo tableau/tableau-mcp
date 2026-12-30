@@ -132,6 +132,11 @@ Tools for local Tableau Desktop, organized by how they use the External Client A
 #### Web/Desktop boundary
 Web and shared code must not import Desktop code at runtime (`src/desktop/**`, `src/tools/desktop/**`, `resources/desktop/**`, `*.desktop.ts`, `index.combined.ts`). Lint catches static imports and re-exports (type-only imports are allowed); the Web build test (`src/scripts/desktopSources.test.ts`) catches anything bundled, including dynamic imports.
 
+#### Desktop tool parameters
+A Desktop tool parameter that points at an existing workbook object (worksheet, dashboard, storyboard, data source, logical table, extension, zone) takes the External Client API id. Key it `<kind>Id` (or `sheetId` with `kind`) and describe it as an id, not as "name/id". The tool resolves the value as an id first; a name match is only a fallback. Take a name instead of an id only when it is unavoidable: no id exists for that object, or the caller cannot have one at that point in the flow. A parameter that gives the name for something the tool creates (a new dashboard's name, a sheet's new name in a rename) is a name, because no id exists yet. So is one that selects an element in cached XML by its name.
+
+Desktop tool parameter keys are camelCase at every nesting level, and so are the result keys an agent passes back into a later tool call. Keep a key in snake_case only when it is copied from an external API or file format, such as External Client API types.
+
 #### Tool Context (`src/tools/web/toolContext.ts`)
 `TableauWebRequestHandlerExtra` provides:
 - Config with request overrides

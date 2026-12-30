@@ -66,7 +66,7 @@ export interface SlotSpec {
    * temporarily valid only for templates on the migration grandfather list.
    */
   template_field: string;
-  derivation: Derivation; // template's derivation for THIS instance → drives field_mapping key + value
+  derivation: Derivation; // template's derivation for THIS instance → drives fieldMapping key + value
   /** Tableau output role marker authored on this template instance (not the donor field type). */
   instance_role?: 'nk' | 'ok' | 'qk';
   role: string[]; // structural roles this instance fills: ["rows","sort-dimension"]

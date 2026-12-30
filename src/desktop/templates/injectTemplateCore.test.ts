@@ -486,7 +486,7 @@ describe('buildInjectedWorkbookXml — reserialization round-trip', () => {
 describe('buildInjectedWorkbookXml — temporal_axis_from_string end-to-end (real trend-line template)', () => {
   const TREND_SNAPSHOT = getRuntimeTemplateSnapshot('trend-line-chart')!;
   const TREND_TEMPLATE = TREND_SNAPSHOT.xml;
-  // An empty workbook to inject into (bind-template's auto_apply passes the live one).
+  // An empty workbook to inject into (bind-template's autoApply passes the live one).
   const EMPTY_WORKBOOK = "<?xml version='1.0'?><workbook><worksheets/><windows/></workbook>";
   const TREND_SLOTS = TREND_SNAPSHOT.descriptor.slots;
   const TREND_DATE_SLOT = TREND_SLOTS.find((slot) => slot.kind === 'temporal')!;
