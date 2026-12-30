@@ -107,6 +107,10 @@ describe('searchContentTool', () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('should create a tool instance with correct properties', () => {
     const searchContentTool = getSearchContentTool(new WebMcpServer());
     expect(searchContentTool.name).toBe('search-content');
@@ -349,6 +353,34 @@ describe('searchContentTool', () => {
     expect(responseData).toEqual(
       'No search results were found. Either none exist or you do not have permission to view them.',
     );
+  });
+
+  it('should drop datasources with no LUID when INCLUDE_DATASOURCE_IDS is set', async () => {
+    vi.stubEnv('INCLUDE_DATASOURCE_IDS', 'datasource-1-luid');
+    mocks.mockSearchContent.mockResolvedValue({
+      ...mockSearchContentResponse,
+      total: 2,
+      items: [
+        mockSearchContentResponse.items[2],
+        {
+          uri: 'test-uri-3',
+          content: {
+            type: 'unifieddatasource',
+            luid: 'unifieddatasource-2-luid',
+            title: 'Hidden Embedded DS',
+          },
+        },
+      ],
+    });
+
+    const result = await getToolResult({ filter: { contentTypes: ['datasource'] } });
+
+    expect(result.isError).toBe(false);
+    invariant(result.content[0].type === 'text');
+    expect(result.content[0].text).not.toContain('Hidden Embedded DS');
+    const responseData = JSON.parse(result.content[0].text);
+    expect(responseData).toHaveLength(1);
+    expect(responseData[0]).toMatchObject({ type: 'datasource', luid: 'datasource-1-luid' });
   });
 });
 
