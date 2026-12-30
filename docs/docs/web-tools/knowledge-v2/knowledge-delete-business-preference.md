@@ -23,7 +23,8 @@ _string_. The id of the graph.
 
 ### `ids`
 
-_list of string_. The `semctx:` ids of the business preferences to delete.
+_list of string_. The ids of the business preferences to delete, as returned by List Business
+Preferences.
 
 ## Optional arguments
 
@@ -46,13 +47,5 @@ name of the v1 tool it replaces, so lists written for v1 keep working.
 ## Who sees what
 
 Results hold only the assets and business preferences the signed-in user can see in Tableau.
-
-## Tool description
-
-The text the model reads when it decides to call this tool:
-
-```text
-Delete saved business preferences by their `semctx:` id. This deletes from the graph and cannot be undone: show the user which preferences will be deleted and call this only after they say yes in a later message, even when they asked for it.
-```
 
 {/* /tool-details */}

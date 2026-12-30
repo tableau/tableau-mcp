@@ -49,15 +49,7 @@ Results hold only the assets and business preferences the signed-in user can see
 
 ## Limits
 
-Returns the top 20 groups by default, at most 50. Each analysis stops after 7 seconds, 20,000 fields
-or 8 million formula characters; a result cut short says so (`resource_limited`).
-
-## Tool description
-
-The text the model reads when it decides to call this tool:
-
-```text
-Find candidate duplicate or conflicting calculated fields across the WHOLE graph: the same formula under other names, the same name with different formulas, or near-identical formulas. Results are ranked CANDIDATES, not confirmed duplicates: present the issues first and report coverage once. A group's uncertain_signals can name more fields that may belong to it: list them too, marked as possible. It checks calculated fields only: for other asset types, list them with knowledge-query-graph and compare their names and descriptions.
-```
+Returns the top 20 groups by default, up to 50. On a very large graph the check can stop early, and
+the result says so.
 
 {/* /tool-details */}

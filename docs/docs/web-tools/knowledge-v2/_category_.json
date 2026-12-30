@@ -3,6 +3,6 @@
   "position": 9.5,
   "link": {
     "type": "generated-index",
-    "description": "The v2 Tableau Knowledge tools, behind KNOWLEDGE_TOOLS_V2_ENABLED. They replace the three v1 Knowledge tools."
+    "description": "The v2 Tableau Knowledge tools, behind KNOWLEDGE_TOOLS_V2_ENABLED. They replace the three v1 Knowledge tools. Tableau Knowledge owns their inputs, results and descriptions and can change them; agents read the current definitions from the server, and the limits here are defaults."
   }
 }

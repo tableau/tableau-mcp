@@ -51,12 +51,4 @@ name of the v1 tool it replaces, so lists written for v1 keep working.
 
 Results hold only the assets and business preferences the signed-in user can see in Tableau.
 
-## Tool description
-
-The text the model reads when it decides to call this tool:
-
-```text
-Get ONE node by its exact id with its full detail: its properties, the business preferences on it and its directly connected nodes.
-```
-
 {/* /tool-details */}

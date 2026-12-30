@@ -41,12 +41,4 @@ name of the v1 tool it replaces, so lists written for v1 keep working.
 
 Results hold only the assets and business preferences the signed-in user can see in Tableau.
 
-## Tool description
-
-The text the model reads when it decides to call this tool:
-
-```text
-List the knowledge graphs of the user's site, each with its `id`.
-```
-
 {/* /tool-details */}

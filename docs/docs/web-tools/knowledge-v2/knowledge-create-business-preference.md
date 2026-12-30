@@ -20,7 +20,7 @@ Talks to Tableau Cloud or Tableau Server.
 
 ### `business_preferences`
 
-_list of BusinessPreference_. The business preferences to save.
+_list of objects_. The business preferences to save.
 
 ### `graph_id`
 
@@ -51,19 +51,5 @@ Results hold only the assets and business preferences the signed-in user can see
 ## Limits
 
 Each preference's content is at most 1,000 characters.
-
-## Tool description
-
-The text the model reads when it decides to call this tool:
-
-```text
-Save whole-graph business preferences, like 'revenue excludes refunds', that later answers on this graph apply.
-
-A preference always applies to the whole graph; do not offer to attach it to one data
-source or field.
-
-This writes to the graph: show the user the exact wording and call this only after they
-say yes in a later message, even when they asked for it.
-```
 
 {/* /tool-details */}

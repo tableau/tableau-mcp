@@ -20,7 +20,7 @@ Talks to Tableau Cloud or Tableau Server.
 
 ### `business_preferences`
 
-_list of BusinessPreferenceUpdate_. The saved business preferences to change.
+_list of objects_. The saved business preferences to change.
 
 ### `graph_id`
 
@@ -47,16 +47,5 @@ name of the v1 tool it replaces, so lists written for v1 keep working.
 ## Who sees what
 
 Results hold only the assets and business preferences the signed-in user can see in Tableau.
-
-## Tool description
-
-The text the model reads when it decides to call this tool:
-
-```text
-Update saved business preferences by their `semctx:` id. Only the given fields change.
-
-This writes to the graph: show the user the exact wording and call this only after they
-say yes in a later message, even when they asked for it.
-```
 
 {/* /tool-details */}
