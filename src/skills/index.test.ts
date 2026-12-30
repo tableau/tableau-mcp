@@ -151,6 +151,18 @@ it.each([Buffer.from([0xff, 0xfe]), Buffer.from([0xef, 0xbb, 0xbf, 0x61])])(
     );
   },
 );
+it.each([
+  ['scripts/run.sh', 'application/x-sh'],
+  ['scripts/query.sql', 'application/sql'],
+  ['scripts/helper.ts', 'video/mp2t'],
+  ['scripts/Makefile', 'application/octet-stream'],
+])('serves UTF-8 %s as text whatever its MIME type is', async (path, mimeType) => {
+  const uri = `skill://test-skill/${path}`;
+  const file = { uri, mimeType, read: () => Buffer.from('SELECT 1\n') };
+  expect(await readFile(file)).toEqual({
+    contents: [{ uri, mimeType, text: 'SELECT 1\n' }],
+  });
+});
 it('serves binary files as base64', async () => {
   const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
   const file = { uri: 'skill://test-skill/logo.png', read: () => bytes, mimeType: 'image/png' };

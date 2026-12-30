@@ -20,11 +20,6 @@ import { getSkillRegistry, getSkillRegistryIfReady, type SkillRegistry } from '.
 // template. Stateless HTTP builds a fresh McpServer per request, so this guard is per instance.
 const registeredServer = new WeakSet<object>();
 
-// Files whose MIME type is textual are served as UTF-8 `text`; everything else as a base64 binary blob
-function isTextMimeType(mimeType: string): boolean {
-  return mimeType.startsWith('text/') || /(?:json|xml|javascript|yaml|csv|markdown)/.test(mimeType);
-}
-
 /** Register lazy skill handlers without putting GitHub on the connection setup path. */
 export async function registerSkills(server: Server): Promise<void> {
   const enabled = await getFeatureGate().isFeatureEnabled('skills-over-mcp');
@@ -86,8 +81,9 @@ export async function registerSkills(server: Server): Promise<void> {
         throw new ResourceNotFoundError(uri.href);
       }
       const bytes = file.read();
-      const text =
-        isTextMimeType(file.mimeType) && isUtf8(bytes) ? bytes.toString('utf-8') : undefined;
+      // Valid UTF-8 is served as `text`, whatever the MIME type: the lookup by extension calls a
+      // .sql or .sh file application/* and a .ts file video/mp2t. Anything else is a base64 blob.
+      const text = isUtf8(bytes) ? bytes.toString('utf-8') : undefined;
       return {
         contents: [
           text !== undefined
