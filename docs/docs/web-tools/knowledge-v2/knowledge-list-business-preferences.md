@@ -2,7 +2,7 @@
 sidebar_position: 3
 ---
 
-# Search Business Preferences
+# List Business Preferences
 
 {/* availability _/} <span className="toolAvailability">Preview. Available when
 `KNOWLEDGE_V2_ENABLED` is set to `true`.</span> {/_ /availability */}

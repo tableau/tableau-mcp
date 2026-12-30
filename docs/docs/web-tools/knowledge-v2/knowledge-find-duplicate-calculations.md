@@ -2,13 +2,15 @@
 sidebar_position: 6
 ---
 
-# Find Duplicates and Conflicts
+# Find Duplicate and Conflicting Calculations
 
 {/* availability _/} <span className="toolAvailability">Preview. Available when
 `KNOWLEDGE_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
 
-Lets agents find metrics and KPIs that are defined more than once or in conflicting ways across the
-graph. Results are candidates for review, not confirmed problems. Today it checks calculated fields.
+Lets agents find calculated fields that are defined more than once, or that share a name but use
+different formulas, across the graph. Results are candidates for review, not confirmed problems. It
+checks calculated fields only; other asset types, such as dimensions and business preferences, are
+planned.
 
 ## APIs called
 
@@ -36,7 +38,7 @@ Reads calculated fields and their formulas. Changes nothing.
 
 ## Turn it on or off
 
-List `knowledge-find-duplicates-and-conflicts`, or its group `query-knowledge-context`, in
+List `knowledge-find-duplicate-calculations`, or its group `query-knowledge-context`, in
 [`INCLUDE_TOOLS`](../../configuration/mcp-config/env-vars.md#include_tools) or
 [`EXCLUDE_TOOLS`](../../configuration/mcp-config/env-vars.md#exclude_tools). The group name is the
 name of the v1 tool it replaces, so lists written for v1 keep working.
@@ -55,7 +57,7 @@ or 8 million formula characters; a result cut short says so (`resource_limited`)
 The text the model reads when it decides to call this tool:
 
 ```text
-Find duplicated or conflicting metric and KPI definitions across the WHOLE graph: the same definition under other names, the same name with different definitions, or near-identical definitions. Results are ranked CANDIDATES, not confirmed duplicates: present the issues first and report coverage once. A group's uncertain_signals can name more fields that may belong to it: list them too, marked as possible.
+Find candidate duplicate or conflicting calculated fields across the WHOLE graph: the same formula under other names, the same name with different formulas, or near-identical formulas. Results are ranked CANDIDATES, not confirmed duplicates: present the issues first and report coverage once. A group's uncertain_signals can name more fields that may belong to it: list them too, marked as possible. It checks calculated fields only: for other asset types, list them with knowledge-query-graph and compare their names and descriptions.
 ```
 
 {/* /tool-details */}
