@@ -1,7 +1,7 @@
 {
   "name": "@tableau/mcp-server",
   "description": "Helping agents see and understand data.",
-  "version": "8.7.4",
+  "version": "8.7.6",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tableau/tableau-mcp.git"
@@ -66,6 +66,7 @@
     "test:e2e": "vitest --config ./vitest.config.e2e.ts",
     "test:eval": "vitest --config ./vitest.config.eval.ts",
     "test:oauth:embedded": "vitest --config ./vitest.config.oauth.embedded.ts",
+    "test:oauth:external": "vitest --config ./vitest.config.oauth.external.ts",
     "test:oauth:tableau": "npx playwright test",
     "coverage": "vitest run --config ./vitest.config.ts --coverage --maxWorkers=2",
     "version:major": "npm version major --no-git-tag-version",
