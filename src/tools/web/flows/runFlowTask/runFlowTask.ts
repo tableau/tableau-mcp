@@ -15,6 +15,7 @@ import { Provider } from '../../../../utils/provider.js';
 import { readPreState } from '../../_lib/preStateRead.js';
 import { SignedConfirmation } from '../../_lib/signedConfirmation.js';
 import { WebTool } from '../../tool.js';
+import { auditFlowMutation } from '../flowMutationAudit.js';
 import { FLOW_RUNS_READ_SCOPE, resolveFlowRunPreState } from '../flowRunPreState.js';
 import { mapFlowWriteError } from '../flowWriteErrors.js';
 
@@ -74,6 +75,13 @@ export const getRunFlowTaskTool = (server: WebMcpServer): WebTool<typeof paramsS
       openWorldHint: false,
     },
     callback: async ({ taskId, confirm, confirmationToken }, extra): Promise<CallToolResult> => {
+      const audit = auditFlowMutation<RunFlowTaskResult>({
+        tool: 'run-flow-task',
+        targetId: taskId,
+        extra,
+        confirm,
+        confirmationToken,
+      });
       return await runFlowTaskTool.logAndExecute<RunFlowTaskResult>({
         extra,
         args: {
@@ -81,7 +89,7 @@ export const getRunFlowTaskTool = (server: WebMcpServer): WebTool<typeof paramsS
           ...(confirm === undefined ? {} : { confirm }),
           ...(confirmationToken ? { confirmationToken: '<redacted>' } : {}),
         },
-        callback: async () => {
+        callback: audit(async ({ trackConfirmation, markMutationStarted }) => {
           // Run Flow Task is supported on all REST versions (REST 3.3+); no version preflight needed.
           const { boundedContext } = await extra.getConfigWithOverrides();
           if (boundedContext.projectIds || boundedContext.tags) {
@@ -119,6 +127,7 @@ export const getRunFlowTaskTool = (server: WebMcpServer): WebTool<typeof paramsS
                     tail: ' before starting the task run).',
                   },
                 });
+                trackConfirmation(confirmation.evidence);
                 const caller = { restApi, userLuid: extra.getUserLuid() };
 
                 if (!confirm) {
@@ -129,12 +138,13 @@ export const getRunFlowTaskTool = (server: WebMcpServer): WebTool<typeof paramsS
                   );
                 }
 
-                const job = await confirmation.confirmAndRun(caller, confirmationToken, () =>
-                  restApi.tasksMethods.runFlowTask({
+                const job = await confirmation.confirmAndRun(caller, confirmationToken, () => {
+                  markMutationStarted();
+                  return restApi.tasksMethods.runFlowTask({
                     siteId: restApi.siteId,
                     taskId,
-                  }),
-                );
+                  });
+                });
                 return {
                   job,
                   mcp: {
@@ -152,7 +162,7 @@ export const getRunFlowTaskTool = (server: WebMcpServer): WebTool<typeof paramsS
               confirm ? 'run this flow task' : 'preview this flow task',
             ).toErr();
           }
-        },
+        }),
         constrainSuccessResult: (result) => ({ type: 'success', result }),
       });
     },

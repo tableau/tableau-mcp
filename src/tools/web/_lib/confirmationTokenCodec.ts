@@ -46,6 +46,8 @@ export const CONFIRMATION_TOKEN_HKDF_INFO = 'tableau-mcp/hitl-confirmation/v1';
  * token can never be replayed as an in-iframe approval (or the reverse), even for the same target.
  */
 export const APP_APPROVAL_TOKEN_HKDF_INFO = 'tableau-mcp/hitl-app-approval/v1';
+/** HKDF `info` for the key that correlates attempts in audit records. */
+export const CONFIRMATION_AUDIT_HKDF_INFO = 'tableau-mcp/hitl-audit/v1';
 
 const KEY_BYTES = 32;
 const TOKEN_ID_BYTES = 16;
@@ -187,6 +189,11 @@ function parseToken(token: unknown): ParsedToken | undefined {
  */
 export function isWellFormedConfirmationToken(token: unknown): token is string {
   return parseToken(token) !== undefined;
+}
+
+/** Reads the presented token ID for audit correlation, without authenticating the token. */
+export function readConfirmationTokenId(token: unknown): string | undefined {
+  return parseToken(token)?.tokenId;
 }
 
 function assertKey(key: Buffer, name: string): void {

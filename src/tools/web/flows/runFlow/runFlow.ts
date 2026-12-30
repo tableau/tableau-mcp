@@ -17,6 +17,7 @@ import { Provider } from '../../../../utils/provider.js';
 import { SignedConfirmation } from '../../_lib/signedConfirmation.js';
 import { resourceAccessChecker } from '../../resourceAccessChecker.js';
 import { WebTool } from '../../tool.js';
+import { auditFlowMutation } from '../flowMutationAudit.js';
 import { resolveFlowRunPreState } from '../flowRunPreState.js';
 import { mapFlowWriteError } from '../flowWriteErrors.js';
 
@@ -97,6 +98,13 @@ export const getRunFlowTool = (server: WebMcpServer): WebTool<typeof paramsSchem
       { flowId, runMode, outputStepIds, parameterOverrides, confirm, confirmationToken },
       extra,
     ): Promise<CallToolResult> => {
+      const audit = auditFlowMutation<RunFlowResult>({
+        tool: 'run-flow',
+        targetId: flowId,
+        extra,
+        confirm,
+        confirmationToken,
+      });
       return await runFlowTool.logAndExecute<RunFlowResult>({
         extra,
         // Redact free-form parameter values from logs; send the originals to Tableau.
@@ -108,7 +116,7 @@ export const getRunFlowTool = (server: WebMcpServer): WebTool<typeof paramsSchem
           ...(confirm === undefined ? {} : { confirm }),
           ...(confirmationToken ? { confirmationToken: '<redacted>' } : {}),
         },
-        callback: async () => {
+        callback: audit(async ({ trackConfirmation, markMutationStarted }) => {
           if (!RestApi.versionIsAtLeast(MIN_RUN_FLOW_SPEC_REST_VERSION)) {
             return new McpToolError({
               type: 'flow-run-version-unsupported',
@@ -154,6 +162,7 @@ export const getRunFlowTool = (server: WebMcpServer): WebTool<typeof paramsSchem
                     tail: ' before starting the flow run).',
                   },
                 });
+                trackConfirmation(confirmation.evidence);
                 const caller = { restApi, userLuid: extra.getUserLuid() };
 
                 if (!confirm) {
@@ -170,15 +179,16 @@ export const getRunFlowTool = (server: WebMcpServer): WebTool<typeof paramsSchem
                   );
                 }
 
-                return await confirmation.confirmAndRun(caller, confirmationToken, () =>
-                  restApi.flowsMethods.runFlowNow({
+                return await confirmation.confirmAndRun(caller, confirmationToken, () => {
+                  markMutationStarted();
+                  return restApi.flowsMethods.runFlowNow({
                     siteId: restApi.siteId,
                     flowId,
                     runMode,
                     outputStepIds,
                     parameterSpecs: parameterOverrides,
-                  }),
-                );
+                  });
+                });
               },
             });
 
@@ -198,7 +208,7 @@ export const getRunFlowTool = (server: WebMcpServer): WebTool<typeof paramsSchem
               confirm ? 'run this flow' : 'preview this flow run',
             ).toErr();
           }
-        },
+        }),
         constrainSuccessResult: (result) => ({ type: 'success', result }),
       });
     },
