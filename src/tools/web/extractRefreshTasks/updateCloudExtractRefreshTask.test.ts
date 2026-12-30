@@ -16,6 +16,7 @@ import { createAppApprovalEvidence } from '../_lib/appApproval.js';
 import { auditRecordSchema } from '../_lib/auditRecord.js';
 import { exportedForTesting as signedTokenTesting } from '../_lib/signedTokenEvidence.js';
 import { mutationTokenConfigFromEnv } from '../_lib/signedTokenEvidence.mock.js';
+import { TableauWebRequestHandlerExtra } from '../toolContext.js';
 import { getMockRequestHandlerExtra } from '../toolContext.mock.js';
 import {
   getUpdateCloudExtractRefreshTaskTool,
@@ -897,6 +898,11 @@ describe('updateCloudExtractRefreshTaskTool', () => {
   // --- MCP-Apps flag ON: preview carries the iframe app + records a human-approval window ---
 
   describe('with mcp-apps flag ON', () => {
+    // registerTool passes mcpAppToolsRenderable=true only when the flag is on AND the client can
+    // render the panel (not a known-incompatible client; on 2026-07-28, the request declares the
+    // MCP Apps UI extension). The panel cases below model that client.
+    const renderable = { mcpAppToolsRenderable: true };
+
     beforeEach(() => {
       mocks.mockIsFeatureEnabled.mockResolvedValue(true);
     });
@@ -908,7 +914,11 @@ describe('updateCloudExtractRefreshTaskTool', () => {
     });
 
     it('preview returns an AppToolResult panel AND a signed approval token in _meta only', async () => {
-      const result = await getToolResult({ taskId: validTaskId, schedule: validSchedule });
+      const result = await getToolResult({
+        taskId: validTaskId,
+        schedule: validSchedule,
+        extra: renderable,
+      });
       expect(result.isError).toBe(false);
       invariant(result.content[0].type === 'text');
       const payload = JSON.parse(result.content[0].text);
@@ -958,7 +968,11 @@ describe('updateCloudExtractRefreshTaskTool', () => {
       mocks.mockListExtractRefreshTasks.mockResolvedValue([
         { id: validTaskId, datasource: { id: 'ds-1' }, schedule: currentSchedule },
       ]);
-      const result = await getToolResult({ taskId: validTaskId, schedule: validSchedule });
+      const result = await getToolResult({
+        taskId: validTaskId,
+        schedule: validSchedule,
+        extra: renderable,
+      });
       const approvalToken = readAppApprovalToken(result);
       const { extractRefreshScheduleState } =
         await import('../_lib/resolveExtractRefreshTaskTarget.js');
@@ -994,12 +1008,56 @@ describe('updateCloudExtractRefreshTaskTool', () => {
         taskId: validTaskId,
         schedule: validSchedule,
         confirm: true,
+        extra: renderable,
       });
       expect(result.isError).toBe(true);
       invariant(result.content[0].type === 'text');
       expect(result.content[0].text).toContain('confirm-update-cloud-extract-refresh-task');
       expect(mocks.mockUpdateCloudExtractRefreshTask).not.toHaveBeenCalled();
     });
+
+    // --- Flag on but the panel cannot render: the tool is registered plain, so the flow must be text ---
+
+    it.each([
+      {
+        scenario: 'a Claude client without mcp-apps-for-claude (2025 request)',
+        extra: { mcpAppToolsRenderable: false },
+      },
+      {
+        scenario: 'a 2026-07-28 request that does not declare MCP Apps',
+        extra: { mcpAppToolsRenderable: false },
+      },
+      {
+        scenario: 'a context with no renderability signal',
+        extra: { mcpAppToolsRenderable: undefined },
+      },
+    ])(
+      'falls back to the text confirmation token for $scenario, and confirm:true applies it',
+      async ({ extra }) => {
+        const preview = await getToolResult({
+          taskId: validTaskId,
+          schedule: validSchedule,
+          extra,
+        });
+        expect(preview.isError).toBe(false);
+        // No app-panel payload and no `_meta`-only token: the token is in the model-visible text.
+        expect(readAppApprovalToken(preview)).toBeUndefined();
+        invariant(preview.content[0].type === 'text');
+        expect(preview.content[0].text).not.toContain('update-cloud-extract-refresh-task-confirm');
+        const confirmationToken = extractConfirmationToken(preview.content[0].text);
+
+        // No dead end: confirm:true is open and the token applies the update through this tool.
+        const confirm = await getToolResult({
+          taskId: validTaskId,
+          schedule: validSchedule,
+          confirm: true,
+          confirmationToken,
+          extra,
+        });
+        expect(confirm.isError).toBe(false);
+        expect(mocks.mockUpdateCloudExtractRefreshTask).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 });
 
@@ -1008,6 +1066,7 @@ async function getToolResult(args: {
   schedule: UpdateCloudExtractRefreshSchedule;
   confirm?: boolean;
   confirmationToken?: string;
+  extra?: Partial<TableauWebRequestHandlerExtra>;
 }): Promise<CallToolResult> {
   const tool = await getUpdateCloudExtractRefreshTaskTool(new WebMcpServer());
   const callback = await Provider.from(tool.callback);
@@ -1018,7 +1077,7 @@ async function getToolResult(args: {
       confirm: args.confirm,
       confirmationToken: args.confirmationToken,
     },
-    getMockRequestHandlerExtra(),
+    getMockRequestHandlerExtra(args.extra),
   );
 }
 
