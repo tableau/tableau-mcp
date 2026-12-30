@@ -9,6 +9,7 @@ import { normalizeArray, parseXML } from '../metadata/parser.js';
 import { captureTargetWorksheetState } from '../metadata/targetWorksheetState.js';
 import type { ParsedWindow } from '../metadata/types.js';
 import * as validationRegistry from '../validation/registry.js';
+import { LIVE_WITH_SETTINGS_XML, STALE_SCAFFOLD_XML } from './addInSettings.fixtures.js';
 import { sourceSha256 } from './cacheFingerprint.js';
 import {
   loadWorksheetXml,
@@ -1867,6 +1868,107 @@ describe('loadWorksheetXml (External Client API transport)', () => {
       } finally {
         vi.useRealTimers();
       }
+    },
+  );
+
+  describe.each(['artifact', 'upsert'] as const)(
+    'add-in saved settings guard (%s route)',
+    (route) => {
+      const CONFIGURED = 'Sheet 15';
+      const live =
+        `<?xml version='1.0'?><workbook><worksheets>${LIVE_WITH_SETTINGS_XML}<worksheet name='Other'><table /></worksheet></worksheets>` +
+        `<windows><window class='worksheet' name='${CONFIGURED}' /><window class='worksheet' name='Other' /></windows></workbook>`;
+
+      async function apply(
+        name: string,
+        xml: string,
+      ): Promise<{
+        result: Awaited<ReturnType<typeof loadWorksheetXml>>;
+        applyWorkbookDocument: ReturnType<typeof vi.fn>;
+        dispatchState: { attempted: boolean };
+      }> {
+        let liveXml = live;
+        const dispatchState = { attempted: false };
+        const applyWorkbookDocument = vi.fn(
+          async (posted: string, _signal: AbortSignal, options?: { onDispatch?: () => void }) => {
+            options?.onDispatch?.();
+            liveXml = posted;
+            return Ok({ command_id: 'apply', status: 'completed' as const, submitted_at: '' });
+          },
+        );
+        const executor = makeExecutorMock({
+          getWorkbookDocument: vi.fn(async () =>
+            Ok({ xml: liveXml, applicationVersion: undefined, xsdPayloadVersion: undefined }),
+          ),
+          applyWorkbookDocument,
+        });
+        vi.useFakeTimers();
+        try {
+          const pending = loadWorksheetXml({
+            worksheetName: name,
+            xml,
+            executor,
+            signal: mockSignal,
+            focus: NO_FOCUS,
+            ...(route === 'artifact'
+              ? {
+                  artifactApply: {
+                    windowXml: `<window class='worksheet' name='${name}' />`,
+                    expectedTargetState: captureTargetWorksheetState(live, name, xml),
+                    expectedInstanceId: 'inst-build',
+                    dispatchState,
+                  },
+                }
+              : {}),
+          });
+          await vi.runAllTimersAsync();
+          return { result: await pending, applyWorkbookDocument, dispatchState };
+        } finally {
+          vi.useRealTimers();
+        }
+      }
+
+      it('refuses a sheet that would erase its extension settings and sends nothing', async () => {
+        const { result, applyWorkbookDocument, dispatchState } = await apply(
+          CONFIGURED,
+          STALE_SCAFFOLD_XML,
+        );
+        invariant(result.isErr());
+        invariant(result.error.type === 'load-worksheet-xml-error');
+        invariant(result.error.error.type === 'validation-failed');
+        const [issue] = result.error.error.issues;
+        expect(issue.ruleId).toBe('add-in-settings-dropped');
+        expect(issue.message).toContain(`on '${CONFIGURED}'`);
+        expect(issue.message).toContain("'data-app-state', 'one-app-receipt'");
+        expect(issue.message).not.toContain('Bronx');
+        expect(applyWorkbookDocument).not.toHaveBeenCalled();
+        expect(dispatchState.attempted).toBe(false);
+      });
+
+      it.each([
+        [
+          'edits the sibling sheet',
+          'Other',
+          "<worksheet name='Other'><table><rows /></table></worksheet>",
+        ],
+        [
+          'changes only a value',
+          CONFIGURED,
+          LIVE_WITH_SETTINGS_XML.replace('{&quot;done&quot;:true}', '{&quot;done&quot;:false}'),
+        ],
+        [
+          'removes the whole extension',
+          CONFIGURED,
+          `<worksheet name='${CONFIGURED}'><table><rows /></table></worksheet>`,
+        ],
+      ])('applies when the change %s', async (_n, name, xml) => {
+        const { result, applyWorkbookDocument } = await apply(name, xml);
+        expect(result.isErr() ? result.error : undefined).toBeUndefined();
+        expect(applyWorkbookDocument).toHaveBeenCalledOnce();
+        if (name === 'Other') {
+          expect(applyWorkbookDocument.mock.calls[0][0]).toContain('data-app-state');
+        }
+      });
     },
   );
 });

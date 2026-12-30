@@ -482,6 +482,372 @@ describe('loadWorkbookXml (External Client API transport)', () => {
     expect(applyWorkbookDocument).not.toHaveBeenCalled();
   });
 
+  describe('add-in saved settings guard (apply-workbook config)', () => {
+    const sheet = (name: string, instanceId: string, settings: string): string =>
+      `<worksheet name='${name}'><table><panes><pane><add-in add-in-id='com.example.sankey' instance-id='${instanceId}'>${settings}</add-in></pane></panes></table></worksheet>`;
+    const workbook = (...sheets: string[]): string =>
+      `<?xml version='1.0'?><workbook><worksheets>${sheets.join('')}</worksheets></workbook>`;
+    const SAVED =
+      "<instance-settings><setting key='colors' value='private-blue' /></instance-settings>";
+    const EMPTY = '<instance-settings />';
+
+    async function run(
+      xml: string,
+      liveXml: string,
+      cachedLiveRelative = true,
+    ): Promise<{
+      result: Awaited<ReturnType<typeof loadWorkbookXml>>;
+      applyWorkbookDocument: ReturnType<typeof vi.fn>;
+    }> {
+      const applyWorkbookDocument = vi
+        .fn()
+        .mockResolvedValue(Ok({ command_id: 'cmd', status: 'completed', submitted_at: '' }));
+      const getWorkbookDocument = vi.fn().mockResolvedValue(Ok({ xml: liveXml }));
+      const result = await loadWorkbookXml({
+        xml,
+        cachedLiveRelative,
+        executor: makeExecutorMock({ applyWorkbookDocument, getWorkbookDocument }),
+        signal: mockSignal,
+        focus: NO_FOCUS,
+      });
+      return { result, applyWorkbookDocument };
+    }
+
+    it('refuses a stale sheet that would erase saved settings and never POSTs', async () => {
+      const { result, applyWorkbookDocument } = await run(
+        workbook(sheet('Data App', 'I1', EMPTY)),
+        workbook(sheet('Data App', 'I1', SAVED)),
+      );
+      expect(result.isErr()).toBe(true);
+      if (!result.isErr()) return;
+      invariant(result.error.type === 'load-workbook-xml-error');
+      invariant(result.error.error.type === 'validation-failed');
+      expect(result.error.error.issues).toHaveLength(1);
+      const [issue] = result.error.error.issues;
+      expect(issue.ruleId).toBe('add-in-settings-dropped');
+      expect(issue.message).toContain("'colors'");
+      expect(issue.message).toContain("on 'Data App'");
+      expect(issue.message).toContain('get-xml (no kind)');
+      expect(issue.message).not.toContain('private-blue');
+      expect(applyWorkbookDocument).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['configured first', [SAVED, EMPTY]],
+      ['unconfigured first', [EMPTY, SAVED]],
+    ])(
+      'passes an unchanged workbook where two sheets share one instance-id (%s)',
+      async (_n, [a, b]) => {
+        const xml = workbook(sheet('One', 'I1', a), sheet('Two', 'I1', b));
+        const { result, applyWorkbookDocument } = await run(xml, xml);
+        expect(result.isOk()).toBe(true);
+        expect(applyWorkbookDocument).toHaveBeenCalledOnce();
+      },
+    );
+
+    describe('tool-built applies that read live for a drift check', () => {
+      type Args = Omit<Parameters<typeof loadWorkbookXml>[0], 'xml' | 'executor' | 'signal'>;
+      // Each row is the argument shape that caller passes to loadWorkbookXml.
+      const CALLERS: Array<[string, (live: string, onDispatch: () => void) => Args]> = [
+        [
+          'bind-template',
+          (live) => ({
+            baselineXml: live,
+            expectedWorkbookXml: live,
+            skipValidation: true,
+            focus: { navigate: 'artifact', sheetName: 'Data App' },
+            applyOptions: { expectedInstanceId: 'inst-1' },
+          }),
+        ],
+        [
+          'compose-dashboard',
+          (live) => ({
+            baselineXml: live,
+            expectedWorkbookXml: live,
+            focus: { navigate: 'artifact', sheetName: 'D' },
+          }),
+        ],
+        [
+          'run-dashboard-batch',
+          (live, onDispatch) => ({
+            baselineXml: live,
+            expectedWorkbookXml: live,
+            focus: NO_FOCUS,
+            applyOptions: { expectedInstanceId: 'inst-1', onDispatch },
+          }),
+        ],
+        [
+          'applyAndVerify (author-* tools)',
+          (live) => ({
+            baselineXml: live,
+            expectedWorkbookXml: live,
+            focus: { navigate: 'restore' },
+          }),
+        ],
+        [
+          'source hash only',
+          (live) => ({ expectedSourceHash: sourceSha256(live), focus: NO_FOCUS }),
+        ],
+      ];
+
+      async function runAs(
+        caller: (live: string, onDispatch: () => void) => Args,
+        xml: string,
+        live: string,
+      ): Promise<{
+        result: Awaited<ReturnType<typeof loadWorkbookXml>>;
+        applyWorkbookDocument: ReturnType<typeof vi.fn>;
+        onDispatch: ReturnType<typeof vi.fn>;
+      }> {
+        const onDispatch = vi.fn();
+        const applyWorkbookDocument = vi.fn(
+          async (_xml: string, _signal: AbortSignal, options?: { onDispatch?: () => void }) => {
+            options?.onDispatch?.();
+            return Ok({ command_id: 'cmd', status: 'completed' as const, submitted_at: '' });
+          },
+        );
+        const getWorkbookDocument = vi.fn().mockResolvedValue(Ok({ xml: live }));
+        const result = await loadWorkbookXml({
+          ...caller(live, onDispatch),
+          xml,
+          executor: makeExecutorMock({ applyWorkbookDocument, getWorkbookDocument }),
+          signal: mockSignal,
+        });
+        return { result, applyWorkbookDocument, onDispatch };
+      }
+
+      const LIVE = workbook(sheet('Data App', 'I1', SAVED));
+      const NO_EXTENSION = "<worksheet name='Data App'><table /></worksheet>";
+      const NEW_VALUE =
+        "<instance-settings><setting key='colors' value='red' /></instance-settings>";
+      const zoned = (first: string, second: string): string =>
+        workbook("<worksheet name='S'><table /></worksheet>").replace(
+          '</workbook>',
+          `<dashboards><dashboard name='D'><zones><zone id='3' type-v2='layout-basic'>${first}</zone>` +
+            `<zone id='5' type-v2='layout-basic'>${second}</zone></zones></dashboard></dashboards></workbook>`,
+        );
+      const EXTENSION_ZONE = `<zone id='4' type-v2='extension'><add-in add-in-id='com.example.sankey' instance-id='I1'>${SAVED}</add-in></zone>`;
+
+      it.each(CALLERS)(
+        '%s: refuses an apply that empties a configured extension and sends nothing',
+        async (_caller, caller) => {
+          const { result, applyWorkbookDocument, onDispatch } = await runAs(
+            caller,
+            workbook(sheet('Data App', 'I1', EMPTY)),
+            LIVE,
+          );
+          invariant(result.isErr());
+          invariant(result.error.type === 'load-workbook-xml-error');
+          invariant(result.error.error.type === 'validation-failed');
+          const [issue] = result.error.error.issues;
+          expect(issue.ruleId).toBe('add-in-settings-dropped');
+          expect(issue.message).toContain("on 'Data App'");
+          expect(issue.message).toContain('Build on a new sheet instead');
+          expect(issue.message).not.toContain('get-xml');
+          expect(issue.message).not.toContain('private-blue');
+          expect(applyWorkbookDocument).not.toHaveBeenCalled();
+          expect(onDispatch).not.toHaveBeenCalled();
+        },
+      );
+
+      const ACCEPTS: Array<[string, string, string]> = [
+        ['renames the sheet', workbook(sheet('Renamed App', 'I1', SAVED)), LIVE],
+        ['changes only a value', workbook(sheet('Data App', 'I1', NEW_VALUE)), LIVE],
+        ['removes the whole extension', workbook(NO_EXTENSION), LIVE],
+        [
+          'adds a sheet next to the configured one',
+          workbook(sheet('Data App', 'I1', SAVED), "<worksheet name='New'><table /></worksheet>"),
+          LIVE,
+        ],
+        [
+          'moves the extension between dashboard zones',
+          zoned('', EXTENSION_ZONE),
+          zoned(EXTENSION_ZONE, ''),
+        ],
+      ];
+
+      describe.each(CALLERS)('%s', (_caller, caller) => {
+        it.each(ACCEPTS)('applies when the change %s', async (_n, xml, live) => {
+          const { result, applyWorkbookDocument } = await runAs(caller, xml, live);
+          expect(result.isOk()).toBe(true);
+          expect(applyWorkbookDocument).toHaveBeenCalledOnce();
+        });
+      });
+    });
+
+    async function refusal(
+      xml: string,
+      liveXml: string,
+    ): Promise<{ message: string; applyWorkbookDocument: ReturnType<typeof vi.fn> }> {
+      const { result, applyWorkbookDocument } = await run(xml, liveXml);
+      expect(result.isErr()).toBe(true);
+      invariant(result.isErr());
+      invariant(result.error.type === 'load-workbook-xml-error');
+      invariant(result.error.error.type === 'validation-failed');
+      expect(result.error.error.issues).toHaveLength(1);
+      expect(applyWorkbookDocument).not.toHaveBeenCalled();
+      return { message: result.error.error.issues[0].message, applyWorkbookDocument };
+    }
+
+    const BOTH = "<instance-settings><setting key='colors' value='x' /></instance-settings>";
+
+    it('WB11: two sheets share one instance-id, both configured, B rebuilt empty: names B', async () => {
+      const live = workbook(sheet('A', 'I1', BOTH), sheet('B', 'I1', BOTH));
+      const { message } = await refusal(
+        workbook(sheet('A', 'I1', BOTH), sheet('B', 'I1', EMPTY)),
+        live,
+      );
+      expect(message).toContain("on 'B'");
+      expect(message).not.toContain("'A'");
+    });
+
+    it('WB11b: A rebuilt empty: names A', async () => {
+      const live = workbook(sheet('A', 'I1', BOTH), sheet('B', 'I1', BOTH));
+      const { message } = await refusal(
+        workbook(sheet('A', 'I1', EMPTY), sheet('B', 'I1', BOTH)),
+        live,
+      );
+      expect(message).toContain("on 'A'");
+      expect(message).not.toContain("'B'");
+    });
+
+    it('WB12: B emptied names B with both of its keys', async () => {
+      const colors = "<instance-settings><setting key='colors' value='x' /></instance-settings>";
+      const both =
+        "<instance-settings><setting key='colors' value='x' /><setting key='size' value='y' /></instance-settings>";
+      const live = workbook(sheet('A', 'I1', colors), sheet('B', 'I1', both));
+      const { message } = await refusal(
+        workbook(sheet('A', 'I1', colors), sheet('B', 'I1', EMPTY)),
+        live,
+      );
+      expect(message).toContain("on 'B'");
+      expect(message).toContain("'colors', 'size'");
+      expect(message).not.toContain("'A'");
+    });
+
+    it('X2: live One empty first, Two configured, file empties Two: names Two', async () => {
+      const live = workbook(sheet('One', 'I1', EMPTY), sheet('Two', 'I1', SAVED));
+      const { message } = await refusal(
+        workbook(sheet('One', 'I1', EMPTY), sheet('Two', 'I1', EMPTY)),
+        live,
+      );
+      expect(message).toContain("on 'Two'");
+      expect(message).not.toContain("'One'");
+    });
+
+    describe('a shared instance-id across sheets', () => {
+      const KEEP = (n: string, body = EMPTY): string => sheet(n, 'I1', body);
+      const NONE = (n: string): string => `<worksheet name='${n}'><table /></worksheet>`;
+      const SIZE = "<instance-settings><setting key='size' value='9' /></instance-settings>";
+
+      async function applies(xml: string, live: string): Promise<void> {
+        const { result, applyWorkbookDocument } = await run(xml, live);
+        expect(result.isOk()).toBe(true);
+        expect(applyWorkbookDocument).toHaveBeenCalledOnce();
+      }
+
+      it('F1: removing the extension from A applies when B keeps an empty copy', async () => {
+        await applies(workbook(NONE('A'), KEEP('B')), workbook(KEEP('A', SAVED), KEEP('B')));
+      });
+
+      it('F1b: same, B listed first', async () => {
+        await applies(workbook(KEEP('B'), NONE('A')), workbook(KEEP('B'), KEEP('A', SAVED)));
+      });
+
+      it('F2: removing the extension from A applies when B has other settings', async () => {
+        await applies(
+          workbook(NONE('A'), KEEP('B', SIZE)),
+          workbook(KEEP('A', SAVED), KEEP('B', SIZE)),
+        );
+      });
+
+      it('F5: moving the extension to a new sheet C with its settings applies', async () => {
+        await applies(workbook(NONE('A'), KEEP('C', SAVED)), workbook(KEEP('A', SAVED)));
+      });
+
+      it('F6: moving the extension to a new sheet C with empty settings is refused naming A', async () => {
+        const { message } = await refusal(
+          workbook(NONE('A'), KEEP('C')),
+          workbook(KEEP('A', SAVED)),
+        );
+        expect(message).toContain("on 'A'");
+      });
+
+      it('S7: removing the extension from A while a new sheet C gets a fresh copy is refused', async () => {
+        const { message } = await refusal(
+          workbook(NONE('A'), KEEP('B'), KEEP('C')),
+          workbook(KEEP('A', SAVED), KEEP('B')),
+        );
+        expect(message).toContain("on 'A'");
+      });
+
+      const ADD_IN = (id: string): string =>
+        `<add-in add-in-id='com.example.sankey' instance-id='${id}'>${EMPTY}</add-in>`;
+      const withPane = (id: string, name: string, body: string): string =>
+        sheet(name, id, EMPTY).replace('</pane>', `</pane><pane>${body}</pane>`);
+
+      it('G10: an empty copy moved into a sheet that holds a different id stands in for A and is refused naming A', async () => {
+        const { message } = await refusal(
+          workbook(NONE('A'), withPane('I2', 'B', ADD_IN('I1'))),
+          workbook(KEEP('A', SAVED), sheet('B', 'I2', EMPTY)),
+        );
+        expect(message).toContain("on 'A'");
+      });
+
+      it('G9: the same on a dashboard that holds a different id', async () => {
+        const dash = (zones: string): string =>
+          `<dashboards><dashboard name='D'><zones>${zones}</zones></dashboard></dashboards>`;
+        const wb = (a: string, zones: string): string =>
+          workbook(a).replace('</workbook>', `${dash(zones)}</workbook>`);
+        const { message } = await refusal(
+          wb(NONE('A'), `<zone>${ADD_IN('J1')}</zone><zone>${ADD_IN('I1')}</zone>`),
+          wb(KEEP('A', SAVED), `<zone>${ADD_IN('J1')}</zone>`),
+        );
+        expect(message).toContain("on 'A'");
+      });
+
+      it('G7b: a duplicate sheet holding the keys does not excuse A being reset', async () => {
+        const { message } = await refusal(
+          workbook(KEEP('A'), KEEP('A (2)', SAVED)),
+          workbook(KEEP('A', SAVED)),
+        );
+        expect(message).toContain("on 'A'");
+      });
+
+      it('G11: a new sheet C carrying the keys does not excuse A being reset', async () => {
+        const { message } = await refusal(
+          workbook(KEEP('A'), KEEP('C', SAVED)),
+          workbook(KEEP('A', SAVED)),
+        );
+        expect(message).toContain("on 'A'");
+      });
+    });
+
+    it('refuses an unparseable file over saved settings and never POSTs', async () => {
+      const broken = workbook(sheet('Data App', 'I1', EMPTY)).replace(
+        '<table>',
+        '<table><foo:bar />',
+      );
+      const { message } = await refusal(broken, workbook(sheet('Data App', 'I1', SAVED)));
+      expect(message).toContain('the XML did not parse');
+      expect(message).not.toContain('private-blue');
+    });
+
+    it('passes an unparseable file over live with no saved settings, as before', async () => {
+      const broken = workbook(sheet('Data App', 'I1', EMPTY)).replace(
+        '<table>',
+        '<table><foo:bar />',
+      );
+      const { result } = await run(broken, workbook(sheet('Data App', 'I1', EMPTY)));
+      if (result.isErr()) {
+        const error = result.error as { error?: { issues?: Array<{ ruleId: string }> } };
+        expect(error.error?.issues?.map((issue) => issue.ruleId) ?? []).not.toContain(
+          'add-in-settings-dropped',
+        );
+      }
+    });
+  });
+
   describe('cached live-relative sheet-removal guard', () => {
     const realLiveXml = readFileSync(REAL_FIXTURE, 'utf8');
 

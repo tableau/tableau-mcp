@@ -16,6 +16,7 @@ import {
   TemplateArtifactStore,
   type TemplateWorksheetArtifact,
 } from '../../../../desktop/templates/templateArtifactStore.js';
+import { LIVE_WITH_SETTINGS_XML } from '../../../../desktop/wrappers/addInSettings.fixtures.js';
 import * as applyFocus from '../../../../desktop/wrappers/applyFocus.js';
 import { withApplyLock } from '../../../../desktop/wrappers/applyMutex.js';
 import * as loggerModule from '../../../../logging/logger.js';
@@ -149,6 +150,30 @@ describe('run-dashboard-batch transactional apply', () => {
         { operation: 'dashboard', state: 'applied', replaced: true },
       ],
     });
+  });
+
+  it('rebuilds next to configured extensions and keeps their saved settings', async () => {
+    const zone =
+      "<zone id='9' type-v2='extension'><add-in add-in-id='com.example.ext' instance-id='D1'>" +
+      "<instance-settings><setting key='zone-state' value='{&quot;on&quot;:true}' /></instance-settings></add-in></zone>";
+    const initialXml = BASELINE.replace(
+      '<worksheet name="Existing">',
+      `${LIVE_WITH_SETTINGS_XML}<worksheet name="Existing">`,
+    )
+      .replace(
+        '<zones><zone name="Existing"/></zones></dashboard>\n  </dashboards>',
+        `<zones><zone name="Existing"/>${zone}</zones></dashboard>\n  </dashboards>`,
+      )
+      .replace('<windows>', "<windows><window class='worksheet' name='Sheet 15'/>");
+    expect(initialXml).toContain('zone-state');
+    const harness = statefulExecutor({ initialXml });
+
+    const result = await callBatch(artifactStore(['a1']), harness.executor, ['a1'], true);
+
+    expect(result.isError).toBe(false);
+    expect(harness.posts).toHaveLength(1);
+    expect(harness.posts[0]).toContain('data-app-state');
+    expect(harness.posts[0]).toContain('zone-state');
   });
 
   it('hides the Start Page before activating the built dashboard', async () => {
@@ -466,6 +491,31 @@ describe('run-dashboard-batch transactional apply', () => {
       expect(bodyOf(result).steps.at(-1).stage).toBe('existingDashboardId');
       expect(harness.deletes).toHaveLength(0);
       expect(harness.posts).toHaveLength(0);
+    });
+
+    it('refuses before deleting the old dashboard when a rebuilt sheet would erase saved settings', async () => {
+      const sankey = (settings: string): string =>
+        `<worksheet name="New A"><table><rows>New A</rows><panes><pane><add-in add-in-id='com.tableau.extension.sankey' instance-id='551A2C7F88A54479A8C5C745E694BA77'>${settings}</add-in></pane></panes></table></worksheet>`;
+      const initialXml = BASELINE.replace(
+        '<worksheet name="Existing">',
+        `${sankey("<instance-settings><setting key='sankey-state' value='secret-value' /></instance-settings>")}<worksheet name="Existing">`,
+      ).replace('<windows>', '<windows><window class="worksheet" name="New A"/>');
+      const harness = statefulExecutor({ initialXml });
+      const store = artifactStore(['a1'], {
+        worksheetXmls: { a1: sankey('<instance-settings />') },
+        baselineXml: initialXml,
+      });
+
+      const result = await callBatch(store, harness.executor, ['a1'], true);
+
+      const body = bodyOf(result);
+      expect(body).toMatchObject({ applied: false, retrySafe: true });
+      expect(body.steps.at(-1).stage).toBe('candidateValidation');
+      expect(body.steps.at(-1).error).toContain("'sankey-state'");
+      expect(JSON.stringify(body)).not.toContain('secret-value');
+      expect(harness.deletes).toHaveLength(0);
+      expect(harness.posts).toHaveLength(0);
+      expect(harness.current()).toBe(initialXml);
     });
 
     it('returns unknown and sends no rebuild when the delete dispatch errors', async () => {

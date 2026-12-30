@@ -3,6 +3,7 @@ import { Err, Ok } from 'ts-results-es';
 
 import { makeExecutorMock } from '../../../../desktop/externalApi/executor.mock.js';
 import { ExternalApiToolExecutor } from '../../../../desktop/externalApi/externalApiToolExecutor.js';
+import { LIVE_WITH_SETTINGS_XML } from '../../../../desktop/wrappers/addInSettings.fixtures.js';
 import * as loggerModule from '../../../../logging/logger.js';
 import { DesktopMcpServer } from '../../../../server.desktop.js';
 import invariant from '../../../../utils/invariant.js';
@@ -176,6 +177,24 @@ describe('authorParameterTool', () => {
     expect(posted).toContain("datatype-customized='true'");
     // Arm-3 shape: no separate top-level Parameters datasource is created.
     expect(posted).not.toContain("name='Parameters'");
+  });
+
+  it('applies next to a configured extension and keeps its saved settings', async () => {
+    const withExtension = XML_NO_PARAMS_DS.replace(
+      '<worksheets><worksheet name="Sheet 1" /></worksheets>',
+      `<worksheets>${LIVE_WITH_SETTINGS_XML}</worksheets>`,
+    );
+    const { result, applyWorkbookDocument } = await getToolResult({
+      args: { caption: 'p.Segment', datatype: 'integer', value: '10' },
+      initialXml: withExtension,
+      readbackXml: xmlWithParameterCaption('p.Segment'),
+    });
+
+    expect(result.isError).toBe(false);
+    expect(applyWorkbookDocument).toHaveBeenCalledOnce();
+    const posted = applyWorkbookDocument.mock.calls[0][0] as string;
+    expect(posted).toContain("<setting key='data-app-state'");
+    expect(posted).toContain("<setting key='one-app-receipt'");
   });
 
   it('rejects a caption collision without touching the live document', async () => {

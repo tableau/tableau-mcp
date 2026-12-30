@@ -40,6 +40,7 @@ import {
   mergeUsedFieldValidityVerification,
 } from '../validation/usedFieldValidity.js';
 import { parsedXmlNamesEqual } from '../xmlElement.js';
+import { addInSettingsDroppedIssue, droppedAddInSettings } from './addInSettings.js';
 import { type ApplyFocus } from './applyFocus.js';
 import { withApplyLock } from './applyMutex.js';
 import { getWorkbookXml } from './getWorkbookXml.js';
@@ -592,6 +593,9 @@ export async function loadWorksheetXml({
         return Err({ type: 'execute-command-error', error: { type: 'invalid-response', error } });
       }
 
+      const addInRefusal = rejectDroppedAddInSettings(workbookResult.value, workbookDoc);
+      if (addInRefusal !== undefined) return addInRefusal;
+
       const workbookValidation = runValidation(workbookDoc, 'workbook');
       const workbookBlockingIssues = introducedBlockingValidationIssues(
         baselineValidation.issues,
@@ -782,6 +786,9 @@ async function loadWorksheetXmlViaExternalApi({
       return Err({ type: 'execute-command-error', error: { type: 'invalid-response', error } });
     }
 
+    const addInRefusal = rejectDroppedAddInSettings(workbookResult.value, workbookDoc);
+    if (addInRefusal !== undefined) return addInRefusal;
+
     const workbookDocValidation = runValidation(workbookDoc, 'workbook');
     const workbookBlockingIssues = blockingValidationIssues(workbookDocValidation.issues);
     if (workbookBlockingIssues.length > 0) {
@@ -859,6 +866,21 @@ async function loadWorksheetXmlViaExternalApi({
       readbackVerificationOut,
     });
     return Ok(finalized);
+  });
+}
+
+function rejectDroppedAddInSettings(
+  liveXml: string,
+  workbookDoc: string,
+): LoadWorksheetXmlResult | undefined {
+  const dropped = droppedAddInSettings(liveXml, workbookDoc);
+  if (dropped.length === 0) return undefined;
+  return Err({
+    type: 'load-worksheet-xml-error',
+    error: {
+      type: 'validation-failed',
+      issues: [addInSettingsDroppedIssue(dropped, { kind: 'workbook', source: 'tool' })],
+    },
   });
 }
 

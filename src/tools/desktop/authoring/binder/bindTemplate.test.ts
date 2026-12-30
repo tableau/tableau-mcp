@@ -7846,6 +7846,39 @@ describe('bindTemplateTool auto_apply graceful fallback', () => {
     expect(goToSheet).not.toHaveBeenCalled();
   });
 
+  it('refuses a rebind that would erase saved extension settings and sends nothing', async () => {
+    const extensionSheet = (settings: string): string =>
+      "<?xml version='1.0'?><workbook><worksheets><worksheet name='Flow'><table><panes><pane>" +
+      `<add-in add-in-id='com.tableau.extension.sankey' instance-id='551A2C7F88A54479A8C5C745E694BA77'>${settings}</add-in>` +
+      '</pane></panes></table></worksheet></worksheets></workbook>';
+    const { applyWorkbookDocument, getExecutor } = setupAutoApplyMocks({
+      inject: { ok: true, xml: extensionSheet('<instance-settings />') },
+      workbookReads: [
+        extensionSheet(
+          "<instance-settings><setting key='sankey-state' value='private' /></instance-settings>",
+        ),
+      ],
+    });
+
+    const result = await getToolResult({
+      session: '1',
+      ask: 'bar chart of Sales by Region',
+      auto_apply: true,
+      getExecutor,
+    });
+
+    expect(result.isError).toBe(true);
+    invariant(result.content[0].type === 'text');
+    const body = JSON.parse(result.content[0].text);
+    expect(body.applied).toBe(false);
+    expect(body.apply_error).toContain(
+      "erase 1 saved setting(s) of extension com.tableau.extension.sankey on 'Flow'",
+    );
+    expect(body.apply_error).toContain('Build on a new sheet instead');
+    expect(body.apply_error).not.toContain('private');
+    expect(applyWorkbookDocument).not.toHaveBeenCalled();
+  });
+
   it('blocks a third bind after a pre-dispatch Call-2 apply failure', async () => {
     const { getExecutor } = setupAutoApplyMocks({ bind: boundViaProposalResult });
     vi.mocked(binderModule.bindTemplate)

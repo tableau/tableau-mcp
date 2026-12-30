@@ -47,6 +47,10 @@ import {
 } from '../../../../desktop/validation/registry.js';
 import { targetDashboardInvariantIssues } from '../../../../desktop/validation/targetDashboardInvariant.js';
 import { activateSheetWithValidatedGoto } from '../../../../desktop/wrappers/activateSheet.js';
+import {
+  addInSettingsDroppedIssue,
+  droppedAddInSettings,
+} from '../../../../desktop/wrappers/addInSettings.js';
 import { hideStartPage } from '../../../../desktop/wrappers/applyFocus.js';
 import { getWorkbookXml } from '../../../../desktop/wrappers/getWorkbookXml.js';
 import {
@@ -629,6 +633,18 @@ export const getRunDashboardBatchTool = (
                 orderedArtifactIds,
                 dashboardName,
                 preflightError,
+                'candidateValidation',
+              );
+            }
+            // A replace removes the old dashboard before it applies, so check settings before any write.
+            const droppedSettings = droppedAddInSettings(workbookXml, candidateXml);
+            if (droppedSettings.length > 0) {
+              return preflightInputFailure(
+                steps,
+                orderedArtifactIds,
+                dashboardName,
+                addInSettingsDroppedIssue(droppedSettings, { kind: 'workbook', source: 'tool' })
+                  .message,
                 'candidateValidation',
               );
             }
