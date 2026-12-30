@@ -12,8 +12,8 @@
  *
  * An explicit list, not a suffix rule: a generic "ends in token" match would also redact pagination
  * cursors (`pageToken`, `nextPageToken`) and similar non-secret args, hiding exactly what a debug
- * log is for. The token-named secret args the tools actually accept are `confirmationToken` and
- * `approvalToken`; add a new secret-bearing arg name here when a tool introduces one.
+ * log is for. The token-named secret args the tools actually accept are `confirmationToken`,
+ * `approvalToken` and `conversationToken`; add a new secret-bearing arg name here when a tool introduces one.
  */
 export const REDACTED_VALUE = '<redacted>';
 
@@ -26,6 +26,9 @@ const REDACTED_ARG_KEYS: ReadonlySet<string> = new Set([
   'password',
   'accesstoken',
   'refreshtoken',
+  // tableau-agent-* conversation state. Not a credential, but it carries the caller's business
+  // preferences in readable base64url JSON.
+  'conversationtoken',
 ]);
 const MAX_DEPTH = 8;
 
