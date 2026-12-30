@@ -79,7 +79,8 @@
   // Tableau never refreshes a data app on its own: it re-queries only when this code tells it to.
   // Registered below on filter, data and parameter changes. Workbook data source filters are
   // applied by the host inside queryAsync, so the app code never sees them; editing one reloads
-  // the app.
+  // the app. A worksheet filter fires FilterChanged but does not change the query: to follow one,
+  // read it with worksheet.getFiltersAsync() and add it to the query in loadAndRender.
   var REQUERY_DEBOUNCE_MS = 250;
 
   var ds = null;
