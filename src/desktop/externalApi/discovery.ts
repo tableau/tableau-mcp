@@ -4,6 +4,7 @@ import { join } from 'path';
 
 import { log } from '../../logging/logger.js';
 import { getExceptionMessage } from '../../utils/getExceptionMessage.js';
+import { readProcessStartTimes } from './processStartTime.js';
 import { discoveryFileSchema, ExternalApiInstance } from './types.js';
 
 /**
@@ -47,6 +48,8 @@ export type DiscoverInstancesDeps = {
   readFile?: (path: string) => string;
   /** Liveness check for a pid. Injectable for tests. */
   isPidAlive?: (pid: number) => boolean;
+  /** Batch start-time check for live pids. Injectable for tests. */
+  readProcessStartTimes?: typeof readProcessStartTimes;
 };
 
 /** Default pid liveness probe using a no-op signal. */
@@ -61,9 +64,27 @@ export function defaultIsPidAlive(pid: number): boolean {
   }
 }
 
+type ScanEntry = { pid: number; instanceId: string; startedAt?: string };
+type TimedEntry = { entry: ScanEntry; sortKey: number };
+
+function newest(
+  previous: TimedEntry | undefined,
+  { pid, instanceId, startedAt }: ScanEntry,
+  sortKey: number,
+): TimedEntry {
+  if (previous && previous.sortKey >= sortKey) return previous;
+  return { entry: { pid, instanceId, startedAt }, sortKey };
+}
+
+const reusedFiles = new Set<string>();
+
+export const exportedForTesting = {
+  reset: (): void => reusedFiles.clear(),
+};
+
 /**
  * Scan the discovery directory, parse + validate `schemaVersion === 1` files, drop
- * entries whose pid is dead, and return live instances sorted newest-first (by
+ * entries whose pid is dead or reused, and return live instances sorted newest-first (by
  * `startedAt`). Never throws — unreadable dirs/files yield fewer/zero instances.
  */
 export function discoverInstances(deps: DiscoverInstancesDeps = {}): Array<ExternalApiInstance> {
@@ -73,9 +94,12 @@ export function discoverInstances(deps: DiscoverInstancesDeps = {}): Array<Exter
   const isPidAlive = deps.isPidAlive ?? defaultIsPidAlive;
 
   const dirReports: Array<{ dir: string; files: number } | { dir: string; error: string }> = [];
-  const live: Array<{ pid: number; instanceId: string; startedAt?: string }> = [];
+  const live: Array<ScanEntry> = [];
   let deadPidCount = 0;
-  let newestDead: { pid: number; instanceId: string; startedAt?: string; ms: number } | undefined;
+  let reusedPidCount = 0;
+  let probeFailed = false;
+  let newestDead: TimedEntry | undefined;
+  let newestReused: TimedEntry | undefined;
   let invalidCount = 0;
 
   // One summary per scan: Desktop leaves stale <pid>.json files behind, so per-file logs flood the log.
@@ -88,11 +112,10 @@ export function discoverInstances(deps: DiscoverInstancesDeps = {}): Array<Exter
         dirs: dirReports,
         live,
         deadPidCount,
-        newestDead: newestDead && {
-          pid: newestDead.pid,
-          instanceId: newestDead.instanceId,
-          startedAt: newestDead.startedAt,
-        },
+        reusedPidCount,
+        ...(probeFailed && { probeFailed }),
+        newestDead: newestDead?.entry,
+        newestReused: newestReused?.entry,
         invalidCount,
       },
     });
@@ -120,7 +143,13 @@ export function discoverInstances(deps: DiscoverInstancesDeps = {}): Array<Exter
     return [];
   }
 
-  const scored: Array<{ instance: ExternalApiInstance; sortKey: number }> = [];
+  const scored: Array<{
+    instance: ExternalApiInstance;
+    sortKey: number;
+    startedAt?: string;
+    identity?: string;
+  }> = [];
+  const pids = new Set<number>();
   for (const { dir, name } of candidates) {
     const fullPath = join(dir, name);
 
@@ -139,21 +168,31 @@ export function discoverInstances(deps: DiscoverInstancesDeps = {}): Array<Exter
     }
 
     const file = parsed.data;
+    const startedAtMs = file.startedAt ? Date.parse(file.startedAt) : NaN;
+    const sortKey = Number.isNaN(startedAtMs) ? -Infinity : startedAtMs;
     if (!isPidAlive(file.pid)) {
       deadPidCount++;
-      const ms = file.startedAt ? Date.parse(file.startedAt) : NaN;
-      if (
-        !newestDead ||
-        (!Number.isNaN(ms) && (Number.isNaN(newestDead.ms) || ms > newestDead.ms))
-      ) {
-        newestDead = { pid: file.pid, instanceId: file.instanceId, startedAt: file.startedAt, ms };
-      }
+      newestDead = newest(newestDead, file, sortKey);
       continue;
     }
 
-    live.push({ pid: file.pid, instanceId: file.instanceId, startedAt: file.startedAt });
-    const startedAtMs = file.startedAt ? Date.parse(file.startedAt) : NaN;
+    let identity: string | undefined;
+    if (
+      file.startedAt &&
+      Number.isFinite(startedAtMs) &&
+      /(?:Z|[+-]\d{2}:\d{2})$/.test(file.startedAt)
+    ) {
+      identity = JSON.stringify([file.pid, file.instanceId, file.startedAt]);
+      if (reusedFiles.has(identity)) {
+        reusedPidCount++;
+        newestReused = newest(newestReused, file, sortKey);
+        continue;
+      }
+      pids.add(file.pid);
+    }
     scored.push({
+      identity,
+      startedAt: file.startedAt,
       instance: {
         baseUrl: file.baseUrl,
         token: file.token,
@@ -162,12 +201,36 @@ export function discoverInstances(deps: DiscoverInstancesDeps = {}): Array<Exter
         applicationVersion: file.applicationVersion,
         apiVersion: file.apiVersion,
       },
-      sortKey: Number.isNaN(startedAtMs) ? -Infinity : startedAtMs,
+      sortKey,
     });
   }
 
+  let starts = new Map<number, number>();
+  if (pids.size > 0) {
+    try {
+      const result = (deps.readProcessStartTimes ?? readProcessStartTimes)([...pids]);
+      starts = result.starts;
+      probeFailed = result.failed;
+    } catch {
+      probeFailed = true;
+    }
+  }
+
+  const instances = scored.filter(
+    ({ instance: { pid, instanceId }, sortKey, startedAt, identity }) => {
+      const processStart = starts.get(pid);
+      if (identity && processStart !== undefined && processStart - sortKey > 120_000) {
+        reusedFiles.add(identity);
+        reusedPidCount++;
+        newestReused = newest(newestReused, { pid, instanceId, startedAt }, sortKey);
+        return false;
+      }
+      live.push({ pid, instanceId, startedAt });
+      return true;
+    },
+  );
   logScan();
 
-  scored.sort((a, b) => b.sortKey - a.sortKey);
-  return scored.map((entry) => entry.instance);
+  instances.sort((a, b) => b.sortKey - a.sortKey);
+  return instances.map((entry) => entry.instance);
 }

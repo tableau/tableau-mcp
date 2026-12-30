@@ -14,7 +14,7 @@ Discovers the running local %product_name% instances the server can connect to a
 
 This tool does not call the %product_name% %ecapi_name%. It discovers instances by reading local discovery state that each running %product_name% publishes, so there is no per-instance route request and no `%ecapi_name%` call.
 
-- Find running instances — reads the per-instance discovery records that each running %product_name% writes to a local application-data directory, keeps only the records it can parse, and drops any whose operating-system process is no longer alive. This is a local filesystem read plus an in-process liveness check; **no `%ecapi_name%` call is made**, so there is no route to ground here.
+- Find running instances — reads the discovery records that each running %product_name% writes to a local application-data directory. It skips unreadable or invalid records and records whose process has exited. On macOS and Linux, it also skips a record if the process now using its process ID started more than two minutes after the recorded start time. These checks are local and **make no `%ecapi_name%` call**.
 
 Each discovered instance advertises a loopback base URL (for example `http://127.0.0.1:8765`) and a per-session bearer token. That token is the auth used to reach the instance's %ecapi_name% over the loopback interface, and it is how every other %product_name% tool authorizes its calls; this tool only reports whether a token is present (`hasToken`) and never returns the token itself.
 

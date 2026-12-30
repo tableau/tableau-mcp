@@ -576,7 +576,7 @@ export const externalApiLoopbackOriginSchema = z.string().refine(isExternalApiLo
 export const discoveryFileSchema = z.object({
   schemaVersion: z.literal(1),
   instanceId: z.string(),
-  pid: z.number(),
+  pid: z.number().int().positive(),
   baseUrl: externalApiLoopbackOriginSchema,
   tokenType: z.string().optional(),
   token: z.string(),
