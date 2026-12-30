@@ -37,11 +37,13 @@ import { DesktopApiVersionTooOldError } from './errors/mcpToolError.js';
 import { log } from './logging/logger.js';
 import { ClientInfo, Server } from './server.js';
 import { registerSkills } from './skills/index.js';
+import { desktopPresentation } from './tools/desktop/presentation.js';
 import { DesktopTool } from './tools/desktop/tool.js';
 import { TableauDesktopRequestHandlerExtra } from './tools/desktop/toolContext.js';
 import { DesktopToolName } from './tools/desktop/toolName.js';
 import { desktopToolFactories, episodeToolFactories } from './tools/desktop/tools.js';
 import { getRequestFields, toInputJsonSchema, toStandardSchema } from './tools/toolContext.js';
+import { withToolIcon } from './tools/utterance.js';
 import { Provider } from './utils/provider.js';
 
 const serverName = DESKTOP_MCP_NAME;
@@ -170,8 +172,11 @@ export const ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<DesktopToolName> = new Set<Desk
   'search-expertise',
 ]);
 
-function getDesktopToolMeta(name: DesktopToolName): { _meta?: Record<string, unknown> } {
-  return ALWAYS_LOAD_TOOL_NAMES.has(name) ? { _meta: { 'anthropic/alwaysLoad': true } } : {};
+function getDesktopToolMeta(name: DesktopToolName): Record<string, unknown> {
+  return {
+    ...desktopPresentation[name],
+    ...(ALWAYS_LOAD_TOOL_NAMES.has(name) && { 'anthropic/alwaysLoad': true }),
+  };
 }
 
 /**
@@ -364,7 +369,10 @@ export class DesktopMcpServer extends Server {
             server: this,
           };
 
-          return await tableauToolCallback(args, tableauRequestHandlerExtra);
+          return withToolIcon(
+            await tableauToolCallback(args, tableauRequestHandlerExtra),
+            desktopPresentation[name],
+          );
         } finally {
           deadline.dispose();
         }
@@ -377,7 +385,7 @@ export class DesktopMcpServer extends Server {
           description: await Provider.from(description),
           inputSchema: toStandardSchema(await Provider.from(paramsSchema)),
           annotations: await Provider.from(annotations),
-          ...getDesktopToolMeta(name),
+          _meta: getDesktopToolMeta(name),
         },
         toolCallback,
       );
@@ -519,7 +527,7 @@ export async function getDesktopToolListEntry(tool: DesktopTool<any>): Promise<M
     description: await Provider.from(tool.description),
     inputSchema,
     annotations: await Provider.from(tool.annotations),
-    ...getDesktopToolMeta(tool.name),
+    _meta: getDesktopToolMeta(tool.name),
   };
 }
 

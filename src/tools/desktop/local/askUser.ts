@@ -3,17 +3,24 @@ import { Ok } from 'ts-results-es';
 import { z } from 'zod';
 
 import { DesktopMcpServer } from '../../../server.desktop.js';
+import { withUtterance } from '../../utterance.js';
 import { DesktopTool } from '../tool.js';
 
 const urgencySchema = z.enum(['blocking', 'soft']);
 
 const paramsSchema = {
-  question: z.string().min(1).describe('Question for the user.'),
+  question: z.string().trim().min(1).max(240).describe('Question for the user.'),
   urgency: urgencySchema
     .optional()
     .default('blocking')
     .describe('blocking=wait; soft=state a default.'),
-  options: z.array(z.string()).optional().describe('2-5 choices.'),
+  options: z
+    .array(z.string().trim().min(1).max(80))
+    .max(6)
+    .refine((choices) => choices.length !== 1, 'Provide at least two choices or omit options.')
+    .refine((choices) => new Set(choices).size === choices.length, 'Provide distinct choices.')
+    .optional()
+    .describe('2-6 distinct choices. Omit for free text.'),
 };
 
 const title = 'Ask the User a Clarifying Question';
@@ -36,10 +43,20 @@ export const getAskUserTool = (server: DesktopMcpServer): DesktopTool<typeof par
         extra,
         args: { question, urgency, options },
         callback: async () => new Ok(renderAskUser({ question, urgency, options })),
-        getSuccessResult: (text) => ({
-          isError: false,
-          content: [{ type: 'text', text }],
-        }),
+        getSuccessResult: (text) =>
+          withUtterance(
+            { isError: false, content: [{ type: 'text', text }] },
+            { question, urgency, ...(options && { options }) },
+            {
+              kind: urgency === 'soft' ? 'proposal' : 'question',
+              body: {
+                type: 'ask',
+                stem: question,
+                mode: options?.length === 2 ? 'binary' : 'chips',
+                options: (options ?? []).map((pick) => ({ pick })),
+              },
+            },
+          ),
       });
     },
   });

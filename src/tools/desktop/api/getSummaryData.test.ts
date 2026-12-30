@@ -348,6 +348,21 @@ describe('getSummaryDataTool', () => {
       const body = parseResult(result);
       expect(body.worksheet).toEqual({ id: 'sheet-sales', name: 'Sales by Region' });
       expect(body.maxRows).toBe(50);
+      expect(result.structuredContent).toEqual({
+        ...body,
+        utterance: {
+          kind: 'result',
+          body: {
+            type: 'table',
+            caption: 'Sales by Region',
+            columns: ['Region', 'Sales', 'Profit'],
+            rows: [
+              ['West', '1200', '240'],
+              ['East', '900', '120'],
+            ],
+          },
+        },
+      });
       expect(body.rowOrder).toEqual({
         status: 'unspecified',
         usableFor: 'value_readback',
@@ -494,6 +509,7 @@ describe('getSummaryDataTool', () => {
       const result = await harness.callTool({ worksheetName: 'Sales by Region' });
 
       expect(result.isError).toBe(false);
+      expect(result.structuredContent).toEqual(parseResult(result));
       expect(parseResult(result)).toMatchObject({
         shape: '0 rows x 0 columns',
         summaryData: { columns: [], rows: [] },

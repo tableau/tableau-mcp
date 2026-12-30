@@ -546,6 +546,19 @@ describe('delete-sheet / rename-sheet / sort-worksheet + logical-table read tool
         includeAllColumns: true,
       });
       expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toMatchObject({
+        utterance: {
+          kind: 'result',
+          body: {
+            type: 'table',
+            columns: ['Region', 'Sales', 'Profit'],
+            rows: [
+              ['West', '1200', '240'],
+              ['East', '900', '120'],
+            ],
+          },
+        },
+      });
       const got = harness.server.requests.filter(
         (r) =>
           r.method === 'GET' &&
