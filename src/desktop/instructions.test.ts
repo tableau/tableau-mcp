@@ -1,5 +1,6 @@
 import { buildCombinedInstructions } from '../instructions.combined.js';
 import { desktopToolNames } from '../tools/desktop/toolName.js';
+import { WORKSHEET_PREVIEW_ROUTE } from './appInstructions.js';
 import { TOOL_PROFILE_NAMES } from './episode-events.js';
 import {
   buildDesktopInstructions,
@@ -16,6 +17,7 @@ import {
 const routes = DESKTOP_ROUTE_TABLE.filter(
   (entry): entry is DesktopInstructionRoute => entry.kind === 'route',
 );
+const routesWithAppRoutes = [...routes, WORKSHEET_PREVIEW_ROUTE];
 
 // WHY: boundary guards keep 'apply-dashboard' from matching inside 'build-and-apply-dashboard'.
 const toolMentionsInFirstMentionOrder = (text: string): string[] =>
@@ -500,16 +502,19 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     });
   });
 
-  it.each(routes)('route "$id" declares a tool sequence and stop conditions', (route) => {
-    expect(route.toolSequence.length).toBeGreaterThan(0);
-    expect(route.stopConditions.length).toBeGreaterThan(0);
-  });
+  it.each(routesWithAppRoutes)(
+    'route "$id" declares a tool sequence and stop conditions',
+    (route) => {
+      expect(route.toolSequence.length).toBeGreaterThan(0);
+      expect(route.stopConditions.length).toBeGreaterThan(0);
+    },
+  );
 
-  it.each(routes)('route "$id" renders as "For <trigger>, <action>"', (route) => {
+  it.each(routesWithAppRoutes)('route "$id" renders as "For <trigger>, <action>"', (route) => {
     expect(renderInstructionEntry(route)).toBe(`For ${route.trigger}, ${route.action}`);
   });
 
-  it.each(routes)(
+  it.each(routesWithAppRoutes)(
     'route "$id" toolSequence lists exactly the tools its rendered block names, in first-mention order',
     (route) => {
       expect(toolMentionsInFirstMentionOrder(renderInstructionEntry(route))).toEqual([
@@ -518,12 +523,15 @@ describe('DESKTOP_ROUTE_TABLE', () => {
     },
   );
 
-  it.each(routes)('route "$id" rendered block states each stop condition verbatim', (route) => {
-    const rendered = renderInstructionEntry(route);
-    for (const stopCondition of route.stopConditions) {
-      expect(rendered).toContain(stopCondition);
-    }
-  });
+  it.each(routesWithAppRoutes)(
+    'route "$id" rendered block states each stop condition verbatim',
+    (route) => {
+      const rendered = renderInstructionEntry(route);
+      for (const stopCondition of route.stopConditions) {
+        expect(rendered).toContain(stopCondition);
+      }
+    },
+  );
 });
 
 describe('generateDesktopInstructions', () => {
@@ -543,6 +551,29 @@ describe('buildDesktopInstructions', () => {
     expect(unpinned).toBe(generateDesktopInstructions(DESKTOP_ROUTE_TABLE));
     expect(unpinned).toContain(SESSION_RESOLUTION_TEXT_UNPINNED);
     expect(unpinned).toContain('list-instances');
+  });
+
+  it('adds only the worksheet preview route when available', () => {
+    const options = { sessionPinned: false, expertiseAvailable: true };
+    const off = generateDesktopInstructions(DESKTOP_ROUTE_TABLE);
+    expect(buildDesktopInstructions({ ...options, appRoutes: [] })).toBe(off);
+    const on = buildDesktopInstructions({ ...options, appRoutes: [WORKSHEET_PREVIEW_ROUTE] });
+    const line =
+      'For requests to browse worksheet rows in chat, call show-worksheet-data; not for data-value questions.';
+    expect(on.split('\n\n').filter((entry) => entry.includes('show-worksheet-data'))).toEqual([
+      line,
+    ]);
+    expect(buildCombinedInstructions({ ...options, appRoutes: [WORKSHEET_PREVIEW_ROUTE] })).toBe(
+      buildCombinedInstructions(options),
+    );
+    expect(on.replace(`\n\n${line}`, '')).toBe(off);
+    expect(
+      buildDesktopInstructions({
+        ...options,
+        profile: 'demo',
+        appRoutes: [WORKSHEET_PREVIEW_ROUTE],
+      }),
+    ).toBe(buildDesktopInstructions({ ...options, profile: 'demo' }));
   });
 
   it('swaps in pin-aware session guidance when a session is pinned', () => {
@@ -710,6 +741,15 @@ const variants = (profiles: readonly string[]): Variant[] =>
       });
       return [
         { name: 'standalone', text: desktop },
+        {
+          name: 'standalone with worksheet preview',
+          text: buildDesktopInstructions({
+            sessionPinned,
+            profile,
+            expertiseAvailable: true,
+            appRoutes: [WORKSHEET_PREVIEW_ROUTE],
+          }),
+        },
         {
           name: 'combined',
           text: buildCombinedInstructions({ sessionPinned, profile, expertiseAvailable: true }),

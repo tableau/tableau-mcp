@@ -331,10 +331,12 @@ export function buildDesktopInstructions({
   sessionPinned,
   profile = '',
   expertiseAvailable,
+  appRoutes = [],
 }: {
   sessionPinned: boolean;
   profile?: string;
   expertiseAvailable: boolean;
+  appRoutes?: readonly DesktopInstructionRoute[];
 }): string {
   const normalizedProfile = profile.trim().toLowerCase();
   if (normalizedProfile === 'demo') {
@@ -351,7 +353,12 @@ export function buildDesktopInstructions({
           : entry,
       )
     : DESKTOP_ROUTE_TABLE;
-  return generateDesktopInstructions(expertiseAvailable ? pinAware : withoutExpertise(pinAware));
+  const routes = expertiseAvailable ? pinAware : withoutExpertise(pinAware);
+  return generateDesktopInstructions(
+    routes.flatMap((entry) =>
+      entry.id === 'data-value-question' ? [entry, ...appRoutes] : [entry],
+    ),
+  );
 }
 
 function withoutExpertise(table: readonly DesktopInstructionEntry[]): DesktopInstructionEntry[] {

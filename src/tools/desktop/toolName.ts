@@ -48,6 +48,7 @@ export const desktopToolNames = [
   'author-parameter',
   'apply-storyboard',
   'get-summary-data',
+  'show-worksheet-data',
   'list-worksheet-logical-tables',
   'get-worksheet-underlying-data',
   'list-datasource-logical-tables',

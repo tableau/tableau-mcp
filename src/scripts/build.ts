@@ -156,7 +156,6 @@ const checkNoDesktopSources = variant === 'default';
   try {
     const appsDir = resolve(process.cwd(), 'src/web/apps');
 
-    // Each entry is a self-contained, single-file HTML bundled by functionality:
     // Each entry is a self-contained, single-file HTML bundled by functionality, and now
     // lives inside its feature folder next to its entry .ts:
     // - embed/mcp-app.html: embeds a Tableau viz (get-view / get-workbook).
@@ -169,6 +168,10 @@ const checkNoDesktopSources = variant === 'default';
       { root: resolve(appsDir, 'src/embed'), html: 'mcp-app.html' },
       { root: resolve(appsDir, 'src/hitl'), html: 'hitl-confirm.html' },
     ];
+
+    if (variant === 'desktop' || variant === 'combined') {
+      htmlEntries.push({ root: resolve(appsDir, 'src/worksheet'), html: 'worksheet.html' });
+    }
 
     const distDir = resolve(appsDir, 'dist');
     for (const entry of htmlEntries) {
@@ -195,13 +198,10 @@ const checkNoDesktopSources = variant === 'default';
     }
 
     // Copy each built HTML to the build directory.
-    const buildWebApps = './build/web/apps/dist';
-    await mkdir(buildWebApps, { recursive: true });
     for (const entry of htmlEntries) {
-      await copyFile(
-        resolve(distDir, entry.html),
-        resolve(process.cwd(), buildWebApps, entry.html),
-      );
+      const output = entry.html === 'worksheet.html' ? 'build/desktop/apps' : 'build/web/apps/dist';
+      await mkdir(output, { recursive: true });
+      await copyFile(resolve(distDir, entry.html), resolve(output, entry.html));
     }
 
     console.log('✅ MCP Apps built successfully');

@@ -48,7 +48,11 @@ import { buildWebInstructions } from './server.web.js';
 import { DesktopTool } from './tools/desktop/tool.js';
 import { getMockRequestHandlerExtra } from './tools/desktop/toolContext.mock.js';
 import { desktopToolNames } from './tools/desktop/toolName.js';
-import { desktopToolFactories, episodeToolFactories } from './tools/desktop/tools.js';
+import {
+  desktopAppToolFactories,
+  desktopToolFactories,
+  episodeToolFactories,
+} from './tools/desktop/tools.js';
 import { toStandardSchema } from './tools/toolContext.js';
 import { Provider } from './utils/provider.js';
 
@@ -923,9 +927,11 @@ describe('API-version tool gate', () => {
   });
 
   it('only sets a tool floor that is newer than the oldest supported version', () => {
-    const tools = [...desktopToolFactories, ...episodeToolFactories].map((factory) =>
-      factory(new DesktopMcpServer()),
-    );
+    const tools = [
+      ...desktopToolFactories,
+      ...episodeToolFactories,
+      ...desktopAppToolFactories,
+    ].map((factory) => factory(new DesktopMcpServer()));
     const redundant = tools
       .filter(
         (tool) =>
@@ -1010,6 +1016,20 @@ describe('DesktopMcpServer TOOL_PROFILE env wiring', () => {
   afterEach(() => {
     // Reset to the unset (dynamic-authoring) state so later tests in this file are unaffected.
     vi.stubEnv('TOOL_PROFILE', '');
+  });
+
+  it('keeps both the worksheet tool and its resource out of demo even when enabled', async () => {
+    vi.stubEnv('TABLEAU_DESKTOP_MCP_APPS', 'true');
+    vi.stubEnv('TOOL_PROFILE', 'demo');
+    const server = getServer();
+    await server.registerTools();
+    expect(vi.mocked(server.mcpServer.registerTool).mock.calls.map(([name]) => name)).not.toContain(
+      'show-worksheet-data',
+    );
+    expect(
+      vi.mocked(server.mcpServer.registerResource).mock.calls.map(([, uri]) => uri),
+    ).not.toContain('ui://tableau/worksheet.html');
+    vi.unstubAllEnvs();
   });
 
   it('registers only the slim set end-to-end when TOOL_PROFILE=demo', async () => {

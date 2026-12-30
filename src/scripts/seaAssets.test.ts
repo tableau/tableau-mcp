@@ -22,6 +22,14 @@ describe('buildAssetsMap', () => {
     mocks.writeFile.mockReset().mockResolvedValue(undefined);
   });
 
+  it.each(['desktop', 'combined', 'default'])(
+    'packages the worksheet view only with Desktop (%s)',
+    async (variant) => {
+      const { assets } = await buildAssetsMap([], variant);
+      expect('desktop/apps/worksheet.html' in assets).toBe(variant !== 'default');
+    },
+  );
+
   it('embeds both MCP App HTML bundles in every SEA asset map', async () => {
     const { assets, manifestPath } = await buildAssetsMap([], 'default');
 

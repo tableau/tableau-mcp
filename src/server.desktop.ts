@@ -1,3 +1,4 @@
+import { registerAppTool, RESOURCE_URI_META_KEY } from '@modelcontextprotocol/ext-apps/server';
 import {
   CallToolResult,
   McpServer,
@@ -10,6 +11,7 @@ import {
 
 import pkg from '../package.json';
 import { getDesktopConfig } from './config.desktop.js';
+import { WORKSHEET_PREVIEW_ROUTE } from './desktop/appInstructions.js';
 import {
   DATA_ROOT,
   getConfiguredExpertiseDir,
@@ -40,9 +42,14 @@ import { registerSkills } from './skills/index.js';
 import { DesktopTool } from './tools/desktop/tool.js';
 import { TableauDesktopRequestHandlerExtra } from './tools/desktop/toolContext.js';
 import { DesktopToolName } from './tools/desktop/toolName.js';
-import { desktopToolFactories, episodeToolFactories } from './tools/desktop/tools.js';
+import {
+  desktopAppToolFactories,
+  desktopToolFactories,
+  episodeToolFactories,
+} from './tools/desktop/tools.js';
 import { getRequestFields, toInputJsonSchema, toStandardSchema } from './tools/toolContext.js';
 import { Provider } from './utils/provider.js';
+import { registerAppHtmlResource } from './web/apps/appResource.js';
 
 const serverName = DESKTOP_MCP_NAME;
 const serverVersion = pkg.version;
@@ -170,8 +177,29 @@ export const ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<DesktopToolName> = new Set<Desk
   'search-expertise',
 ]);
 
-function getDesktopToolMeta(name: DesktopToolName): { _meta?: Record<string, unknown> } {
-  return ALWAYS_LOAD_TOOL_NAMES.has(name) ? { _meta: { 'anthropic/alwaysLoad': true } } : {};
+const worksheetResourceUri = 'ui://tableau/worksheet.html';
+const worksheetApp = {
+  ui: { resourceUri: worksheetResourceUri },
+  [RESOURCE_URI_META_KEY]: worksheetResourceUri,
+};
+
+function getDesktopToolMeta(
+  name: DesktopToolName,
+  annotations: McpTool['annotations'],
+  appsEnabled: boolean,
+): Pick<McpTool, '_meta'> {
+  const app = name === 'show-worksheet-data' ? worksheetApp : undefined;
+  const alwaysLoad = ALWAYS_LOAD_TOOL_NAMES.has(name);
+  const modelOnly = appsEnabled && annotations?.readOnlyHint !== true;
+  if (!app && !alwaysLoad && !modelOnly) return {};
+
+  return {
+    _meta: {
+      ...app,
+      ...(alwaysLoad && { 'anthropic/alwaysLoad': true }),
+      ...(modelOnly && { ui: { ...app?.ui, visibility: ['model'] } }),
+    },
+  };
 }
 
 /**
@@ -296,14 +324,17 @@ export class DesktopMcpServer extends Server {
   private expertiseCorpusChecked = false;
 
   constructor({ mcpServer, clientInfo }: { mcpServer?: McpServer; clientInfo?: ClientInfo } = {}) {
+    const config = getDesktopConfig();
     super({
       mcpServer,
       clientInfo,
       serverName,
       serverVersion,
       instructions: buildDesktopInstructions({
-        sessionPinned: getDesktopConfig().desktopSessionId !== undefined,
-        profile: getDesktopConfig().toolProfile,
+        sessionPinned: config.desktopSessionId !== undefined,
+        profile: config.toolProfile,
+        appRoutes:
+          mcpServer === undefined && config.desktopMcpApps ? [WORKSHEET_PREVIEW_ROUTE] : [],
         expertiseAvailable: getExpertiseCorpusEntryCount() > 0,
       }),
     });
@@ -332,7 +363,10 @@ export class DesktopMcpServer extends Server {
   registerTools = async (): Promise<void> => {
     const config = getDesktopConfig();
     const tools = await this._getToolsToRegister();
-    const listedTools = await Promise.all(tools.map(getDesktopToolListEntry));
+    const appsEnabled = this.ownsMcpServer && config.desktopMcpApps;
+    const listedTools = await Promise.all(
+      tools.map((tool) => getDesktopToolListEntry(tool, appsEnabled)),
+    );
 
     log({
       message: 'Desktop transport ACTIVE: External Client API (Athena V0)',
@@ -340,8 +374,9 @@ export class DesktopMcpServer extends Server {
       logger: 'DesktopMcpServer',
     });
 
-    for (const tool of tools) {
-      const { name, title, description, paramsSchema, annotations, callback } = tool;
+    for (const [index, tool] of tools.entries()) {
+      const { name, title, description, paramsSchema, callback } = tool;
+      const { annotations, _meta } = listedTools[index];
       const toolCallback = async (args: unknown, extra: ServerContext): Promise<CallToolResult> => {
         const tableauToolCallback = await Provider.from(callback);
         // One clock per tool call, composed into extra.signal so the socket really aborts.
@@ -370,22 +405,31 @@ export class DesktopMcpServer extends Server {
         }
       };
 
-      this.mcpServer.registerTool(
-        name,
-        {
-          title: await Provider.from(title),
-          description: await Provider.from(description),
-          inputSchema: toStandardSchema(await Provider.from(paramsSchema)),
-          annotations: await Provider.from(annotations),
-          ...getDesktopToolMeta(name),
-        },
-        toolCallback,
-      );
+      const definition = {
+        title: await Provider.from(title),
+        description: await Provider.from(description),
+        inputSchema: toStandardSchema(await Provider.from(paramsSchema)),
+        annotations,
+      };
+      if (_meta && typeof _meta[RESOURCE_URI_META_KEY] === 'string') {
+        registerAppTool(this.mcpServer, name, { ...definition, _meta }, toolCallback);
+        registerAppHtmlResource(
+          this.mcpServer,
+          name,
+          _meta[RESOURCE_URI_META_KEY],
+          'desktop/apps/worksheet.html',
+        );
+      } else {
+        this.mcpServer.registerTool(name, { ...definition, _meta }, toolCallback);
+      }
     }
 
     const instructions = buildDesktopInstructions({
       sessionPinned: config.desktopSessionId !== undefined,
       profile: config.toolProfile,
+      appRoutes: tools.some((tool) => tool.name === 'show-worksheet-data')
+        ? [WORKSHEET_PREVIEW_ROUTE]
+        : [],
       expertiseAvailable: getExpertiseCorpusEntryCount() > 0,
     });
     await emitEpisodeEvent(config, {
@@ -417,10 +461,17 @@ export class DesktopMcpServer extends Server {
       ...(config.episodeEventsEnabled ? episodeToolFactories : []),
     ];
     const allTools = factories.map((toolFactory) => toolFactory(this));
-    const profileTools = withoutUnservedExpertiseTools(
+    const baseTools = withoutUnservedExpertiseTools(
       selectToolsForProfile(allTools, config.toolProfile),
       getExpertiseCorpusEntryCount() > 0,
     );
+
+    const profileTools =
+      this.ownsMcpServer &&
+      config.desktopMcpApps &&
+      baseTools.some((tool) => tool.name === 'get-summary-data')
+        ? [...baseTools, ...desktopAppToolFactories.map((factory) => factory(this))]
+        : baseTools;
 
     const connectedApiVersion = pinnedApiVersion(
       discoverInstances({ discoveryDir: config.externalApiDiscoveryDir }),
@@ -505,21 +556,25 @@ function normalizeToolSchemaProfile(profile: string): ToolSchemaProfile {
     : 'dynamic-authoring';
 }
 
-export async function getDesktopToolListEntry(tool: DesktopTool<any>): Promise<McpTool> {
+export async function getDesktopToolListEntry(
+  tool: DesktopTool<any>,
+  appsEnabled = false,
+): Promise<McpTool> {
   // Same conversion the SDK's own tools/list applies, minus the $schema dialect tag.
   const inputSchema = toInputJsonSchema(
     toStandardSchema(await Provider.from(tool.paramsSchema)),
   ) as McpTool['inputSchema'] & { $schema?: string };
   delete inputSchema.$schema;
   stripEmptySchemaNoise(inputSchema);
+  const annotations = await Provider.from(tool.annotations);
 
   return {
     name: tool.name,
     title: await Provider.from(tool.title),
     description: await Provider.from(tool.description),
     inputSchema,
-    annotations: await Provider.from(tool.annotations),
-    ...getDesktopToolMeta(tool.name),
+    annotations,
+    ...getDesktopToolMeta(tool.name, annotations, appsEnabled),
   };
 }
 

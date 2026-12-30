@@ -44,6 +44,7 @@ import { getSetAutoUpdatesPausedTool } from './api/setAutoUpdatesPaused.js';
 import { getSetDataSourcePageActiveTool } from './api/setDataSourcePageActive.js';
 import { getSetStartPageVisibilityTool } from './api/setStartPageVisibility.js';
 import { getShowMeTool } from './api/showMe.js';
+import { getShowWorksheetDataTool } from './api/showWorksheetData.js';
 import { getSortWorksheetTool } from './api/sortWorksheet.js';
 import { getUndoRedoWorkbookTool } from './api/undoRedoWorkbook.js';
 import { getValidateCalculatedFieldTool } from './api/validateCalculatedField.js';
@@ -156,3 +157,5 @@ export const desktopToolFactories = [
 ];
 
 export const episodeToolFactories = [getBeginEpisodeTool, getEndEpisodeTool];
+
+export const desktopAppToolFactories = [getShowWorksheetDataTool];

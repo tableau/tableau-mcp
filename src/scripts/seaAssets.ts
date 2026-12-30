@@ -53,7 +53,11 @@ export async function buildAssetsMap(
       assets[key] = file;
     }
   }
-  for (const relPath of ALWAYS_EMBEDDED_FILES) {
+  const files = [...ALWAYS_EMBEDDED_FILES];
+  if (buildVariant === 'desktop' || buildVariant === 'combined') {
+    files.push('desktop/apps/worksheet.html');
+  }
+  for (const relPath of files) {
     const absFile = join(buildDir, ...relPath.split('/'));
     if (!existsSync(absFile)) {
       throw new Error(`Embedded file missing: build/${relPath}. Run the build first.`);
