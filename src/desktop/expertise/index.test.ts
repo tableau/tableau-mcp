@@ -199,7 +199,7 @@ describe('expertise/index', () => {
       expect(Buffer.byteLength(result.topHitBody ?? '', 'utf8')).toBeLessThanOrEqual(6_144);
     });
 
-    it('omits the module body when the top two scores are close', () => {
+    it('omits the module body when the top two scores are close, even with limit 1', () => {
       const sharedMetadata = [
         '- Relevant user prompts/search terms: margin calculation',
         '',
@@ -215,7 +215,10 @@ describe('expertise/index', () => {
 
       expect(result.hits).toHaveLength(2);
       expect(result.hits[0].score - result.hits[1].score).toBeLessThan(0.15);
+      expect(result.hits[0].mustReadUri).toBe(result.hits[0].uri);
       expect(result).not.toHaveProperty('topHitBody');
+      const limited = searchExpertiseWithFallback('margin calculation', 1);
+      expect(limited).toEqual({ hits: result.hits.slice(0, 1) });
     });
 
     it('includes the top module body when its score clears the runner-up by 0.15', () => {
@@ -239,22 +242,55 @@ describe('expertise/index', () => {
       expect(result.topHitBody).toBe(topBody);
     });
 
-    it('truncates an oversized module body with a marker inside the payload cap', () => {
-      const body = [
-        '# Margin Calculation',
-        '- Relevant user prompts/search terms: margin calculation',
-        '',
-        '## When to Use',
-        'Use this for margin calculations.',
-        '',
-        'x'.repeat(7_000),
-      ].join('\n');
+    const moduleHeader = [
+      '# Margin Calculation',
+      '- Relevant user prompts/search terms: margin calculation',
+      '',
+      '## When to Use',
+      '',
+    ].join('\n');
+
+    it('returns the full module at exactly 6,144 UTF-8 bytes', () => {
+      const body = moduleHeader + 'x'.repeat(6_144 - Buffer.byteLength(moduleHeader, 'utf8'));
       setupFsMock({ [join(EXPERTISE_ROOT, 'margin-calculation.md')]: body });
 
-      const result = searchExpertiseWithFallback('margin calculation', 5);
+      const result = searchExpertiseWithFallback('margin calculation');
 
-      expect(result.topHitBody).toContain('[TRUNCATED: body exceeds 6144-byte cap]');
-      expect(Buffer.byteLength(result.topHitBody ?? '', 'utf8')).toBeLessThanOrEqual(6_144);
+      expect(result.topHitBody).toBe(body);
+      expect(result.hits[0].instruction).toContain('If topHitBody is absent');
+    });
+
+    it.each(['x', 'é'])('requires a read at 6,145 UTF-8 bytes with %s in the body', (character) => {
+      const suffix = '\n\n## Authoring Steps\nApply the changes together.';
+      const padding = 6_145 - Buffer.byteLength(moduleHeader + character + suffix, 'utf8');
+      const body = moduleHeader + character + 'x'.repeat(padding) + suffix;
+      setupFsMock({ [join(EXPERTISE_ROOT, 'margin-calculation.md')]: body });
+
+      const result = searchExpertiseWithFallback('margin calculation');
+
+      expect(result).not.toHaveProperty('topHitBody');
+      const topHit = result.hits[0];
+      const uri = 'expertise://tableau/margin-calculation';
+      expect(topHit).toMatchObject({
+        mustReadUri: uri,
+        sections: ['margin-calculation', 'when-to-use', 'authoring-steps'],
+      });
+      expect(readExpertiseResource(uri)).toBe(body);
+      expect(readExpertiseResource(`${uri}#authoring-steps`)).toBe(
+        '## Authoring Steps\nApply the changes together.',
+      );
+    });
+
+    it('retains a read URI when an indexed module body is no longer available', () => {
+      const path = join(EXPERTISE_ROOT, 'margin-calculation.md');
+      setupFsMock({ [path]: moduleHeader });
+      searchExpertiseWithFallback('margin calculation');
+      setupFsMock({});
+
+      const result = searchExpertiseWithFallback('margin calculation');
+
+      expect(result.hits[0]?.mustReadUri).toBe('expertise://tableau/margin-calculation');
+      expect(result).not.toHaveProperty('topHitBody');
     });
 
     it('routes a token-free query through the whole-string fuse', () => {
@@ -291,6 +327,7 @@ describe('expertise/index', () => {
 
       expect(result.hits).toEqual([]);
       expect(result.nearestMatches?.length).toBeGreaterThan(0);
+      expect(result.nearestMatches?.[0].mustReadUri).toBe(result.nearestMatches?.[0].uri);
       expect(result.note).toBe(ZERO_HIT_NEAREST_MATCHES_NOTE);
     });
   });

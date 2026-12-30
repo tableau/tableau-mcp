@@ -20,7 +20,7 @@ export const getSearchExpertiseTool = (
     name: 'search-expertise',
     title: toolTitle,
     description:
-      "Search Tableau authoring guidance by concept: chart choice, calculation patterns, workbook structure, and dashboard layout. When topHitBody is present, it is the full module; no follow-up read is needed. Otherwise read the top hit's mustReadUri.",
+      'Search Tableau authoring guidance by concept: chart choice, calculation patterns, workbook structure, and dashboard layout. When topHitBody is present, it is the full module; no follow-up read is needed. Otherwise, if the top hit has mustReadUri, use read-expertise-resource before authoring. Append #section from sections if one section contains all the guidance you need. Read the full module if the change spans sections.',
     paramsSchema,
     annotations: {
       readOnlyHint: true,
