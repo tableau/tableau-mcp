@@ -49,8 +49,4 @@ name of the v1 tool it replaces, so lists written for v1 keep working.
 
 Results hold only the assets and business preferences the signed-in user can see in Tableau.
 
-## Limits
-
-Follows up to 10 links in each direction.
-
 {/* /tool-details */}
