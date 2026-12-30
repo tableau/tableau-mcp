@@ -25,7 +25,7 @@ export function normalizeServerUrl(url: string): string {
   return new URL(url).origin;
 }
 
-function tryNormalizeServerUrl(url: string): string | undefined {
+export function tryNormalizeServerUrl(url: string): string | undefined {
   try {
     return normalizeServerUrl(url);
   } catch {

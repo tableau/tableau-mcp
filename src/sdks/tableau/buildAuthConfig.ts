@@ -26,16 +26,19 @@ export function buildAuthConfig({
   config,
   tableauAuthInfo,
   scopes,
+  siteName = config.siteName,
 }: {
   config: Config;
   tableauAuthInfo: TableauAuthInfo | undefined;
   scopes: Set<string>;
+  /** Site content URL to sign in to; "" is the Default site. Defaults to `config.siteName`. */
+  siteName?: string;
 }): AuthConfig | null {
   switch (config.auth) {
     case 'pat':
       return {
         type: 'pat',
-        siteName: config.siteName,
+        siteName,
         patName: config.patName,
         patValue: config.patValue,
       };
@@ -43,7 +46,7 @@ export function buildAuthConfig({
     case 'direct-trust':
       return {
         type: 'direct-trust',
-        siteName: config.siteName,
+        siteName,
         username: getJwtUsername(config, tableauAuthInfo),
         clientId: config.connectedAppClientId,
         secretId: config.connectedAppSecretId,
@@ -55,7 +58,7 @@ export function buildAuthConfig({
     case 'uat':
       return {
         type: 'uat',
-        siteName: config.siteName,
+        siteName,
         username: getJwtUsername(config, tableauAuthInfo),
         tenantId: config.uatTenantId,
         issuer: config.uatIssuer,
@@ -70,7 +73,7 @@ export function buildAuthConfig({
       if (tableauAuthInfo?.type === 'ExternalJwt') {
         // The IdP has already signed the JWT. We cannot narrow its scopes
         // per tool without invalidating the signature.
-        return { type: 'jwt', jwt: tableauAuthInfo.raw, siteName: config.siteName };
+        return { type: 'jwt', jwt: tableauAuthInfo.raw, siteName };
       }
       return null;
 
