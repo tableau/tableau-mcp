@@ -72,7 +72,8 @@ export function matchWorkbookConnections(
 export type EmbeddedConnectionLookup =
   | { status: 'workbook-not-found' }
   | { status: 'no-match'; availableNames: Array<string> }
-  | { status: 'ambiguous'; datasourceLuids: Array<string> }
+  /** `someExcluded`: the name is also used by a data source INCLUDE_DATASOURCE_IDS excludes. */
+  | { status: 'ambiguous'; someExcluded: boolean }
   | { status: 'found'; datasourceLuid: string };
 
 /**
@@ -113,7 +114,8 @@ export async function findEmbeddedConnection({
     !allowedDatasourceIds || allowedDatasourceIds.has(luid);
   const luids = [...(luidsByName.get(name) ?? [])];
   // A name whose data sources are all outside INCLUDE_DATASOURCE_IDS is reported like an unknown
-  // name, so an error never confirms an excluded data source exists or reveals its LUID.
+  // name, and a shared name's error doesn't count the excluded ones (`someExcluded`), so an error
+  // never confirms an excluded data source exists or reveals its LUID.
   if (!luids.some(isAllowed)) {
     const availableNames = [...luidsByName]
       .filter(([, nameLuids]) => [...nameLuids].some(isAllowed))
@@ -121,7 +123,7 @@ export async function findEmbeddedConnection({
     return { status: 'no-match', availableNames };
   }
   if (luids.length > 1) {
-    return { status: 'ambiguous', datasourceLuids: luids };
+    return { status: 'ambiguous', someExcluded: !luids.every(isAllowed) };
   }
   return { status: 'found', datasourceLuid: luids[0] };
 }

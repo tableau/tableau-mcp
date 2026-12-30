@@ -411,6 +411,26 @@ describe('cabuStartConversationTool', () => {
       const result = await getToolResult({ embeddedDatasourceName: name, workbookLuid });
 
       expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain(`more than one data source named "${name}"`);
+      expect(mocks.mockStartConversation).not.toHaveBeenCalled();
+    });
+
+    it('refuses a shared name without revealing that tool-scoping excludes one of them', async () => {
+      vi.stubEnv('INCLUDE_DATASOURCE_IDS', embeddedLuid);
+      mocks.mockQueryWorkbookConnections.mockResolvedValue([
+        { id: 'connection-1', datasource: { id: embeddedLuid, name } },
+        { id: 'connection-2', datasource: { id: 'other-luid', name } },
+      ]);
+
+      const result = await getToolResult({ embeddedDatasourceName: name, workbookLuid });
+
+      expect(result.isError).toBe(true);
+      invariant(result.content[0].type === 'text');
+      expect(result.content[0].text).toContain(`can't use the data source "${name}"`);
+      expect(result.content[0].text).not.toContain('more than one');
+      expect(result.content[0].text).not.toContain('other-luid');
+      expect(result.content[0].text).not.toContain(embeddedLuid);
       expect(mocks.mockStartConversation).not.toHaveBeenCalled();
     });
 
