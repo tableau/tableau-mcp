@@ -5,7 +5,7 @@ sidebar_position: 6
 # Find Duplicate and Conflicting Calculations
 
 {/* availability _/} <span className="toolAvailability">Preview. Available when
-`KNOWLEDGE_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
+`KNOWLEDGE_TOOLS_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
 
 Lets agents find calculated fields that are defined more than once, or that share a name but use
 different formulas, across the graph. Results are candidates for review, not confirmed problems. It

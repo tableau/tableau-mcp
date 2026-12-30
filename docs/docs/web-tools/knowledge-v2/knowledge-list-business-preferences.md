@@ -5,7 +5,7 @@ sidebar_position: 3
 # List Business Preferences
 
 {/* availability _/} <span className="toolAvailability">Preview. Available when
-`KNOWLEDGE_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
+`KNOWLEDGE_TOOLS_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
 
 Lets agents read the business preferences saved on a graph: your organization's definitions of its
 measures and which data to use. Agents read them before they answer questions about business

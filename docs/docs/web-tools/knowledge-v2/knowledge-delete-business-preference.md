@@ -5,7 +5,7 @@ sidebar_position: 9
 # Delete Business Preference
 
 {/* availability _/} <span className="toolAvailability">Preview. Available when
-`KNOWLEDGE_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
+`KNOWLEDGE_TOOLS_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
 
 Lets agents delete saved business preferences. A deleted preference cannot be restored.
 

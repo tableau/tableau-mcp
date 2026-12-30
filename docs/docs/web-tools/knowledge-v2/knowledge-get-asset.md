@@ -5,7 +5,7 @@ sidebar_position: 4
 # Get Asset Details
 
 {/* availability _/} <span className="toolAvailability">Preview. Available when
-`KNOWLEDGE_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
+`KNOWLEDGE_TOOLS_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
 
 Lets agents get the full details of one asset: its properties, the business preferences attached to
 it, and the assets directly connected to it.

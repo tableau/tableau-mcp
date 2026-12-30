@@ -5,7 +5,7 @@ sidebar_position: 1
 # List Graphs
 
 {/* availability _/} <span className="toolAvailability">Preview. Available when
-`KNOWLEDGE_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
+`KNOWLEDGE_TOOLS_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
 
 Lists the Tableau Knowledge graphs on the site. Agents call it first to get the graph id the other
 Knowledge tools need.

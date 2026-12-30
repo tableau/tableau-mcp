@@ -5,7 +5,7 @@ sidebar_position: 7
 # Create Business Preference
 
 {/* availability _/} <span className="toolAvailability">Preview. Available when
-`KNOWLEDGE_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
+`KNOWLEDGE_TOOLS_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
 
 Lets agents save new business preferences on a graph, such as "revenue excludes refunds". Saved
 preferences apply to every later answer on that graph, for every user.

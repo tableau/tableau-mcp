@@ -5,7 +5,7 @@ sidebar_position: 2
 # Query Assets
 
 {/* availability _/} <span className="toolAvailability">Preview. Available when
-`KNOWLEDGE_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
+`KNOWLEDGE_TOOLS_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
 
 Lets agents search the site's Knowledge graph for data sources, workbooks, sheets, fields and
 tables: by properties (owner, project, certified, updated date, view counts), by how assets connect,

@@ -5,7 +5,7 @@ sidebar_position: 5
 # Trace Lineage and Impact
 
 {/* availability _/} <span className="toolAvailability">Preview. Available when
-`KNOWLEDGE_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
+`KNOWLEDGE_TOOLS_V2_ENABLED` is set to `true`.</span> {/_ /availability */}
 
 Lets agents trace where an asset comes from and what depends on it: how a calculated field is built,
 and which workbooks, sheets and fields would change if a table column, field or data source changes.
