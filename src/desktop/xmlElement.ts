@@ -10,22 +10,41 @@ export function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const NAMED_ENTITIES: Record<string, string> = {
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  amp: '&',
+};
+
 /**
  * Decode the XML entities that appear in a serialized attribute value back to the
  * plain text a selector carries. Selectors are plain names (`Sales & Profit`) while
  * the serialized attribute is escaped (`Sales &amp; Profit`), so the attribute must
- * be decoded before it can be compared against a selector. `&amp;` is decoded LAST so
- * a doubly-escaped sequence like `&amp;lt;` resolves to the literal `&lt;`, not `<`.
+ * be decoded before it can be compared against a selector. Each reference decodes once, as
+ * in a parser, so a decoded `&` never starts another: `&amp;lt;` reads as `&lt;` and
+ * `&#x26;#10;` as `&#10;`.
  */
 export function decodeXmlEntities(value: string): string {
-  return value
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-fA-F]+);/g, (ref, hex: string) => codePointText(ref, parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (ref, dec: string) => codePointText(ref, Number(dec)))
-    .replace(/&amp;/g, '&');
+  return value.replace(
+    /&(?:(lt|gt|quot|apos|amp)|#x([0-9a-fA-F]+)|#(\d+));/g,
+    (ref, name: string | undefined, hex: string | undefined, dec: string) =>
+      name !== undefined
+        ? NAMED_ENTITIES[name]
+        : codePointText(ref, hex !== undefined ? parseInt(hex, 16) : Number(dec)),
+  );
+}
+
+/**
+ * Read a raw attribute value the way `@xmldom/xmldom` does: it turns `\r\n`, `\r`, U+0085,
+ * U+2028 and U+2029 into line ends, the XML rules turn raw tabs and line ends into spaces,
+ * and then entities decode.
+ */
+export function parsedXmlAttributeValue(value: string): string {
+  return decodeXmlEntities(
+    value.replace(/\r[\n\u0085]/g, '\n').replace(/[\t\n\r\u0085\u2028\u2029]/g, ' '),
+  );
 }
 
 // Out-of-range and surrogate references stay literal text instead of throwing.
