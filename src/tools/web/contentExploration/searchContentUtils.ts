@@ -255,6 +255,19 @@ function getReducedSearchItemContent(
   return reducedContent;
 }
 
+// Items of `type` with no string luid can't be checked against the allowlist, so they fail closed.
+function isAllowedById(
+  item: ReducedSearchContentResponse,
+  type: 'datasource' | 'workbook' | 'view',
+  allowedIds: Set<string>,
+): boolean {
+  if (item.type !== type) {
+    return true;
+  }
+
+  return typeof item.luid === 'string' && allowedIds.has(item.luid);
+}
+
 export function constrainSearchContent({
   items,
   boundedContext,
@@ -286,41 +299,15 @@ export function constrainSearchContent({
   }
 
   if (datasourceIds) {
-    items = items.filter((item) => {
-      if (
-        item.type === 'datasource' &&
-        typeof item.luid === 'string' &&
-        !datasourceIds.has(item.luid)
-      ) {
-        return false;
-      }
-
-      return true;
-    });
+    items = items.filter((item) => isAllowedById(item, 'datasource', datasourceIds));
   }
 
   if (workbookIds) {
-    items = items.filter((item) => {
-      if (
-        item.type === 'workbook' &&
-        typeof item.luid === 'string' &&
-        !workbookIds.has(item.luid)
-      ) {
-        return false;
-      }
-
-      return true;
-    });
+    items = items.filter((item) => isAllowedById(item, 'workbook', workbookIds));
   }
 
   if (viewIds) {
-    items = items.filter((item) => {
-      if (item.type === 'view' && typeof item.luid === 'string' && !viewIds.has(item.luid)) {
-        return false;
-      }
-
-      return true;
-    });
+    items = items.filter((item) => isAllowedById(item, 'view', viewIds));
   }
 
   if (tags) {
