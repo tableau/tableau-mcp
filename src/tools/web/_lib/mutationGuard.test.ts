@@ -5,15 +5,22 @@ import {
   ConfirmationIdentityMissingError,
   ConfirmationPreStateForbiddenError,
   ContentNotStaleError,
+  UnknownError,
 } from '../../../errors/mcpToolError.js';
 import * as logger from '../../../logging/logger.js';
 import { RestApi } from '../../../sdks/tableau/restApi.js';
 import { ExpiringMap } from '../../../utils/expiringMap.js';
+import invariant from '../../../utils/invariant.js';
 import { getMockRequestHandlerExtra, MOCK_SITE_LUID } from '../toolContext.mock.js';
 import { auditRecordSchema } from './auditRecord.js';
 import { deriveConfirmationTokenKey } from './confirmationTokenCodec.js';
 import { AllEvidence, EvidenceStrategy, NoEvidence, TagEvidence } from './evidence.js';
-import { guardMutation, MutationTarget } from './mutationGuard.js';
+import {
+  auditDeniedAttempt,
+  guardMutation,
+  MutationTarget,
+  MutationTargetNotFoundError,
+} from './mutationGuard.js';
 import { SignedTokenEvidence } from './signedTokenEvidence.js';
 
 const mocks = vi.hoisted(() => ({
@@ -836,5 +843,270 @@ describe('guardMutation', () => {
       resolveTarget: async () => ({ ...target, state: 'secret-ish-state-value' }),
     });
     expect(JSON.stringify(getAuditRecords())).not.toContain('secret-ish-state-value');
+  });
+
+  // --- MutationTargetNotFoundError (W-25330959) ---
+  describe('MutationTargetNotFoundError from resolveTarget', () => {
+    const notFound = (): MutationTargetNotFoundError =>
+      new MutationTargetNotFoundError(new UnknownError("Task 'x' not found.", 404));
+
+    it.each(['preview', 'confirm'] as const)(
+      'on %s, audits one DENIED target-not-found and returns the wrapped tool error unchanged',
+      async (phase) => {
+        const result = await run({
+          phase,
+          mode: 'confirm-only',
+          targetIdHint: HINT_LUID,
+          fallbackTargetKind: 'extract-refresh-task',
+          resolveTarget: async () => {
+            throw notFound();
+          },
+        });
+        expect(result.isErr()).toBe(true);
+        invariant(result.isErr());
+        expect(result.error).toBeInstanceOf(UnknownError);
+        expect(result.error.type).toBe('unknown');
+        expect(result.error.message).toBe("Task 'x' not found.");
+        expect(result.error.statusCode).toBe(404);
+
+        const audits = getAuditRecords();
+        expect(audits).toHaveLength(1);
+        expect(auditRecordSchema.parse(audits[0])).toMatchObject({
+          phase,
+          result: 'denied',
+          denyReason: 'target-not-found',
+          target: { id: HINT_LUID, kind: 'extract-refresh-task' },
+        });
+      },
+    );
+
+    it('never establishes evidence for a target proved absent', async () => {
+      const evidence = makeEvidence();
+      await run({
+        evidence,
+        resolveTarget: async () => {
+          throw notFound();
+        },
+      });
+      expect(evidence.establish).not.toHaveBeenCalled();
+    });
+
+    it('on the not-admin path, is swallowed like any resolve failure (one not-admin row)', async () => {
+      mocks.mockAssertAdmin.mockResolvedValue(new Err('User is not a site administrator'));
+      const result = await run({
+        targetIdHint: HINT_LUID,
+        resolveTarget: async () => {
+          throw notFound();
+        },
+      });
+      expect(result.isErr()).toBe(true);
+      invariant(result.isErr());
+      expect(result.error.type).toBe('admin-only');
+      const audits = getAuditRecords();
+      expect(audits).toHaveLength(1);
+      expect(auditRecordSchema.parse(audits[0])).toMatchObject({
+        denyReason: 'not-admin',
+        target: { id: HINT_LUID },
+      });
+    });
+
+    it('other resolveTarget throws keep their semantics (rethrown, target-unresolved)', async () => {
+      await expect(
+        run({
+          resolveTarget: async () => {
+            throw new Error('503');
+          },
+        }),
+      ).rejects.toThrow('503');
+      expect(auditRecordSchema.parse(getAuditRecords()[0]).denyReason).toBe('target-unresolved');
+    });
+  });
+
+  // --- auditDeniedAttempt (W-25330959) ---
+  describe('auditDeniedAttempt', () => {
+    function audit(opts: Partial<Parameters<typeof auditDeniedAttempt>[0]> = {}): void {
+      auditDeniedAttempt({
+        extra: getMockRequestHandlerExtra(),
+        tool: 'delete-content',
+        action: 'delete',
+        phase: 'confirm',
+        denyReason: 'model-confirm-closed',
+        ...opts,
+      });
+    }
+
+    it('emits exactly one schema-valid DENIED record on the audit logger, with the actor', () => {
+      audit({ targetIdHint: HINT_LUID, fallbackTargetKind: 'workbook' });
+      const log = logger.log as MockedFunction<typeof logger.log>;
+      const auditCalls = log.mock.calls.filter((c) => c[0].logger === 'audit');
+      expect(auditCalls).toHaveLength(1);
+      expect(auditCalls[0][0]).toMatchObject({ message: 'mutation-audit', level: 'notice' });
+      expect(auditRecordSchema.parse(auditCalls[0][0].data)).toMatchObject({
+        schemaVersion: 2,
+        tool: 'delete-content',
+        action: 'delete',
+        phase: 'confirm',
+        result: 'denied',
+        denyReason: 'model-confirm-closed',
+        actor: { siteLuid: MOCK_SITE_LUID, siteName: 'tc25' },
+        target: { id: HINT_LUID, kind: 'workbook' },
+        confirmationEvidence: { kind: 'none' },
+      });
+    });
+
+    it('falls back to the unresolved placeholder for a non-LUID hint, and to the tool kind hint', () => {
+      audit({ tool: 'update-cloud-extract-refresh-task', targetIdHint: 'not-a-luid' });
+      expect(auditRecordSchema.parse(getAuditRecords()[0]).target).toEqual({
+        id: 'unresolved',
+        kind: 'extract-refresh-task',
+      });
+    });
+
+    it('records a resolved target as given, minus its evidence-only state', () => {
+      audit({ target: { ...target, state: 'secret-ish-state-value' } });
+      const record = auditRecordSchema.parse(getAuditRecords()[0]);
+      expect(record.target).toEqual({
+        id: 'target-1',
+        name: 'Sales Extract',
+        project: 'Finance',
+        owner: 'owner@example.com',
+        kind: 'datasource',
+      });
+      expect(JSON.stringify(getAuditRecords())).not.toContain('secret-ish-state-value');
+    });
+
+    it('uses the supplied evidence descriptor', () => {
+      audit({ evidence: new TagEvidence({ cleanupDate: '2026-09-25', kind: 'workbook' }) });
+      expect(auditRecordSchema.parse(getAuditRecords()[0]).confirmationEvidence).toEqual({
+        kind: 'tag',
+        detail: "pending-deletion tag 'pending-deletion-2026-09-25'",
+      });
+    });
+
+    it('SECURITY: never writes a token passed as the target hint or anywhere else', () => {
+      const token = 'v1.1767225600000.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBB.' + 'C'.repeat(43);
+      audit({ targetIdHint: token });
+      const serialized = JSON.stringify(getAuditRecords());
+      expect(serialized).not.toContain(token);
+      expect(serialized).not.toContain('C'.repeat(43));
+      expect(auditRecordSchema.parse(getAuditRecords()[0]).target.id).toBe('unresolved');
+    });
+
+    it('does not call the admin gate (pure record emission, no I/O)', () => {
+      audit();
+      expect(mocks.mockAssertAdmin).not.toHaveBeenCalled();
+    });
+
+    // Full matrix of the W-25330959 pre-guard reasons x actor identity x target shape. Each emitted
+    // record must be schemaVersion 2 (these are admin-tool records; v3 is flow-only) and must carry
+    // no key outside the v2 schema: parse() strips unknown keys, so parsed === raw proves that.
+    describe('v2 schema matrix for every pre-guard denyReason', () => {
+      const cases = [
+        ['delete-content', 'delete', 'confirm', 'model-confirm-closed', 'workbook'],
+        ['delete-content', 'delete', 'confirm', 'model-confirm-closed', 'datasource'],
+        ['delete-content', 'delete', 'confirm', 'model-confirm-closed', 'extract-refresh-task'],
+        [
+          'update-cloud-extract-refresh-task',
+          'update',
+          'confirm',
+          'model-confirm-closed',
+          'extract-refresh-task',
+        ],
+        ['delete-content', 'delete', 'preview', 'workbook-not-allowed', 'workbook'],
+        ['delete-content', 'delete', 'confirm', 'datasource-not-allowed', 'datasource'],
+        ['delete-content', 'delete', 'preview', 'cleanup-date-not-today', 'datasource'],
+        ['delete-content', 'delete', 'confirm', 'cleanup-batch-expired', 'workbook'],
+      ] as const;
+      const actors = {
+        oauth: () =>
+          getMockRequestHandlerExtra({
+            tableauAuthInfo: { username: 'admin@example.com' } as never,
+          }),
+        // PAT before useRestApi has signed in: no site/user LUID yet.
+        'pat-pre-signin': () => {
+          const extra = getMockRequestHandlerExtra();
+          (extra as unknown as Record<string, unknown>)._siteLuid = undefined;
+          (extra as unknown as Record<string, unknown>)._userLuid = undefined;
+          return extra;
+        },
+      } as const;
+
+      describe.each(Object.keys(actors) as Array<keyof typeof actors>)('actor=%s', (actorKind) => {
+        it.each(cases.flatMap((c) => [[...c, 'luid-hint'] as const, [...c, 'non-luid'] as const]))(
+          '%s %s/%s %s (%s, %s)',
+          (tool, action, phase, denyReason, kind, hintKind) => {
+            const token = 'v1.1767225600000.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBB.' + 'Z'.repeat(43);
+            auditDeniedAttempt({
+              extra: actors[actorKind](),
+              tool,
+              action,
+              phase,
+              denyReason,
+              targetIdHint: hintKind === 'luid-hint' ? HINT_LUID : token,
+              fallbackTargetKind: kind,
+            });
+            const raw = getAuditRecords();
+            expect(raw).toHaveLength(1);
+            const parsed = auditRecordSchema.parse(raw[0]);
+            expect(parsed).toEqual(raw[0]);
+            expect(parsed).toMatchObject({
+              schemaVersion: 2,
+              tool,
+              action,
+              phase,
+              result: 'denied',
+              denyReason,
+              target: { id: hintKind === 'luid-hint' ? HINT_LUID : 'unresolved', kind },
+              confirmationEvidence: { kind: 'none' },
+              actor:
+                actorKind === 'oauth'
+                  ? {
+                      username: 'admin@example.com',
+                      siteLuid: MOCK_SITE_LUID,
+                      userLuid: getMockRequestHandlerExtra().getUserLuid(),
+                      siteName: 'tc25',
+                    }
+                  : { siteLuid: '', userLuid: '', siteName: 'tc25' },
+            });
+            expect(parsed.failureDetail).toBeUndefined();
+            expect(JSON.stringify(raw)).not.toContain('Z'.repeat(43));
+          },
+        );
+      });
+
+      it.each([
+        ['delete-content', 'delete'],
+        ['update-cloud-extract-refresh-task', 'update'],
+      ] as const)(
+        'target-not-found from resolveTarget (%s) is a schema-exact v2 denied row',
+        async (tool, action) => {
+          await run({
+            tool,
+            action,
+            phase: 'confirm',
+            mode: 'confirm-only',
+            targetIdHint: HINT_LUID,
+            fallbackTargetKind: 'extract-refresh-task',
+            resolveTarget: async () => {
+              throw new MutationTargetNotFoundError(new UnknownError('not found', 404));
+            },
+          });
+          const raw = getAuditRecords();
+          expect(raw).toHaveLength(1);
+          const parsed = auditRecordSchema.parse(raw[0]);
+          expect(parsed).toEqual(raw[0]);
+          expect(parsed).toMatchObject({
+            schemaVersion: 2,
+            tool,
+            action,
+            result: 'denied',
+            denyReason: 'target-not-found',
+            target: { id: HINT_LUID, kind: 'extract-refresh-task' },
+          });
+          // The wrapped error's message is never copied into the record.
+          expect(JSON.stringify(raw)).not.toContain('not found');
+        },
+      );
+    });
   });
 });

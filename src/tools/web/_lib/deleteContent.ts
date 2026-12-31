@@ -15,6 +15,7 @@ import { isAdminToolsEnabled } from '../../../features/adminTools.js';
 import { getFeatureGate } from '../../../features/init.js';
 import { log } from '../../../logging/logger.js';
 import { useRestApi } from '../../../restApiInstance.js';
+import { LUID_PATTERN } from '../../../sdks/routeSafety/core.js';
 import { luidSchema } from '../../../sdks/routeSafety/ids.js';
 import {
   DatasourceDownstream,
@@ -35,7 +36,12 @@ import { resolveOwnerEmail } from '../users/resolveOwnerEmail.js';
 import { appApprovalSuccessResult, attachAppApproval } from './appApproval.js';
 import { getMutationPreviewTtlMs, TagEvidence } from './evidence.js';
 import { renderConfirmClosedMessage, renderTagDeleteNextStep } from './hitlText.js';
-import { guardMutation, MutationTarget } from './mutationGuard.js';
+import {
+  auditDeniedAttempt,
+  guardMutation,
+  MutationTarget,
+  MutationTargetNotFoundError,
+} from './mutationGuard.js';
 import {
   checkCleanupBatchAge,
   cleanupDateSchema,
@@ -287,6 +293,12 @@ permanent.
               confirmationToken,
             });
             if (invalid) {
+              auditRemovePendingTagsArgsRejection({
+                extra,
+                resourceType,
+                resourceIds,
+                denyReason: invalid.type,
+              });
               return invalid.toErr();
             }
             return await useRestApi({
@@ -302,16 +314,39 @@ permanent.
                 }),
             });
           }
+          // Shared shape of the DENIED audit row for an attempt rejected before guardMutation
+          // (W-25330959): id-only target from the zod-validated LUID ('unresolved' when absent), no
+          // extra REST call.
+          const auditDenied = (
+            denyReason: string,
+            evidence?: Parameters<typeof auditDeniedAttempt>[0]['evidence'],
+          ): void =>
+            auditDeniedAttempt({
+              extra,
+              tool: 'delete-content',
+              action: 'delete',
+              phase: confirm ? 'confirm' : 'preview',
+              denyReason,
+              targetIdHint: resourceId,
+              fallbackTargetKind: resourceType,
+              evidence,
+            });
           if (resourceId === undefined || resourceIds !== undefined) {
-            return new ArgsValidationError(
+            const error = new ArgsValidationError(
               'action "delete" requires resourceId and does not accept resourceIds; use action ' +
                 '"remove-pending-tags" to clear markers from several items.',
-            ).toErr();
+            );
+            auditDenied(error.type);
+            return error.toErr();
           }
           const targetId: string = resourceId;
           // A preview always opens TODAY's batch: back-dating it would let a new preview mint the
           // tag an older batch's confirm accepts. (Future dates are rejected by the schema.)
           if (!confirm && resourceType !== 'extract-refresh-task' && batchDate !== today) {
+            auditDenied(
+              'cleanup-date-not-today',
+              new TagEvidence({ cleanupDate: batchDate, kind: resourceType }),
+            );
             return new ArgsValidationError(
               `cleanupDate must be today's UTC date (${today}) for a preview; pass an earlier ` +
                 'cleanupDate only with confirm: true.',
@@ -333,6 +368,10 @@ permanent.
               maxAgeDays: getConfig().pendingDeletionMaxAgeDays,
             });
             if (expired) {
+              auditDenied(
+                expired.type,
+                new TagEvidence({ cleanupDate: batchDate, kind: resourceType }),
+              );
               return expired.toErr();
             }
           }
@@ -341,6 +380,8 @@ permanent.
             jwtScopes: tool.requiredApiScopes,
             callback: async (restApi) => {
               if (confirm && appRenderable) {
+                // Audit the blocked self-confirm: it never reaches guardMutation (W-25330959).
+                auditDenied('model-confirm-closed');
                 return new PreviewNotRunError(
                   renderConfirmClosedMessage({
                     actionPhrase: `deleting a ${resourceType}`,
@@ -440,6 +481,41 @@ function validateRemovePendingTagsArgs({
   return null;
 }
 
+/**
+ * DENIED audit for a `remove-pending-tags` request rejected by validateRemovePendingTagsArgs, before
+ * any REST call (W-25330959). Shaped like removePendingDeletionTags' own pre-guard rows (action
+ * 'update', phase 'confirm' — this action has no preview): one id-only row per distinct well-formed
+ * LUID in `resourceIds` (capped at MAX_REMOVE_RESOURCE_IDS), else ONE 'unresolved' row. Only
+ * LUID-valid ids enter the record; `resourceId` is never used as a target for this action.
+ */
+function auditRemovePendingTagsArgsRejection({
+  extra,
+  resourceType,
+  resourceIds,
+  denyReason,
+}: {
+  extra: TableauWebRequestHandlerExtra;
+  resourceType: z.infer<typeof resourceTypeSchema>;
+  resourceIds: string[] | undefined;
+  denyReason: string;
+}): void {
+  const luids = [...new Set((resourceIds ?? []).filter((id) => LUID_PATTERN.test(id)))].slice(
+    0,
+    MAX_REMOVE_RESOURCE_IDS,
+  );
+  for (const targetIdHint of luids.length > 0 ? luids : [undefined]) {
+    auditDeniedAttempt({
+      extra,
+      tool: 'delete-content',
+      action: 'update',
+      phase: 'confirm',
+      denyReason,
+      targetIdHint,
+      fallbackTargetKind: resourceType,
+    });
+  }
+}
+
 async function runWorkbookBranch({
   restApi,
   extra,
@@ -467,7 +543,18 @@ async function runWorkbookBranch({
     extra,
   });
   if (!isWorkbookAllowedResult.allowed) {
-    return new WorkbookNotAllowedError(isWorkbookAllowedResult.message).toErr();
+    const error = new WorkbookNotAllowedError(isWorkbookAllowedResult.message);
+    auditDeniedAttempt({
+      extra,
+      tool: 'delete-content',
+      action: 'delete',
+      phase: confirm ? 'confirm' : 'preview',
+      denyReason: error.type,
+      targetIdHint: workbookId,
+      fallbackTargetKind: 'workbook',
+      evidence: tagEvidence,
+    });
+    return error.toErr();
   }
 
   const resolveTarget = async (): Promise<MutationTarget> => {
@@ -603,7 +690,18 @@ async function runDatasourceBranch({
     extra,
   });
   if (!isDatasourceAllowedResult.allowed) {
-    return new DatasourceNotAllowedError(isDatasourceAllowedResult.message).toErr();
+    const error = new DatasourceNotAllowedError(isDatasourceAllowedResult.message);
+    auditDeniedAttempt({
+      extra,
+      tool: 'delete-content',
+      action: 'delete',
+      phase: confirm ? 'confirm' : 'preview',
+      denyReason: error.type,
+      targetIdHint: datasourceId,
+      fallbackTargetKind: 'datasource',
+      evidence: tagEvidence,
+    });
+    return error.toErr();
   }
 
   const resolveTarget = async (): Promise<MutationTarget> => {
@@ -735,35 +833,38 @@ async function runExtractRefreshTaskBranch({
 }): Promise<Result<DeleteContentResult, McpToolError>> {
   const siteId = restApi.siteId;
 
-  // Confirm existence BEFORE the guard mints a nonce. Unlike the workbook/datasource branches (whose
-  // resolveTarget reads the target via getWorkbook/queryDatasource, so a missing resource 404s before
-  // any evidence is established), the task branch has no single-get endpoint — so list-and-find is the
-  // only existence check available. Run it unconditionally (preview AND confirm) to stay symmetric
-  // with the sibling branches and to keep the guard from minting a confirmationToken for a task that
-  // does not exist on this site.
-  const tasks = await restApi.tasksMethods.listExtractRefreshTasks({ siteId });
-  if (!tasks.some((task) => task.id === taskId)) {
-    return new UnknownError(
-      `Extract refresh task '${taskId}' not found. Deleting an extract refresh task is Tableau ` +
-        "Cloud only — verify you're connected to a Cloud site (not Server) and that the taskId " +
-        'came from list-extract-refresh-tasks.',
-      404,
-    ).toErr();
-  }
-
-  // Enrich the audit target with the underlying content's name/project/owner (AC-3). The already-
-  // fetched `tasks` list carries only the underlying content id, so this pays ONE content lookup +
-  // ONE owner lookup on the preview/confirm path — the same cost the workbook/datasource branches
-  // already pay. The shared helper is best-effort: a lookup failure degrades to an id-only target and
-  // never fails the mutation. Feed it the already-fetched `tasks` to avoid re-listing.
-  const resolveTarget = async (): Promise<MutationTarget> =>
-    resolveExtractRefreshTaskTarget({
+  // Existence check + audit-target enrichment, run INSIDE the guard's resolveTarget so assertAdmin
+  // runs first and every rejection is audited (W-25330959). The task branch has no single-get
+  // endpoint, so list-and-find is the only existence check available. It runs on preview AND confirm
+  // (symmetric with the workbook/datasource branches, whose resolveTarget read 404s), and a missing
+  // task throws MutationTargetNotFoundError: the guard writes a DENIED 'target-not-found' row and
+  // returns the not-found error below unchanged, before any confirmationToken is minted. A list
+  // failure propagates as before (audited as 'target-unresolved').
+  //
+  // Enrichment (AC-3): the task list carries only the underlying content id, so this pays ONE content
+  // lookup + ONE owner lookup — the same cost the workbook/datasource branches already pay. The shared
+  // helper is best-effort: a lookup failure degrades to an id-only target and never fails the
+  // mutation. It is fed the already-fetched `tasks` to avoid re-listing.
+  const resolveTarget = async (): Promise<MutationTarget> => {
+    const tasks = await restApi.tasksMethods.listExtractRefreshTasks({ siteId });
+    if (!tasks.some((task) => task.id === taskId)) {
+      throw new MutationTargetNotFoundError(
+        new UnknownError(
+          `Extract refresh task '${taskId}' not found. Deleting an extract refresh task is Tableau ` +
+            "Cloud only — verify you're connected to a Cloud site (not Server) and that the taskId " +
+            'came from list-extract-refresh-tasks.',
+          404,
+        ),
+      );
+    }
+    return await resolveExtractRefreshTaskTarget({
       restApi,
       siteId,
       taskId,
       logger: 'delete-content',
       tasks,
     });
+  };
 
   // No target state: deleting the task is the whole change. The binding carries the resource type, so
   // the token is type-bound by construction: delete-content is polymorphic, and a token minted for

@@ -205,6 +205,22 @@ async function main(): Promise<void> {
     );
   }
 
+  // --- (1c) Nonexistent task (W-25330959): the existence check runs inside the guard, so the
+  // not-found rejection is audited as one DENIED 'target-not-found' row. Non-destructive. ---
+  const missingTaskId = '00000000-0000-4000-8000-000000000000';
+  {
+    const res = await client.callTool({
+      name: 'delete-content',
+      arguments: { resourceType: 'extract-refresh-task', resourceId: missingTaskId },
+    });
+    const msg = textOf(res);
+    record(
+      'missing-task-preview-not-found (delete-content:extract-refresh-task)',
+      res.isError === true && /not found/i.test(msg),
+      msg.slice(0, 160),
+    );
+  }
+
   // --- (2) Preview leg establishes evidence (non-destructive) for delete-content:extract-refresh-task ---
   let mintedNonce: string | undefined;
   {
@@ -299,6 +315,16 @@ async function main(): Promise<void> {
     'audit-includes-preview-not-run-denial',
     hasPreviewNotRun,
     hasPreviewNotRun ? 'present' : 'ABSENT',
+  );
+  const missingTaskDenied = denials.filter(
+    (a) =>
+      (a as any).data?.denyReason === 'target-not-found' &&
+      (a as any).data?.target?.id === missingTaskId,
+  );
+  record(
+    'audit-includes-target-not-found-denial (W-25330959)',
+    missingTaskDenied.length === 1,
+    `count=${missingTaskDenied.length}`,
   );
   // No signed confirmation token anywhere in an audit record. Match the token shape
   // (`v1.<expiresAtMs>.<tokenId:22 base64url>.`) against the whole serialized line, not only

@@ -272,6 +272,11 @@ is applied only by an app-only confirm tool (`confirm-delete-content`,
   `kind` against a fixed list must accept `signed-token` before this release is deployed. A rejected
   confirm records `denyReason: 'preview-not-run'` with the state-changed explanation when that is
   the cause. The standalone flow tools have no admin gate and emit no audit record, as before.
+- A guarded tool that rejects an attempt before it reaches `guardMutation` (MCP-Apps model-confirm
+  block, bounded-context denial, argument rule) records it with `auditDeniedAttempt`, which writes
+  the same single `denied` record (same actor, id-only LUID-hint target, fixed `denyReason`, never
+  the token). A `resolveTarget` that proves the target absent throws `MutationTargetNotFoundError`:
+  the guard audits `denyReason: 'target-not-found'` and returns the wrapped tool error unchanged.
 
 ## Known residual risks
 
