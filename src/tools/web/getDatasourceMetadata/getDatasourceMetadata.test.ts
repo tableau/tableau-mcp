@@ -429,6 +429,13 @@ describe('getDatasourceMetadataTool', () => {
     });
   });
 
+  it('points to query-knowledge-context near the start of the description', async () => {
+    const tool = getGetDatasourceMetadataTool(new WebMcpServer(), testProductVersion);
+    const description = await Provider.from(tool.description);
+    expect(description.indexOf('query-knowledge-context')).toBeGreaterThan(-1);
+    expect(description.indexOf('query-knowledge-context')).toBeLessThan(1000);
+  });
+
   it('should create a tool instance with correct properties', () => {
     const getDatasourceMetadataTool = getGetDatasourceMetadataTool(
       new WebMcpServer(),
