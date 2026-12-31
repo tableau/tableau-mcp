@@ -41,7 +41,7 @@ export const getSearchContentTool = (server: WebMcpServer): WebTool<typeof param
     description: `
 This tool searches and ranks Tableau content across many content types at once — including workbooks, views, datasources, projects, lenses, flows, tables, databases, virtual connections, data roles, and collections.
 Use this tool for keyword or free-text discovery: when you want to find content by name or topic, when you do not know which content type an item is, when you want to search several content types in a single call, or when you want the most relevant or most-viewed items surfaced first.
-For what a field or metric means (business definitions and rules), use the Tableau Knowledge tools (such as query-knowledge-context) when available. They return governed answers from the organization, which search results and field names do not give.
+For what a field or metric means (business definitions and rules), use the Tableau Knowledge tools (such as query-knowledge-context) when available. They search by meaning, not just keywords, and return recorded definitions of the organization, which search results and field names do not give.
 It returns a single ranked page (the top N matches — default 100, max 2000) rather than an exhaustive enumeration of every match, so it is best suited to finding the most relevant items rather than returning every matching item.
 
 **Parameters:**
