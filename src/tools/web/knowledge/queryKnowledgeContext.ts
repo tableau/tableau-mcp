@@ -200,14 +200,17 @@ export const getQueryKnowledgeContextTool = (
     minRequiredRole: SiteRole.VIEWER,
     registrationConditions: ['RequiresKnowledge'],
     description: `
-Consult Tableau Knowledge, the organization's governed record of what its data means (business
-definitions of data sources, fields, and measures) and how its assets connect, before answering:
+Consult Tableau Knowledge, the organization's governed record of what its data means and how its
+assets connect, before answering:
 - a question about a business measure, definition, or rule, including requests for the numbers
   themselves, even when a view or data source title matches the question;
 - which view, workbook, data source, or field to trust when several could answer;
 - how assets connect: which workbooks, sheets, or calculations use a field or data source, what
   feeds an asset, and what a change would affect. One query can replace many workbook and metadata
   calls.
+
+Use it alongside query-datasource and get-datasource-metadata: it explains what a datasource, its
+fields, views, and content mean before you query them or read their metadata.
 
 The governed answer often differs from what titles, field names, or formulas suggest. Intents are
 described in the schema: "ground" for meaning and trust, "relationships", "lineage", and "impact"

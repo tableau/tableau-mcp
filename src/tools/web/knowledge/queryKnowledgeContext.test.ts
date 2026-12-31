@@ -150,9 +150,9 @@ describe('queryKnowledgeContextTool', () => {
     );
   });
 
-  it('describes business definitions of data sources, fields, and measures', () => {
+  it('says it explains datasources, fields, views, and content before they are queried', () => {
     expect(getTool().description).toContain(
-      'business\ndefinitions of data sources, fields, and measures',
+      'Use it alongside query-datasource and get-datasource-metadata',
     );
   });
 
