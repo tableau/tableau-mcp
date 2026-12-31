@@ -34,7 +34,8 @@ export type RemovePendingDeletionTagsResult = {
  * (`action: update`). Every distinct target gets exactly one audit record: the guard writes it once
  * the item reaches `guardMutation`, and `auditDeniedAttempt` writes the DENIED record for the exits
  * before it (`not-admin`, `workbook-not-allowed` / `datasource-not-allowed`, `target-unresolved`)
- * (W-25330959).
+ * (W-25330959). A request rejected by argument validation never gets here; delete-content audits it
+ * (`args-validation`) in the same per-id shape.
  */
 export async function removePendingDeletionTags({
   restApi,

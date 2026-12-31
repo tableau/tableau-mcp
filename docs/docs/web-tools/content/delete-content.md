@@ -279,8 +279,10 @@ structured-JSON `mutation-audit` record on a dedicated `audit` logger. That logg
 best-effort from the task's underlying data source or workbook (the task itself has no such fields);
 if that lookup fails the record still carries the task id.
 
-This includes attempts rejected before any target is read: each writes exactly one record with
-`result: "denied"` and a fixed `denyReason` (never an error message or token). A denied record
+This includes attempts rejected before any target is read: each writes exactly one record per
+target with `result: "denied"` and a fixed `denyReason` (never an error message or token). A
+`remove-pending-tags` request has one target per distinct `resourceIds` LUID, so a rejected request
+writes one record per such LUID (or a single `unresolved` record when it names none). A denied record
 written before the target is resolved carries an id-only target (the requested LUID, or
 `unresolved`). A record written before the mutation guard checks any evidence — `model-confirm-closed`,
 `args-validation`, and the `remove-pending-tags` rejections — carries evidence kind `none`. Deny
@@ -289,7 +291,7 @@ reasons for this tool:
 | `denyReason` | When |
 | --- | --- |
 | `not-admin` | The caller is not a site administrator. For `remove-pending-tags`, one record per requested item. |
-| `args-validation` | `action: "delete"` without `resourceId`, or with both `resourceId` and `resourceIds` (target `unresolved` when `resourceId` is missing). |
+| `args-validation` | `action: "delete"` without `resourceId`, or with both `resourceId` and `resourceIds` (target `unresolved` when `resourceId` is missing). Also every rejected `action: "remove-pending-tags"` request — no `resourceIds`, `resourceType: "extract-refresh-task"`, or a parameter it does not accept (`confirm`, `resourceId`, `minAgeDays`, `confirmationToken`) — recorded as `action: "update"`, `phase: "confirm"`, one record per distinct `resourceIds` LUID, else one `unresolved` record. |
 | `model-confirm-closed` | `confirm: true` from a client that can render the approval panel (model-driven confirm is closed; the delete needs the human gesture). |
 | `workbook-not-allowed` / `datasource-not-allowed` | The target is outside the server's bounded context ([tool scoping](../../configuration/mcp-config/tool-scoping.md)), for a delete or a `remove-pending-tags` item. |
 | `cleanup-date-not-today` | A preview named a `cleanupDate` other than today (UTC). |

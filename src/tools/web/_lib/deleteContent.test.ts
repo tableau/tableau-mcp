@@ -1540,6 +1540,80 @@ describe('deleteContentTool', () => {
       expectSingleDenied({ phase: 'confirm', denyReason: 'args-validation' });
     });
 
+    // validateRemovePendingTagsArgs rejections: one id-only row per distinct well-formed LUID in
+    // resourceIds, else one 'unresolved' row; never a REST call or the admin gate.
+    it.each<{
+      label: string;
+      args: Omit<Parameters<typeof getToolResult>[0], 'action'>;
+      text: string;
+      targets: Array<{ id: string; kind: string }>;
+    }>([
+      {
+        label: 'confirm: true with no resourceIds',
+        args: { resourceType: 'workbook', confirm: true },
+        text: 'requires resourceIds',
+        targets: [{ id: 'unresolved', kind: 'workbook' }],
+      },
+      {
+        label: 'confirm: true alongside resourceIds',
+        args: { resourceType: 'workbook', resourceIds: [WB_LUID], confirm: true },
+        text: 'does not accept confirm',
+        targets: [{ id: WB_LUID, kind: 'workbook' }],
+      },
+      {
+        label: 'resourceId alongside resourceIds, duplicates collapsed',
+        args: {
+          resourceType: 'datasource',
+          resourceId: WB_LUID,
+          resourceIds: [DS_LUID, DS_LUID, WB_LUID],
+        },
+        text: 'does not accept resourceId',
+        targets: [
+          { id: DS_LUID, kind: 'datasource' },
+          { id: WB_LUID, kind: 'datasource' },
+        ],
+      },
+      {
+        label: 'resourceType extract-refresh-task',
+        args: { resourceType: 'extract-refresh-task', resourceIds: [validTaskId] },
+        text: 'carry no tags',
+        targets: [{ id: validTaskId, kind: 'extract-refresh-task' }],
+      },
+      {
+        label: 'only non-LUID resourceIds',
+        args: { resourceType: 'workbook', resourceIds: ['not-a-luid', 'also-bad'], minAgeDays: 5 },
+        text: 'does not accept minAgeDays',
+        targets: [{ id: 'unresolved', kind: 'workbook' }],
+      },
+    ])(
+      'a remove-pending-tags rejection ($label) writes one args-validation row per distinct LUID',
+      async ({ args, text, targets }) => {
+        const result = await getToolResult({ action: 'remove-pending-tags', ...args });
+        expect(result.isError).toBe(true);
+        invariant(result.content[0].type === 'text');
+        expect(result.content[0].text).toContain(text);
+        const records = getAuditRecords();
+        expect(records).toHaveLength(targets.length);
+        targets.forEach((target, i) =>
+          expect(records[i]).toMatchObject({
+            tool: 'delete-content',
+            action: 'update',
+            phase: 'confirm',
+            result: 'denied',
+            denyReason: 'args-validation',
+            target,
+            confirmationEvidence: { kind: 'none' },
+          }),
+        );
+        expect(JSON.stringify(records)).not.toContain('not-a-luid');
+        expect(mocks.mockAssertAdmin).not.toHaveBeenCalled();
+        expect(mocks.mockGetWorkbook).not.toHaveBeenCalled();
+        expect(mocks.mockQueryDatasource).not.toHaveBeenCalled();
+        expect(mocks.mockDeleteTagFromWorkbook).not.toHaveBeenCalled();
+        expect(mocks.mockDeleteTagFromDatasource).not.toHaveBeenCalled();
+      },
+    );
+
     it('a non-LUID resourceId is audited with the unresolved placeholder, never the raw value', async () => {
       mocks.mockIsWorkbookAllowed.mockResolvedValue({ allowed: false, message: 'not allowed' });
       await getToolResult({ resourceType: 'workbook', resourceId: 'not-a-luid' });

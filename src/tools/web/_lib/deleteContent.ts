@@ -15,6 +15,7 @@ import { isAdminToolsEnabled } from '../../../features/adminTools.js';
 import { getFeatureGate } from '../../../features/init.js';
 import { log } from '../../../logging/logger.js';
 import { useRestApi } from '../../../restApiInstance.js';
+import { LUID_PATTERN } from '../../../sdks/routeSafety/core.js';
 import { luidSchema } from '../../../sdks/routeSafety/ids.js';
 import {
   DatasourceDownstream,
@@ -292,6 +293,12 @@ permanent.
               confirmationToken,
             });
             if (invalid) {
+              auditRemovePendingTagsArgsRejection({
+                extra,
+                resourceType,
+                resourceIds,
+                denyReason: invalid.type,
+              });
               return invalid.toErr();
             }
             return await useRestApi({
@@ -472,6 +479,41 @@ function validateRemovePendingTagsArgs({
     );
   }
   return null;
+}
+
+/**
+ * DENIED audit for a `remove-pending-tags` request rejected by validateRemovePendingTagsArgs, before
+ * any REST call (W-25330959). Shaped like removePendingDeletionTags' own pre-guard rows (action
+ * 'update', phase 'confirm' — this action has no preview): one id-only row per distinct well-formed
+ * LUID in `resourceIds` (capped at MAX_REMOVE_RESOURCE_IDS), else ONE 'unresolved' row. Only
+ * LUID-valid ids enter the record; `resourceId` is never used as a target for this action.
+ */
+function auditRemovePendingTagsArgsRejection({
+  extra,
+  resourceType,
+  resourceIds,
+  denyReason,
+}: {
+  extra: TableauWebRequestHandlerExtra;
+  resourceType: z.infer<typeof resourceTypeSchema>;
+  resourceIds: string[] | undefined;
+  denyReason: string;
+}): void {
+  const luids = [...new Set((resourceIds ?? []).filter((id) => LUID_PATTERN.test(id)))].slice(
+    0,
+    MAX_REMOVE_RESOURCE_IDS,
+  );
+  for (const targetIdHint of luids.length > 0 ? luids : [undefined]) {
+    auditDeniedAttempt({
+      extra,
+      tool: 'delete-content',
+      action: 'update',
+      phase: 'confirm',
+      denyReason,
+      targetIdHint,
+      fallbackTargetKind: resourceType,
+    });
+  }
 }
 
 async function runWorkbookBranch({
