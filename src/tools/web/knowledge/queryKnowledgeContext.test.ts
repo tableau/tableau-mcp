@@ -150,6 +150,12 @@ describe('queryKnowledgeContextTool', () => {
     );
   });
 
+  it('says it explains datasources, fields, views, and content before they are queried', () => {
+    expect(getTool().description).toContain(
+      'Use it alongside query-datasource and get-datasource-metadata',
+    );
+  });
+
   it('is a read-only tool with the Knowledge read scope', async () => {
     const tool = getTool();
     const paramsSchema = await Provider.from(tool.paramsSchema);

@@ -209,6 +209,9 @@ assets connect, before answering:
   feeds an asset, and what a change would affect. One query can replace many workbook and metadata
   calls.
 
+Use it alongside query-datasource and get-datasource-metadata: it explains what a datasource, its
+fields, views, and content mean before you query them or read their metadata.
+
 The governed answer often differs from what titles, field names, or formulas suggest. Intents are
 described in the schema: "ground" for meaning and trust, "relationships", "lineage", and "impact"
 for connections, "sources" (no query) for the graph's inventory.
