@@ -125,6 +125,13 @@ describe('searchContentTool', () => {
     });
   });
 
+  it('points to query-knowledge-context within the first 2,000 characters', () => {
+    const searchContentTool = getSearchContentTool(new WebMcpServer());
+    const description = searchContentTool.description as string;
+    expect(description.indexOf('query-knowledge-context')).toBeGreaterThan(-1);
+    expect(description.indexOf('query-knowledge-context')).toBeLessThan(2000);
+  });
+
   it('should successfully search content with basic parameters', async () => {
     mocks.mockSearchContent.mockResolvedValue(mockSearchContentResponse);
     const result = await getToolResult({ terms: 'sales dashboard' });

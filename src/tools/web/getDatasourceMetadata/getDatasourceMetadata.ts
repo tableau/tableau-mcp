@@ -161,7 +161,7 @@ export const getGetDatasourceMetadataTool = (
     minRequiredRole: SiteRole.VIEWER,
     description: new Provider(
       () =>
-        'Retrieve metadata for all or selected fields. Use fieldNames for known exact captions, or search for a targeted caption/description lookup. Search is literal: related fields and formula dependencies may not match. For broad discovery or uncertain terminology, omit selectors; fetch referenced fields when needed. Selectors filter fields only; datasource descriptions, parameters and model relationships are unchanged. Inspect mcp.resultInfo for matching counts and unknown field names.\n' +
+        'Retrieve metadata for all or selected fields. Use fieldNames for known exact captions, or search for a targeted caption/description lookup. Search is literal: related fields and formula dependencies may not match. For broad discovery or uncertain terminology, omit selectors; fetch referenced fields when needed. Selectors filter fields only; datasource descriptions, parameters and model relationships are unchanged. Inspect mcp.resultInfo for matching counts and unknown field names. For what a field or metric means (business definitions and rules), use query-knowledge-context when it is available.\n' +
         getResultForTableauVersion({
           productVersion,
           mappings: {
