@@ -150,6 +150,12 @@ describe('queryKnowledgeContextTool', () => {
     );
   });
 
+  it('describes business definitions of data sources, fields, and measures', () => {
+    expect(getTool().description).toContain(
+      'business\ndefinitions of data sources, fields, and measures',
+    );
+  });
+
   it('is a read-only tool with the Knowledge read scope', async () => {
     const tool = getTool();
     const paramsSchema = await Provider.from(tool.paramsSchema);

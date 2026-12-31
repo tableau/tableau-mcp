@@ -200,8 +200,8 @@ export const getQueryKnowledgeContextTool = (
     minRequiredRole: SiteRole.VIEWER,
     registrationConditions: ['RequiresKnowledge'],
     description: `
-Consult Tableau Knowledge, the organization's governed record of what its data means and how its
-assets connect, before answering:
+Consult Tableau Knowledge, the organization's governed record of what its data means (business
+definitions of data sources, fields, and measures) and how its assets connect, before answering:
 - a question about a business measure, definition, or rule, including requests for the numbers
   themselves, even when a view or data source title matches the question;
 - which view, workbook, data source, or field to trust when several could answer;
