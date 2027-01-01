@@ -328,6 +328,45 @@ describe('TasksMethods', () => {
     });
   });
 
+  describe('getLinkedTasks', () => {
+    it('normalizes linked tasks and ordered flow steps', async () => {
+      const mockApiClient = {
+        getLinkedTasks: vi.fn().mockResolvedValue({
+          linkedTasks: {
+            linkedTask: [
+              {
+                id: 'lt-1',
+                numSteps: 2,
+                schedule: { id: 's1', frequency: 'Daily', state: 'Active' },
+                linkedTaskSteps: {
+                  linkedTaskStep: [
+                    {
+                      stepNumber: 2,
+                      task: { flowRun: { id: 'fr-2', flow: { id: 'f2', name: 'Consumer' } } },
+                    },
+                    {
+                      stepNumber: 1,
+                      task: { flowRun: { id: 'fr-1', flow: { id: 'f1', name: 'Writer' } } },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        }),
+      };
+
+      const tasksMethods = new TasksMethods('http://test', { type: 'Bearer', token: 'test' }, {});
+      // @ts-expect-error - Mocking private property
+      tasksMethods._apiClient = mockApiClient;
+
+      const result = await tasksMethods.getLinkedTasks({ siteId: 'site-1' });
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('lt-1');
+      expect(result[0].steps.map((s) => s.flow?.id)).toEqual(['f1', 'f2']);
+    });
+  });
+
   describe('getFlowRunTask', () => {
     it('fetches a single task by id and returns its flowRun', async () => {
       const flowRun = {

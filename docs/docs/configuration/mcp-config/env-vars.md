@@ -631,6 +631,7 @@ Controls the read-only Tableau Prep flow tools. They are enabled by default.
   - [`get-flow`](../../web-tools/flows/get-flow.md)
   - [`list-flow-runs`](../../web-tools/flows/list-flow-runs.md)
   - [`list-flow-tasks`](../../web-tools/flows/list-flow-tasks.md)
+  - [`analyze-flow-datasource-schedules`](../../web-tools/flows/analyze-flow-datasource-schedules.md)
   - [`describe-flow`](../../web-tools/flows/describe-flow.md)
   - [`get-flow-task`](../../web-tools/flows/get-flow-task.md)
 - When disabled, these tools are not registered, and the `tableau:mcp:flow:read` scope is not

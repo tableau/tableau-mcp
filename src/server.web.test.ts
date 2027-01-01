@@ -859,6 +859,7 @@ describe('server', () => {
     'get-flow',
     'list-flow-runs',
     'list-flow-tasks',
+    'analyze-flow-datasource-schedules',
     'describe-flow',
     'get-flow-task',
   ];

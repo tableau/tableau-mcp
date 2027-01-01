@@ -70,6 +70,7 @@ export const activityLogObjectSources: Record<WebToolName, ObjectSource | null> 
   'get-flow': idIn('flow', 'flowId'),
   'list-flow-runs': null,
   'list-flow-tasks': null,
+  'analyze-flow-datasource-schedules': idIn('datasource', 'datasourceLuid'),
   'describe-flow': idIn('flow', 'flowId'),
   'get-flow-task': idIn('flow-task', 'taskId'),
   'run-flow': idIn('flow', 'flowId'),
